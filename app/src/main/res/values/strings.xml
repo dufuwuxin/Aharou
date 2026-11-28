@@ -946,6 +946,8 @@
     <string name="container_file_selected">已选择文件</string>
     <string name="container_select_image_file">选择 tar.gz / tgz / tar.xz / txz 镜像文件</string>
     <string name="container_mount_local">本地目录</string>
+    <string name="container_mount_pick_local">选择本机目录</string>
+    <string name="container_mount_directory_unavailable">容器无法访问此目录。请允许本机存储访问权限，或选择容器可访问的本机目录</string>
     <string name="container_mount_container">容器目录</string>
     <string name="container_no_bindings">无挂载</string>
     <string name="container_add_binding">添加挂载</string>
@@ -1392,6 +1394,16 @@
     <string name="skills_market_detail_author">作者</string>
     <string name="skills_market_detail_version">版本</string>
     <string name="skills_market_detail_license">许可</string>
+    <string name="skills_market_license_unknown">未知</string>
+    <string name="skills_market_detail_scan">ClawHub 扫描状态</string>
+    <string name="skills_market_scan_unknown">未知（未取得扫描结果）</string>
+    <string name="skills_market_scan_pending">扫描待处理</string>
+    <string name="skills_market_scan_suspicious">可疑（请自行审阅）</string>
+    <string name="skills_market_scan_malware_blocked">ClawHub 判定为恶意，已阻止安装</string>
+    <string name="skills_market_scan_hidden">ClawHub 隐藏该技能</string>
+    <string name="skills_market_scan_removed">ClawHub 已移除该技能</string>
+    <string name="skills_market_scan_clean">ClawHub 报告未发现风险</string>
+    <string name="skills_market_scan_reasons">扫描原因</string>
     <string name="skills_market_detail_installs">安装量</string>
     <string name="skills_market_detail_installs_value">%1$d 次</string>
     <string name="skills_market_detail_content">技能说明</string>
@@ -1763,6 +1775,8 @@
     <string name="mcp_import_json_hint">粘贴标准 mcpServers 配置一键添加</string>
     <string name="mcp_export_json">导出配置</string>
     <string name="mcp_export_json_hint">生成标准 mcpServers JSON，可复制或分享</string>
+    <string name="mcp_idle_timeout_title">STDIO 空闲回收</string>
+    <string name="mcp_idle_timeout_value">%1$d 分钟</string>
     <string name="mcp_export_json_title">导出 MCP 配置</string>
     <string name="mcp_export_json_desc">这是当前生效的配置（项目级同名覆盖全局）。密钥以占位符引用的会原样保留；如果你直接写的是明文密钥，导出内容里也会有，分享前请确认。</string>
     <string name="mcp_export_json_copy">复制到剪贴板</string>
