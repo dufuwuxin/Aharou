@@ -20,10 +20,14 @@ import org.robolectric.annotation.ConscryptMode
 @Config(application = Application::class, sdk = [35])
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class SkillMarketRepositoryTest {
+    private fun testClient() = OkHttpClient.Builder()
+        .connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT))
+        .build()
+
     @Test
     fun clawHubSearchParsesOfficialResultsAndEncodesQuery() = MockWebServer().use { server ->
         server.enqueue(MockResponse().setBody("""{"results":[{"slug":"owner/pdf","displayName":"PDF","summary":"Read files","version":"1.2.0","updatedAt":12,"ownerHandle":"owner"}]}"""))
-        val client = ClawHubClient(OkHttpClient(), server.url("/api/v1").toString())
+        val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         val found = client.search("pdf & docs")
 
@@ -36,7 +40,7 @@ class SkillMarketRepositoryTest {
     @Test
     fun clawHubDetailReadsVersionOwnerAndLeavesMissingLicenseUnknown() = MockWebServer().use { server ->
         server.enqueue(MockResponse().setBody("""{"skill":{"slug":"owner/tool","displayName":"Tool","summary":"Summary","tags":["tag"],"updatedAt":9},"latestVersion":{"version":"2.0","changelog":"Changes"},"owner":{"handle":"owner"},"moderation":null}"""))
-        val client = ClawHubClient(OkHttpClient(), server.url("/api/v1").toString())
+        val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         val detail = client.detail("owner/tool")
 
@@ -48,7 +52,7 @@ class SkillMarketRepositoryTest {
     @Test
     fun clawHubSearchMissingOptionalFieldsRemainUnknown() = MockWebServer().use { server ->
         server.enqueue(MockResponse().setBody("""{"results":[{"slug":"owner/minimal"}]}"""))
-        val client = ClawHubClient(OkHttpClient(), server.url("/api/v1").toString())
+        val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         val item = client.search("minimal")?.single()
 
@@ -60,7 +64,7 @@ class SkillMarketRepositoryTest {
     @Test
     fun clawHubScanPreservesPendingSuspiciousAndMalwareStates() = MockWebServer().use { server ->
         server.enqueue(MockResponse().setBody("""{"moderation":{"isPendingScan":true,"isSuspicious":true,"isMalwareBlocked":false,"verdict":"suspicious","reasonCodes":["review"]}}"""))
-        val client = ClawHubClient(OkHttpClient(), server.url("/api/v1").toString())
+        val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         val result = client.scan("owner/skill", "1.0")
 
@@ -72,7 +76,7 @@ class SkillMarketRepositoryTest {
 
     @Test
     fun clawHubArchiveUrlAllowlistRequiresTrustedHttpsOriginWithoutCredentials() = MockWebServer().use { server ->
-        val client = ClawHubClient(OkHttpClient(), server.url("/api/v1").toString())
+        val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         assertTrue(client.isAllowedApiUrl("http://localhost:${server.port}/api/v1/search?q=x"))
         assertFalse(client.isAllowedApiUrl("http://127.0.0.1:${server.port}/api/v1/search?q=x"))
@@ -89,7 +93,7 @@ class SkillMarketRepositoryTest {
         val baseUrl = server.url("/api/v1").newBuilder().host("localhost").build().toString()
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://127.0.0.1:${server.port}/elsewhere"))
         server.enqueue(MockResponse().setBody("""{"results":[]}"""))
-        val client = ClawHubClient(OkHttpClient(), baseUrl)
+        val client = ClawHubClient(testClient(), baseUrl)
 
         assertNull(client.search("test"))
         assertEquals(1, server.requestCount)
@@ -101,7 +105,7 @@ class SkillMarketRepositoryTest {
         val baseUrl = server.url("/api/v1").newBuilder().host("localhost").build().toString()
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/api/v1/search?q=test"))
         server.enqueue(MockResponse().setBody("""{"results":[]}"""))
-        val client = ClawHubClient(OkHttpClient(), baseUrl)
+        val client = ClawHubClient(testClient(), baseUrl)
 
         assertTrue(client.search("test")?.isEmpty() == true)
         assertEquals(2, server.requestCount)
@@ -116,7 +120,7 @@ class SkillMarketRepositoryTest {
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff))
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://127.0.0.1:${server.port}/artifact"))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(zip)))
-        val client = ClawHubClient(OkHttpClient(), baseUrl)
+        val client = ClawHubClient(testClient(), baseUrl)
 
         assertNull(client.download("owner/skill", "1.0"))
         assertEquals(2, server.requestCount)
@@ -132,7 +136,7 @@ class SkillMarketRepositoryTest {
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff("http://user@localhost:${server.port}/artifact")))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff("http://localhost:${server.port + 1}/artifact")))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff("http://github.com/owner/repo/archive.zip")))
-        val client = ClawHubClient(OkHttpClient(), server.url("/api/v1").newBuilder().host("localhost").build().toString())
+        val client = ClawHubClient(testClient(), server.url("/api/v1").newBuilder().host("localhost").build().toString())
 
         repeat(3) { assertNull(client.download("owner/skill", "1.0")) }
 
@@ -148,7 +152,7 @@ class SkillMarketRepositoryTest {
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff))
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/artifact"))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(zip)))
-        val client = ClawHubClient(OkHttpClient(), server.url("/api/v1").toString())
+        val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         val verified = client.download("owner/skill", "1.0")
 
@@ -190,7 +194,7 @@ class SkillMarketRepositoryTest {
         server.enqueue(MockResponse().setBody("""{"moderation":{"matchesRequestedVersion":true},"security":{"sha256hash":"$hash"}}"""))
         server.enqueue(MockResponse().setBody("""{"moderation":{"matchesRequestedVersion":false},"security":{"sha256hash":"$hash"}}"""))
         server.enqueue(MockResponse().setBody("""{"moderation":null,"security":{"sha256hash":"$hash"}}"""))
-        val client = ClawHubClient(OkHttpClient(), server.url("/api/v1").toString())
+        val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         assertEquals(hash, client.scan("owner/skill", "1.2.0")?.securitySha256)
         assertNull(client.scan("owner/skill", "1.2.0")?.securitySha256)
@@ -205,7 +209,7 @@ class SkillMarketRepositoryTest {
         server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(zip)))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(zip)))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(zip + 4)))
-        val client = ClawHubClient(OkHttpClient(), server.url("/api/v1").toString())
+        val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         assertNull(client.download("owner/skill", "1.0"))
         assertNotNull(client.download("owner/skill", "1.0", hash))
@@ -237,7 +241,7 @@ class SkillMarketRepositoryTest {
         server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(zip)))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff("0".repeat(64))))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(zip)))
-        val client = ClawHubClient(OkHttpClient(), server.url("/api/v1").toString())
+        val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         val verified = client.download("owner/skill", "1.0")
         val invalid = client.download("owner/skill", "1.0")
