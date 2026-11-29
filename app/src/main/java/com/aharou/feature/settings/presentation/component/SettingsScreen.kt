@@ -1463,6 +1463,8 @@ private fun SkillImportError.messageRes(): Int = when (this) {
     SkillImportError.NO_SKILL_FOUND -> R.string.skills_import_error_no_skill
     SkillImportError.INVALID_ARCHIVE -> R.string.skills_import_error_invalid_archive
     SkillImportError.UNSUPPORTED_FILE -> R.string.skills_import_error_unsupported_file
+    SkillImportError.CLAWHUB_VERIFICATION_FAILED -> R.string.skills_import_error_clawhub_verification
+    SkillImportError.CLAWHUB_INSTALL_BLOCKED -> R.string.skills_import_error_clawhub_blocked
     SkillImportError.IO_FAILED -> R.string.skills_import_error_io
 }
 

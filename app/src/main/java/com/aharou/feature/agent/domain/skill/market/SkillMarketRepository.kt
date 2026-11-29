@@ -4,6 +4,7 @@ import android.content.Context
 import com.aharou.core.net.AppProxy
 import com.aharou.core.util.FileLogger
 import com.aharou.core.util.writeTextSafely
+import com.aharou.feature.agent.domain.skill.SkillImportError
 import com.aharou.feature.agent.domain.skill.SkillImportReport
 import com.aharou.feature.agent.domain.skill.SkillRepository
 import com.aharou.feature.agent.domain.skill.SkillScope
@@ -421,14 +422,14 @@ class SkillMarketRepository @Inject constructor(
                 ?.let { clawHubClient.scan(slug, it) }
             selectedVersion to mergeClawHubModeration(matchingDetailModeration, scan)
         }
-        if (installVersion.isBlank()) return SkillImportReport(emptyList())
+        if (installVersion.isBlank()) return SkillImportReport(emptyList(), fatal = SkillImportError.CLAWHUB_VERIFICATION_FAILED)
         if (!canInstallClawHubModeration(moderation)) {
             FileLogger.w(TAG, "ClawHub 将该技能标记为 malware/hidden/removed，阻止安装：$slug")
-            return SkillImportReport(emptyList())
+            return SkillImportReport(emptyList(), fatal = SkillImportError.CLAWHUB_INSTALL_BLOCKED)
         }
         val verified = withContext(Dispatchers.IO) {
-            clawHubClient.download(slug, installVersion, moderation?.securitySha256)
-        } ?: return SkillImportReport(emptyList())
+            clawHubClient.download(slug, installVersion)
+        } ?: return SkillImportReport(emptyList(), fatal = SkillImportError.CLAWHUB_VERIFICATION_FAILED)
         val existingFingerprint = skillRepository.skillFingerprint(skill.name, scope)
         val previous = installRepository.record(skill.name)
         val canUpdate = mayOverwriteUnmodifiedMarketSkill(existingFingerprint, previous, skill.sourceId)

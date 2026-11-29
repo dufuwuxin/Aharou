@@ -25,6 +25,12 @@ enum class SkillImportError {
     /** 所选文件类型不支持（如把非 zip 当压缩包导入）。 */
     UNSUPPORTED_FILE,
 
+    /** ClawHub 的当前版本或文件完整性无法核实。 */
+    CLAWHUB_VERIFICATION_FAILED,
+
+    /** ClawHub 明确将技能标记为不可安装。 */
+    CLAWHUB_INSTALL_BLOCKED,
+
     /** 写盘失败。 */
     IO_FAILED
 }
