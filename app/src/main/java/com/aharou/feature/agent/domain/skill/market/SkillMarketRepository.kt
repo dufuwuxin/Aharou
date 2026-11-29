@@ -84,12 +84,14 @@ class SkillMarketRepository @Inject constructor(
 ) {
     // 与 RepoDataFetcher.DEFAULT_CLIENT 保持一致的代理与超时配置：
     // 用户配了上游代理时，裸 client 会连不通（缺 proxyAuthenticator）。
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.SECONDS)
-        .proxyAuthenticator(AppProxy.okHttpAuthenticator)
-        .build()
+    private val client by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .proxyAuthenticator(AppProxy.okHttpAuthenticator)
+            .build()
+    }
 
     /** 并发上限：CDN 对同 IP 并发请求会限流，一次打几十个会集体超时。 */
     private val fetchLimiter = Semaphore(permits = 5)

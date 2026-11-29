@@ -128,7 +128,7 @@ class SkillMarketRepositoryTest {
     @Test
     fun clawHubDownloadRejectsUnboundArchiveBeforeFollowingRedirect() = MockWebServer().use { server ->
         val skill = "---\nname: skill\n---\nBody".toByteArray()
-        val zip = rawZip(listOf("repo-abcdef1/skill/SKILL.md" to skill))
+        val zip = rawZip(listOf("owner-repo-abcdef123456/skill/SKILL.md" to skill))
         val baseUrl = server.url("/api/v1").newBuilder().host("localhost").build().toString()
         val archiveUrl = server.url("/owner/repo/archive/abcdef123456.zip").newBuilder().host("localhost").build().toString()
         val handoff = """{"sourceRef":"public-github","repo":"owner/repo","commit":"abcdef123456","path":"skill","contentHash":"${contentHash(listOf("SKILL.md" to skill))}","archiveUrl":"$archiveUrl"}"""
@@ -146,7 +146,7 @@ class SkillMarketRepositoryTest {
     @Test
     fun clawHubDownloadAllowsRedirectWithinTrustedArchiveOrigin() = MockWebServer().use { server ->
         val skill = "---\\nname: skill\\n---\\nBody".toByteArray()
-        val zip = rawZip(listOf("repo-abcdef1/skill/SKILL.md" to skill))
+        val zip = rawZip(listOf("owner-repo-abcdef123456/skill/SKILL.md" to skill))
         val baseUrl = server.url("/api/v1").newBuilder().host("localhost").build().toString()
         val archiveUrl = server.url("/owner/repo/archive/abcdef123456.zip").newBuilder().host("localhost").build().toString()
         val handoff = """{"sourceRef":"public-github","repo":"owner/repo","commit":"abcdef123456","path":"skill","contentHash":"${contentHash(listOf("SKILL.md" to skill))}","archiveUrl":"$archiveUrl"}"""
