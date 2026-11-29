@@ -195,7 +195,7 @@ class SkillMarketRepositoryTest {
         val commit = "abcdef1234567890"
         val descriptor = """{"sourceRef":"public-github","repo":"owner/repo","commit":"$commit","path":"skills/target","contentHash":"${"0".repeat(64)}","archiveUrl":"https://api.github.com/repos/owner/repo/zipball/$commit"}"""
         val requested = mutableListOf<String>()
-        val client = ClawHubClient(OkHttpClient.Builder().addInterceptor { chain ->
+        val client = ClawHubClient(testClient().newBuilder().addInterceptor { chain ->
             val request = chain.request()
             requested += request.url.host
             if (request.url.host == "clawhub.ai") {
@@ -353,7 +353,7 @@ class SkillMarketRepositoryTest {
         val selected = listOf("SKILL.md" to target)
         val descriptor = """{"sourceRef":"public-github","repo":"owner/repo","commit":"$commit","path":"skills/target","contentHash":"${contentHash(selected)}","archiveUrl":"https://api.github.com/repos/owner/repo/zipball/$commit"}"""
         val requested = mutableListOf<okhttp3.HttpUrl>()
-        val client = ClawHubClient(OkHttpClient.Builder().addInterceptor { chain ->
+        val client = ClawHubClient(testClient().newBuilder().addInterceptor { chain ->
             val request = chain.request()
             requested += request.url
             if (request.url.host == "clawhub.ai") {
