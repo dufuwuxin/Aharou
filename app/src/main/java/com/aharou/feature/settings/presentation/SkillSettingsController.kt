@@ -23,6 +23,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -330,20 +331,28 @@ class SkillSettingsController @Inject constructor(
         if (_importState.value is SkillImportState.Running) return
         _importState.value = SkillImportState.Running
         scope.launch {
-            val report = withContext(Dispatchers.IO) {
-                val name = queryDisplayName(uri)
-                if (!name.hasExtension(MARKDOWN_EXTENSIONS)) {
-                    SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
-                } else {
-                    runCatching {
-                        val text = context.contentResolver.openInputStream(uri)
-                            ?.bufferedReader()?.use { it.readText() }
-                            ?: throw java.io.IOException("openInputStream returned null")
-                        skillRepository.importMarkdown(text, name.substringBeforeLast('.'), skillScope)
-                    }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED) }
+            try {
+                val report = withContext(Dispatchers.IO) {
+                    val name = queryDisplayName(uri)
+                    if (!name.hasExtension(MARKDOWN_EXTENSIONS)) {
+                        SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
+                    } else {
+                        runCatching {
+                            val text = context.contentResolver.openInputStream(uri)
+                                ?.bufferedReader()?.use { it.readText() }
+                                ?: throw java.io.IOException("openInputStream returned null")
+                            skillRepository.importMarkdown(text, name.substringBeforeLast('.'), skillScope)
+                        }.getOrElse { error ->
+                            if (error is CancellationException) throw error
+                            SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED)
+                        }
+                    }
                 }
+                finishSkillImport(report)
+            } catch (e: CancellationException) {
+                _importState.value = SkillImportState.Idle
+                throw e
             }
-            finishSkillImport(report)
         }
     }
 
@@ -352,25 +361,33 @@ class SkillSettingsController @Inject constructor(
         if (_importState.value is SkillImportState.Running) return
         _importState.value = SkillImportState.Running
         scope.launch {
-            val report = withContext(Dispatchers.IO) {
-                val name = queryDisplayName(uri)
-                if (!name.hasExtension(ZIP_EXTENSIONS)) {
-                    SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
-                } else {
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            skillRepository.importZip(input, name.substringBeforeLast('.'), skillScope)
-                        } ?: throw java.io.IOException("openInputStream returned null")
-                    }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.INVALID_ARCHIVE) }
+            try {
+                val report = withContext(Dispatchers.IO) {
+                    val name = queryDisplayName(uri)
+                    if (!name.hasExtension(ZIP_EXTENSIONS)) {
+                        SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
+                    } else {
+                        runCatching {
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                skillRepository.importZip(input, name.substringBeforeLast('.'), skillScope)
+                            } ?: throw java.io.IOException("openInputStream returned null")
+                        }.getOrElse { error ->
+                            if (error is CancellationException) throw error
+                            SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED)
+                        }
+                    }
                 }
+                finishSkillImport(report)
+            } catch (e: CancellationException) {
+                _importState.value = SkillImportState.Idle
+                throw e
             }
-            finishSkillImport(report)
         }
     }
 
     private suspend fun finishSkillImport(report: SkillImportReport) {
         _importState.value = SkillImportState.Done(report)
-        if (report.imported.isNotEmpty()) refreshSkills()
+        if (report.imported.isNotEmpty() || report.failures.any { it.error == SkillImportError.PARTIAL_IMPORT }) refreshSkills()
     }
 
     fun clearImportState() {

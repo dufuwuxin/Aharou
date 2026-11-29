@@ -18,29 +18,56 @@ internal data class ConversationMapProjection(
     val hasMore: Boolean
 )
 
-/** Projects only real user-authored messages; message ids remain the navigation identity. */
+/** Each real user message anchors a turn; its message ID remains the navigation identity. */
 internal fun projectConversationMap(
     messages: List<AgentUIMessage>,
     hasMore: Boolean
 ): ConversationMapProjection {
     val loadedMessageCount = messages.map { it.id }.toSet().size
-    val seenUsers = HashSet<String>()
-    val nodes = messages.mapNotNull { message ->
-        if (message.role != MessageRole.USER || message.isCompactionMarker ||
-            message.isContextSummary || message.isBackgroundNotification || !seenUsers.add(message.id)
-        ) return@mapNotNull null
+    // A conflicting non-user record must not consume a navigation ID.
+    val userIds = messages.asSequence()
+        .filter { it.role == MessageRole.USER && !it.isInternalForConversationMap() }
+        .map { it.id }.toSet()
+    val seen = HashSet<String>()
+    val nodes = mutableListOf<ConversationMapNode>()
+    var currentUser: AgentUIMessage? = null
+    var assistantCount = 0
+    var toolCount = 0
 
-        val summary = message.content.take(CONVERSATION_MAP_SUMMARY_LIMIT * 3)
+    fun finishTurn() {
+        val user = currentUser ?: return
+        val summary = user.content.take(CONVERSATION_MAP_SUMMARY_LIMIT * 3)
             .replace(Regex("\\s+"), " ").trim().take(CONVERSATION_MAP_SUMMARY_LIMIT)
-        ConversationMapNode(
-            id = message.id,
-            startMessageId = message.id,
+        nodes.add(ConversationMapNode(
+            id = user.id,
+            startMessageId = user.id,
             userSummary = summary,
-            timestamp = message.timestamp,
-            messageCount = 1,
-            assistantCount = 0,
-            toolCount = 0
-        )
+            timestamp = user.timestamp,
+            messageCount = 1 + assistantCount + toolCount,
+            assistantCount = assistantCount,
+            toolCount = toolCount
+        ))
     }
+
+    for (message in messages) {
+        if (message.isInternalForConversationMap() ||
+            (message.role != MessageRole.USER && message.id in userIds) || !seen.add(message.id)
+        ) continue
+
+        when (message.role) {
+            MessageRole.USER -> {
+                finishTurn()
+                currentUser = message
+                assistantCount = 0
+                toolCount = 0
+            }
+            MessageRole.ASSISTANT -> if (currentUser != null) assistantCount++
+            MessageRole.TOOL -> if (currentUser != null) toolCount++
+        }
+    }
+    finishTurn()
     return ConversationMapProjection(nodes, loadedMessageCount, hasMore)
 }
+
+private fun AgentUIMessage.isInternalForConversationMap(): Boolean =
+    isCompactionMarker || isContextSummary || isCompactionFailure || isSamplingLoopStop || isBackgroundNotification

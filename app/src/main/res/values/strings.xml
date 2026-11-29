@@ -1470,6 +1470,7 @@
     <string name="skills_import_error_invalid_name">名称不合法</string>
     <string name="skills_import_error_name_conflict">已存在同名技能</string>
     <string name="skills_import_error_file_conflict">目标技能目录已有同名文件，已跳过导入以保护原文件。</string>
+    <string name="skills_import_error_partial_import">导入未完成，部分文件可能已写入或恢复失败。请检查技能目录后再重试。</string>
     <string name="skills_import_error_empty_content">内容为空</string>
     <string name="skills_import_error_no_skill">压缩包里没有找到技能</string>
     <string name="skills_import_error_invalid_archive">压缩包或来源完整性无法验证。请确认是有效的 ZIP，或重试下载；ClawHub 清单校验失败时可稍后重试，原生 ZIP 导入仍可单独使用。</string>

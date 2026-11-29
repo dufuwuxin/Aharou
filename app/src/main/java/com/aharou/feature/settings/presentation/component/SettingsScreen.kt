@@ -1460,6 +1460,7 @@ private fun SkillImportError.messageRes(): Int = when (this) {
     SkillImportError.INVALID_NAME -> R.string.skills_import_error_invalid_name
     SkillImportError.NAME_CONFLICT -> R.string.skills_import_error_name_conflict
     SkillImportError.FILE_CONFLICT -> R.string.skills_import_error_file_conflict
+    SkillImportError.PARTIAL_IMPORT -> R.string.skills_import_error_partial_import
     SkillImportError.EMPTY_CONTENT -> R.string.skills_import_error_empty_content
     SkillImportError.NO_SKILL_FOUND -> R.string.skills_import_error_no_skill
     SkillImportError.INVALID_ARCHIVE -> R.string.skills_import_error_invalid_archive
