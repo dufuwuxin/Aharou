@@ -342,7 +342,7 @@ class SkillMarketRepositoryTest {
     }
 
     @Test
-    fun handoffAcceptsActualApiToCodeloadRedirectAndImportsOnlySelectedSubtree() {
+    fun handoffAcceptsSelectedSubtreeFromOwnerRepositoryArchive() = MockWebServer().use { server ->
         val target = "---\\nname: target\\n---\\nTarget".toByteArray()
         val other = "---\\nname: other\\n---\\nOther".toByteArray()
         val commit = "abcdef1234567890"
@@ -351,38 +351,22 @@ class SkillMarketRepositoryTest {
             "owner-repo-$commit/skills/other/SKILL.md" to other
         ))
         val selected = listOf("SKILL.md" to target)
-        val descriptor = """{"sourceRef":"public-github","repo":"owner/repo","commit":"$commit","path":"skills/target","contentHash":"${contentHash(selected)}","archiveUrl":"https://api.github.com/repos/owner/repo/zipball/$commit"}"""
-        val requested = mutableListOf<okhttp3.HttpUrl>()
-        val client = ClawHubClient(testClient().newBuilder().addInterceptor { chain ->
-            val request = chain.request()
-            requested += request.url
-            if (request.url.host == "clawhub.ai") {
-                return@addInterceptor Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
-                    .header("Content-Type", "application/json").body(descriptor.toResponseBody("application/json".toMediaType())).build()
-            }
-            if (request.url.host == "api.github.com") {
-                return@addInterceptor Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(302).message("redirect")
-                    .header("Location", "https://codeload.github.com/owner/repo/legacy.zip/$commit").build()
-            }
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
-                .header("Content-Type", "application/zip").body(archive.toResponseBody("application/zip".toMediaType())).build()
-        }.build())
-
-        assertTrue(client.isAllowedArchiveUrl("https://codeload.github.com/owner/repo/legacy.zip/$commit"))
-        assertTrue(client.archiveIdentityMatches("https://codeload.github.com/owner/repo/legacy.zip/$commit", "owner/repo", commit))
+        val archiveUrl = server.url("/owner/repo/archive/$commit.zip").toString()
+        val descriptor = """{"sourceRef":"public-github","repo":"owner/repo","commit":"$commit","path":"skills/target","contentHash":"${contentHash(selected)}","archiveUrl":"$archiveUrl"}"""
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(descriptor))
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/owner/repo/archive/$commit.zip?mirror=1"))
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(archive)))
+        val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
         val verified = client.download("target", "1.0")
         val entries = verified?.bytes?.let(client::readZip)
 
-        assertNotNull("requests=$requested", verified)
-        assertEquals(
-            listOf(
-                "https://clawhub.ai/api/v1/download?slug=target&version=1.0",
-                "https://api.github.com/repos/owner/repo/zipball/$commit",
-                "https://codeload.github.com/owner/repo/legacy.zip/$commit"
-            ),
-            requested.map { it.toString() }
-        )
+        assertNotNull(verified)
         assertEquals(listOf("SKILL.md"), entries?.keys?.toList())
+        assertEquals("/api/v1/download?slug=target&version=1.0", server.takeRequest().path)
+        assertEquals("/owner/repo/archive/$commit.zip", server.takeRequest().path)
+        assertEquals("/owner/repo/archive/$commit.zip?mirror=1", server.takeRequest().path)
+        assertTrue(client.isAllowedArchiveUrl("https://codeload.github.com/owner/repo/legacy.zip/$commit"))
+        assertTrue(client.archiveIdentityMatches("https://codeload.github.com/owner/repo/legacy.zip/$commit", "owner/repo", commit))
     }
 
     @Test
