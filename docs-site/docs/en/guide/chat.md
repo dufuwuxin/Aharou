@@ -105,7 +105,7 @@ Built-in commands:
 
 - `/compress`: manually trigger context compression for the current session.
 - `/init`: ask the AI to analyze the current workspace's codebase and generate or improve the project rules file `AGENTS.md` (if the project root has a `CLAUDE.md` but no `AGENTS.md`, it improves `CLAUDE.md`). You can pass arguments to name a focus, e.g. `/init focus on tests and release flow`.
-- `/usage`: see today's and cumulative call counts, token usage and estimated cost (global stats, across sessions).
+- `/usage`: see today's and cumulative call counts, token usage and estimated cost (global stats, across sessions). Cached-token totals use the cache data in call records. Periods with no calls or only records marked unreported show “no data”; a recorded total of zero is shown as zero. Partial coverage shows the number of calls with cache data alongside the total number of calls.
 
 Skills:
 

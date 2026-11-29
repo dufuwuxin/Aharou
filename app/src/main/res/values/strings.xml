@@ -196,6 +196,7 @@
     <string name="settings_token_stats_recent_calls">调用记录</string>
     <string name="settings_token_stats_unknown">未知</string>
     <string name="settings_token_stats_no_data">暂无数据</string>
+    <string name="slash_command_usage_cache_partial">%1$s（%2$d/%3$d 次调用有缓存数据）</string>
     <string name="settings_token_stats_calls_suffix2">%1$d 次调用</string>
     <string name="settings_token_stats_col_model">模型</string>
     <string name="settings_token_stats_col_reasoning_effort">思考强度</string>
@@ -1315,6 +1316,9 @@
     <!-- MCP HTTP Fields -->
     <string name="mcp_server_url">服务器地址</string>
     <string name="mcp_server_url_hint">例如：https://api.example.com/sse</string>
+    <string name="mcp_http_protocol">HTTP 传输协议</string>
+    <string name="mcp_streamable_http">Streamable HTTP</string>
+    <string name="mcp_legacy_sse">Legacy SSE</string>
     <string name="mcp_custom_headers">自定义请求头</string>
     <string name="mcp_no_custom_headers">暂无配置的自定义 Header</string>
     <string name="mcp_header_name">请求头名称</string>

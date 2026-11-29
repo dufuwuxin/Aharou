@@ -134,11 +134,39 @@ class McpToolIdleTouchTest {
         assertEquals(1, freshCalls)
     }
 
+    @Test
+    fun closedHttpClientReconnectsBeforeRetryingToolCall() = runTest {
+        var oldCalls = 0
+        var freshCalls = 0
+        val descriptor = McpToolDescriptor("closed_http")
+        val oldClient = McpClient("http", BlockingCallTransport {
+            oldCalls++
+            successfulCallResponse()
+        }).also { it.tools = listOf(descriptor) }
+        oldClient.close()
+        val freshClient = McpClient("http", BlockingCallTransport {
+            freshCalls++
+            successfulCallResponse()
+        })
+        val tool = McpTool(
+            oldClient,
+            descriptor,
+            onReconnect = { freshClient },
+            reconnectClosedClient = { !oldClient.isOpen },
+        )
+
+        tool.execute(emptyMap())
+
+        assertEquals(0, oldCalls)
+        assertEquals(1, freshCalls)
+    }
+
     private class BlockingCallTransport(
         private val call: suspend () -> com.aharou.feature.agent.domain.mcp.JsonRpcResponse,
     ) : McpTransport {
         private var open = true
         override val isOpen: Boolean get() = open
+        override val isAlive: Boolean get() = open
         override suspend fun request(method: String, params: JsonObject?): JsonRpcResponse = call()
         override suspend fun notify(method: String, params: JsonObject?) = Unit
         override fun close() { open = false }

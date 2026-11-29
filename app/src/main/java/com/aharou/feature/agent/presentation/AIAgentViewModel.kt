@@ -2775,7 +2775,7 @@ class AIAgentViewModel @Inject constructor(
                 appendLine("| 调用次数 | ${today.calls} | ${allTime.calls} |")
                 appendLine("| 输入 tokens | ${formatTokenCount(today.inputTokens)} | ${formatTokenCount(allTime.inputTokens)} |")
                 appendLine("| 输出 tokens | ${formatTokenCount(today.outputTokens)} | ${formatTokenCount(allTime.outputTokens)} |")
-                appendLine("| 缓存命中 tokens | ${formatTokenCount(today.cachedInputTokens)} | ${formatTokenCount(allTime.cachedInputTokens)} |")
+                appendLine("| 缓存命中 tokens | ${usageCacheTokensText(today)} | ${usageCacheTokensText(allTime)} |")
                 appendLine("| 预估费用 | ${formatCostUsd(today.costUsd)} | ${formatCostUsd(allTime.costUsd)} |")
             }
             sessionUseCase.touch(sid, messagePersistenceUseCase.nextTimestamp())
@@ -2788,8 +2788,25 @@ class AIAgentViewModel @Inject constructor(
         val inputTokens: Long,
         val outputTokens: Long,
         val cachedInputTokens: Long,
+        val cacheUnreportedCalls: Int,
         val costUsd: Double
     )
+
+    private fun usageCacheTokensText(summary: UsageSummary): String {
+        val display = buildUsageCacheDisplay(
+            calls = summary.calls,
+            cacheUnreportedCalls = summary.cacheUnreportedCalls,
+            cachedInputTokens = summary.cachedInputTokens
+        ) ?: return context.getString(R.string.settings_token_stats_no_data)
+        val value = formatTokenCount(display.cachedInputTokens)
+        val partial = display.partialCoverage ?: return value
+        return context.getString(
+            R.string.slash_command_usage_cache_partial,
+            value,
+            partial.reportedCalls,
+            partial.totalCalls
+        )
+    }
 
     /** 汇总自 [start] 起的调用次数、token 与预估费用；费用按「渠道 + 模型」分组逐组估算，才取得到自定义单价。 */
     private suspend fun loadUsageSummary(start: Long): UsageSummary = withContext(Dispatchers.IO) {
@@ -2807,7 +2824,10 @@ class AIAgentViewModel @Inject constructor(
                 cacheCreationTokens = stat.cacheCreationTokens
             ) ?: 0.0
         }
-        UsageSummary(summary.calls, summary.inputTokens, summary.outputTokens, summary.cachedInputTokens, cost)
+        UsageSummary(
+            summary.calls, summary.inputTokens, summary.outputTokens,
+            summary.cachedInputTokens, summary.cacheUnreportedCalls, cost
+        )
     }
 
     /** /compress —— 手动触发当前会话的上下文压缩。 */

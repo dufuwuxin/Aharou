@@ -185,4 +185,25 @@ class McpJsonImporterTest {
         coVerify { repo.setGlobalServers(match { it.single().oauth == null }) }
         coVerify(exactly = 0) { repo.updateServerOAuth(any(), any(), any()) }
     }
+
+    @Test
+    fun http_transport_round_trips_and_old_config_defaults_to_streamable_http() {
+        val legacy = realRepo.parse(
+            """{"mcpServers":{"legacy":{"url":"https://example.com/sse","transport":"legacy-sse"}}}"""
+        ).single()
+        assertEquals(McpHttpTransport.LEGACY_SSE, legacy.httpTransport)
+        val exported = realRepo.serialize(listOf(legacy))
+        assertTrue(exported.contains("\"transport\": \"legacy-sse\""))
+        assertEquals(legacy, realRepo.parse(exported).single())
+
+        val old = realRepo.parse(
+            """{"mcpServers":{"old":{"url":"https://example.com/mcp"}}}"""
+        ).single()
+        assertEquals(McpHttpTransport.STREAMABLE_HTTP, old.httpTransport)
+        assertTrue(!realRepo.serialize(listOf(old)).contains("\"transport\""))
+        assertTrue(realRepo.parse(
+            """{"mcpServers":{"unknown":{"url":"https://example.com/sse","transport":"unknown"},"invalidType":{"url":"https://example.com/sse","transport":{"name":"legacy-sse"}}}}"""
+        ).isEmpty())
+    }
+
 }

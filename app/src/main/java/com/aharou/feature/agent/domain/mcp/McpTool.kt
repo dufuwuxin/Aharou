@@ -33,7 +33,7 @@ class McpTool(
     private val descriptor: McpToolDescriptor,
     /** 连接被空闲回收拆掉后，调用时用它重新连上（返回 null 表示重连失败）。 */
     private val onReconnect: (suspend () -> McpClient?)? = null,
-    /** 仅 STDIO 客户端关闭后按需重连，避免改变 HTTP 生命周期。 */
+    /** 客户端传输关闭后，在下一次工具调用前按需重连。 */
     private val reconnectClosedClient: (() -> Boolean)? = null,
     /** 调用开始/结束时更新管理器的活动调用计数，防止长调用期间连接被回收。 */
     private val onExecutionStateChanged: ((Boolean) -> Boolean)? = null,

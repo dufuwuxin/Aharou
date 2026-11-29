@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aharou.feature.agent.domain.mcp.McpHttpTransport
 import com.aharou.feature.agent.domain.mcp.McpScope
 import com.aharou.feature.agent.domain.mcp.McpServerConfig
 import com.aharou.feature.agent.domain.mcp.McpToolDescriptor
@@ -91,6 +92,9 @@ fun McpServerEditDialog(
 
     // HTTP 形态字段
     var url by remember { mutableStateOf(seed?.url ?: "") }
+    var httpTransport by remember {
+        mutableStateOf(seed?.httpTransport ?: McpHttpTransport.STREAMABLE_HTTP)
+    }
     val headers = remember {
         mutableStateListOf<Pair<String, String>>().apply {
             addAll(seed?.headers?.toList() ?: emptyList())
@@ -323,6 +327,8 @@ fun McpServerEditDialog(
                                 McpHttpFields(
                                     url = url,
                                     onUrlChange = { url = it },
+                                    httpTransport = httpTransport,
+                                    onHttpTransportChange = { httpTransport = it },
                                     headers = headers
                                 )
                             }
@@ -482,6 +488,7 @@ fun McpServerEditDialog(
                                 McpServerConfig(
                                     name = name.trim(),
                                     url = url.trim(),
+                                    httpTransport = httpTransport,
                                     headers = headers
                                         .map { it.first.trim() to it.second }
                                         .filter { it.first.isNotEmpty() }

@@ -344,16 +344,26 @@ class McpManager @Inject constructor(
                     onClosed = { onTransportClosed(workspacePath, cfg.name, created) }
                 )
             } else {
-                StreamableHttpTransport(
-                    // 配置里的密钥是占位符，这里必须换成真值——且要在传输层内部解析 URL 之前，
-                    // query 形态的 URL 才能拼对。strict=false：密钥被删时保留占位符、由连接以 401
-                    // 暴露问题，比 connectOne 直接抛异常更好排查。
-                    endpoint = vault.resolve(cfg.url.orEmpty(), strict = false),
-                    client = okHttpClient,
-                    extraHeaders = cfg.headers.mapValues { (_, v) -> vault.resolve(v, strict = false) },
-                    // 配了 oauth 块的 server 由提供者在每次请求前注入/刷新 Bearer 令牌。
-                    authProvider = if (cfg.oauth != null) oauthClient.bearerProvider(cfg.name) else null
-                )
+                // 配置里的密钥是占位符，这里必须换成真值；strict=false 保留失效占位符，
+                // 由连接阶段报告错误，便于用户定位缺失凭据。
+                val endpoint = vault.resolve(cfg.url.orEmpty(), strict = false)
+                val headers = cfg.headers.mapValues { (_, value) -> vault.resolve(value, strict = false) }
+                val authProvider = if (cfg.oauth != null) oauthClient.bearerProvider(cfg.name) else null
+                when (cfg.httpTransport) {
+                    McpHttpTransport.STREAMABLE_HTTP -> StreamableHttpTransport(
+                        endpoint = endpoint,
+                        client = okHttpClient,
+                        extraHeaders = headers,
+                        authProvider = authProvider
+                    )
+                    McpHttpTransport.LEGACY_SSE -> LegacySseTransport(
+                        endpoint = endpoint,
+                        client = okHttpClient,
+                        extraHeaders = headers,
+                        authProvider = authProvider,
+                        onClosed = { onTransportClosed(workspacePath, cfg.name, created) }
+                    )
+                }
             }
             transport = t
             val client = McpClient(serverName = cfg.name, transport = t).also { created = it }
@@ -362,12 +372,13 @@ class McpManager @Inject constructor(
             val tools = client.tools.map { tool -> newTool(client, tool, workspacePath, cfg.name) }
             val enabledTools = tools.filter { it.remoteName !in cfg.disabledTools }
             synchronized(runtimes) {
+                if (!client.isOpen) throw McpException(message = "[${cfg.name}] 握手完成前连接已断开")
                 runtimes[workspacePath]?.let { rt ->
-                rt.clients[cfg.name] = client
-                rt.lastUsed[cfg.name] = System.currentTimeMillis()
-                if (cfg.isStdio) rt.stdioNames += cfg.name else rt.stdioNames -= cfg.name
-                if (cfg.keepAlive) rt.keepAliveNames += cfg.name else rt.keepAliveNames -= cfg.name
-            }
+                    rt.clients[cfg.name] = client
+                    rt.lastUsed[cfg.name] = System.currentTimeMillis()
+                    if (cfg.isStdio) rt.stdioNames += cfg.name else rt.stdioNames -= cfg.name
+                    if (cfg.keepAlive) rt.keepAliveNames += cfg.name else rt.keepAliveNames -= cfg.name
+                }
             }
             if (workspacePath == activeWorkspace) {
                 // 重连成功时先清同名旧工具再注册新的：旧连接被 close 后，注册表里那些
@@ -510,7 +521,10 @@ class McpManager @Inject constructor(
             descriptor = tool,
             onReconnect = { ensureClient(path, server) },
             reconnectClosedClient = {
-                synchronized(runtimes) { server in runtimes[path]?.stdioNames.orEmpty() }
+                synchronized(runtimes) {
+                    val runtime = runtimes[path]
+                    server in runtime?.stdioNames.orEmpty() || runtime?.clients?.get(server)?.isOpen == false
+                }
             },
             onExecutionStateChanged = { active -> markCallActive(path, server, active) },
             onUsed = { touch(path, server) }
