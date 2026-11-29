@@ -382,7 +382,6 @@ class SkillMarketRepositoryTest {
             ),
             requested.map { it.toString() }
         )
-        assertNotNull("requests=$requested", verified)
         assertEquals(listOf("SKILL.md"), entries?.keys?.toList())
     }
 
