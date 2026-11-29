@@ -212,16 +212,16 @@ class LocalFileAccess @Inject constructor(
     override fun writeBytes(path: String, bytes: ByteArray, overwrite: Boolean) {
         val file = resolve(path)
         if (file.exists() && !overwrite) throw FileAlreadyExistsException(file)
-        writeAtomically(file, bytes, path)
+        writeAtomically(file, bytes, path, overwrite)
     }
 
     /**
-     * 原子写：同目录临时文件 → 写入 → fsync → 回读长度校验 → 原子替换目标。
+     * 原子写：同目录临时文件 → 写入 → fsync → 回读长度校验 → 原子替换或创建目标。
      *
      * 为什么不再直接写目标文件：
      * - **读侧一致性**：原地 TRUNC 写会让并发的读者看到半截内容（多会话/编辑器同时读同一文件时是真实现象）；
      * - **失败不留半个文件**：中途失败（ENOSPC、进程被杀）时目标文件保持原内容，而不是半个文件；
-     * - 替换本身原子，目标要么是旧内容、要么是新内容，不存在中间态。
+     * - 替换本身原子；不覆盖模式通过硬链接创建目标，若目标已存在就失败，不会替换竞争写入者的文件。
      *
      * 保留原有的 fsync + 长度回读校验：`writeText` 只写 page cache，延迟分配下的写回错误
      * （磁盘已满 ENOSPC、存储异常）不会报给调用方，会变成「工具返回 success 但文件没变」。
@@ -229,7 +229,7 @@ class LocalFileAccess @Inject constructor(
      *
      * 临时文件必须与目标**同目录**（同一文件系统）才能原子替换；放系统临时目录会退化成跨设备复制。
      */
-    private fun writeAtomically(file: File, bytes: ByteArray, displayPath: String) {
+    private fun writeAtomically(file: File, bytes: ByteArray, displayPath: String, overwrite: Boolean = true) {
         val parent = file.parentFile
         parent?.mkdirs()
 
@@ -246,7 +246,7 @@ class LocalFileAccess @Inject constructor(
             if (actual != bytes.size.toLong()) {
                 throw IOException("write verification failed: ${file.absolutePath} expected ${bytes.size} bytes, found $actual")
             }
-            replaceTarget(tmp, file)
+            if (overwrite) replaceTarget(tmp, file) else Files.createLink(file.toPath(), tmp.toPath())
             FileLogger.i(TAG, "写入: '$displayPath' -> ${file.absolutePath} (${bytes.size} 字节)")
         } finally {
             // 替换成功后 tmp 已不存在，这里是失败路径与异常路径的兜底清理。

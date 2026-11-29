@@ -1459,12 +1459,14 @@ private fun SkillImportResultDialog(state: SkillImportState, onDismiss: () -> Un
 private fun SkillImportError.messageRes(): Int = when (this) {
     SkillImportError.INVALID_NAME -> R.string.skills_import_error_invalid_name
     SkillImportError.NAME_CONFLICT -> R.string.skills_import_error_name_conflict
+    SkillImportError.FILE_CONFLICT -> R.string.skills_import_error_file_conflict
     SkillImportError.EMPTY_CONTENT -> R.string.skills_import_error_empty_content
     SkillImportError.NO_SKILL_FOUND -> R.string.skills_import_error_no_skill
     SkillImportError.INVALID_ARCHIVE -> R.string.skills_import_error_invalid_archive
     SkillImportError.UNSUPPORTED_FILE -> R.string.skills_import_error_unsupported_file
     SkillImportError.CLAWHUB_VERIFICATION_FAILED -> R.string.skills_import_error_clawhub_verification
     SkillImportError.CLAWHUB_INSTALL_BLOCKED -> R.string.skills_import_error_clawhub_blocked
+    SkillImportError.SOURCE_LICENSE_UNAVAILABLE -> R.string.skills_import_error_source_license
     SkillImportError.IO_FAILED -> R.string.skills_import_error_io
 }
 

@@ -228,6 +228,59 @@ class SkillImporterTest {
     }
 
     @Test
+    fun importArchive_refusesToOverwriteOrphanedResourceFiles() {
+        val root = tempRoot()
+        try {
+            File(root, "demo").mkdirs()
+            File(root, "demo/ANDROID-SKILLS-LICENSE.txt").writeText("user license")
+            val bytes = zipOf(
+                "demo/SKILL.md" to "---\nname: demo\n---\nAndroid skill",
+                "demo/ANDROID-SKILLS-LICENSE.txt" to "upstream license"
+            )
+
+            val report = importZip(root, bytes)
+
+            assertTrue(report.imported.isEmpty())
+            assertEquals(SkillImportError.FILE_CONFLICT, report.failures.single().error)
+            assertEquals("user license", File(root, "demo/ANDROID-SKILLS-LICENSE.txt").readText())
+            assertFalse(File(root, "demo/SKILL.md").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun importArchive_preservesFileCreatedAfterConflictPreflight() {
+        val root = tempRoot()
+        try {
+            val target = File(root, "demo/ANDROID-SKILLS-LICENSE.txt")
+            var injected = false
+            val racingAccess = object : com.aharou.feature.workspace.domain.FileAccessProvider by provider {
+                override fun writeBytes(path: String, bytes: ByteArray, overwrite: Boolean) {
+                    if (!injected && path == target.absolutePath) {
+                        injected = true
+                        provider.writeBytes(path, "concurrent user file".toByteArray(), overwrite = true)
+                    }
+                    provider.writeBytes(path, bytes, overwrite)
+                }
+            }
+            val bytes = zipOf(
+                "demo/SKILL.md" to "---\nname: demo\n---\nAndroid skill",
+                "demo/ANDROID-SKILLS-LICENSE.txt" to "upstream license"
+            )
+
+            val report = SkillImporter.importArchive(racingAccess, root.path, emptySet(), bytes.inputStream(), "demo")
+
+            assertTrue(report.imported.isEmpty())
+            assertEquals(SkillImportError.FILE_CONFLICT, report.failures.single().error)
+            assertEquals("concurrent user file", target.readText())
+            assertFalse(File(root, "demo/SKILL.md").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun importArchive_noSkillReportsFatal() {
         val root = tempRoot()
         try {

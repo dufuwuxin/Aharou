@@ -1469,12 +1469,14 @@
     <string name="skills_import_failure_line">%1$s：%2$s</string>
     <string name="skills_import_error_invalid_name">名称不合法</string>
     <string name="skills_import_error_name_conflict">已存在同名技能</string>
+    <string name="skills_import_error_file_conflict">目标技能目录已有同名文件，已跳过导入以保护原文件。</string>
     <string name="skills_import_error_empty_content">内容为空</string>
     <string name="skills_import_error_no_skill">压缩包里没有找到技能</string>
     <string name="skills_import_error_invalid_archive">压缩包或来源完整性无法验证。请确认是有效的 ZIP，或重试下载；ClawHub 清单校验失败时可稍后重试，原生 ZIP 导入仍可单独使用。</string>
     <string name="skills_import_error_unsupported_file">文件类型不支持</string>
     <string name="skills_import_error_clawhub_verification">无法验证 ClawHub 的选定版本或文件清单，请检查网络后重试。此项失败不会影响原生 ZIP 导入。</string>
     <string name="skills_import_error_clawhub_blocked">ClawHub 将该技能标记为隐藏、移除或恶意，已阻止安装。请勿通过其他来源绕过该拦截。</string>
+    <string name="skills_import_error_source_license">无法获取该技能源的许可证文件，未安装技能。请检查网络后重试。</string>
     <string name="skills_import_error_io">写入技能文件失败</string>
 
     <!-- Scheduled Tasks -->

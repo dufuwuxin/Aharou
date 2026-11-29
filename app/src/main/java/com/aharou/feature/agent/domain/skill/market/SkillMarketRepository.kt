@@ -11,6 +11,7 @@ import com.aharou.feature.agent.domain.skill.SkillScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -49,6 +50,27 @@ internal fun mayOverwriteUnmodifiedMarketSkill(
     sourceId: String
 ): Boolean = currentFingerprint != null && previous?.source == sourceId &&
     previous.installedFingerprint.isNotBlank() && previous.installedFingerprint == currentFingerprint
+
+internal fun withSourceLicense(
+    files: List<Pair<String, ByteArray>>,
+    licenseFile: String,
+    expectedSha256: String,
+    licenseBytes: ByteArray
+): List<Pair<String, ByteArray>>? {
+    if (licenseFile.isBlank()) return files
+    if (licenseBytes.isEmpty() || !expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) return null
+    val actualSha256 = MessageDigest.getInstance("SHA-256").digest(licenseBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    if (!actualSha256.equals(expectedSha256, ignoreCase = true)) return null
+    var upstreamPath = "ANDROID-SKILLS-LICENSE.txt"
+    var suffix = 2
+    while (files.any { it.first.equals(upstreamPath, ignoreCase = true) }) {
+        upstreamPath = "ANDROID-SKILLS-LICENSE-$suffix.txt"
+        suffix++
+    }
+    val withUpstreamNotice = files + (upstreamPath to licenseBytes)
+    return if (files.any { it.first.equals("LICENSE.txt", ignoreCase = true) }) withUpstreamNotice
+    else withUpstreamNotice + ("LICENSE.txt" to licenseBytes)
+}
 
 internal fun canInstallClawHubModeration(moderation: ClawHubClient.ClawHubModeration?): Boolean =
     moderation == null || !moderation.malwareBlocked && !moderation.hidden && !moderation.removed &&
@@ -378,7 +400,22 @@ class SkillMarketRepository @Inject constructor(
                 }.awaitAll()
             }
             if (bytes.any { it.second == null }) null
-            else zipOf(bytes.map { it.first to it.second!! })
+            else {
+                val skillFiles = bytes.map { it.first to it.second!! }
+                if (skill.licenseFile.isBlank()) zipOf(skillFiles)
+                else {
+                    val licensePath = skill.licenseFile.trim('/')
+                    if (licensePath.split('/').any { it == "." || it == ".." || it.isEmpty() } || '\\' in licensePath) {
+                        return SkillImportReport(emptyList(), fatal = SkillImportError.SOURCE_LICENSE_UNAVAILABLE)
+                    }
+                    val licenseBytes = fetchVerifiedBytesFirst(
+                        SkillRepoAccess.fileUrls(coord, licensePath), skill.licenseSha256
+                    ) ?: return SkillImportReport(emptyList(), fatal = SkillImportError.SOURCE_LICENSE_UNAVAILABLE)
+                    val licensedFiles = withSourceLicense(skillFiles, licensePath, skill.licenseSha256, licenseBytes)
+                        ?: return SkillImportReport(emptyList(), fatal = SkillImportError.SOURCE_LICENSE_UNAVAILABLE)
+                    zipOf(licensedFiles)
+                }
+            }
         } else {
             fetchBytesFirst(SkillRepoAccess.fileUrls(coord, skill.archivePath))
         }
@@ -555,6 +592,9 @@ class SkillMarketRepository @Inject constructor(
             dir = dir,
             name = dir.substringAfterLast('/').ifEmpty { source.repo.substringAfterLast('/') },
             description = "",
+            license = source.license,
+            licenseFile = source.licenseFile,
+            licenseSha256 = source.licenseSha256,
             // dir 为空串 = 整个仓库就是这一个技能，它的附属文件也就是仓库全部文件
             files = files.filter { dir.isEmpty() || it.startsWith("$dir/") }
                 .map { if (dir.isEmpty()) it else it.removePrefix("$dir/") }
@@ -585,7 +625,8 @@ class SkillMarketRepository @Inject constructor(
                 description = meta?.description.orEmpty(),
                 version = meta?.version.orEmpty(),
                 author = meta?.author.orEmpty(),
-                license = meta?.license.orEmpty(),
+                license = source.license.ifBlank { meta?.license.orEmpty() },
+                licenseSha256 = source.licenseSha256,
                 safety = SkillSafetyScan.scan(skill.files, text)
             )
         }
@@ -652,6 +693,16 @@ class SkillMarketRepository @Inject constructor(
 
     private suspend fun fetchBytesFirst(urls: List<String>): ByteArray? {
         urls.forEach { url -> fetchBytes(url)?.let { return it } }
+        return null
+    }
+
+    private suspend fun fetchVerifiedBytesFirst(urls: List<String>, expectedSha256: String): ByteArray? {
+        if (!expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) return null
+        urls.forEach { url ->
+            val bytes = fetchBytes(url)?.takeIf { it.isNotEmpty() } ?: return@forEach
+            val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            if (actual.equals(expectedSha256, ignoreCase = true)) return bytes
+        }
         return null
     }
 

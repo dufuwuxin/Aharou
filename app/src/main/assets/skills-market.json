@@ -28,6 +28,16 @@
       "branch": "main",
       "path": "skills"
     },
+    "android_official": {
+      "name": { "zh": "Android 官方技能", "en": "Android Official Skills" },
+      "kind": "directory",
+      "repo": "android/skills",
+      "branch": "bf68e2d66a992a1e6aeb7e9263293cc23fcbf475",
+      "path": "",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE.txt",
+      "licenseSha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+    },
     "skills_sh": {
       "name": { "zh": "skills.sh 搜索", "en": "skills.sh Search" },
       "kind": "search",

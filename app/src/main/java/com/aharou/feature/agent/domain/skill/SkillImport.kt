@@ -13,6 +13,9 @@ enum class SkillImportError {
     /** 同作用域已有同名技能。 */
     NAME_CONFLICT,
 
+    /** 目标技能目录已有同名资源文件，不因文件名冲突而覆盖。 */
+    FILE_CONFLICT,
+
     /** 指令正文为空。 */
     EMPTY_CONTENT,
 
@@ -30,6 +33,9 @@ enum class SkillImportError {
 
     /** ClawHub 明确将技能标记为不可安装。 */
     CLAWHUB_INSTALL_BLOCKED,
+
+    /** 需要随技能保留的仓库许可证文件不可获取。 */
+    SOURCE_LICENSE_UNAVAILABLE,
 
     /** 写盘失败。 */
     IO_FAILED
@@ -135,6 +141,7 @@ internal object SkillImporter {
                 !SkillRepository.isValidName(name) -> SkillImportError.INVALID_NAME
                 name.lowercase() in used -> SkillImportError.NAME_CONFLICT
                 !overwrite && name.lowercase() in existingNames -> SkillImportError.NAME_CONFLICT
+                !overwrite && skill.files.keys.any { relative -> provider.exists("${rootFor(skillsRoot, name)}/$relative") } -> SkillImportError.FILE_CONFLICT
                 skill.files.isEmpty() -> SkillImportError.EMPTY_CONTENT
                 else -> null
             }
@@ -150,8 +157,13 @@ internal object SkillImporter {
                 }
                 skill.files.forEach { (relative, bytes) ->
                     val path = "${rootFor(skillsRoot, name)}/$relative"
-                    attempted += path
-                    provider.writeBytes(path, bytes, overwrite = true)
+                    if (overwrite) {
+                        attempted += path
+                        provider.writeBytes(path, bytes, overwrite = true)
+                    } else {
+                        provider.writeBytes(path, bytes, overwrite = false)
+                        attempted += path
+                    }
                 }
                 used += name.lowercase()
                 imported += name

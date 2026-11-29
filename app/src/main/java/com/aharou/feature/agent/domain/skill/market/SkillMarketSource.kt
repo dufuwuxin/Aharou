@@ -27,6 +27,12 @@ data class SkillMarketSourceDef(
     val path: String = "",
     val host: String = SkillRepoAccess.GITHUB,
     val name: Map<String, String> = emptyMap(),
+    /** 仓库级许可证标识；技能自身声明的具体许可证优先用于其它来源。 */
+    val license: String = "",
+    /** 仓库级许可证文件路径；安装技能时一并保留原文。 */
+    val licenseFile: String = "",
+    /** 仓库级许可证 SHA-256；只接受与固定来源内容一致的许可证原文。 */
+    val licenseSha256: String = "",
     /** `search` 型的检索接口，`{q}` 是关键词占位符。 */
     val searchUrl: String = ""
 ) {
@@ -122,6 +128,9 @@ data class MarketSkill(
      * 列表页只有补读过 SKILL.md 的技能才带得上；拿不到时为 null，不代表「安全」。
      */
     val safety: SkillSafety? = null,
+    /** 源仓库级许可证文件；安装目录技能时随包保存，避免只保留许可证标签。 */
+    val licenseFile: String = "",
+    val licenseSha256: String = "",
     /** ClawHub v1 identifies entries by slug rather than a Git repository path. */
     val clawHubSlug: String = ""
 )
