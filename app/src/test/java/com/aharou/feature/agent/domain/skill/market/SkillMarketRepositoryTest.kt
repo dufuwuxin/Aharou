@@ -373,6 +373,7 @@ class SkillMarketRepositoryTest {
         val verified = client.download("target", "1.0")
         val entries = verified?.bytes?.let(client::readZip)
 
+        assertNotNull("requests=$requested", verified)
         assertEquals(
             listOf(
                 "https://clawhub.ai/api/v1/download?slug=target&version=1.0",
