@@ -30,6 +30,7 @@ import com.aharou.feature.agent.domain.container.ContainerProfile
 import com.aharou.feature.agent.domain.container.RootfsSource
 import com.aharou.feature.agent.domain.container.TawcrootRuntime
 import com.aharou.feature.settings.presentation.component.ContainerDoctorEntryPoint
+import com.aharou.feature.settings.presentation.component.ContainerSection
 import com.aharou.feature.settings.presentation.component.ProfileEditSheet
 import com.aharou.feature.settings.presentation.component.isAccessibleMountDirectory
 import dagger.hilt.android.EntryPointAccessors
@@ -205,6 +206,32 @@ class ContainerMountPickerTest {
         field("relative/path").performScrollTo().performTextReplacement("/custom/local")
         save()
         compose.runOnIdle { assertEquals(listOf("/custom/local:$GUEST"), saved?.extraBindings) }
+    }
+
+    @Test fun containerSectionEditOpensDirectoryPickerForm() {
+        val profile = ContainerProfile(
+            id = "custom-test", name = "Test container", rootfsSource = RootfsSource.Asset("ubuntu"),
+            shellPath = "/bin/sh", extraBindings = listOf("$LOCAL:$GUEST"), isBuiltin = false
+        )
+        compose.setContent {
+            AIEditorTheme {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides registry) {
+                    ContainerSection(
+                        profiles = listOf(profile),
+                        activeProfileId = profile.id,
+                        onSelect = {},
+                        onSaveCustom = {},
+                        onEditCustom = {},
+                        onDeleteProfile = {},
+                        onRuntimeBackendChange = {}
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.common_edit)).performClick()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.container_mount_pick_local))
+            .assertExists()
     }
 
     private fun openEditor() {
