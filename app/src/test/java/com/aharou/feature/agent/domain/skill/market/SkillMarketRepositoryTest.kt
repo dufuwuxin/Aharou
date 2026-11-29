@@ -371,13 +371,16 @@ class SkillMarketRepositoryTest {
         val verified = client.download("target", "1.0")
         val entries = verified?.bytes?.let(client::readZip)
 
-        assertNotNull(verified)
+        assertEquals(
+            listOf(
+                "https://clawhub.ai/api/v1/download?slug=target&version=1.0",
+                "https://api.github.com/repos/owner/repo/zipball/$commit",
+                "https://codeload.github.com/owner/repo/legacy.zip/$commit"
+            ),
+            requested.map { it.toString() }
+        )
+        assertNotNull("requests=$requested", verified)
         assertEquals(listOf("SKILL.md"), entries?.keys?.toList())
-        assertEquals(listOf(
-            "https://clawhub.ai/api/v1/download?slug=target&version=1.0",
-            "https://api.github.com/repos/owner/repo/zipball/$commit",
-            "https://codeload.github.com/owner/repo/legacy.zip/$commit"
-        ), requested.map { it.toString() })
     }
 
     @Test
