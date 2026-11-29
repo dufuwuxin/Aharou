@@ -368,6 +368,8 @@ class SkillMarketRepositoryTest {
                 .header("Content-Type", "application/zip").body(archive.toResponseBody("application/zip".toMediaType())).build()
         }.build())
 
+        assertTrue(client.isAllowedArchiveUrl("https://codeload.github.com/owner/repo/legacy.zip/$commit"))
+        assertTrue(client.archiveIdentityMatches("https://codeload.github.com/owner/repo/legacy.zip/$commit", "owner/repo", commit))
         val verified = client.download("target", "1.0")
         val entries = verified?.bytes?.let(client::readZip)
 

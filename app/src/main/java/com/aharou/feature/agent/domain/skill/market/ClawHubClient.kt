@@ -265,7 +265,7 @@ class ClawHubClient internal constructor(
     private fun normalizeSubpath(raw: String): String? = if (raw.isEmpty()) "" else normalizeManifestPath(raw)
     private fun validRepo(value: String) = value.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))
     private fun validSha256(value: String) = value.matches(Regex("(?i)[0-9a-f]{64}"))
-    private fun archiveIdentityMatches(url: String, repo: String, commit: String): Boolean = runCatching {
+    internal fun archiveIdentityMatches(url: String, repo: String, commit: String): Boolean = runCatching {
         val uri = java.net.URI(url)
         val parts = uri.path.split('/').filter(String::isNotEmpty)
         val repoParts = repo.split('/')
