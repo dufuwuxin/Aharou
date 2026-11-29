@@ -212,6 +212,10 @@ internal object SkillImporter {
                         }
                     } catch (restore: Exception) { e.addSuppressed(restore); rollbackFailed = true }
                 }
+                if (e is kotlinx.coroutines.CancellationException) {
+                    if (rollbackFailed) e.addSuppressed(IllegalStateException("SKILL_IMPORT_ROLLBACK_FAILED"))
+                    throw e
+                }
                 if (rollbackFailed) throw IllegalStateException("SKILL_IMPORT_ROLLBACK_FAILED", e)
                 if (rollbackAll) throw e
                 while (attempted.size > attemptStart) attempted.removeAt(attempted.lastIndex)
@@ -273,6 +277,7 @@ internal object SkillImporter {
                 }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             FileLogger.w(TAG, "读取压缩包失败", e)
             return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
         }
