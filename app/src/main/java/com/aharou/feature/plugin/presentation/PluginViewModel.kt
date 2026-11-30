@@ -128,18 +128,57 @@ class PluginViewModel @Inject constructor(
         if (_busyId.value != null) return
         viewModelScope.launch {
             _busyId.value = IMPORT_BUSY
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
+            val result = try {
+                withContext(Dispatchers.IO) {
                     val tmp = File(context.cacheDir, "plugin-import.txplugin")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        tmp.outputStream().use { input.copyTo(it) }
-                    } ?: error("openInputStream returned null")
-                    val manifest = pluginManager.importPackage(tmp).getOrThrow()
-                    pluginManager.install(manifest.id).getOrThrow()
-                    manifest
+                    try {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            tmp.outputStream().use { input.copyTo(it) }
+                        } ?: error("openInputStream returned null")
+                        pluginManager.importAndInstallPackage(tmp)
+                    } finally {
+                        tmp.delete()
+                    }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                Result.failure(failure)
+            } finally {
+                _busyId.value = null
             }
-            _busyId.value = null
+            _event.value = result.fold(
+                onSuccess = { PluginEvent.Installed(it.name, it.version) },
+                onFailure = { PluginEvent.Failed(it.message ?: it::class.java.simpleName) },
+            )
+            refresh()
+        }
+    }
+
+    /** 安装随应用提供的包；显式安装后由用户决定是否启用。 */
+    fun installBundledPlugin(assetPath: String) {
+        if (_busyId.value != null) return
+        viewModelScope.launch {
+            _busyId.value = IMPORT_BUSY
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val tmp = File(context.cacheDir, "bundled-plugin-import.txplugin")
+                    try {
+                        context.assets.open(assetPath).use { input ->
+                            tmp.outputStream().use { input.copyTo(it) }
+                        }
+                        pluginManager.importAndInstallPackage(tmp)
+                    } finally {
+                        tmp.delete()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                Result.failure(failure)
+            } finally {
+                _busyId.value = null
+            }
             _event.value = result.fold(
                 onSuccess = { PluginEvent.Installed(it.name, it.version) },
                 onFailure = { PluginEvent.Failed(it.message ?: it::class.java.simpleName) },

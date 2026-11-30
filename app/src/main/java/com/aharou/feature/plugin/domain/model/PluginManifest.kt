@@ -23,7 +23,7 @@ data class PluginManifest(
     val architectures: List<String> = emptyList(),
     /** 声明的权限（NETWORK / WORKSPACE_READ / WORKSPACE_WRITE 等），仅作安装前提示，不强制拦截。 */
     val permissions: List<String> = emptyList(),
-    /** 启动形态（web / service / command 等）。当前仅用于展示。 */
+    /** 启动形态：v2 PROCESS 的 pty 使用交互终端。 */
     val launchType: String = "",
     /** 服务端口：启动后宿主轮询它判定就绪。0 表示不是常驻服务。 */
     val servicePort: Int = 0,
@@ -33,7 +33,7 @@ data class PluginManifest(
     val installSteps: List<String> = emptyList(),
     /** 卸载步骤：逐条在容器里执行。 */
     val uninstallSteps: List<String> = emptyList(),
-    /** 启动命令：常驻服务的可执行文件名或容器内绝对路径。 */
+    /** 启动入口：可执行文件名或容器内绝对路径，不是 shell 脚本。 */
     val launchCommand: String = "",
     /** 安装后自检命令：退出码非 0 视为失败。 */
     val verifyCommand: String = "",
@@ -42,10 +42,19 @@ data class PluginManifest(
     /** 启动时注入容器的环境变量。 */
     val environment: Map<String, String> = emptyMap(),
     val hostRuntime: HostRuntimeSpec? = null,
+    val plugin: ProcessPluginSpec? = null,
 ) {
     /** 是否常驻服务（有服务端口）。 */
     val isService: Boolean get() = servicePort in 1..65535
+    val isProcessV2: Boolean get() = schemaVersion == 2 && hostRuntime == null && plugin?.execution == "PROCESS"
+    val isPty: Boolean get() = isProcessV2 && launchType == "pty"
 }
+
+@Serializable
+data class ProcessPluginSpec(
+    val execution: String,
+    val integrity: Map<String, String>,
+)
 
 /** entry/artifact are relative to payload/; DEX entry is a fully qualified class name. */
 @Serializable

@@ -9,6 +9,7 @@ import com.aharou.core.util.FileLogger
 import com.aharou.core.util.ProcessIdentity
 import com.aharou.feature.agent.domain.container.ContainerInstaller
 import com.aharou.feature.agent.domain.container.LinuxContainerEngine
+import com.aharou.feature.agent.domain.container.ProcessPluginBins
 import com.aharou.feature.agent.domain.container.RuntimeProcessStore
 import com.aharou.feature.agent.domain.container.TrackedStdioProcess
 import com.aharou.feature.plugin.data.PluginRecord
@@ -16,18 +17,25 @@ import com.aharou.feature.plugin.data.PluginRecordStore
 import com.aharou.feature.plugin.domain.model.InstalledPlugin
 import com.aharou.feature.plugin.domain.model.PluginManifest
 import com.aharou.feature.plugin.domain.model.PluginStatus
+import com.aharou.feature.terminal.domain.RunState
+import com.aharou.feature.terminal.domain.TerminalSessionManager
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -53,6 +61,7 @@ class PluginManager @Inject constructor(
     private val runtimeProcessStore: RuntimeProcessStore,
     private val hostRuntime: HostPluginRuntime? = null,
     private val hostCompiler: HostPluginCompiler? = null,
+    private val terminal: TerminalSessionManager? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val mutations = Mutex()
@@ -60,11 +69,15 @@ class PluginManager @Inject constructor(
 
     /** 正在运行的插件服务句柄（内存态；App 重启后为空，靠端口探测与进程账本兜底）。 */
     private val running = ConcurrentHashMap<String, TrackedStdioProcess>()
+    private val interactiveTabs = ConcurrentHashMap<String, String>()
 
     /** 本进程内最近一次启动失败的原因（插件 id → 原因）。只用于把「失败」状态与副标题带到界面上。 */
     private val lastFailure = ConcurrentHashMap<String, String>()
 
     private fun pluginsRoot(): File = File(containerInstaller.aharouDir, "plugins").apply { mkdirs() }
+
+    private fun processStagingRoot(): File =
+        File(containerInstaller.aharouDir.parentFile, "aharou-process-staging").apply { mkdirs() }
 
     /** 宿主侧插件根目录：`filesDir/aharou/plugins/<id>`。 */
     fun hostDir(id: String): File = PluginPaths.resolve(pluginsRoot(), id)
@@ -79,55 +92,226 @@ class PluginManager @Inject constructor(
     fun readManifest(id: String): PluginManifest? {
         val f = File(hostDir(id), MANIFEST_FILE)
         if (!f.isFile) return null
-        return runCatching { json.decodeFromString<PluginManifest>(f.readText(Charsets.UTF_8)) }.getOrNull()
+        return runCatching { decodeManifest(f.readText(Charsets.UTF_8)) }.getOrNull()
+    }
+
+    private fun decodeManifest(text: String): PluginManifest {
+        val fields = json.parseToJsonElement(text) as kotlinx.serialization.json.JsonObject
+        val version = fields["schemaVersion"]?.toString()?.trim('"')?.toIntOrNull() ?: 1
+        // The nested plugin key was ignored in v1, including when it had an unrelated shape.
+        val selected = if (version < 2 && "plugin" in fields) kotlinx.serialization.json.JsonObject(fields - "plugin") else fields
+        return json.decodeFromJsonElement(PluginManifest.serializer(), selected)
     }
 
     /** 导入只写暂存目录；安装成功前不替换正在使用的清单与文件。 */
     suspend fun importPackage(zipFile: File): Result<PluginManifest> = withContext(Dispatchers.IO) {
+        mutations.withLock { pluginResult { importPackageUnlocked(zipFile) } }
+    }
+
+    /** Import and install under one lock so cancellation only discards this operation's staging package. */
+    suspend fun importAndInstallPackage(zipFile: File): Result<PluginManifest> = withContext(Dispatchers.IO) {
         mutations.withLock {
-            pluginResult {
-                require(zipFile.isFile) { "插件包不存在：${zipFile.path}" }
-                ZipFile(zipFile).use { zip ->
-                    val entry = zip.getEntry(MANIFEST_FILE) ?: error("包内缺少 $MANIFEST_FILE")
-                    val text = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    val manifest = json.decodeFromString<PluginManifest>(text)
-                    require(manifest.id.isNotBlank()) { "manifest 缺少 id" }
-                    require(manifest.name.isNotBlank()) { "manifest 缺少 name" }
-                    require(manifest.schemaVersion <= SUPPORTED_SCHEMA_VERSION) {
-                        "插件包清单版本 ${manifest.schemaVersion} 高于本应用支持的 $SUPPORTED_SCHEMA_VERSION，请先升级应用"
-                    }
-                    require(manifest.architectures.isEmpty() || manifest.architectures.any { abiSupported(it) }) {
-                        "插件包不支持本机架构（需要 ${manifest.architectures.joinToString("/")}，" +
-                            "本机 ${Build.SUPPORTED_ABIS.joinToString("/")}）"
-                    }
-                    hostDir(manifest.id) // Validate the id and plugin root before creating staging files.
-                    val stage = Files.createTempDirectory(pluginsRoot().toPath(), ".import-").toFile()
-                    var retained = false
-                    try {
-                        val payload = File(stage, PAYLOAD_DIR).apply { mkdirs() }
-                        val entries = zip.entries()
-                        while (entries.hasMoreElements()) {
-                            currentCoroutineContext().ensureActive()
-                            val e = entries.nextElement()
-                            if (e.isDirectory || !e.name.startsWith("$PAYLOAD_DIR/")) continue
-                            val out = File(stage, e.name)
-                            require(out.canonicalPath.startsWith(payload.canonicalPath + File.separator)) {
-                                "包内路径越界：${e.name}"
-                            }
-                            out.parentFile?.mkdirs()
-                            zip.getInputStream(e).use { input -> out.outputStream().use { input.copyTo(it) } }
-                        }
-                        File(stage, MANIFEST_FILE).writeText(text, Charsets.UTF_8)
-                        currentCoroutineContext().ensureActive()
-                        pending.put(manifest.id, stage)?.let { cleanup(it) }
-                        retained = true
-                        manifest
-                    } finally {
-                        if (!retained) cleanup(stage)
-                    }
-                }
+            var importedId: String? = null
+            try {
+                val manifest = importPackageUnlocked(zipFile)
+                importedId = manifest.id
+                installUnlocked(manifest.id).getOrThrow()
+                Result.success(manifest)
+            } catch (cancelled: CancellationException) {
+                importedId?.let { pending.remove(it)?.let(::cleanup) }
+                throw cancelled
+            } catch (failure: Throwable) {
+                Result.failure(failure)
             }
         }
+    }
+
+    private suspend fun importPackageUnlocked(zipFile: File): PluginManifest {
+        require(zipFile.isFile) { "插件包不存在：${zipFile.path}" }
+        ZipFile(zipFile).use { zip ->
+            val entry = zip.getEntry(MANIFEST_FILE) ?: error("包内缺少 $MANIFEST_FILE")
+            require(entry.size in 0..MAX_MANIFEST_BYTES) { "插件清单长度不符或超限" }
+            val text = zip.getInputStream(entry).use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var total = 0
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "插件清单超出大小上限" }
+                    output.write(buffer, 0, count)
+                }
+                String(output.toByteArray(), Charsets.UTF_8)
+            }
+            val manifest = decodeManifest(text)
+            require(manifest.id.isNotBlank()) { "manifest 缺少 id" }
+            require(manifest.name.isNotBlank()) { "manifest 缺少 name" }
+            require(manifest.schemaVersion <= SUPPORTED_SCHEMA_VERSION) {
+                "插件包清单版本 ${manifest.schemaVersion} 高于本应用支持的 $SUPPORTED_SCHEMA_VERSION，请先升级应用"
+            }
+            require(manifest.architectures.isEmpty() || manifest.architectures.any { abiSupported(it) }) {
+                "插件包不支持本机架构（需要 ${manifest.architectures.joinToString("/")}，" +
+                    "本机 ${Build.SUPPORTED_ABIS.orEmpty().joinToString("/")})"
+            }
+            val validatedRoot = PluginPaths.resolve(File(containerInstaller.aharouDir, "plugins"), manifest.id)
+            val verified = if (manifest.schemaVersion == 2) verifyProcessPayload(zip, manifest) else null
+            if (manifest.schemaVersion == 1) validatedRoot.parentFile?.mkdirs()
+            val stageRoot = if (manifest.schemaVersion == 2) processStagingRoot() else pluginsRoot()
+            val stage = Files.createTempDirectory(stageRoot.toPath(), ".import-").toFile()
+            var retained = false
+            try {
+                val payload = File(stage, PAYLOAD_DIR).apply { mkdirs() }
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    currentCoroutineContext().ensureActive()
+                    val e = entries.nextElement()
+                    if (e.isDirectory || !e.name.startsWith("$PAYLOAD_DIR/")) continue
+                    val out = File(stage, e.name)
+                    require(out.canonicalPath.startsWith(payload.canonicalPath + File.separator)) {
+                        "包内路径越界：${e.name}"
+                    }
+                    out.parentFile?.mkdirs()
+                    out.outputStream().use { output ->
+                        if (verified == null) zip.getInputStream(e).use { it.copyTo(output) }
+                        else check(verified.getValue(e.name) == payloadDigest(zip, e, output)) {
+                            "插件暂存时负载发生变化：${e.name}"
+                        }
+                    }
+                }
+                File(stage, MANIFEST_FILE).writeText(text, Charsets.UTF_8)
+                currentCoroutineContext().ensureActive()
+                pending.put(manifest.id, stage)?.let { cleanup(it) }
+                retained = true
+                return manifest
+            } finally {
+                if (!retained) cleanup(stage)
+            }
+        }
+    }
+
+    private suspend fun verifyProcessPayload(zip: ZipFile, manifest: PluginManifest): Map<String, String> {
+        require(manifest.isProcessV2 && manifest.version.isNotBlank() && manifest.launchType.isNotBlank()) {
+            "schema 2 插件仅支持包含版本和启动类型的 PROCESS 运行模式"
+        }
+        require(manifest.plugin?.execution == "PROCESS") { "不支持的 schema 2 插件执行后端" }
+        require(manifest.commandLinks.isNotEmpty() && manifest.commandLinks.distinct().size == manifest.commandLinks.size &&
+            manifest.commandLinks.all { processCommandName.matches(it) }) { "PROCESS commandLinks 缺失或无效" }
+        require(processCommandName.matches(manifest.launchCommand) && manifest.launchCommand in manifest.commandLinks) {
+            "PROCESS launchCommand 必须是清单内单个 commandLinks 名称"
+        }
+        require(manifest.environment.keys.none { it == "PATH" || it == "HOME" || it.startsWith("LD_") }) {
+            "PROCESS 插件不可覆盖容器 PATH、HOME 或动态加载器环境变量"
+        }
+        if (manifest.isPty) {
+            require(!manifest.isService) { "PTY 插件不可声明服务端口" }
+            require(manifest.environment.keys.all { TerminalSessionManager.isEnvironmentName(it) }) {
+                "PTY 插件环境变量名无效"
+            }
+        }
+        val integrity = requireNotNull(manifest.plugin).integrity
+        require(integrity.isNotEmpty() && integrity.size <= MAX_PROCESS_FILES) { "插件完整性清单为空或超限" }
+        val expected = linkedMapOf<String, String>()
+        for ((name, sha) in integrity) {
+            val path = if (name.startsWith("$PAYLOAD_DIR/")) name else "$PAYLOAD_DIR/$name"
+            require(validPayloadPath(path) && sha256.matches(sha) && expected.put(path, sha.lowercase()) == null) {
+                "插件完整性条目无效：$name"
+            }
+        }
+        val seen = hashSetOf<String>()
+        val seenArchiveNames = hashSetOf<String>()
+        var manifestCount = 0
+        var archiveMemberCount = 0
+        var total = 0L
+        val entries = zip.entries()
+        while (entries.hasMoreElements()) {
+            currentCoroutineContext().ensureActive()
+            require(++archiveMemberCount <= MAX_PROCESS_ARCHIVE_MEMBERS) { "插件归档成员总数超限" }
+            val entry = entries.nextElement()
+            require(seenArchiveNames.add(entry.name)) { "重复插件归档成员：${entry.name}" }
+            if (entry.name == MANIFEST_FILE) require(++manifestCount == 1 && !entry.isDirectory) { "插件清单无效" }
+            else require(entry.name.startsWith("$PAYLOAD_DIR/")) { "schema 2 插件包含未声明归档成员：${entry.name}" }
+            if (!entry.name.startsWith("$PAYLOAD_DIR/")) continue
+            if (entry.isDirectory) {
+                val directory = entry.name.removeSuffix("/")
+                require(validPayloadDirectory(entry.name) && expected.keys.any { it.startsWith("$directory/") }) {
+                    "未声明或无效的包内目录：${entry.name}"
+                }
+                continue
+            }
+            val sha = expected[entry.name]
+            require(sha != null && seen.add(entry.name) && entry.size in 0..(MAX_PROCESS_BYTES - total)) {
+                "包内文件未声明、重复或超限：${entry.name}"
+            }
+            total += entry.size
+            require(payloadDigest(zip, entry) == sha) { "插件 SHA-256 不匹配：${entry.name}" }
+        }
+        require(seen == expected.keys) { "插件负载与完整性清单不一致" }
+        require(seen.none { path ->
+            path.indices.any { index -> path[index] == '/' && path.substring(0, index) in seen }
+        }) { "插件负载将文件同时用作目录" }
+        return expected
+    }
+
+    private fun validPayloadPath(path: String): Boolean =
+        path.length <= 1024 && path.startsWith("$PAYLOAD_DIR/") &&
+            path.none { it == '\\' || it.isISOControl() } &&
+            path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+
+    private fun validPayloadDirectory(path: String): Boolean {
+        val relative = path.removeSuffix("/")
+        return relative == PAYLOAD_DIR || validPayloadPath(relative)
+    }
+
+    private fun verifyProcessPayloadTree(root: File, manifest: PluginManifest) {
+        val integrity = requireNotNull(manifest.plugin).integrity
+        val expected = integrity.mapKeys { (path, _) ->
+            if (path.startsWith("$PAYLOAD_DIR/")) path.removePrefix("$PAYLOAD_DIR/") else path
+        }
+        val files = root.walkTopDown().onEnter { directory ->
+            if (directory != root && Files.isSymbolicLink(directory.toPath())) {
+                error("PROCESS payload contains a symbolic-link directory")
+            }
+            true
+        }.filter { it.isFile }.map { file ->
+            require(!Files.isSymbolicLink(file.toPath())) { "PROCESS payload contains a symbolic-link file" }
+            file.relativeTo(root).invariantSeparatorsPath
+        }.toSet()
+        require(files == expected.keys) { "PROCESS payload changed after checksum validation" }
+        for ((relative, digest) in expected) {
+            val file = File(root, relative)
+            val hash = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    hash.update(buffer, 0, read)
+                }
+            }
+            val actual = hash.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            require(actual.equals(digest, ignoreCase = true)) { "PROCESS payload checksum changed: $relative" }
+        }
+    }
+
+    private suspend fun payloadDigest(zip: ZipFile, entry: ZipEntry, output: OutputStream? = null): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        zip.getInputStream(entry).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val read = input.read(buffer)
+                if (read < 0) break
+                size += read
+                require(size <= entry.size) { "插件负载超出声明长度：${entry.name}" }
+                digest.update(buffer, 0, read)
+                output?.write(buffer, 0, read)
+            }
+        }
+        require(size == entry.size) { "插件负载长度不符：${entry.name}" }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     /** 安装失败恢复本次文件前态；data 始终原位保留，不删除用户持久数据。 */
@@ -139,7 +323,9 @@ class PluginManager @Inject constructor(
         val root = hostDir(id)
         val stage = pending[id]
         val manifest = if (stage != null) {
-            json.decodeFromString<PluginManifest>(File(stage, MANIFEST_FILE).readText(Charsets.UTF_8))
+            decodeManifest(File(stage, MANIFEST_FILE).readText(Charsets.UTF_8)).also {
+                if (it.schemaVersion == 2) verifyProcessPayloadTree(File(stage, PAYLOAD_DIR), it)
+            }
         } else readManifest(id) ?: error("插件未导入：$id")
         require(manifest.id == id) { "Staged manifest changed plugin identity" }
         if (manifest.hostRuntime == null || manifest.installSteps.isNotEmpty() || manifest.verifyCommand.isNotBlank()) ensureContainer()
@@ -152,12 +338,15 @@ class PluginManager @Inject constructor(
             copyManagedFiles(root, backup)
             currentCoroutineContext().ensureActive()
             changed = true
+            recordStore.remove(id)
+            check(recordStore.get(id) == null) { "Old PROCESS installation remained registered during replacement" }
             check(root.isDirectory || root.mkdirs()) { "Cannot create plugin directory" }
             if (stage != null) {
                 deleteTree(File(root, PAYLOAD_DIR))
                 copyTree(File(stage, PAYLOAD_DIR), File(root, PAYLOAD_DIR))
                 Files.copy(File(stage, MANIFEST_FILE).toPath(), File(root, MANIFEST_FILE).toPath(),
                     StandardCopyOption.REPLACE_EXISTING)
+                if (manifest.schemaVersion == 2) verifyProcessPayloadTree(File(root, PAYLOAD_DIR), manifest)
             }
             val dir = containerDir(id)
             manifest.installSteps.forEachIndexed { index, step ->
@@ -169,6 +358,11 @@ class PluginManager @Inject constructor(
                 errorIfFailed(r.exitCode, r.output, "自检")
             }
             currentCoroutineContext().ensureActive()
+            if (manifest.isProcessV2) {
+                check(ProcessPluginBins.commandsInstalled(File(root, "bin"), manifest.commandLinks)) {
+                    "安装后命令目录与 commandLinks 不匹配"
+                }
+            }
             if (manifest.hostRuntime != null) requireNotNull(hostRuntime).validate(manifest, root)
             val record = PluginRecord(manifest.id, manifest.name, manifest.version, System.currentTimeMillis(),
                 enabled = manifest.hostRuntime != null && previous?.enabled == true)
@@ -203,19 +397,44 @@ class PluginManager @Inject constructor(
 
     /** 启动常驻服务：解析 launchCommand → 起进程 → 轮询端口就绪。非服务型插件不启动。 */
     suspend fun launch(id: String): Result<Unit> {
-        val result = withContext(Dispatchers.IO) { mutations.withLock { runCatchingLaunch(id) } }
+        var startedTab: String? = null
+        val result = try {
+            withContext(Dispatchers.IO) { mutations.withLock { runCatchingLaunch(id) { startedTab = it } } }
+        } catch (cancelled: CancellationException) {
+            startedTab?.let { tab ->
+                withContext(NonCancellable) {
+                    mutations.withLock {
+                        if (interactiveTabs.remove(id, tab)) terminal?.closeInteractiveCommand(tab)
+                    }
+                }
+            }
+            throw cancelled
+        }
         // 失败原因留给 listInstalled 换算成 FAILED 状态与卡片副标题
         result.onSuccess { lastFailure.remove(id) }
             .onFailure { lastFailure[id] = it.message ?: it::class.java.simpleName }
         return result
     }
 
-    private suspend fun runCatchingLaunch(id: String): Result<Unit> = pluginResult {
+    private suspend fun runCatchingLaunch(id: String, onPtyStarted: (String) -> Unit): Result<Unit> = pluginResult {
         val manifest = readManifest(id) ?: error("插件未导入：$id")
+        if (manifest.isProcessV2) {
+            check(recordStore.get(id)?.version == manifest.version) { "PROCESS 插件未成功安装：$id" }
+        }
         if (manifest.hostRuntime != null) {
             requireNotNull(hostRuntime).load(manifest, hostDir(id))
             try { recordStore.setEnabled(id, true) }
             catch (failure: Throwable) { hostRuntime.unload(id); throw failure }
+            return@pluginResult
+        }
+        if (manifest.isPty) {
+            check(recordStore.get(id)?.version == manifest.version) { "插件未安装：$id" }
+            val sessions = requireNotNull(terminal)
+            interactiveTabs[id]?.let { tab -> sessions.closeInteractiveCommand(tab); interactiveTabs.remove(id, tab) }
+            val dir = containerDir(id)
+            val tab = sessions.startInteractiveCommand(resolveLaunchCommand(manifest, dir), manifest.name, launchEnvironment(manifest, dir))
+            interactiveTabs[id] = tab
+            onPtyStarted(tab)
             return@pluginResult
         }
         require(manifest.isService) { "插件 ${manifest.name} 不是常驻服务，无需启动" }
@@ -228,8 +447,7 @@ class PluginManager @Inject constructor(
 
         val dir = containerDir(id)
         val program = resolveLaunchCommand(manifest, dir)
-        val env = manifest.environment +
-            mapOf("TAIXU_TOOL_DIR" to dir, "TAIXU_TOOL_DATA" to "$dir/data")
+        val env = launchEnvironment(manifest, dir)
         val handle = engine.startTrackedStdioProcess(
             program = program,
             programArgs = emptyList(),
@@ -281,6 +499,14 @@ class PluginManager @Inject constructor(
             lastFailure.remove(id)
             return@pluginResult
         }
+        if (manifest?.isPty == true || interactiveTabs.containsKey(id)) {
+            interactiveTabs[id]?.let { tab ->
+                requireNotNull(terminal).closeInteractiveCommand(tab)
+                interactiveTabs.remove(id, tab)
+            }
+            lastFailure.remove(id)
+            if (manifest?.isService != true && manifest?.isPty != true) return@pluginResult
+        }
         val dir = containerDir(id)
 
         // 1. 本会话句柄
@@ -299,7 +525,10 @@ class PluginManager @Inject constructor(
             .forEach { check(runtimeProcessStore.terminate(it)) { "停止失败：遗留进程 ${it.pid} 未退出" } }
 
         // pkill 的 1 表示没有匹配进程；其它失败（包括超时）不能当作已停止。
-        val stopped = engine.runCommandSyncWithExit("pkill -f '$dir/[a-z]' 2>/dev/null", null, PKILL_TIMEOUT_MS)
+        val escapedDir = dir.replace(".", "[.]")
+        val stopped = engine.runCommandSyncWithExit(
+            "pkill -f '${escapedDir}/bin/[^/[:space:]]+' 2>/dev/null", null, PKILL_TIMEOUT_MS
+        )
         if (stopped.exitCode != 1) errorIfFailed(stopped.exitCode, stopped.output, "停止插件")
 
         // 4. 等端口释放；仍被占用则视为失败
@@ -347,6 +576,11 @@ class PluginManager @Inject constructor(
                 manifest.hostRuntime != null && hostRuntime?.isLoaded(record.id) == true -> PluginStatus.RUNNING
                 manifest.hostRuntime != null && failure != null -> PluginStatus.FAILED
                 manifest.hostRuntime != null -> PluginStatus.STOPPED
+                manifest.isPty -> when {
+                    interactiveTabs[record.id]?.let { terminal?.tab(it)?.runState } is RunState.Running -> PluginStatus.RUNNING
+                    failure != null -> PluginStatus.FAILED
+                    else -> PluginStatus.STOPPED
+                }
                 !manifest.isService -> PluginStatus.STOPPED
                 isPortReady(manifest) -> PluginStatus.RUNNING
                 failure != null -> PluginStatus.FAILED
@@ -447,27 +681,40 @@ class PluginManager @Inject constructor(
     /** 清单里的架构名（ARM64 / amd64 等）是否被本机 ABI 覆盖；不认识的写法按原样比对。 */
     private fun abiSupported(arch: String): Boolean {
         val key = arch.trim().lowercase()
-        val abis = Build.SUPPORTED_ABIS.map { it.lowercase() }
+        val supportedAbis = Build.SUPPORTED_ABIS?.map { it.lowercase() } ?: return true
         return when (key) {
-            "arm64", "aarch64", "arm64-v8a" -> "arm64-v8a" in abis
-            "amd64", "x86_64", "x64" -> "x86_64" in abis
-            "arm", "armv7", "armv7l", "armhf", "armeabi-v7a" -> "armeabi-v7a" in abis
-            "x86", "i686" -> "x86" in abis
-            else -> key in abis
+            "arm64", "aarch64", "arm64-v8a" -> "arm64-v8a" in supportedAbis
+            "amd64", "x86_64", "x64" -> "x86_64" in supportedAbis
+            "arm", "armv7", "armv7l", "armhf", "armeabi-v7a" -> "armeabi-v7a" in supportedAbis
+            "x86", "i686" -> "x86" in supportedAbis
+            else -> key in supportedAbis
         }
     }
 
     /** launchCommand 是绝对路径就原样用；否则优先取插件自带 bin/ 下的同名入口，再回退 PATH。 */
     private fun resolveLaunchCommand(manifest: PluginManifest, containerDir: String): String {
         val cmd = manifest.launchCommand
+        if (manifest.isProcessV2) {
+            require(cmd in manifest.commandLinks && cmd.matches(Regex("[A-Za-z0-9_][A-Za-z0-9._-]*"))) {
+                "PROCESS command is not declared: $cmd"
+            }
+            check(recordStore.get(manifest.id)?.version == manifest.version) { "PROCESS plugin is not registered as installed" }
+            val bin = ProcessPluginBins.installed(containerInstaller.aharouDir, recordStore)
+                .getValue("/root/.aharou/plugins/${manifest.id}/bin")
+            check(ProcessPluginBins.isExecutable(bin, cmd)) { "PROCESS launch binary is missing or unsafe: $cmd" }
+            return "$containerDir/bin/$cmd"
+        }
         if (cmd.startsWith("/")) return cmd
         val inBin = "$containerDir/bin/$cmd"
-        // 宿主侧对应文件存在就用容器内绝对路径，避免依赖 PATH 里的软链（/opt/taixu 在 rootfs，重装即失）
         val hostFile = File(hostDir(manifest.id), "bin/$cmd")
         return if (hostFile.isFile) inBin else cmd
     }
 
-    /** 安装/卸载脚本与启动注入的 TAIXU_* 环境变量前缀（沿用太墟包约定的变量名）。 */
+    private fun launchEnvironment(manifest: PluginManifest, dir: String): Map<String, String> =
+        manifest.environment + mapOf("TAIXU_TOOL_DIR" to dir, "TAIXU_TOOL_DATA" to "$dir/data") +
+            if (manifest.isProcessV2) mapOf("TAIXU_PLUGIN_PAYLOAD" to "$dir/payload") else emptyMap()
+
+    /** 安装/卸载脚本显式运行当前插件，安装记录尚未提交时也能自检。 */
     private fun envPrefix(containerDir: String): String =
         "export TAIXU_PLUGIN_PAYLOAD='$containerDir/payload' " +
             "TAIXU_TOOL_DIR='$containerDir' " +
@@ -502,7 +749,13 @@ class PluginManager @Inject constructor(
         const val INSTALL_TIMEOUT_MS = 600_000L
 
         /** 本应用能读懂的清单版本上限；更高版本的包字段语义可能变了，宁可拒装。 */
-        const val SUPPORTED_SCHEMA_VERSION = 1
+        const val SUPPORTED_SCHEMA_VERSION = 2
+        const val MAX_PROCESS_FILES = 1024
+        const val MAX_PROCESS_ARCHIVE_MEMBERS = 4096
+        const val MAX_MANIFEST_BYTES = 64 * 1024
+        val processCommandName = Regex("[A-Za-z0-9_][A-Za-z0-9._-]*")
+        const val MAX_PROCESS_BYTES = 512L * 1024 * 1024
+        val sha256 = Regex("[a-fA-F0-9]{64}")
         const val START_TIMEOUT_MS = 60_000L
         const val STOP_TIMEOUT_MS = 20_000L
         const val PKILL_TIMEOUT_MS = 20_000L

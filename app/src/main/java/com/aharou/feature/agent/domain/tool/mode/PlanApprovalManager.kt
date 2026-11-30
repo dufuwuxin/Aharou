@@ -1,6 +1,7 @@
 package com.aharou.feature.agent.domain.tool.mode
 
 import com.aharou.core.util.FileLogger
+import com.aharou.feature.agent.domain.model.AgentMode
 import com.aharou.feature.agent.data.local.dao.ChatSessionDao
 import java.util.UUID
 import javax.inject.Inject
@@ -89,7 +90,10 @@ class PlanApprovalManager @Inject constructor(
         runCatching {
             val entity = chatSessionDao.getById(sid)
             if (entity != null && entity.mode != "PLAN") {
-                chatSessionDao.upsert(entity.copy(mode = "PLAN"))
+                chatSessionDao.upsert(entity.copy(
+                    mode = AgentMode.PLAN.name,
+                    modeBeforePlan = AgentMode.fromStored(entity.modeBeforePlan)?.name
+                ))
             }
         }.onFailure { FileLogger.w(TAG, "回滚 PLAN 模式失败: $sid", it) }.getOrThrow()
     }

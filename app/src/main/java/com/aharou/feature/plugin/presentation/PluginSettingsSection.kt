@@ -118,6 +118,8 @@ internal fun PluginSettingsSection(
                 text = { Text(stringResource(R.string.npm_market_tab)) })
             Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 },
                 text = { Text(stringResource(R.string.reveric_tab)) })
+            Tab(selected = selectedTab == 5, onClick = { selectedTab = 5 },
+                text = { Text(stringResource(R.string.plugin_official_tab)) })
         }
         if (anyBusy) {
             Text(
@@ -148,6 +150,20 @@ internal fun PluginSettingsSection(
         } else if (selectedTab == 4) {
             marketState.SaveableStateProvider("reveric") {
                 RevericSourcePanel(revericViewModel, Modifier.weight(1f))
+            }
+        } else if (selectedTab == 5) {
+            marketState.SaveableStateProvider("official") {
+                val entries = remember(pluginContext) { officialPluginEntries(pluginContext.assets) }
+                val installedVersions = remember(plugins) {
+                    plugins.associate { it.manifest.id to it.manifest.version }
+                }
+                PluginOfficialMarketPanel(
+                    entries = entries,
+                    installedVersions = installedVersions,
+                    busy = anyBusy,
+                    onInstall = { assetPath -> runIfIdle { viewModel.installBundledPlugin(assetPath) } },
+                    modifier = Modifier.weight(1f),
+                )
             }
         } else Column(
             modifier = Modifier
@@ -254,7 +270,7 @@ private fun PluginCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (manifest.isService) {
+                if (manifest.isService || manifest.isPty) {
                     // 启动失败与「已停止」是两回事：前者需要用户去查日志，不能只显示成停了
                     Text(
                         text = stringResource(
@@ -332,7 +348,7 @@ private fun PluginCard(
                     )
                 } else if (manifest.hostRuntime != null) {
                     Text(stringResource(R.string.plugin_host_title))
-                } else if (manifest.isService) {
+                } else if (manifest.isPty || manifest.isService) {
                     if (plugin.status == PluginStatus.RUNNING) {
                         TextButton(onClick = onStop, enabled = !anyBusy) {
                             Text(stringResource(R.string.plugin_action_stop))
