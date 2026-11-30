@@ -9,6 +9,7 @@ import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aharou.feature.agent.domain.session.SessionUseCase
 import com.aharou.feature.agent.domain.subagent.AgentDefinition
 import com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository
+import com.aharou.feature.agent.domain.subagent.MaxDepthSource
 import com.aharou.feature.agent.domain.subagent.SubAgentClaimVerifier
 import com.aharou.feature.agent.domain.subagent.SubAgentEvent
 import com.aharou.feature.agent.domain.subagent.SubAgentEventBus
@@ -51,7 +52,8 @@ class TaskTool @Inject constructor(
     private val aiProviderRepository: AIProviderRepository,
     private val subAgentWriteLease: SubAgentWriteLease,
     private val stageExecutor: TeamStageExecutor,
-    private val runRegistry: TeamRunRegistry
+    private val runRegistry: TeamRunRegistry,
+    private val maxDepthSource: MaxDepthSource = MaxDepthSource { AgentDefinition.MAX_SUBAGENT_DEPTH },
 ) : AbstractContextualTool() {
 
     @Inject lateinit var modelRoutes: TaskRouteBinding
@@ -200,17 +202,9 @@ class TaskTool @Inject constructor(
         val parentSession = sessionUseCase.getSessionById(parentSessionId)
             ?: return ToolResult.Error("当前会话不存在", "SESSION_NOT_FOUND")
 
-        // 递归深度上限：主代理（0）→ 成员（1）→ 孙代理（2）为限，再深直接拒。
         // 深度按会话记录的 parentId 链回溯，模型无法用参数伪造。
         val depth = subagentDepth(parentSessionId)
-        if (depth >= AgentDefinition.MAX_SUBAGENT_DEPTH) {
-            return ToolResult.Error(
-                "成员最多嵌套 ${AgentDefinition.MAX_SUBAGENT_DEPTH} 层（主代理 → 成员 → 孙代理），" +
-                    "当前会话已在第 $depth 层，不能再往下派发。继续下派会让代理树无限膨胀、互相等待而卡死；" +
-                    "请在本层把任务做完，或把需求用 messageParent 交回上一层统筹。",
-                "MAX_SUBAGENT_DEPTH_EXCEEDED"
-            )
-        }
+        depthError(depth)?.let { return it }
 
         // 检查并发上限
         if (eventBus.isFull) {
@@ -285,6 +279,8 @@ class TaskTool @Inject constructor(
             }
             val route = if (::modelRoutes.isInitialized) modelRoutes.prepare(parentSession,
                 explicitProviderId ?: roleProviderId, explicitModel ?: definition?.model) else null
+            // 等待派发锁或解析路由期间，用户可能已调低深度上限。
+            depthError(depth)?.let { return it }
             val spawned = sessionUseCase.newSubSessionEntity(
                 title = description,
                 parentId = parentSessionId,
@@ -413,6 +409,19 @@ class TaskTool @Inject constructor(
                 }
             }
         )
+    }
+
+    private fun depthError(depth: Int): ToolResult.Error? {
+        val maxDepth = maxDepthSource.maxDepth().coerceIn(0, AgentDefinition.MAX_SUBAGENT_DEPTH)
+        if (depth < maxDepth) return null
+        val message = when (maxDepth) {
+            0 -> "成员派发已关闭（派发深度上限为 0），请在当前会话继续处理任务。"
+            1 -> "成员派发深度上限为 1，仅主代理可以派发。当前会话已在第 $depth 层，不能再往下派发。"
+            else -> "成员最多嵌套 $maxDepth 层（主代理 → 成员 → 孙代理），" +
+                "当前会话已在第 $depth 层，不能再往下派发。继续下派会让代理树无限膨胀、互相等待而卡死；" +
+                "请在本层把任务做完，或把需求用 messageParent 交回上一层统筹。"
+        }
+        return ToolResult.Error(message, "MAX_SUBAGENT_DEPTH_EXCEEDED")
     }
 
     private suspend fun subagentDepth(sessionId: String): Int {

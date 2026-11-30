@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,12 +79,19 @@ internal fun SubAgentsSection(
 ) {
     val settingsViewModel = rememberSettingsViewModel()
     val maxRunning by limitViewModel.maxRunning.collectAsStateWithLifecycle()
+    val maxDepth by limitViewModel.maxDepth.collectAsStateWithLifecycle()
     val communicationEnabled by limitViewModel.communicationEnabled.collectAsStateWithLifecycle()
     var editingLimit by remember { mutableStateOf(false) }
+    var editingDepth by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // 并发上限是整个应用共享的名额，与具体子代理无关；空列表时也要能改，所以放在列表判定之外
-        MaxRunningGroup(maxRunning = maxRunning, onClick = { editingLimit = true })
+        MemberLimitsGroup(
+            maxRunning = maxRunning,
+            maxDepth = maxDepth,
+            onRunningClick = { editingLimit = true },
+            onDepthClick = { editingDepth = true },
+        )
         CommunicationSwitchGroup(
             enabled = communicationEnabled,
             onToggle = { limitViewModel.setCommunicationEnabled(it) }
@@ -97,6 +105,17 @@ internal fun SubAgentsSection(
                 onBatchDelete = { names, scope -> settingsViewModel.deleteSubAgents(names, scope) },
             )
         }
+    }
+
+    if (editingDepth) {
+        MaxDepthDialog(
+            currentDepth = maxDepth,
+            onSelect = {
+                limitViewModel.setMaxDepth(it)
+                editingDepth = false
+            },
+            onDismiss = { editingDepth = false },
+        )
     }
 
     if (editingLimit) {
@@ -439,18 +458,19 @@ private fun CommunicationSwitchGroup(enabled: Boolean, onToggle: (Boolean) -> Un
     }
 }
 
-/**
- * 并发上限行：左侧标题、右侧当前值，点开数值弹窗；
- * 下面紧跟团队预设入口——团队本质上也是子代理，只是编排被写进了一份可复用的预设。
- */
 @Composable
-private fun MaxRunningGroup(maxRunning: Int, onClick: () -> Unit) {
+private fun MemberLimitsGroup(
+    maxRunning: Int,
+    maxDepth: Int,
+    onRunningClick: () -> Unit,
+    onDepthClick: () -> Unit,
+) {
     Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
         SettingsGroup {
             SettingsRow(
                 icon = FeatherIcons.Users,
                 title = stringResource(R.string.subagent_max_running),
-                onClick = onClick,
+                onClick = onRunningClick,
                 trailing = {
                     Text(
                         text = maxRunning.toString(),
@@ -459,8 +479,44 @@ private fun MaxRunningGroup(maxRunning: Int, onClick: () -> Unit) {
                     )
                 }
             )
+            SettingsDivider()
+            SettingsRow(
+                title = stringResource(R.string.subagent_max_depth),
+                subtitle = stringResource(maxDepthLabel(maxDepth)),
+                onClick = onDepthClick,
+            )
         }
     }
+}
+
+@Composable
+private fun MaxDepthDialog(currentDepth: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(stringResource(R.string.subagent_max_depth)) },
+        text = {
+            SettingsGroup {
+                for (depth in SubAgentSettings.MIN_DEPTH..SubAgentSettings.MAX_DEPTH) {
+                    if (depth != SubAgentSettings.MIN_DEPTH) SettingsDivider()
+                    SettingsRow(
+                        title = stringResource(maxDepthLabel(depth)),
+                        onClick = { onSelect(depth) },
+                        trailing = { RadioButton(selected = depth == currentDepth, onClick = null) },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        },
+    )
+}
+
+private fun maxDepthLabel(depth: Int): Int = when (depth) {
+    0 -> R.string.subagent_max_depth_off
+    1 -> R.string.subagent_max_depth_main_only
+    else -> R.string.subagent_max_depth_nested
 }
 
 /**

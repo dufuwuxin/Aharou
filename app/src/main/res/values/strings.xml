@@ -1607,6 +1607,10 @@
     <string name="settings_subagents">角色管理</string>
     <string name="subagent_max_running">并发上限</string>
     <string name="subagent_max_running_hint">同时运行的成员数量上限，范围 %1$d~%2$d。名额整个应用共享，不按会话分组。</string>
+    <string name="subagent_max_depth">成员派发深度上限</string>
+    <string name="subagent_max_depth_off">0 · 禁止派发成员</string>
+    <string name="subagent_max_depth_main_only">1 · 仅主代理可派发</string>
+    <string name="subagent_max_depth_nested">2 · 成员可再派发一层（默认）</string>
     <string name="settings_teams">团队</string>
     <string name="settings_team_experts">角色卡</string>
     <string name="settings_team_experts_desc">先定义角色卡的职责、提示词和工具；加入团队后才成为该团队的成员或管理员</string>

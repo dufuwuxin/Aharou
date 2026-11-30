@@ -6,6 +6,16 @@ Teams use Markdown files in `~/.aharou/teams/` or the workspace's `.aharou/teams
 
 The team workbench has separate Teams and Workflows views with persistent navigation at the top. Search team names or descriptions and filter by global or current-project scope. Clear restores all results. Switching to workflows and back preserves the team query, scope and scroll position. Team rows keep their detail view and swipe-to-delete action; Create Team and Create Role Card use the existing editors. Filtering never starts a team or changes execution permissions.
 
+## Limiting member dispatch depth
+
+In **Settings → Role management → Member dispatch depth**, choose how far members can be dispatched from the main session:
+
+- **0:** No new members can be created, including by a team workflow.
+- **1:** The main session can create members; those members cannot dispatch others.
+- **2 (default):** A member can dispatch one more level. That second level cannot dispatch further.
+
+The limit applies to new dispatches across the app. Lowering it does not stop members that are already running or cancel a dispatch request that has passed its final depth check; it does not change how many members can run at once.
+
 ## One administrator
 
 The existing YAML `admins` list remains supported and must contain exactly one entry. A member administrator must still belong to `members`. To make the main agent the administrator, use the reserved value `__main_agent__`:

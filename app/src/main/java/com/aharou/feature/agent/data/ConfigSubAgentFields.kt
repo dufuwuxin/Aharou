@@ -14,7 +14,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 子代理并发上限 → 配置通道。
+ * 子代理运行设置 → 配置通道。
  *
  * 上限存在 SharedPreferences（`aharou_subagent_prefs`）而不是 DataStore，所以用 [ClosureField]
  * 桥接；读写都同步，正好对得上。
@@ -41,6 +41,19 @@ class ConfigSubAgentFields @Inject constructor(
                     subAgentSettings.setMaxRunning(
                         (v as? ConfigValue.Int)?.value ?: SubAgentEventBus.DEFAULT_MAX_RUNNING,
                     )
+                },
+            ),
+        )
+        register(
+            ClosureField(
+                path = "subagent.max_depth",
+                displayName = "成员派发深度上限",
+                description = "主代理在第 0 层。0 禁止派发，1 仅允许主代理派发，" +
+                    "${SubAgentSettings.MAX_DEPTH} 允许成员再派发一层（默认）。",
+                valueSchema = ConfigSchema.Int(SubAgentSettings.MIN_DEPTH, SubAgentSettings.MAX_DEPTH),
+                reader = { ConfigValue.Int(subAgentSettings.maxDepth()) },
+                writer = { v ->
+                    subAgentSettings.setMaxDepth((v as? ConfigValue.Int)?.value ?: throw ConfigError.TypeMismatch("integer"))
                 },
             ),
         )
