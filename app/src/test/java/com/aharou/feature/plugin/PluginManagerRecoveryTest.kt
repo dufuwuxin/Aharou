@@ -11,6 +11,8 @@ import com.aharou.feature.plugin.data.PluginRecordStore
 import com.aharou.feature.plugin.domain.PluginManager
 import com.aharou.feature.plugin.domain.model.PluginManifest
 import com.aharou.feature.plugin.domain.model.PluginStatus
+import com.aharou.feature.terminal.domain.RunState
+import com.aharou.feature.terminal.domain.TerminalTab
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -123,6 +125,10 @@ class PluginManagerRecoveryTest {
             ).firstOrNull { it.isFile } ?: throw AssertionError("Bundled Aharou PROCESS package is missing: $name")
         }
         val terminal = mockk<com.aharou.feature.terminal.domain.TerminalSessionManager>()
+        val runningTab = mockk<TerminalTab> {
+            every { runState } returns RunState.Running
+        }
+        every { terminal.tab(match { it.startsWith("pty-") }) } returns runningTab
         coEvery { terminal.startInteractiveCommand(any(), any(), any()) } answers {
             "pty-${firstArg<String>().substringAfterLast('/')}"
         }
