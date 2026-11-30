@@ -251,13 +251,33 @@ class SettingsNavigationTest(unittest.TestCase):
         self.assertIsNotNone(origin, "Connectors must return through captured origin, not a fixed page")
         return origin.group(1)
 
+    def assert_ai_group_route_wiring(self):
+        marker = "SettingsSection.AiGroup -> SettingsQuickSearch"
+        self.assertIn(marker, self.screen, "AiGroup must mount SettingsQuickSearch")
+        args = block(self.screen, marker, "(", ")")
+        masked_screen = masked(self.screen)
+        opening = masked_screen.index("(", masked_screen.index(marker) + len(marker))
+        depth = 0
+        for end, char in enumerate(masked_screen[opening:], opening):
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+        else:
+            self.fail("Unclosed SettingsQuickSearch arguments")
+        content = block(self.screen[end + 1:], "", "{", "}")
+        self.assertIn("openSection = openSection", masked(args))
+        self.assertRegex(masked(content), r"SettingsAiGroupScreen\s*\(\s*onOpen\s*=\s*openSection\s*\)")
+
     def test_connectors_parent_returns_to_captured_origin(self):
         origin = self.connector_origin()
         self.assertRegex(self.screen, rf"var {origin}\s+by remember\s*\{{\s*mutableStateOf\(SettingsSection\.AiGroup\)")
         opening = block(self.screen, "val openSection:")
         self.assertRegex(opening, rf"if\s*\(target == SettingsSection\.Connectors\)\s*\{{?\s*{origin}\s*=\s*section\b")
         self.assertLess(opening.index(f"{origin} ="), opening.index("section = target"))
-        self.assertIn("SettingsSection.AiGroup -> SettingsAiGroupScreen(onOpen = openSection)", self.screen)
+        self.assert_ai_group_route_wiring()
         tools = block(self.screen, "SettingsSection.Tools -> ToolManagementSection", "(", ")")
         browse = block(tools, "onBrowseDirectory =")
         self.assertIn("openSection(SettingsSection.Connectors)", browse)
@@ -310,7 +330,7 @@ class SettingsNavigationTest(unittest.TestCase):
         step = block(effect, "OnboardingStep.CONFIG_PROVIDER ->")
         self.assertRegex(step, r"section\s*=\s*SettingsSection\.AiGroup\b")
         self.assertNotIn("section = SettingsSection.Menu", step)
-        self.assertIn("SettingsSection.AiGroup -> SettingsAiGroupScreen(onOpen = openSection)", self.screen)
+        self.assert_ai_group_route_wiring()
         config = function(self.groups, "SettingsAiGroupScreen")
         row = next(line for line in config.splitlines() if "OnboardingStep.CONFIG_PROVIDER" in line)
         self.assertIn("onOpen(SettingsSection.Providers)", row)
