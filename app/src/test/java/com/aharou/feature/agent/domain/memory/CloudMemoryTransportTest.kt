@@ -18,28 +18,10 @@ import okhttp3.tls.HeldCertificate
 import okio.Buffer
 import okio.GzipSink
 import okio.buffer
-import org.junit.After
 import org.junit.Assert.*
-import org.junit.Before
 import org.junit.Test
 
 class CloudMemoryTransportTest {
-    private var installedConscrypt: java.security.Provider? = null
-
-    @Before fun installConscryptProvider() {
-        if (java.security.Security.getProvider("Conscrypt") == null) {
-            val provider = Class.forName("org.conscrypt.Conscrypt").getMethod("newProvider").invoke(null) as java.security.Provider
-            if (java.security.Security.insertProviderAt(provider, 1) != -1) installedConscrypt = provider
-        }
-    }
-
-    @After fun removeTestInstalledConscryptProvider() {
-        val provider = installedConscrypt ?: return
-        if (java.security.Security.getProvider(provider.name) === provider) {
-            java.security.Security.removeProvider(provider.name)
-        }
-        installedConscrypt = null
-    }
 
     private fun transport(timeoutMs: Long = 20000, block: suspend (MockWebServer, CloudMemorySearch) -> Unit) = runBlocking {
         val certificate = HeldCertificate.Builder().commonName("localhost")
