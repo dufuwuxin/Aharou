@@ -18,12 +18,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
 import com.aharou.R
+import com.aharou.feature.plugin.pluginTestHttpClient
 import com.aharou.feature.plugin.domain.market.RevericCatalog
 import com.aharou.feature.plugin.domain.market.RevericMarketRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
-import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -49,7 +49,7 @@ class RevericMarketPanelTest {
 
     @Test fun clickingCatalogCardOpensDisplayOnlyVersionDetailsAndCloseReturnsToTheList() {
         val calls = AtomicInteger()
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
+        val client = pluginTestHttpClient().newBuilder().addInterceptor { chain ->
             calls.incrementAndGet()
             val request = chain.request()
             check(request.url.toString() == RevericCatalog.URL)
@@ -90,7 +90,7 @@ class RevericMarketPanelTest {
         val scheduler = TestCoroutineScheduler()
         val dispatcher = StandardTestDispatcher(scheduler)
         val calls = AtomicInteger()
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
+        val client = pluginTestHttpClient().newBuilder().addInterceptor { chain ->
             calls.incrementAndGet()
             val request = chain.request()
             check(request.url.toString() == RevericCatalog.URL)
@@ -121,7 +121,7 @@ class RevericMarketPanelTest {
 
     @Test fun showsBundledMagpieCatalogAndPreservesTheRevericZipSource() {
         val calls = AtomicInteger()
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
+        val client = pluginTestHttpClient().newBuilder().addInterceptor { chain ->
             val request = chain.request()
             check(request.url.toString() == RevericCatalog.URL)
             calls.incrementAndGet()

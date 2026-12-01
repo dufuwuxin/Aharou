@@ -63,7 +63,7 @@ class HostPluginBridgeTest {
     @Test fun scopedNetworkOperationRequiresExplicitCapabilityGrant() {
         okhttp3.mockwebserver.MockWebServer().use { server ->
             server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("provider-response"))
-            val client = okhttp3.OkHttpClient()
+            val client = pluginTestHttpClient()
             val invocation = AgentContext(null, null, temp.root.path, null, sessionId = "network-test")
             val denied = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy,
                 ToolPermissionManager(), mockk(), mockk(), client).createHost(temp.root,
@@ -96,7 +96,7 @@ class HostPluginBridgeTest {
                     ToolPermissionManager(), mockk(), mockk(), client, guardedDns).createHost(temp.root,
                     setOf("NETWORK"), scoped = true) { invocation }
                 val targetUrl = "http://plugin.test:${target.port}/proxy-bypass"
-                val proxiedClient = okhttp3.OkHttpClient.Builder().proxy(proxy).build()
+                val proxiedClient = pluginTestHttpClient().newBuilder().proxy(proxy).build()
                 target.enqueue(okhttp3.mockwebserver.MockResponse().setBody("target-response"))
                 val direct = com.aharou.feature.plugin.runtime.pluginNetworkClient(proxiedClient, guardedDns)
                 val directResponse = direct.newCall(okhttp3.Request.Builder().url(targetUrl).build()).execute().use { it.body!!.string() }
@@ -114,7 +114,7 @@ class HostPluginBridgeTest {
                     override fun select(uri: java.net.URI): List<java.net.Proxy> = listOf(proxy)
                     override fun connectFailed(uri: java.net.URI, sa: java.net.SocketAddress, ioe: java.io.IOException) = Unit
                 }
-                val selectorClient = okhttp3.OkHttpClient.Builder().proxySelector(selector).build()
+                val selectorClient = pluginTestHttpClient().newBuilder().proxySelector(selector).build()
                 val selectorFailure = runCatching {
                     host(selectorClient).call("network.request", """{"url":"$targetUrl"}""")
                 }.exceptionOrNull()
@@ -145,7 +145,7 @@ class HostPluginBridgeTest {
         okhttp3.mockwebserver.MockWebServer().use { server ->
             server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(302)
                 .addHeader("Location", "http://127.0.0.1:${server.port}/second"))
-            val client = okhttp3.OkHttpClient()
+            val client = pluginTestHttpClient()
             val localFixtureDns = object : okhttp3.Dns {
                 override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
             }
@@ -172,7 +172,7 @@ class HostPluginBridgeTest {
         server.enqueue(okhttp3.mockwebserver.MockResponse().setHeadersDelay(5, TimeUnit.SECONDS).setBody("late"))
         server.start()
         try {
-            val call = okhttp3.OkHttpClient().newCall(okhttp3.Request.Builder().url(server.url("/cancel")).build())
+            val call = pluginTestHttpClient().newCall(okhttp3.Request.Builder().url(server.url("/cancel")).build())
             val job = launch(Dispatchers.IO) {
                 com.aharou.feature.plugin.runtime.awaitPluginResponse(call)
             }
