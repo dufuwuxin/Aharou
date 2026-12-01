@@ -323,6 +323,11 @@ class ProjectRequirementBranchTest {
             override val viewModelStore = ViewModelStore().apply {
                 put("androidx.lifecycle.ViewModelProvider.DefaultKey:${InjectedContextViewModel::class.java.canonicalName}",
                     InjectedContextViewModel(InjectedContextStore()))
+                put("androidx.lifecycle.ViewModelProvider.DefaultKey:${com.aharou.feature.plugin.presentation.PluginViewModel::class.java.canonicalName}",
+                    mockk<com.aharou.feature.plugin.presentation.PluginViewModel>(relaxed = true).also { plugins ->
+                        every { plugins.generations } returns MutableStateFlow(emptyMap())
+                        coEvery { plugins.sessionComponents(any()) } returns emptyList()
+                    })
                 put("androidx.lifecycle.ViewModelProvider.DefaultKey:${ScheduledTasksViewModel::class.java.canonicalName}",
                     mockk<ScheduledTasksViewModel>(relaxed = true).also { scheduled ->
                         every { scheduled.tasks } returns MutableStateFlow(emptyList())

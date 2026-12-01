@@ -10,7 +10,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
@@ -46,9 +46,10 @@ class ReadFileToolTest {
     }
 
     @Test
-    fun truncatedUnderlyingLineIsNotReportedAsACompleteFileRead() = runTest {
-        val result = tool.executeWithContext(mapOf("path" to JsonPrimitive(path)), context) as ToolResult.Success
-        val data = result.data as JsonObject
+    fun truncatedUnderlyingLineIsNotReportedAsACompleteFileRead() = runBlocking {
+        val raw = tool.executeWithContext(mapOf("path" to JsonPrimitive(path)), context)
+        assertTrue("expected a structured successful read, got $raw", raw is ToolResult.Success)
+        val data = (raw as ToolResult.Success).data as JsonObject
         assertEquals("true", (data["truncated"] as JsonPrimitive).content)
         assertTrue((data["note"] as JsonPrimitive).content.contains("只返回该行前缀"))
         assertTrue((data["note"] as JsonPrimitive).content.contains("流式分段读取"))
@@ -56,21 +57,22 @@ class ReadFileToolTest {
     }
 
     @Test
-    fun middleTruncatedLineReportsItsOwnLineNumber() = runTest {
+    fun middleTruncatedLineReportsItsOwnLineNumber() = runBlocking {
         every { fileAccess.readLinesWithMetadata(path) } returns sequenceOf(
             FileLine("before"),
             FileLine("x".repeat(64 * 1024), truncated = true),
             FileLine("after")
         )
-        val result = tool.executeWithContext(mapOf("path" to JsonPrimitive(path)), context) as ToolResult.Success
-        val data = result.data as JsonObject
+        val raw = tool.executeWithContext(mapOf("path" to JsonPrimitive(path)), context)
+        assertTrue("expected a structured successful read, got $raw", raw is ToolResult.Success)
+        val data = (raw as ToolResult.Success).data as JsonObject
         assertEquals("true", (data["truncated"] as JsonPrimitive).content)
         assertTrue((data["note"] as JsonPrimitive).content.startsWith("第 2 行"))
         assertTrue((data["content"] as JsonPrimitive).content.endsWith("\nafter"))
     }
 
     @Test
-    fun completeLineDoesNotReceiveTruncationGuidance() = runTest {
+    fun completeLineDoesNotReceiveTruncationGuidance() = runBlocking {
         every { fileAccess.readLinesWithMetadata(path) } returns sequenceOf(FileLine("complete"))
         val result = tool.executeWithContext(mapOf("path" to JsonPrimitive(path)), context) as ToolResult.Success
         val data = result.data as JsonObject
