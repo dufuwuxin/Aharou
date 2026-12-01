@@ -4,6 +4,8 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.URI
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.X509TrustManager
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -140,14 +142,22 @@ class CloudMemorySearch(
     class Failure(val code: String, message: String) : IOException(message)
 
     companion object {
-        internal fun productionClient(): OkHttpClient = OkHttpClient.Builder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(20, TimeUnit.SECONDS)
-        .build()
+        internal fun productionClient(): OkHttpClient = productionClientBuilder().build()
+
+        internal fun productionClient(
+            sslSocketFactory: SSLSocketFactory,
+            trustManager: X509TrustManager,
+        ): OkHttpClient = productionClientBuilder()
+            .sslSocketFactory(sslSocketFactory, trustManager)
+            .build()
+
+        private fun productionClientBuilder(): OkHttpClient.Builder = OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
 
         const val MAX_QUERY_CHARS = 4096
         const val MAX_RESULTS = 20
