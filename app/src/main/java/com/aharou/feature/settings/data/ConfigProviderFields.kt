@@ -51,6 +51,7 @@ class ConfigProviderFields @Inject constructor(
     private val modelMetadataStore: CustomModelMetadataStore,
     private val providers: AIProviderRepository,
     private val accounts: com.aharou.feature.settings.data.account.AccountProviderManager,
+    private val pluginManager: com.aharou.feature.plugin.domain.PluginManager? = null,
     private val languageSettings: com.aharou.core.translation.ProviderLanguageSettings? = null,
 ) {
 
@@ -322,7 +323,7 @@ class ConfigProviderFields @Inject constructor(
                         p.copy(type = ProviderType.OPENAI, baseUrl = accounts.baseUrl(kind, p.id),
                             apiKey = "", apiKeys = emptyList(), multiKeyEnabled = false,
                             useFullUrl = false, useResponseApi = false, customHeaders = emptyMap(),
-                            models = emptyList(), defaultModel = "", selectedModel = "")
+                            models = emptyList(), defaultModel = "", selectedModel = "", pluginProviderRef = null)
                     },
                 ),
                 str(
@@ -360,6 +361,22 @@ class ConfigProviderFields @Inject constructor(
                     desc = "当前选中的模型；空则回退 defaultModel。",
                     read = { it.selectedModel },
                     write = { p, s -> p.copy(selectedModel = s) },
+                ),
+                str(
+                    field = "plugin_provider_ref",
+                    name = "插件 provider 引用",
+                    desc = "已授权的宿主插件模型适配器，格式为 pluginId:providerId；空值使用内置 HTTP adapter。只能选择 runtime 当前注册并授予 PROVIDER 的 provider。",
+                    read = { it.pluginProviderRef.orEmpty() },
+                    write = { provider, reference ->
+                        val value = reference.trim().takeIf { it.isNotEmpty() }
+                        if (value != null && !value.matches(Regex("[A-Za-z][A-Za-z0-9_.-]{0,79}:[A-Za-z][A-Za-z0-9_-]{0,39}"))) {
+                            throw ConfigError.InvalidValue("插件 provider 引用必须是 pluginId:providerId")
+                        }
+                        if (value != null && pluginManager?.hostProviders?.value?.none { "${it.pluginId}:${it.id}" == value } != false) {
+                            throw ConfigError.InvalidValue("插件 provider 未注册或未启用 PROVIDER 授权")
+                        }
+                        provider.copy(pluginProviderRef = value)
+                    },
                 ),
                 str(
                     field = "panel_script",

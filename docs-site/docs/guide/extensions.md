@@ -111,8 +111,10 @@ Operit 的 ToolPkg 和宿主脚本依赖不同的 API，当前仅提供下载，
 - JS：`hostRuntime` 使用 `{"runtime":"js","entry":"plugin.js","apiVersion":1}`，入口相对 `payload/`，脚本定义全局 `plugin` 对象。
 - DEX：使用 `{"runtime":"dex","entry":"example.ExamplePlugin","artifact":"classes.dex","apiVersion":1}`。入口是实现 `com.aharou.plugin.api.AharouPlugin` 的公开无参构造类；产物路径相对 `payload/`。SDK 的两个 Java 接口只作编译 classpath，不要重复打入插件 DEX。
 - 工具元数据由 `toolsJson()` 返回 JSON 字符串数组，每项带 `name`、`description` 和对象参数 schema（`parameters`，也接受 `inputSchema`）。模型可见工具名自动加稳定插件标识前缀；执行时带真实会话上下文，停止或卸载会撤销注册。
+- 插件可由 `commandsJson()` 声明 `{id,name,description}` 命令，并实现 `executeCommand(id,args)`。命令会进入输入框 `/` 菜单；用户显式发送后才调用，结果作为新一轮输入处理。内置命令和已安装技能同名时优先，不允许重复的插件命令名。
+- `hostRuntime.capabilityMode` 默认为 `legacy`，保留旧 SDKv1 插件的宿主桥行为。新插件应设置为 `SCOPED`，并用 `permissions` 声明受支持的精确能力：`APP_CONTEXT`、`FILE_DATA_READ` / `FILE_DATA_WRITE`、`WORKSPACE_READ` / `WORKSPACE_WRITE`、`TOOL_INVOKE`（也接受旧名 `EXTERNAL_TOOL`）、`CONFIG_READ` / `CONFIG_WRITE`、`REFLECTION`、`COMMANDS`、`UI_COMPONENTS`。启用插件时只启用已声明的这些宿主贡献；关闭会撤销。`SCOPED` 下未声明的桥操作会被拒绝，未知能力拒绝加载候选插件，避免把未理解的权限字符串当成实际授权。
 - `onModelRequest` 接收模型请求 JSON；`onModelEvent` 接收 JSON 响应或单个 SSE JSON 数据帧。两者返回 JSON 对象字符串。异常或无效返回保留本次输入并记诊断，不自动禁用插件；SSE 结束标记不交给插件，也不先读完整条流。
-- Java/DEX 可通过 `createView(Object androidContext)` 返回 Android `View`，在「打开插件界面」中承载；设置页传入当前页面的 Context，而不是只传 Application。打开的View绑定插件id与运行代，外部停止/升级会关闭旧面板并从父容器detach。返回空表示没有原生界面，JS 不提供 Android View。每个运行代以可挂起锁串行回调；等待在途调用的View请求只挂起，获锁后切主线程并复核代际。View创建本身仍在主线程，插件需自行避免阻塞。自停用、重新启用和编译不会等待自己正在执行的回调锁，旧代清理排队进行。
+- Java/DEX 可通过 `createView(Object androidContext)` 返回 Android `View`，在「打开插件界面」中承载；设置页传入当前页面的 Context，而不是只传 Application。还可通过 `settingsPagesJson()` 声明设置入口，例如 `[ {"id":"account","title":"账户","description":"管理账户"} ]`，并实现 `createSettingsPageView(String pageId, Object androidContext)` 返回相应 Android `View`。声明项会显示在已启用插件卡片下，点击后复用现有宿主面板、插件运行代和 View 生命周期；未声明的 pageId 会被拒绝。未声明设置页的旧 SDK v1 插件保持原行为，`default` 页面仍委托 `createView`。打开的 View 绑定插件 id 与运行代，外部停止/升级会关闭旧面板并从父容器 detach。返回空表示没有原生界面，JS 不提供 Android View。每个运行代以可挂起锁串行回调；等待在途调用的 View 请求只挂起，获锁后切主线程并复核代际。View 创建本身仍在主线程，插件需自行避免阻塞。自停用、重新启用和编译不会等待自己正在执行的回调锁，旧代清理排队进行。
 
 在 **设置 → 插件 → 已安装** 导入包，再打开「启用并在下次启动恢复」。仅导入不会暗中执行宿主入口。启动失败显示失败而不是已加载；已启用插件升级时，候选启动和元数据验证成功后才替换旧代。关闭开关会立即撤销该代的新工具、模型钩子与界面入口并保存关闭状态；已进入的调用不会被强制杀死，`onUnload` 在这些调用退出后排队清理，停止成功不代表在途清理已经结束。再次启用或重启会创建新代，**不会热替换已加载的类**。
 
@@ -120,12 +122,12 @@ Operit 的 ToolPkg 和宿主脚本依赖不同的 API，当前仅提供下载，
 
 插件是用户主动信任的同 UID 代码，不是沙箱，默认不需要 Root。Java 可拿到应用 Context；JS 使用 `host.call(operation, argumentsJson)`，参数和返回均为 JSON 字符串：
 
-- `file.read`：`{"path":"file.txt"}`；`file.write`：再传 `content` 字符串。相对路径从插件持久 `data/` 起算，可信插件也可使用应用有权限访问的绝对路径。
+- `file.read`：`{"path":"file.txt"}`；`file.write`：再传 `content` 字符串。`FILE_DATA_READ/WRITE` 只允许访问插件自己的持久 `data/` 目录；`WORKSPACE_READ/WRITE` 需有真实会话上下文，并复用工作区绑定文件访问后端。
 - `tool.invoke`：`{"name":"工具名","arguments":{...}}`。只允许当前插件工具调用所绑定的真实会话工具快照，并复用原权限裁决、确认与上下文执行入口，不能用伪造的上下文跳过授权。
 - `config.get` / `config.set`：传 `path`，写入再传 JSON `value`，走既有 config 工具确认与审计。工具及配置桥只在真实工具执行上下文中可用；启动、模型钩子和 View 回调没有会话权限，不会合成 AUTO 上下文。
 - `log`：传 `{"message":"调试消息"}`。先经凭据库及通用隐私脱敏，再限制为最多4096字符并合并换行，送入既有应用日志；不将原始凭据消息交给日志输出。
 
-同 UID 不会给应用增加 Manifest 权限，也不能安装新的原生 ABI。宿主进程里插件代码的崩溃、死循环或原生错误可能影响整个应用；不要把异常捕获当成安全隔离。
+旧 `legacy` 插件的桥行为保持兼容。`SCOPED` 仅约束 `PluginHost` 暴露的桥 API，不是针对 Java/DEX 代码的安全沙箱：同 UID 插件仍可直接调用其进程权限范围内的 API。命令和设置页组件可注册；自定义模型 provider、网络 API、独立终端/会话 TUI 组件尚未实现真实宿主消费者，不能靠声明 manifest 能力获得。`PROCESS` 权限仍为描述信息，不是容器操作系统级沙箱。宿主进程里插件代码的崩溃、死循环或原生错误可能影响整个应用；不要把异常捕获当成安全隔离。
 
 ### 离线构建与应用内编译
 

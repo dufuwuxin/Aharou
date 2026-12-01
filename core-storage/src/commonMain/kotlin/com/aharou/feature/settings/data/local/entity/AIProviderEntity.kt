@@ -2,9 +2,10 @@ package com.aharou.feature.settings.data.local.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "ai_providers")
+@Entity(tableName = "ai_providers", indices = [Index(value = ["pluginProviderRef"])])
 data class AIProviderEntity(
     @PrimaryKey val id: String,
     val name: String,
@@ -76,5 +77,7 @@ data class AIProviderEntity(
      */
     val fallbackChain: String = "",
     /** 声明式请求中间件配置（JSON）；空串表示不启用。schema 见 domain/middleware/MiddlewareConfig。 */
-    val requestMiddleware: String = ""
+    val requestMiddleware: String = "",
+    /** Namespaced plugin provider implementation; null keeps the built-in provider path. */
+    val pluginProviderRef: String? = null
 )

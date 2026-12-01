@@ -209,6 +209,10 @@ object AgentModule {
 
     @Provides
     @Singleton
+    fun providePluginNetworkDns(): okhttp3.Dns = com.aharou.feature.plugin.runtime.PluginNetworkDns()
+
+    @Provides
+    @Singleton
     fun provideOkHttpClient(
         hostPlugins: dagger.Lazy<com.aharou.feature.plugin.runtime.HostPluginRuntime>,
         @ApplicationContext context: Context,
@@ -569,6 +573,7 @@ object AgentModule {
     fun provideAgentWorkflow(
         toolRegistry: ToolRegistry,
         aiProviderRepository: AIProviderRepository,
+        pluginManager: com.aharou.feature.plugin.domain.PluginManager,
         openAIApi: OpenAIApi,
         anthropicApi: AnthropicApi,
         geminiApi: GeminiApi,
@@ -609,6 +614,7 @@ object AgentModule {
         return StatefulAgentWorkflow(
             toolRegistry,
             aiProviderRepository,
+            pluginManager,
             openAIApi,
             anthropicApi,
             geminiApi,

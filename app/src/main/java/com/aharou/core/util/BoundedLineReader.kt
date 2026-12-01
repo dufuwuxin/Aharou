@@ -70,15 +70,20 @@ internal class BoundedLineReader(
  *
  * 每次迭代都会调用 [open] 重新打开 reader，因此序列可重复迭代；一次迭代被完整消费或抛错时自动关闭。
  */
-internal fun boundedLines(open: () -> Reader): Sequence<String> = sequence {
+internal fun boundedLineRecords(open: () -> Reader): Sequence<StreamLine> = sequence {
     BoundedLineReader(open()).use { reader ->
         while (true) {
             val line = reader.readLine() ?: break
-            // 截断必须让调用方（AI 工具/模型）看得见，否则会以为自己读到的是完整一行。
-            yield(if (line.truncated) line.text + LINE_TRUNCATED_NOTE else line.text)
+            yield(line)
         }
     }
 }
+
+internal fun boundedLines(open: () -> Reader): Sequence<String> =
+    boundedLineRecords(open).map { line ->
+        // 截断必须让调用方（AI 工具/模型）看得见，否则会以为自己读到的是完整一行。
+        if (line.truncated) line.text + LINE_TRUNCATED_NOTE else line.text
+    }
 
 /**
  * 只读取 [file] 开头的至多 [maxBytes] + 1 字节：调用方据返回长度判断是否被截断，

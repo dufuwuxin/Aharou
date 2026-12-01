@@ -3,13 +3,18 @@ package com.aharou.feature.agent.domain.command
 import android.content.Context
 import com.aharou.feature.agent.domain.skill.Skill
 import com.aharou.feature.agent.domain.skill.SkillRepository
+import com.aharou.feature.plugin.runtime.HostPluginRuntime
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -24,6 +29,7 @@ import kotlinx.coroutines.withContext
 class SlashCommandRegistry @Inject constructor(
     actionHandlers: Set<@JvmSuppressWildcards ActionCommandHandler>,
     private val skillRepository: SkillRepository,
+    private val hostPlugins: HostPluginRuntime,
     @param:ApplicationContext private val context: Context
 ) {
     private val actions: List<ActionCommandHandler> = actionHandlers.sortedBy { it.name.lowercase() }
@@ -35,6 +41,13 @@ class SlashCommandRegistry @Inject constructor(
     private var skills: List<Skill> = emptyList()
 
     private val _commands = MutableStateFlow<List<SlashCommand>>(emptyList())
+    private val pluginCommandsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    init {
+        pluginCommandsScope.launch {
+            hostPlugins.commands.collect { commands -> _commands.value = buildCommands(commands) }
+        }
+    }
 
     /** `/` 菜单展示的命令列表。 */
     val commands: StateFlow<List<SlashCommand>> = _commands.asStateFlow()
@@ -42,10 +55,10 @@ class SlashCommandRegistry @Inject constructor(
     /** 重新扫描技能并重建菜单。涉及文件 IO，调用方应在 IO 上下文调用。 */
     suspend fun refresh() = withContext(Dispatchers.IO) {
         skills = skillRepository.listCommandSkills()
-        _commands.value = buildCommands()
+        _commands.value = buildCommands(hostPlugins.commands.value)
     }
 
-    private fun buildCommands(): List<SlashCommand> = buildList {
+    private fun buildCommands(pluginCommands: List<HostPluginRuntime.PluginCommand>): List<SlashCommand> = buildList {
         actions.forEach {
             add(
                 SlashCommand(
@@ -68,7 +81,16 @@ class SlashCommandRegistry @Inject constructor(
                 )
             )
         }
+        val skillNames = skills.map { it.name.lowercase() }.toSet()
+        pluginCommands.filterNot { it.name.lowercase() in actionsByName || it.name.lowercase() in skillNames }
+            .sortedBy { it.name.lowercase() }
+            .forEach { command ->
+                add(SlashCommand(command.name, command.description, SlashCommandKind.PLUGIN, acceptsArgs = true))
+            }
     }
+
+    suspend fun executePlugin(command: HostPluginRuntime.PluginCommand, args: String): String =
+        hostPlugins.executeCommand(command.pluginId, command.id, args)
 
     /**
      * 解析发送文本：仅当输入以 `/` 开头且命中内置命令或技能时返回非空。
@@ -86,7 +108,13 @@ class SlashCommandRegistry @Inject constructor(
             if (!handler.acceptsArgs && args.isNotEmpty()) return null
             return ResolvedCommand.Action(handler, args)
         }
-        val skill = skills.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
+        val skill = skills.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        if (skill == null) {
+            hostPlugins.commands.value.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { command ->
+                return ResolvedCommand.PluginCommand(command, args)
+            }
+            return null
+        }
         if (skill.keywordEnabled && skill.keywords.none {
             it.isNotBlank() && trimmed.contains(it, ignoreCase = true)
         }) return null
@@ -104,6 +132,10 @@ class SlashCommandRegistry @Inject constructor(
 
         data class SkillCommand(val skill: Skill, override val args: String) : ResolvedCommand {
             override val name: String get() = skill.name
+        }
+
+        data class PluginCommand(val command: HostPluginRuntime.PluginCommand, override val args: String) : ResolvedCommand {
+            override val name: String get() = command.name
         }
     }
 

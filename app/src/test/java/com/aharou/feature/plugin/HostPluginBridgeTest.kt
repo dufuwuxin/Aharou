@@ -60,13 +60,157 @@ class HostPluginBridgeTest {
         assertTrue(java.io.File(host.dataDirectory(), "hello.txt").isFile)
     }
 
+    @Test fun scopedNetworkOperationRequiresExplicitCapabilityGrant() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("provider-response"))
+            val client = okhttp3.OkHttpClient()
+            val invocation = AgentContext(null, null, temp.root.path, null, sessionId = "network-test")
+            val denied = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy,
+                ToolPermissionManager(), mockk(), mockk(), client).createHost(temp.root,
+                emptySet(), scoped = true) { invocation }
+            assertTrue(runCatching { denied.call("network.request", """{"url":"${server.url("/denied")}"}""") }
+                .exceptionOrNull()?.message.orEmpty().contains("PLUGIN_CAPABILITY_DENIED:NETWORK"))
+            val fixtureDns = object : okhttp3.Dns {
+                override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
+            }
+            val allowed = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy,
+                ToolPermissionManager(), mockk(), mockk(), client, fixtureDns).createHost(temp.root,
+                setOf("NETWORK"), scoped = true) { invocation }
+            val result = Json.parseToJsonElement(allowed.call("network.request",
+                """{"url":"${server.url("/allowed")}","method":"GET"}""")).jsonObject
+            assertEquals("provider-response", result.getValue("body").jsonPrimitive.content)
+            assertEquals("/allowed", server.takeRequest().path)
+        }
+    }
+
+    @Test fun pluginNetworkRequestRejectsProxyRoutesBeforeDnsGuardCanBeBypassed() {
+        okhttp3.mockwebserver.MockWebServer().use { target ->
+            okhttp3.mockwebserver.MockWebServer().use { proxyServer ->
+                val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP,
+                    java.net.InetSocketAddress("127.0.0.1", proxyServer.port))
+                val guardedDns = object : okhttp3.Dns {
+                    override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
+                }
+                val invocation = AgentContext(null, null, temp.root.path, null, sessionId = "proxy-test")
+                fun host(client: okhttp3.OkHttpClient) = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy,
+                    ToolPermissionManager(), mockk(), mockk(), client, guardedDns).createHost(temp.root,
+                    setOf("NETWORK"), scoped = true) { invocation }
+                val targetUrl = "http://plugin.test:${target.port}/proxy-bypass"
+                val proxiedClient = okhttp3.OkHttpClient.Builder().proxy(proxy).build()
+                target.enqueue(okhttp3.mockwebserver.MockResponse().setBody("target-response"))
+                val direct = com.aharou.feature.plugin.runtime.pluginNetworkClient(proxiedClient, guardedDns)
+                val directResponse = direct.newCall(okhttp3.Request.Builder().url(targetUrl).build()).execute().use { it.body!!.string() }
+                assertEquals("target-response", directResponse)
+                assertEquals("/proxy-bypass", target.takeRequest(1, TimeUnit.SECONDS)?.path)
+                assertNull("derived plugin client must not contact configured proxy",
+                    proxyServer.takeRequest(100, TimeUnit.MILLISECONDS))
+                val explicitFailure = runCatching {
+                    host(proxiedClient).call("network.request", """{"url":"$targetUrl"}""")
+                }.exceptionOrNull()
+                assertTrue(explicitFailure.toString(), explicitFailure.toString().contains("PLUGIN_NETWORK_PROXY_UNSUPPORTED"))
+                assertEquals("non-plugin base client retains its proxy", proxy, proxiedClient.proxy)
+
+                val selector = object : java.net.ProxySelector() {
+                    override fun select(uri: java.net.URI): List<java.net.Proxy> = listOf(proxy)
+                    override fun connectFailed(uri: java.net.URI, sa: java.net.SocketAddress, ioe: java.io.IOException) = Unit
+                }
+                val selectorClient = okhttp3.OkHttpClient.Builder().proxySelector(selector).build()
+                val selectorFailure = runCatching {
+                    host(selectorClient).call("network.request", """{"url":"$targetUrl"}""")
+                }.exceptionOrNull()
+                assertTrue(selectorFailure.toString(), selectorFailure.toString().contains("PLUGIN_NETWORK_PROXY_UNSUPPORTED"))
+                assertNull("plugin request must not reach configured proxy", proxyServer.takeRequest(100, TimeUnit.MILLISECONDS))
+                assertNull("blocked proxy route must not reach target", target.takeRequest(100, TimeUnit.MILLISECONDS))
+            }
+        }
+    }
+
+    @Test fun pluginNetworkDnsRejectsLoopbackPrivateAndSpecialAddresses() {
+        val denied = listOf(
+            "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "100.64.0.1",
+            "169.254.1.1", "0.0.0.0", "224.0.0.1", "192.0.2.1", "198.18.0.1",
+            "::1", "fc00::1", "fe80::1", "ff02::1", "2001:db8::1", "::ffff:127.0.0.1",
+        )
+        denied.forEach { address ->
+            val dns = com.aharou.feature.plugin.runtime.PluginNetworkDns { listOf(java.net.InetAddress.getByName(address)) }
+            assertTrue("$address must be denied", runCatching { dns.lookup("plugin.invalid") }.isFailure)
+        }
+        val publicDns = com.aharou.feature.plugin.runtime.PluginNetworkDns {
+            listOf(java.net.InetAddress.getByName("8.8.8.8"))
+        }
+        assertEquals("8.8.8.8", publicDns.lookup("plugin.invalid").single().hostAddress)
+    }
+
+    @Test fun pluginNetworkDisablesRedirectAndDoesNotForwardAuthorizationHeader() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(302)
+                .addHeader("Location", "http://127.0.0.1:${server.port}/second"))
+            val client = okhttp3.OkHttpClient()
+            val localFixtureDns = object : okhttp3.Dns {
+                override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
+            }
+            val invocation = AgentContext(null, null, temp.root.path, null, sessionId = "redirect-test")
+            val host = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy,
+                ToolPermissionManager(), mockk(), mockk(), client, localFixtureDns).createHost(temp.root,
+                setOf("NETWORK"), scoped = true) { invocation }
+            val response = Json.parseToJsonElement(host.call("network.request",
+                """{"url":"${server.url("/first")}","headers":{"Authorization":"secret-fixture"}}""")).jsonObject
+            assertEquals(302, response.getValue("status").jsonPrimitive.int)
+            assertEquals("/first", server.takeRequest().path)
+            assertNull("redirect target must never be requested", server.takeRequest(100, TimeUnit.MILLISECONDS))
+            val hardened = com.aharou.feature.plugin.runtime.pluginNetworkClient(client, localFixtureDns)
+            assertFalse(hardened.followRedirects)
+            assertFalse(hardened.followSslRedirects)
+            assertTrue(hardened.callTimeoutMillis in 1..30_000)
+            assertTrue(hardened.connectTimeoutMillis in 1..30_000)
+            assertTrue(hardened.readTimeoutMillis in 1..30_000)
+        }
+    }
+
+    @Test fun pluginNetworkCallUsesFiniteTimeoutAndCancellationCancelsCall() = runBlocking {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.enqueue(okhttp3.mockwebserver.MockResponse().setHeadersDelay(5, TimeUnit.SECONDS).setBody("late"))
+        server.start()
+        try {
+            val call = okhttp3.OkHttpClient().newCall(okhttp3.Request.Builder().url(server.url("/cancel")).build())
+            val job = launch(Dispatchers.IO) {
+                com.aharou.feature.plugin.runtime.awaitPluginResponse(call)
+            }
+            val received = withContext(Dispatchers.IO) { server.takeRequest(2, TimeUnit.SECONDS) }
+            assertNotNull("request should start before cancellation", received)
+            job.cancelAndJoin()
+            withTimeout(2_000) {
+                while (!call.isCanceled()) delay(1)
+            }
+            assertTrue("cancelled coroutine must cancel its OkHttp call", call.isCanceled())
+            assertTrue("plugin call timeout must be finite and <= 30s",
+                com.aharou.feature.plugin.runtime.pluginNetworkCallTimeoutMillis in 1L..30_000L)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test fun declaredPluginCapabilitiesFilterOperationsAndConfineFileAccessToData() {
+        val host = bridge.createHost(temp.root, setOf("FILE_DATA_READ"), scoped = true) { null }
+        val operations = Json.parseToJsonElement(host.call("host.capabilities", "{}")).jsonObject
+            .getValue("operations").jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertTrue("file.read" in operations)
+        assertFalse("file.write" in operations)
+        assertTrue(runCatching {
+            host.call("file.write", """{"path":"denied.txt","content":"x"}""")
+        }.exceptionOrNull()?.message.orEmpty().contains("PLUGIN_CAPABILITY_DENIED:FILE_DATA_WRITE"))
+        assertTrue(runCatching {
+            host.call("file.read", """{"path":"/etc/passwd"}""")
+        }.isFailure)
+    }
+
     @Test fun hostCapabilitiesReportsActualSdkAndSupportedOperations() {
         val host = bridge.createHost(temp.root) { null }
         val capabilities = Json.parseToJsonElement(host.call("host.capabilities", "{}")).jsonObject
         assertEquals(host.apiVersion(), capabilities.getValue("apiVersion").jsonPrimitive.int)
         val operations = capabilities.getValue("operations").jsonArray.map { it.jsonPrimitive.content }
         assertEquals(setOf("host.capabilities", "file.read", "file.write", "log",
-            "tool.list", "tool.describe", "tool.invoke", "config.get", "config.set",
+            "tool.list", "tool.describe", "tool.invoke", "config.get", "config.set", "network.request",
             "reflect.context", "reflect.class", "reflect.new", "reflect.invoke",
             "reflect.get", "reflect.set", "reflect.release"), operations.toSet())
         assertEquals(operations.size, operations.toSet().size)

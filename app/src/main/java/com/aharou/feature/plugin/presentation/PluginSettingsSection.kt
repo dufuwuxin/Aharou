@@ -16,6 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.aharou.core.ui.AppSwitch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +43,7 @@ import com.aharou.core.theme.Spacing
 import com.aharou.core.theme.semanticColors
 import com.aharou.feature.plugin.domain.model.InstalledPlugin
 import com.aharou.feature.plugin.domain.model.PluginStatus
+import com.aharou.feature.plugin.domain.model.PluginSettingsPage
 import com.aharou.feature.settings.presentation.ExtensionsViewModel
 import com.aharou.feature.settings.presentation.component.SettingsGroup
 import com.aharou.feature.settings.presentation.component.SettingsRow
@@ -211,8 +213,15 @@ internal fun PluginSettingsSection(
                         onUninstall = { runIfIdle { pendingUninstall = plugin } },
                         onCompile = { runIfIdle { viewModel.compile(plugin.manifest.id) } },
                         onOpen = { runIfIdle { viewModel.openHostView(plugin.manifest.id, pluginContext) } },
+                        settingsPages = if (plugin.enabled) viewModel.hostSettingsPages(plugin.manifest.id) else emptyList(),
+                        onOpenPage = { pageId -> runIfIdle {
+                            viewModel.openHostSettingsPage(plugin.manifest.id, pageId, pluginContext)
+                        } },
                         onEditInjection = { runIfIdle { promptViewModel.open(plugin.manifest.id) } },
-                        onEnabledChange = { enabled -> runIfIdle { viewModel.setEnabled(plugin.manifest.id, enabled) } }
+                        onEnabledChange = { enabled -> runIfIdle { viewModel.setEnabled(plugin.manifest.id, enabled) } },
+                        onCapabilityGranted = { capability, granted -> runIfIdle {
+                            viewModel.setCapabilityGranted(plugin.manifest.id, capability, granted)
+                        } }
                     )
                 }
             }
@@ -250,7 +259,10 @@ private fun PluginCard(
     onUninstall: () -> Unit,
     onCompile: () -> Unit,
     onOpen: () -> Unit,
+    settingsPages: List<PluginSettingsPage>,
+    onOpenPage: (String) -> Unit,
     onEnabledChange: (Boolean) -> Unit,
+    onCapabilityGranted: (String, Boolean) -> Unit,
     onEditInjection: () -> Unit,
 ) {
     val manifest = plugin.manifest
@@ -332,13 +344,36 @@ private fun PluginCard(
                 )
             }
 
-            if (manifest.hostRuntime != null) HostPluginActions(
-                enabled = plugin.enabled, busy = anyBusy,
-                canCompile = manifest.hostRuntime.compileCommand.isNotBlank(),
-                loaded = plugin.status == PluginStatus.RUNNING,
-                onEnabledChange = onEnabledChange, onCompile = onCompile, onOpen = onOpen,
-                onEditInjection = onEditInjection,
-            )
+            if (manifest.hostRuntime?.capabilityMode?.equals("SCOPED", ignoreCase = true) == true) {
+                Text(stringResource(R.string.plugin_capability_grants), style = MaterialTheme.typography.labelMedium)
+                manifest.permissions.map { it.trim().substringBefore(' ').uppercase() }.distinct().forEach { capability ->
+                    SettingsRow(
+                        title = capability,
+                        enabled = !anyBusy,
+                        trailing = {
+                            AppSwitch(checked = capability in plugin.grantedCapabilities, enabled = !anyBusy,
+                                onCheckedChange = { onCapabilityGranted(capability, it) })
+                        },
+                    )
+                }
+            }
+            if (manifest.hostRuntime != null) {
+                HostPluginActions(
+                    enabled = plugin.enabled, busy = anyBusy,
+                    canCompile = manifest.hostRuntime.compileCommand.isNotBlank(),
+                    loaded = plugin.status == PluginStatus.RUNNING,
+                    onEnabledChange = onEnabledChange, onCompile = onCompile, onOpen = onOpen,
+                    onEditInjection = onEditInjection,
+                )
+                settingsPages.forEach { page ->
+                    SettingsRow(
+                        title = page.title,
+                        subtitle = page.description.takeIf { it.isNotBlank() },
+                        enabled = !anyBusy,
+                        onClick = { onOpenPage(page.id) },
+                    )
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (busy) {
                     Text(

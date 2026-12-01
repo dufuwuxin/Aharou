@@ -184,6 +184,7 @@ fun AIChatPanel(
         )
     }
     val currentSessionId by viewModel.currentSessionId.collectAsStateWithLifecycle()
+    val pluginViewModel: com.aharou.feature.plugin.presentation.PluginViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val modelSelectionSessionId = currentSessionId
     val diagnosticsSessionId = diagnosticSessionId(currentSessionId, bodyOverride != null, composerSessionId)
     // 顶栏中轴展示的会话标题：取当前会话在会话列表里的标题，未命中（新会话未命名）则不显示。
@@ -1190,6 +1191,13 @@ fun AIChatPanel(
             val floatingLayerMaxHeight = maxHeight
             // 内容层：消息列表延伸到屏幕底部，输入框悬浮其上，滚动时卡片可滑入输入框后面
             Column(modifier = Modifier.fillMaxSize()) {
+            PluginSessionComponents(
+                pluginViewModel, currentSessionId, currentSession?.workspacePath.orEmpty(), "chat_header",
+                isCurrentBinding = {
+                    viewModel.currentSessionId.value == currentSessionId &&
+                        viewModel.currentSessionState.value?.workspacePath.orEmpty() == currentSession?.workspacePath.orEmpty()
+                }
+            )
             Box(modifier = Modifier.weight(1f)) {
                 if (bodyOverride != null) {
                     Box(Modifier.fillMaxSize().padding(bottom = with(LocalDensity.current) { floatingLayerHeightPx.toDp() })) {
@@ -1738,6 +1746,9 @@ fun AIChatPanel(
                     onEditClick = { editingMessage = message },
                     onRegenerateClick = { viewModel.regenerateMessage(message.id) },
                     onForkClick = { viewModel.forkSessionFromMessage(message.id) },
+                    forks = currentSessionId?.let(viewModel::forksForSource).orEmpty()
+                        .filter { it.forkAnchorMessageId == message.id },
+                    onSelectFork = { viewModel.selectSession(it.id) },
                     onCopyClick = {
                         copyScope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", message.content))) }
                     },

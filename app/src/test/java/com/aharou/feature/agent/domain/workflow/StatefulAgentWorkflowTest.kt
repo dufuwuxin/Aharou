@@ -112,6 +112,7 @@ class StatefulAgentWorkflowTest {
     private val workflow = spyk(StatefulAgentWorkflow(
         toolRegistry = registry,
         aiProviderRepository = providers,
+        pluginManager = mockk(relaxed = true),
         openAIApi = mockk(),
         anthropicApi = mockk(),
         geminiApi = mockk(),
@@ -1312,6 +1313,8 @@ class StatefulAgentWorkflowTest {
         // 策略放行 + 工具默认 AUTO_APPROVE：本批直接进入并行执行，不经过弹窗。
         coEvery { policyEngine.evaluate(any(), any(), any(), any(), any(), any()) } returns
             ToolPermissionPolicyEngine.EvalResult(ToolPermissionPolicyEngine.Verdict.ALLOW, emptyList())
+        coEvery { metadata.resolve(any(), any(), any()) } returns
+            com.aharou.feature.settings.domain.model.ModelMetadata("model", contextTokens = 100_000, supportsTools = true)
         every { outputStore.process(any(), any(), any()) } answers { arg<ToolResult>(2) }
         every { provider.completeStream(any(), any(), any(), any()) } answers {
             sentMessages.add(arg<List<AgentMessage>>(1))

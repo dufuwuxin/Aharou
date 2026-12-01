@@ -16,6 +16,7 @@ import com.aharou.feature.plugin.data.PluginRecord
 import com.aharou.feature.plugin.data.PluginRecordStore
 import com.aharou.feature.plugin.domain.model.InstalledPlugin
 import com.aharou.feature.plugin.domain.model.PluginManifest
+import com.aharou.feature.plugin.domain.model.PluginSettingsPage
 import com.aharou.feature.plugin.domain.model.PluginStatus
 import com.aharou.feature.terminal.domain.RunState
 import com.aharou.feature.terminal.domain.TerminalSessionManager
@@ -330,6 +331,10 @@ class PluginManager @Inject constructor(
         require(manifest.id == id) { "Staged manifest changed plugin identity" }
         if (manifest.hostRuntime == null || manifest.installSteps.isNotEmpty() || manifest.verifyCommand.isNotBlank()) ensureContainer()
         val previous = recordStore.get(id)
+        val previousManifest = readManifest(id)
+        val capabilityContractUnchanged = previousManifest != null &&
+            previousManifest.hostRuntime?.capabilityMode == manifest.hostRuntime?.capabilityMode &&
+            previousManifest.permissions.toSet() == manifest.permissions.toSet()
         val backup = Files.createTempDirectory(pluginsRoot().toPath(), ".rollback-").toFile()
         var changed = false
         var recovered = true
@@ -364,11 +369,14 @@ class PluginManager @Inject constructor(
                 }
             }
             if (manifest.hostRuntime != null) requireNotNull(hostRuntime).validate(manifest, root)
+            val requestedCapabilities = manifest.permissions.map { it.trim().substringBefore(' ').uppercase() }.toSet()
+            val retainedGrants = previous?.grantedCapabilities.orEmpty().intersect(requestedCapabilities)
             val record = PluginRecord(manifest.id, manifest.name, manifest.version, System.currentTimeMillis(),
-                enabled = manifest.hostRuntime != null && previous?.enabled == true)
+                enabled = manifest.hostRuntime != null && previous?.enabled == true && capabilityContractUnchanged,
+                grantedCapabilities = retainedGrants)
             recordStore.save(record)
             check(recordStore.get(id) == record) { "Plugin installation record was not saved" }
-            if (record.enabled) requireNotNull(hostRuntime).load(manifest, root)
+            if (record.enabled) requireNotNull(hostRuntime).load(manifest, root, record.grantedCapabilities)
             else if (hostRuntime?.isLoaded(id) == true) hostRuntime.unload(id)
         } catch (failure: Throwable) {
             if (changed) {
@@ -422,7 +430,8 @@ class PluginManager @Inject constructor(
             check(recordStore.get(id)?.version == manifest.version) { "PROCESS 插件未成功安装：$id" }
         }
         if (manifest.hostRuntime != null) {
-            requireNotNull(hostRuntime).load(manifest, hostDir(id))
+            val record = recordStore.get(id) ?: error("Plugin is not installed")
+            requireNotNull(hostRuntime).load(manifest, hostDir(id), record.grantedCapabilities)
             try { recordStore.setEnabled(id, true) }
             catch (failure: Throwable) { hostRuntime.unload(id); throw failure }
             return@pluginResult
@@ -594,6 +603,7 @@ class PluginManager @Inject constructor(
                 // 只有失败态有可说的原因，其余态留空避免把内部信息洒到卡片上
                 detail = failure.orEmpty().ifBlank { hostRuntime?.diagnostic(record.id).orEmpty() },
                 enabled = record.enabled,
+                grantedCapabilities = record.grantedCapabilities,
             )
         }.sortedBy { it.manifest.name.lowercase() }
     }
@@ -612,6 +622,34 @@ class PluginManager @Inject constructor(
 
     suspend fun setEnabled(id: String, enabled: Boolean): Result<Unit> = if (enabled) launch(id) else stop(id)
 
+    suspend fun setCapabilityGranted(id: String, capability: String, granted: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        mutations.withLock {
+            pluginResult {
+                val manifest = readManifest(id) ?: error("Plugin is not installed")
+                val hostSpec = requireNotNull(manifest.hostRuntime) { "Plugin has no host runtime" }
+                require(hostSpec.capabilityMode.equals("SCOPED", ignoreCase = true)) { "Legacy plugin capabilities are not individually managed" }
+                val requested = manifest.permissions.map { it.trim().substringBefore(' ').uppercase() }.toSet()
+                require(capability in requested) { "Capability was not requested by this plugin" }
+                val previous = recordStore.get(id) ?: error("Plugin is not installed")
+                val grants = if (granted) previous.grantedCapabilities + capability else previous.grantedCapabilities - capability
+                if (grants == previous.grantedCapabilities) return@pluginResult
+                val updated = previous.copy(grantedCapabilities = grants)
+                recordStore.save(updated)
+                check(recordStore.get(id) == updated) { "Plugin capability grant was not saved" }
+                if (previous.enabled) {
+                    requireNotNull(hostRuntime).unload(id)
+                    try {
+                        requireNotNull(hostRuntime).load(manifest, hostDir(id), grants)
+                    } catch (failure: Throwable) {
+                        recordStore.save(previous)
+                        runCatching { requireNotNull(hostRuntime).load(manifest, hostDir(id), previous.grantedCapabilities) }
+                        throw failure
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun restoreEnabled() {
         recordStore.all().values.filter { it.enabled }.forEach { record ->
             if (readManifest(record.id)?.hostRuntime != null) launch(record.id)
@@ -619,10 +657,30 @@ class PluginManager @Inject constructor(
     }
 
     private val emptyHostGenerations = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val emptyHostProviders = kotlinx.coroutines.flow.MutableStateFlow<List<HostPluginRuntime.PluginProvider>>(emptyList())
     val hostGenerations: kotlinx.coroutines.flow.StateFlow<Map<String, Long>>
         get() = hostRuntime?.generations ?: emptyHostGenerations
 
+    val hostProviders: kotlinx.coroutines.flow.StateFlow<List<HostPluginRuntime.PluginProvider>>
+        get() = hostRuntime?.providers ?: emptyHostProviders
+
+    fun streamHostProvider(pluginId: String, providerId: String, requestJson: String, contextJson: String):
+        kotlinx.coroutines.flow.Flow<String> = requireNotNull(hostRuntime).streamProvider(pluginId, providerId, requestJson, contextJson)
+
+    suspend fun hostSessionComponents(contextJson: String): List<HostPluginRuntime.SessionComponent> =
+        hostRuntime?.sessionComponents(contextJson).orEmpty()
+
+    suspend fun executeHostSessionComponentAction(
+        pluginId: String, componentId: String, actionId: String, contextJson: String
+    ): List<HostPluginRuntime.SessionComponent> = requireNotNull(hostRuntime)
+        .executeSessionComponentAction(pluginId, componentId, actionId, contextJson)
+
+    fun hostSettingsPages(id: String): List<PluginSettingsPage> = hostRuntime?.settingsPages(id).orEmpty()
+
     suspend fun createHostView(id: String, context: Context): View? = requireNotNull(hostRuntime).createView(id, context)
+
+    suspend fun createHostView(id: String, pageId: String, context: Context): View? =
+        requireNotNull(hostRuntime).createView(id, pageId, context)
 
     fun compileOutput(id: String): String = File(hostDir(id), "data/compile-output.txt")
         .takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty()

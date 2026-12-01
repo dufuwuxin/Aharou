@@ -76,7 +76,9 @@ data class AIProviderConfig(
      */
     val fallbackChain: List<FallbackTarget> = emptyList(),
     /** 声明式请求中间件配置（JSON）：模型映射、参数覆盖、系统提示注入。空串=不启用。 */
-    val requestMiddleware: String = ""
+    val requestMiddleware: String = "",
+    /** Stable `pluginId:providerId` reference for a user-selected PluginHost provider. */
+    val pluginProviderRef: String? = null
 ) {
     /** 实际生效的备用链：新字段优先，旧单选字段（供应商 + 模型）兜底，老数据不用迁移也能用。 */
     val effectiveFallbackChain: List<FallbackTarget>
@@ -123,7 +125,7 @@ data class AIProviderConfig(
      * 这类供应商（本地网关、部分公益站等）本就不需要 Key，请求会不带鉴权头发出去。
      */
     val hasUsableApiKey: Boolean
-        get() = type == ProviderType.LOCAL || effectiveApiKeys.isNotEmpty() || baseUrl.isNotBlank()
+        get() = pluginProviderRef != null || type == ProviderType.LOCAL || effectiveApiKeys.isNotEmpty() || baseUrl.isNotBlank()
 
     /** 实际生效的切换状态码：留空回退默认集合。 */
     val effectiveKeySwitchStatusCodes: Set<Int>
@@ -213,7 +215,10 @@ fun AIProviderConfig.sanitized(): AIProviderConfig = copy(
     scriptParams = scriptParams
         .mapKeys { (k, _) -> k.trim() }
         .mapValues { (_, v) -> v.stripLineBreaks() }
-        .filterKeys { it.isNotEmpty() }
+        .filterKeys { it.isNotEmpty() },
+    pluginProviderRef = pluginProviderRef?.stripLineBreaks()?.takeIf {
+        it.matches(Regex("[A-Za-z][A-Za-z0-9_.-]{0,79}:[A-Za-z][A-Za-z0-9_-]{0,39}"))
+    }
 )
 
 // 桌面端的本地配置直接以枚举存 provider 类型，需要它自带序列化器

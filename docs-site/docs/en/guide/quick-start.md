@@ -74,12 +74,11 @@ Select a piece of text in any app, and **Aharou** appears in the pop-up menu (it
 
 ### Home-screen icon shortcuts
 
-Long-press the Aharou icon on the home screen (or in the app list), and the menu offers two entries:
+Long-press the Aharou icon on the home screen (or in the app list), and the menu offers this entry:
 
 - **New chat**: start a new session and go straight to the chat page.
-- **Start voice chat**: open the app and begin a voice call right away.
 
-Some launchers let you drag these shortcuts onto the home screen on their own.
+Some launchers let you drag this shortcut onto the home screen on its own.
 
 ## Useful Tips
 
