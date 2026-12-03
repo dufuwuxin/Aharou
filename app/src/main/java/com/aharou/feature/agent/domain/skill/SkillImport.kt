@@ -221,12 +221,11 @@ internal object SkillImporter {
                         }
                     } catch (restore: Exception) { e.addSuppressed(restore); rollbackFailed = true }
                 }
-                if (e is kotlinx.coroutines.CancellationException) {
+                if (rollbackAll) {
                     if (rollbackFailed) e.addSuppressed(IllegalStateException("SKILL_IMPORT_ROLLBACK_FAILED"))
                     throw e
                 }
                 if (rollbackFailed) throw IllegalStateException("SKILL_IMPORT_ROLLBACK_FAILED", e)
-                if (rollbackAll) throw e
                 while (attempted.size > attemptStart) attempted.removeAt(attempted.lastIndex)
                 if (rollbackConflict) {
                     FileLogger.w(TAG, "回滚期间文件被并发修改，保留当前目录内容: $name")
