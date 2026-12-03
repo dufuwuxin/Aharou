@@ -4,6 +4,9 @@ import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.data.local.dao.AgentMessageDao
 import com.aharou.feature.agent.data.local.dao.ChatSessionDao
 import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
+import com.aharou.feature.agent.domain.context.ContextCategory
+import com.aharou.feature.agent.domain.context.ContextLibraryRepository
+import com.aharou.feature.agent.domain.memory.MemoryScope
 import com.aharou.feature.agent.domain.model.AgentMode
 import com.aharou.feature.agent.domain.model.ReasoningEffort
 import com.aharou.feature.agent.domain.steward.StewardSettingsStore
@@ -21,6 +24,7 @@ class SessionUseCase @Inject constructor(
     private val stewardSettings: StewardSettingsStore
 ) {
     @Inject lateinit var modelRoutes: com.aharou.feature.settings.data.repository.ModelRouteGroupRepository
+    @Inject lateinit var contextLibrary: ContextLibraryRepository
     @Inject lateinit var projectTasks: javax.inject.Provider<com.aharou.feature.agent.data.task.ProjectTaskRepository>
 
     private val workspaceBindings = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Unit>>()
@@ -107,7 +111,9 @@ class SessionUseCase @Inject constructor(
     suspend fun deleteSession(id: String): List<String> {
         val deleted = mutableListOf(id)
         // 递归收集子会话（v1 仅一层，循环即可）
-        chatSessionDao.getSubSessionsByParentOnce(id).forEach { child ->
+        val children = chatSessionDao.getSubSessionsByParentOnce(id)
+        deleteTemporaryContext(listOfNotNull(chatSessionDao.getById(id)) + children)
+        children.forEach { child ->
             agentMessageDao.deleteBySession(child.id)
             chatSessionDao.delete(child.id)
             messageArchiveStore.deleteSession(child.id)
@@ -123,10 +129,26 @@ class SessionUseCase @Inject constructor(
         return deleted
     }
 
+    private suspend fun deleteTemporaryContext(sessions: List<ChatSessionEntity>) {
+        if (!::contextLibrary.isInitialized) return
+        sessions.distinctBy { it.id }.groupBy { it.workspacePath.takeIf(String::isNotBlank) }.forEach { (root, scopedSessions) ->
+            val sessionIds = scopedSessions.mapTo(mutableSetOf()) { it.id }
+            contextLibrary.list(root, null).filter { entry ->
+                entry.category == ContextCategory.TEMPORARY && entry.sessionId in sessionIds && when (entry.scope) {
+                    MemoryScope.GLOBAL -> true
+                    MemoryScope.PROJECT -> !root.isNullOrBlank() && entry.workspaceRoot == root
+                }
+            }.forEach { entry ->
+                check(contextLibrary.delete(entry, root)) { "TEMPORARY_CONTEXT_CHANGED:${entry.id}" }
+            }
+        }
+    }
+
     /** 删除某工作区下的全部会话（含子代理会话）及其消息，返回删除的会话数。 */
     suspend fun deleteSessionsByWorkspace(workspacePath: String): Int {
         val sessions = chatSessionDao.getAllSessionsByWorkspaceOnce(workspacePath)
         if (sessions.isEmpty()) return 0
+        deleteTemporaryContext(sessions)
         sessions.forEach { session -> agentMessageDao.deleteBySession(session.id) }
         chatSessionDao.deleteByWorkspace(workspacePath)
         sessions.forEach { session -> messageArchiveStore.deleteSession(session.id) }
