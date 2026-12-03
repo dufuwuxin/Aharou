@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -56,6 +57,7 @@ import compose.icons.feathericons.GitBranch
 import compose.icons.feathericons.Globe
 import compose.icons.feathericons.HardDrive
 import compose.icons.feathericons.Map
+import compose.icons.feathericons.Menu
 import compose.icons.feathericons.Terminal
 
 @Composable
@@ -66,6 +68,7 @@ internal fun ChatHeader(
     sessionId: String? = null,
     /** 从会话详情页顶部返回到会话列表页；仅在小屏入口场景下传非空。 */
     onBackToSessions: (() -> Unit)? = null,
+    onOpenSidebar: (() -> Unit)? = null,
     onNavigateToTerminal: () -> Unit,
     onNavigateToGit: () -> Unit,
     onNavigateToBrowser: () -> Unit = {},
@@ -93,13 +96,14 @@ internal fun ChatHeader(
                     .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (onBackToSessions != null) {
-                    IconButton(
-                        onClick = onBackToSessions,
-                        modifier = Modifier
-                    ) {
-                        Icon(
-                            FeatherIcons.ChevronLeft,
+                if (onOpenSidebar != null) {
+                    IconButton(onClick = onOpenSidebar, modifier = Modifier.size(48.dp).testTag("chat_open_sidebar")) {
+                        Icon(FeatherIcons.Menu, contentDescription = stringResource(R.string.primary_navigation_open),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else if (onBackToSessions != null) {
+                    IconButton(onClick = onBackToSessions, modifier = Modifier.size(48.dp)) {
+                        Icon(FeatherIcons.ChevronLeft,
                             contentDescription = stringResource(R.string.chat_back_to_session_list),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

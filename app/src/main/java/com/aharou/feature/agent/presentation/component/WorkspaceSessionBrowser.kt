@@ -47,7 +47,8 @@ internal fun WorkspaceSessionBrowser(
     onOpenTask: (String) -> Unit,
     onOpenChat: () -> Unit,
     newSessionRequested: Boolean = false,
-    onNewSessionConsumed: () -> Unit = {}
+    onNewSessionConsumed: () -> Unit = {},
+    sidebarMode: Boolean = false,
 ) {
     val current by workspaces.current.collectAsStateWithLifecycle()
     val available by workspaces.workspaces.collectAsStateWithLifecycle()
@@ -148,6 +149,7 @@ internal fun WorkspaceSessionBrowser(
         onOpenProject = onOpenProject,
         onOpenTask = onOpenTask,
         onNewSession = ::openNewSessionPicker,
+        showSessionsSection = !sidebarMode,
         sessionsContent = {
             SessionListScreen(
                     sessions = emptyList(),
