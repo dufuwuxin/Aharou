@@ -119,15 +119,6 @@
       "folder": "辅助请求", "requestKey": "agent/auto-mode.md"
     },
     {
-      "id": "allow-request",
-      "title": "允许模式提醒",
-      "description": "允许模式的工作约定。",
-      "content": "当前为允许模式：按用户已经明确的授权执行任务，真实权限仍由工具执行端校验。遇到新范围或不可逆影响时说明事实，不假设提示文字授予额外权限。",
-      "category": "RULE",
-      "loading": "SEARCH",
-      "folder": "辅助请求", "requestKey": "agent/allow-mode.md"
-    },
-    {
       "id": "switch-plan",
       "title": "进入计划模式通知",
       "description": "模式变化后的即时通知。",
@@ -153,15 +144,6 @@
       "category": "RULE",
       "loading": "SEARCH",
       "folder": "辅助请求", "requestKey": "agent/mode-switch-auto.md"
-    },
-    {
-      "id": "switch-allow",
-      "title": "进入允许模式通知",
-      "description": "模式变化后的即时通知。",
-      "content": "模式已切换为允许模式，请按已明确的授权继续任务。",
-      "category": "RULE",
-      "loading": "SEARCH",
-      "folder": "辅助请求", "requestKey": "agent/mode-switch-allow.md"
     },
     {
       "id": "memory-distill",

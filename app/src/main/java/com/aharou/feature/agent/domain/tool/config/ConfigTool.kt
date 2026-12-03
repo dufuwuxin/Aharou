@@ -107,8 +107,7 @@ class ConfigTool @Inject constructor(
     override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult =
         executeInternal(
             args,
-            // ALLOW（完全放行）同样视作自动批准：配置类写入也不再弹确认。
-            autoMode = context.mode == AgentMode.AUTO || context.mode == AgentMode.ALLOW,
+            autoMode = context.mode == AgentMode.AUTO,
             workspace = context.projectRoot,
             agentContext = context,
             mainAgent = context.agentDefinition == null && context.sessionId?.let { id -> sessions.getSessionById(id)?.let { it.parentId == null } } == true
