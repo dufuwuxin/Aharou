@@ -70,7 +70,7 @@ class NextSettingsPagesTest {
         compose.setContent { AIEditorTheme { ModelRouteGroupsSection(listOf(provider), {}, model) } }
         compose.onNodeWithTag("route_group_create").performClick()
         compose.onNodeWithTag("route_group_name").performTextInput("ordered")
-        compose.onNodeWithTag("route_group_strategy_weighted").performClick()
+        compose.onNodeWithTag("route_group_strategy_weighted").performScrollTo().performClick()
         compose.onNodeWithText("OpenAI").performScrollTo().performClick()
         compose.onNodeWithTag("route_model_p_second").performScrollTo().performClick()
         compose.onNodeWithTag("route_model_p_first").performScrollTo().performClick()
