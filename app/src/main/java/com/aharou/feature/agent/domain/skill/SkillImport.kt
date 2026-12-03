@@ -16,6 +16,9 @@ enum class SkillImportError {
     /** 目标技能目录已有同名资源文件，不因文件名冲突而覆盖。 */
     FILE_CONFLICT,
 
+    /** 导入期间遇到并发写入；部分新文件可能已保存，但原文件不覆盖。 */
+    PARTIAL_IMPORT,
+
     /** 指令正文为空。 */
     EMPTY_CONTENT,
 
@@ -129,6 +132,7 @@ internal object SkillImporter {
         // 同批导入里已占用的名称，避免一个包内两个同名技能互相覆盖（与 [overwrite] 无关）。
         val used = mutableSetOf<String>()
         val previous = linkedMapOf<String, ByteArray?>()
+        val written = linkedMapOf<String, ByteArray>()
         val attempted = mutableListOf<String>()
 
         for (skill in skills) {
@@ -164,31 +168,68 @@ internal object SkillImporter {
                         provider.writeBytes(path, bytes, overwrite = false)
                         attempted += path
                     }
+                    written[path] = bytes.copyOf()
                 }
                 used += name.lowercase()
                 imported += name
             } catch (e: Exception) {
-                var rollbackFailed = false
                 val rollbackAll = e is SecurityException || e is kotlinx.coroutines.CancellationException
+                if (!rollbackAll && !overwrite && attempted.size > attemptStart) {
+                    FileLogger.w(TAG, "导入期间中断，部分文件可能已保存且不会覆盖原文件: $name")
+                    failures += SkillImportFailure(name, SkillImportError.PARTIAL_IMPORT)
+                    continue
+                }
+                val fileConflict = !overwrite &&
+                    (e is FileAlreadyExistsException || e is java.nio.file.FileAlreadyExistsException)
+                if (fileConflict) {
+                    failures += SkillImportFailure(name, SkillImportError.FILE_CONFLICT)
+                    continue
+                }
+                var rollbackFailed = false
+                var rollbackConflict = false
                 val restoring = if (rollbackAll) attempted else attempted.drop(attemptStart)
                 restoring.asReversed().forEach { path ->
                     try {
-                        val bytes = previous[path]
-                        if (restoreFile != null) restoreFile(path, bytes)
-                        else if (bytes == null) {
-                            if (provider.exists(path)) provider.delete(path)
-                            check(!provider.exists(path)) { "Imported file cleanup failed" }
-                        } else {
-                            provider.writeBytes(path, bytes, overwrite = true)
-                            check(provider.readBytes(path).contentEquals(bytes)) { "Imported file restore failed" }
+                        val original = previous[path]
+                        val current = if (provider.exists(path)) provider.readBytes(path) else null
+                        val currentMatchesOriginal = when {
+                            current == null -> original == null
+                            original == null -> false
+                            else -> current.contentEquals(original)
+                        }
+                        if (!currentMatchesOriginal) {
+                            val imported = written[path]
+                            if (imported == null || current?.contentEquals(imported) != true) {
+                                rollbackConflict = true
+                            } else if (restoreFile != null) restoreFile(path, original)
+                            else if (original == null) {
+                                provider.delete(path)
+                                check(!provider.exists(path)) { "Imported file cleanup failed" }
+                            } else {
+                                provider.writeBytes(path, original, overwrite = true)
+                                check(provider.readBytes(path).contentEquals(original)) { "Imported file restore failed" }
+                            }
                         }
                     } catch (restore: Exception) { e.addSuppressed(restore); rollbackFailed = true }
                 }
+                if (rollbackAll) {
+                    if (rollbackFailed) e.addSuppressed(IllegalStateException("SKILL_IMPORT_ROLLBACK_FAILED"))
+                    throw e
+                }
                 if (rollbackFailed) throw IllegalStateException("SKILL_IMPORT_ROLLBACK_FAILED", e)
-                if (rollbackAll) throw e
                 while (attempted.size > attemptStart) attempted.removeAt(attempted.lastIndex)
+                if (rollbackConflict) {
+                    FileLogger.w(TAG, "回滚期间文件被并发修改，保留当前目录内容: $name")
+                    failures += SkillImportFailure(name, SkillImportError.PARTIAL_IMPORT)
+                    continue
+                }
                 FileLogger.e(TAG, "导入技能失败: $name", e)
-                failures += SkillImportFailure(name, SkillImportError.IO_FAILED)
+                val error = if (!overwrite && (e is FileAlreadyExistsException || e is java.nio.file.FileAlreadyExistsException)) {
+                    SkillImportError.FILE_CONFLICT
+                } else {
+                    SkillImportError.IO_FAILED
+                }
+                failures += SkillImportFailure(name, error)
             }
         }
         return SkillImportReport(imported = imported, failures = failures)
