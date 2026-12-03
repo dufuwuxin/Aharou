@@ -1315,6 +1315,9 @@
     <!-- MCP HTTP Fields -->
     <string name="mcp_server_url">服务器地址</string>
     <string name="mcp_server_url_hint">例如：https://api.example.com/sse</string>
+    <string name="mcp_http_protocol">HTTP 传输协议</string>
+    <string name="mcp_streamable_http">Streamable HTTP</string>
+    <string name="mcp_legacy_sse">Legacy SSE</string>
     <string name="mcp_custom_headers">自定义请求头</string>
     <string name="mcp_no_custom_headers">暂无配置的自定义 Header</string>
     <string name="mcp_header_name">请求头名称</string>

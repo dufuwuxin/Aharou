@@ -376,6 +376,9 @@ class McpConfigRepository @Inject constructor(
                         }
                     } else {
                         put("url", server.url ?: "")
+                        if (server.httpTransport != McpHttpTransport.STREAMABLE_HTTP) {
+                            put("transport", server.httpTransport.configValue)
+                        }
                         if (server.headers.isNotEmpty()) {
                             putJsonObject("headers") {
                                 // 敏感名（Authorization / 含 token·key·secret·password）落盘前加密：
@@ -455,10 +458,15 @@ class McpConfigRepository @Inject constructor(
                     val headers = (obj["headers"] as? JsonObject)?.mapNotNull { (k, v) ->
                         (v as? JsonPrimitive)?.contentOrNull?.let { k to decryptSensitive(k, it) }
                     }?.toMap() ?: emptyMap()
+                    val httpTransport = when ((obj["transport"] as? JsonPrimitive)?.contentOrNull) {
+                        McpHttpTransport.LEGACY_SSE.configValue -> McpHttpTransport.LEGACY_SSE
+                        else -> McpHttpTransport.STREAMABLE_HTTP
+                    }
                     McpServerConfig(
                         name = name,
                         url = url,
                         headers = headers,
+                        httpTransport = httpTransport,
                         enabled = enabled,
                         keepAlive = keepAlive,
                         disabledTools = disabledTools,

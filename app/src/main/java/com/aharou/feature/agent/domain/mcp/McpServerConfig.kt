@@ -1,6 +1,13 @@
 package com.aharou.feature.agent.domain.mcp
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+
+@Serializable
+enum class McpHttpTransport(val configValue: String) {
+    @SerialName("streamable-http") STREAMABLE_HTTP("streamable-http"),
+    @SerialName("legacy-sse") LEGACY_SSE("legacy-sse")
+}
 
 // 远程 HTTP（含 url）或本地 stdio（含 command）两种形态，由 isStdio 推断。
 @Serializable
@@ -8,6 +15,8 @@ data class McpServerConfig(
     val name: String,
     val url: String? = null,
     val headers: Map<String, String> = emptyMap(),
+    // 旧配置没有 transport 字段时继续使用 Streamable HTTP。
+    val httpTransport: McpHttpTransport = McpHttpTransport.STREAMABLE_HTTP,
     val command: String? = null,
     val args: List<String> = emptyList(),
     val env: Map<String, String> = emptyMap(),

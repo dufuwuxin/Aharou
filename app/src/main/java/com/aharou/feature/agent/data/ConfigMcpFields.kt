@@ -85,7 +85,7 @@ class ConfigMcpFields @Inject constructor(
         override val basePath = "mcp.servers"
         override val displayName = "MCP 服务器"
         override val description =
-            "全局 mcp.json 里的 server。子字段：url / headers / command / args / env / enabled / keep_alive / disabled_tools / oauth（只读：status / client_id / authorization_server / 授权与令牌端点 / scope / expires_at，以及存在时才出现的 access_token / refresh_token / client_secret）。"
+            "全局 mcp.json 里的 server。子字段：url / transport / headers / command / args / env / enabled / keep_alive / disabled_tools / oauth（只读：status / client_id / authorization_server / 授权与令牌端点 / scope / expires_at，以及存在时才出现的 access_token / refresh_token / client_secret）。"
 
         override fun childIds(): List<String> = servers().map { it.name }
 
@@ -166,6 +166,27 @@ class ConfigMcpFields @Inject constructor(
                     "url", "远程地址", "HTTP 型 server 的地址；与 command 二选一。",
                     read = { it.url.orEmpty() },
                     apply = { c, s -> c.copy(url = s.ifBlank { null }) },
+                ),
+                ClosureField(
+                    path = "$path.transport",
+                    displayName = "HTTP 传输（$forId）",
+                    description = "streamable-http 或 legacy-sse；未设置时使用 streamable-http。",
+                    valueSchema = ConfigSchema.StrEnum(
+                        listOf("streamable-http", "legacy-sse"),
+                        listOf("Streamable HTTP", "Legacy SSE"),
+                    ),
+                    revertable = true,
+                    reader = { ConfigValue.Str(server(forId)?.httpTransport?.configValue.orEmpty()) },
+                    writer = { value ->
+                        val selected = (value as? ConfigValue.Str)?.value
+                            ?: throw ConfigError.TypeMismatch("string")
+                        val transport = when (selected) {
+                            "streamable-http" -> com.aharou.feature.agent.domain.mcp.McpHttpTransport.STREAMABLE_HTTP
+                            "legacy-sse" -> com.aharou.feature.agent.domain.mcp.McpHttpTransport.LEGACY_SSE
+                            else -> throw IllegalArgumentException("HTTP 传输必须是 streamable-http 或 legacy-sse")
+                        }
+                        mutate(forId) { it.copy(httpTransport = transport) }
+                    },
                 ),
                 text(
                     "command", "启动命令", "stdio 型 server 的可执行文件；与 url 二选一。",
