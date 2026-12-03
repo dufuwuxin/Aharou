@@ -112,7 +112,7 @@ class StatefulAgentWorkflowTest {
     private val workflow = spyk(StatefulAgentWorkflow(
         toolRegistry = registry,
         aiProviderRepository = providers,
-        pluginManager = mockk(relaxed = true),
+        pluginProviderFactory = mockk(relaxed = true),
         openAIApi = mockk(),
         anthropicApi = mockk(),
         geminiApi = mockk(),
@@ -967,7 +967,10 @@ class StatefulAgentWorkflowTest {
         registry.register(read.name, read)
         val definition = AgentDefinition(name = "strict", description = "reader", allowedTools = listOf("echo"), prompt = "")
         val turn = runToolBatchTurn(discovery, listOf(ToolCall("discover", discovery.name,
-            mapOf("query" to JsonPrimitive("echo")))), context.copy(agentDefinition = definition), listOf(read))
+            mapOf("query" to JsonPrimitive("echo")))), context.copy(agentDefinition = definition), listOf(read)) {
+            coEvery { metadata.resolve(any(), any(), any()) } returns
+                ModelMetadata("model", contextTokens = 1000, supportsTools = true)
+        }
         assertEquals(listOf("tool_search"), turn.schemas.first().map { it.name })
         assertEquals(setOf("tool_search", "echo"), turn.schemas.last().map { it.name }.toSet())
         assertFalse(turn.finished.single().isError)

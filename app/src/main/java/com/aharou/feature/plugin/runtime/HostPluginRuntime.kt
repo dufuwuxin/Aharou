@@ -267,13 +267,14 @@ class HostPluginRuntime @Inject constructor(
         val generation = loaded[pluginId] ?: error("Plugin provider is not enabled")
         check(generation.scoped && "PROVIDER" in generation.capabilities) { "Plugin provider capability is not granted" }
         require(generation.providers.any { it.id == providerId }) { "Plugin provider is not registered: $providerId" }
+        val invocation = parseSessionContext(contextJson)
         val worker = launch(Dispatchers.IO) {
             val providerJob = currentCoroutineContext()[kotlinx.coroutines.Job]
             if (providerJob != null) generation.providerJobs.add(providerJob)
             try {
                 generation.providerPermits.acquire()
                 try {
-                    invoke(generation, null) {
+                    invoke(generation, invocation) {
                         generation.plugin.streamProvider(providerId, requestJson, contextJson,
                             object : AharouPlugin.ProviderEventEmitter {
                                 override fun emit(eventJson: String) {
@@ -370,6 +371,19 @@ class HostPluginRuntime @Inject constructor(
         return providers
     }
 
+    private fun parseSessionContext(contextJson: String): AgentContext {
+        val context = Json.parseToJsonElement(contextJson).jsonObject
+        val sessionId = context["sessionId"]?.jsonPrimitive?.contentOrNull
+        val projectRoot = context["projectRoot"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val mode = context["mode"]?.jsonPrimitive?.contentOrNull
+            ?.let { value -> com.aharou.feature.agent.domain.model.AgentMode.entries.firstOrNull { it.name == value } }
+            ?: com.aharou.feature.agent.domain.model.AgentMode.AUTO
+        require(!sessionId.isNullOrBlank() && projectRoot.isNotBlank()) {
+            "Session component requires a bound session and workspace"
+        }
+        return AgentContext(null, null, projectRoot, null, sessionId = sessionId, mode = mode)
+    }
+
     private fun parseSessionComponents(pluginId: String, json: String): List<SessionComponent> {
         val entries = Json.parseToJsonElement(json) as? JsonArray ?: error("sessionComponentsJson must return an array")
         val components = entries.map { entry ->
@@ -395,11 +409,13 @@ class HostPluginRuntime @Inject constructor(
         return components
     }
 
-    suspend fun sessionComponents(contextJson: String): List<SessionComponent> = loaded.entries.sortedBy { it.key }.flatMap { (id, generation) ->
+    suspend fun sessionComponents(contextJson: String): List<SessionComponent> {
+        val invocation = parseSessionContext(contextJson)
+        return loaded.entries.sortedBy { it.key }.flatMap { (id, generation) ->
         if (!generation.scoped || "UI_COMPONENTS" !in generation.capabilities) return@flatMap emptyList()
         try {
             withContext(Dispatchers.IO) {
-                invoke(generation, null) {
+                invoke(generation, invocation) {
                     parseSessionComponents(id, generation.plugin.sessionComponentsJson(contextJson))
                 }
             }
@@ -409,13 +425,15 @@ class HostPluginRuntime @Inject constructor(
             diagnostics[id] = "session-components: ${failure.javaClass.simpleName}"
             emptyList()
         }
+        }
     }
 
     suspend fun executeSessionComponentAction(pluginId: String, componentId: String, actionId: String, contextJson: String): List<SessionComponent> {
         val generation = loaded[pluginId] ?: error("Plugin is not enabled")
         check(generation.scoped && "UI_COMPONENTS" in generation.capabilities) { "Session UI component capability is not granted" }
+        val invocation = parseSessionContext(contextJson)
         return withContext(Dispatchers.IO) {
-            invoke(generation, null) {
+            invoke(generation, invocation) {
                 val components = parseSessionComponents(pluginId, generation.plugin.sessionComponentsJson(contextJson))
                 val component = components.firstOrNull { it.id == componentId } ?: error("Session component is not declared")
                 require(component.actions.any { it.id == actionId }) { "Session component action is not declared" }

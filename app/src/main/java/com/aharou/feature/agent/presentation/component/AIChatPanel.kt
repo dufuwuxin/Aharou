@@ -1198,6 +1198,13 @@ fun AIChatPanel(
                         viewModel.currentSessionState.value?.workspacePath.orEmpty() == currentSession?.workspacePath.orEmpty()
                 }
             )
+            PluginSessionComponents(
+                pluginViewModel, currentSessionId, currentSession?.workspacePath.orEmpty(), "chat_status",
+                isCurrentBinding = {
+                    viewModel.currentSessionId.value == currentSessionId &&
+                        viewModel.currentSessionState.value?.workspacePath.orEmpty() == currentSession?.workspacePath.orEmpty()
+                }
+            )
             Box(modifier = Modifier.weight(1f)) {
                 if (bodyOverride != null) {
                     Box(Modifier.fillMaxSize().padding(bottom = with(LocalDensity.current) { floatingLayerHeightPx.toDp() })) {

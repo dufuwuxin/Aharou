@@ -143,7 +143,6 @@ import com.aharou.R
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProviderEditorScreen(
@@ -334,13 +333,9 @@ fun ProviderEditorScreen(
         baseUrl = baseUrl.ifBlank { defaultProviderBaseUrl(type) },
         useFullUrl = useFullUrl,
         isEnabled = isEnabled,
-        defaultModel = if (pluginProviderRef != null || accountKind != null)
-            initialProvider?.defaultModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
-        else initialProvider?.defaultModel ?: "",
+        defaultModel = if (pluginProviderRef != null || accountKind != null) initialProvider?.defaultModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty() else initialProvider?.defaultModel ?: "",
         models = models.toList(),
-        selectedModel = if (pluginProviderRef != null || accountKind != null)
-            initialProvider?.selectedModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
-        else initialProvider?.selectedModel ?: "",
+        selectedModel = if (pluginProviderRef != null || accountKind != null) initialProvider?.selectedModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty() else initialProvider?.selectedModel ?: "",
         useResponseApi = useResponseApi,
         anthropicCacheBreakpoints = anthropicCacheBreakpoints,
         openaiChatCacheKey = openaiChatCacheKey,
@@ -511,10 +506,7 @@ fun ProviderEditorScreen(
                         onOpenHeaders = { showHeadersSheet = true },
                         typeLabel = providerTypeLabel(type),
                         onOpenType = { showTypeSheet = true },
-                        selectedPluginProviderLabel = pluginProviderRef?.let { ref ->
-                            pluginProviders.firstOrNull { "${it.pluginId}:${it.id}" == ref }?.let { "${it.name} · ${it.pluginId}" }
-                                ?: stringResource(R.string.provider_plugin_unavailable)
-                        },
+                        selectedPluginProviderLabel = pluginProviderLabel(pluginProviderRef, pluginProviders),
                         onOpenPluginProvider = { showPluginProviderSheet = true },
                         accountMode = accountKind != null,
                     )
@@ -680,23 +672,11 @@ fun ProviderEditorScreen(
                             onToggleSelectAll = { modelSelection.toggleSelectAll(models) },
                             onExit = { modelSelection.exit() },
                             modifier = Modifier.padding(top = Spacing.sm, bottom = Spacing.xs),
-                            actions = buildList {
-                                if (pluginProviderRef == null) add(SelectionAction(
-                                    icon = FeatherIcons.Play,
-                                    label = stringResource(R.string.provider_models_batch_test),
-                                    onClick = {
-                                        modelSelection.selectedIds.forEach { m ->
-                                            viewModel.testModel(currentConfig(), m)
-                                        }
-                                    }
-                                ))
-                                add(SelectionAction(
-                                    icon = FeatherIcons.Trash2,
-                                    label = stringResource(R.string.provider_models_batch_delete),
-                                    onClick = { showBatchDeleteConfirm = true },
-                                    destructive = true
-                                ))
-                            }
+                            actions = ProviderModelSelectionActions(
+                                pluginProviderSelected = pluginProviderRef != null,
+                                onBatchTest = { modelSelection.selectedIds.forEach { model -> viewModel.testModel(currentConfig(), model) } },
+                                onBatchDelete = { showBatchDeleteConfirm = true },
+                            )
                         )
                     } else {
                         Row(
@@ -723,23 +703,11 @@ fun ProviderEditorScreen(
                                     Text(stringResource(R.string.provider_models_select))
                                 }
                             }
-                            if (pluginProviderRef == null) {
-                                TextButton(
-                                    onClick = {
-                                        fetchDialogKey++
-                                        showFetchDialog = true
-                                    },
-                                    colors = ButtonDefaults.textButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = Modifier.onboardingTarget(OnboardingStep.PROVIDER_FETCH_MODELS)
-                                ) {
-                                    Icon(FeatherIcons.DownloadCloud, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(Spacing.xs))
-                                    Text(stringResource(R.string.provider_fetch_models))
-                                }
-                                LocalScanAction(onPick = { baseUrl = it })
-                            }
+                            ProviderModelCatalogActions(
+                                pluginProviderSelected = pluginProviderRef != null,
+                                onFetch = { fetchDialogKey++; showFetchDialog = true },
+                                onLocalScan = { baseUrl = it },
+                            )
                         }
                     }
                     if (models.isEmpty()) {
@@ -876,39 +844,23 @@ fun ProviderEditorScreen(
             )
         }
     }
-    if (showPluginProviderSheet) {
-        AlertDialog(
-            onDismissRequest = { showPluginProviderSheet = false },
-            title = { Text(stringResource(R.string.provider_plugin_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    TextButton(onClick = {
-                        pluginProviderRef = null
-                        showPluginProviderSheet = false
-                    }) { Text(stringResource(R.string.provider_plugin_builtin)) }
-                    pluginProviders.forEach { pluginProvider ->
-                        TextButton(onClick = {
-                            pluginProviderRef = "${pluginProvider.pluginId}:${pluginProvider.id}"
-                            models.clear()
-                            models.addAll(pluginProvider.models)
-                            if (initialProvider?.selectedModel !in pluginProvider.models) {
-                                modelsOrderDirty = false
-                            }
-                            showPluginProviderSheet = false
-                            saveCurrent()
-                        }) {
-                            Column(horizontalAlignment = Alignment.Start) {
-                                Text(pluginProvider.name)
-                                Text(stringResource(R.string.provider_plugin_model_count, pluginProvider.pluginId, pluginProvider.models.size),
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showPluginProviderSheet = false }) { Text(stringResource(R.string.common_ok)) } }
-        )
-    }
+    if (showPluginProviderSheet) PluginProviderSelectionDialog(
+        providers = pluginProviders,
+        onDismiss = { showPluginProviderSheet = false },
+        onSelectBuiltin = {
+            pluginProviderRef = null
+            showPluginProviderSheet = false
+            saveCurrent()
+        },
+        onSelectPlugin = { pluginProvider ->
+            pluginProviderRef = "${pluginProvider.pluginId}:${pluginProvider.id}"
+            models.clear()
+            models.addAll(pluginProvider.models)
+            if (initialProvider?.selectedModel !in pluginProvider.models) modelsOrderDirty = false
+            showPluginProviderSheet = false
+            saveCurrent()
+        }
+    )
     if (showTypeSheet) {
         ProviderTypeSelectionSheet(
             selected = type,
