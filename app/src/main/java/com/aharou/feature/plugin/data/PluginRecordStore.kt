@@ -17,6 +17,7 @@ data class PluginRecord(
     val version: String = "",
     val installedAt: Long = 0L,
     val enabled: Boolean = false,
+    val grantedCapabilities: Set<String> = emptySet(),
 )
 
 @Serializable

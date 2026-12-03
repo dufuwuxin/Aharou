@@ -1,7 +1,7 @@
 package com.aharou.feature.workspace.domain
 
 import com.aharou.core.util.FileLogger
-import com.aharou.core.util.boundedLines
+import com.aharou.core.util.boundedLineRecords
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -102,12 +102,15 @@ class LocalFileAccess @Inject constructor(
         return file.readText()
     }
 
-    override fun readLines(path: String): Sequence<String> {
+    override fun readLines(path: String): Sequence<String> = readLinesWithMetadata(path).map { line ->
+        if (line.truncated) line.text + com.aharou.core.util.LINE_TRUNCATED_NOTE else line.text
+    }
+
+    override fun readLinesWithMetadata(path: String): Sequence<FileLine> {
         val file = resolve(path)
         if (!file.exists()) throw NoSuchFileException(file)
-        // 惰性 Sequence：每次迭代才读下一行，大文件不整份载入；迭代结束后随 use 关闭 reader。
-        // 单行封顶 64K 字符，避免单个超长行把内存顶爆。
-        return boundedLines { file.bufferedReader() }
+        // Keep the bounded stream's truncation bit so callers can choose an appropriate continuation path.
+        return boundedLineRecords { file.bufferedReader() }.map { FileLine(it.text, it.truncated) }
     }
 
     override fun writeFile(path: String, content: String, overwrite: Boolean, encoding: Charset) {

@@ -40,6 +40,10 @@ interface ChatSessionDao {
     @Query("SELECT * FROM chat_sessions WHERE parentId = :parentId ORDER BY updatedAt DESC")
     suspend fun getSubSessionsByParentOnce(parentId: String): List<ChatSessionEntity>
 
+    /** Message-level forks are separate from parentId, which remains exclusively the subagent tree. */
+    @Query("SELECT * FROM chat_sessions WHERE forkParentSessionId = :sourceId ORDER BY updatedAt DESC, id DESC")
+    fun getForkSessionsBySource(sourceId: String): Flow<List<ChatSessionEntity>>
+
     @Query("SELECT * FROM chat_sessions")
     suspend fun getAllOnce(): List<ChatSessionEntity>
 

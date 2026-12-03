@@ -1,6 +1,7 @@
 package com.aharou.feature.workspace.domain
 
 import com.aharou.core.util.BoundedLineReader
+import com.aharou.core.util.LINE_TRUNCATED_NOTE
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.domain.container.RemoteSshConnection
 import com.aharou.feature.agent.domain.container.friendlySshError
@@ -170,7 +171,11 @@ class RemoteSftpFileAccess @Inject constructor(
      * 惰性逐行读取：每次只物化当前一行（单行封顶 64K 字符），读到哪算哪，整文件不进内存。
      * 序列可重复迭代（每次迭代重新打开远程文件）；调用方需在 IO 线程上迭代。
      */
-    override fun readLines(path: String): Sequence<String> {
+    override fun readLines(path: String): Sequence<String> = readLinesWithMetadata(path).map { line ->
+        if (line.truncated) line.text + LINE_TRUNCATED_NOTE else line.text
+    }
+
+    override fun readLinesWithMetadata(path: String): Sequence<FileLine> {
         val remote = toRemotePath(path)
         return sequence {
             val reader = withSftp { sftp ->
@@ -180,13 +185,12 @@ class RemoteSftpFileAccess @Inject constructor(
             }
             try {
                 while (true) {
-                    // 每行一次 runBlocking + 加锁，大文件逐行读时调度开销很大：一次读一批，
-                    // 锁的获取次数从「每行一次」降到「每批一次」；读不满一批就说明到文件尾了。
+                    // 每批一次获取 SFTP 锁，避免逐行读取的大文件调度开销。
                     val batch = onSftp {
-                        val lines = ArrayList<String>(READ_BATCH_LINES)
+                        val lines = ArrayList<FileLine>(READ_BATCH_LINES)
                         while (lines.size < READ_BATCH_LINES) {
                             val line = reader.readLine() ?: break
-                            lines.add(line.text)
+                            lines.add(FileLine(line.text, line.truncated))
                         }
                         lines
                     }

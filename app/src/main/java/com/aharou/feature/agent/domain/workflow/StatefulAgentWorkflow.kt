@@ -82,6 +82,8 @@ import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.settings.domain.model.ModelContextPolicy
 import com.aharou.feature.agent.domain.provider.StreamApiException
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
+import com.aharou.feature.agent.domain.workflow.PluginProviderFactory
+import com.aharou.feature.agent.domain.provider.PluginAIProvider
 import com.aharou.feature.workspace.domain.FileAccessProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -114,6 +116,7 @@ import javax.inject.Inject
 class StatefulAgentWorkflow @Inject constructor(
     private val toolRegistry: ToolRegistry,
     private val aiProviderRepository: AIProviderRepository,
+    private val pluginProviderFactory: PluginProviderFactory,
     private val openAIApi: OpenAIApi,
     private val anthropicApi: AnthropicApi,
     private val geminiApi: GeminiApi,
@@ -330,11 +333,12 @@ class StatefulAgentWorkflow @Inject constructor(
             systemPrompt = if (reuseMainPrefix) projectSystemPrompt(provider.providerId, withContext(Dispatchers.IO) { promptProvider.build(context, consumeInbox = false) }) else "", tools = if (reuseMainPrefix) requestTools(tools, context, bootstrapTask) else emptyList(), onEvent = onEvent).compacted
     }
 
-    /**
-     * 根据 [config] 新建独立 [AIProvider]（压缩、标题等旁路用），不占用主对话单例，同时套上提供商级缓存开关。
-     */
+    /** 根据 [config] 为旁路请求创建独立 provider，并应用提供商级缓存设置。 */
     private suspend fun createStandaloneProvider(config: AIProviderConfig, sessionId: String?): AIProvider {
-        val provider: AIProvider = when (config.type) {
+        val pluginProviderRef = config.pluginProviderRef
+        val provider: AIProvider = if (pluginProviderRef != null) {
+            pluginProviderFactory.create(pluginProviderRef, sessionId)
+        } else when (config.type) {
             // 端侧模型：不起 HTTP，直接驱动本机 GGUF；工具调用不支持，由 LocalProvider 自己忽略。
             ProviderType.LOCAL -> LocalProvider(localLlmEngine)
             ProviderType.ANTHROPIC -> AnthropicAdapter(anthropicApi).also {
@@ -385,18 +389,18 @@ class StatefulAgentWorkflow @Inject constructor(
         provider.customHeaders = config.customHeaders
         val metadata = modelMetadataService.resolve(config.id, config.type, config.effectiveModel)
         // 模型元数据的输出上限（models.dev limit.output）：不传时 Anthropic 会把输出卡在 adapter 兜底值上。
-        provider.maxOutputTokens = metadata.outputTokens
+        provider.maxOutputTokens = (provider as? PluginAIProvider)?.capabilities?.maxOutputTokens ?: metadata.outputTokens
         // 元数据说不接受自定义温度就不发该字段（kimi-k3、gpt-5 系带了直接 400）；允许的只发官方固定值。
-        provider.temperature = if (metadata.supportsCustomTemperature) fixedTemperature(config.effectiveModel) else null
+        val pluginSupportsTemperature = (provider as? PluginAIProvider)?.capabilities?.supportsCustomTemperature == true
+        provider.temperature = if (pluginSupportsTemperature || metadata.supportsCustomTemperature) fixedTemperature(config.effectiveModel) else null
         applyProviderParamOverrides(config.requestMiddleware, config.id, config.type.name, provider.model, provider)
         provider.firstByteTimeoutMs = generalSettingsRepository.firstByteTimeoutMs()
         provider.streamIdleTimeoutMs = generalSettingsRepository.streamIdleTimeoutMs()
         provider.maxNetworkRetries = generalSettingsRepository.maxNetworkRetries()
         val transport = com.aharou.feature.settings.data.account.WebsiteTextProvider.wrap(provider)
-        val routed = languageRoutingFactory?.wrap(transport) ?: transport
-        return failoverCoordinator.bindOrigin(
-            providerRequestLimiter.wrap(config.id, config.maxConcurrentRequests, routed), config
-        )
+        val routed = if (provider is PluginAIProvider) provider else languageRoutingFactory?.wrap(transport) ?: transport
+        val limited = providerRequestLimiter.wrap(config.id, config.maxConcurrentRequests, routed)
+        return failoverCoordinator.bindOrigin(limited, config)
     }
 
     private suspend fun middlewareConfig(providerId: String) =
@@ -612,7 +616,8 @@ class StatefulAgentWorkflow @Inject constructor(
         val requestPrompt = promptProvider.buildRequest(currentContext.copy(history = state.messages), native.system, native.transientContext)
         val requestMiddleware = middlewareConfig(providerInUse.providerId)
         val requestSystemPrompt = projectMiddlewareSystemPrompt(requestMiddleware, requestPrompt.system)
-        val promptTools = requestTools(currentTools, currentContext, bootstrapTask)
+        val promptTools = if (providerInUse is PluginAIProvider && !providerInUse.capabilities.supportsTools)
+            emptyList() else requestTools(currentTools, currentContext, bootstrapTask)
         val compactionProvider = resolveCompactionFallbackProvider(currentContext.sessionId) ?: providerInUse
         val reuseMainPrefix = compactionProvider.providerId == providerInUse.providerId && compactionProvider.model == providerInUse.model  // 前缀缓存只同 provider 同 model 内生效，配了独立压缩模型就不复用主前缀
         var compactedMessages = state.messages

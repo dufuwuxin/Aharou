@@ -170,7 +170,9 @@ data class ProviderDto(
     val fallbackModel: String? = null,
     val fallbackChain: String? = null,
     /** 供应商并发请求上限；null 表示旧备份，按不限并发导入。 */
-    val maxConcurrentRequests: Int? = null
+    val maxConcurrentRequests: Int? = null,
+    /** Stable pluginId:providerId reference; null for built-in providers or old backups. */
+    val pluginProviderRef: String? = null
 )
 
 @Serializable
@@ -213,7 +215,9 @@ data class ChatSessionDto(
     val isPinned: Boolean = false,
     /** 子代理会话的父会话 id；丢了它恢复后子会话会变成一堆根会话。 */
     val parentId: String? = null,
-    val subagentType: String? = null
+    val subagentType: String? = null,
+    val forkParentSessionId: String? = null,
+    val forkAnchorMessageId: String? = null
 )
 
 @Serializable

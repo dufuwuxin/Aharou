@@ -569,6 +569,7 @@ object AgentModule {
     fun provideAgentWorkflow(
         toolRegistry: ToolRegistry,
         aiProviderRepository: AIProviderRepository,
+        pluginProviderFactory: com.aharou.feature.agent.domain.workflow.PluginProviderFactory,
         openAIApi: OpenAIApi,
         anthropicApi: AnthropicApi,
         geminiApi: GeminiApi,
@@ -609,6 +610,7 @@ object AgentModule {
         return StatefulAgentWorkflow(
             toolRegistry,
             aiProviderRepository,
+            pluginProviderFactory,
             openAIApi,
             anthropicApi,
             geminiApi,

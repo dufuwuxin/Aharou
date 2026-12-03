@@ -29,6 +29,9 @@ class SafeFileAccessProvider(
     override fun readLines(path: String): Sequence<String> =
         guard("readLines", emptySequence()) { delegate.readLines(path) }
 
+    override fun readLinesWithMetadata(path: String): Sequence<FileLine> =
+        guard("readLinesWithMetadata", emptySequence()) { delegate.readLinesWithMetadata(path) }
+
     override fun writeFile(path: String, content: String, overwrite: Boolean, encoding: Charset) {
         guard("writeFile", Unit) { delegate.writeFile(path, content, overwrite, encoding) }
     }

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "id": "taixu.android-cli",
+  "name": "Google Android CLI",
+  "description": "Google Android command-line tools for the current Aharou Ubuntu ARM64 rootfs. Downloads Google release binaries on installation and verifies their published SHA-256 hashes. Existing Android SDK installations are not overwritten; mismatching user-modified SDK binaries require manual repair.",
+  "version": "1.0.16625370",
+  "publisher": "Google LLC (official binaries); Aharou packaging",
+  "homepage": "https://developer.android.com/tools",
+  "category": "DEVELOPER",
+  "architectures": ["ARM64"],
+  "license": "Android SDK terms; review LICENSE.html in the installed Android SDK",
+  "permissions": ["NETWORK for pinned Google download URLs", "Writes within this plugin data directory"],
+  "launchType": "pty",
+  "installSteps": ["/bin/sh \"$TAIXU_PLUGIN_PAYLOAD/scripts/install.sh\""],
+  "verifyCommand": "\"$TAIXU_TOOL_DIR/bin/android\" --version && /bin/sh \"$TAIXU_PLUGIN_PAYLOAD/scripts/verify.sh\"",
+  "uninstallSteps": [],
+  "launchCommand": "android",
+  "commandLinks": ["android"],
+  "plugin": {
+    "id": "aharou.android-cli",
+    "api": {"minimum": 1, "maximum": 1},
+    "execution": "PROCESS",
+    "extensions": [{"id": "launch", "point": "PROCESS"}],
+    "capabilities": [
+      {"name": "WORKSPACE_READ", "target": "/root/workspace"},
+      {"name": "WORKSPACE_WRITE", "target": "/root/workspace"},
+      {"name": "NETWORK", "target": "Google Android CLI fixed-version downloads"}
+    ],
+    "dependencies": [],
+    "resources": [],
+    "integrity": {}
+  }
+}

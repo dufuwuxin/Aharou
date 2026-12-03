@@ -860,7 +860,7 @@ class BackupManagerImpl @Inject constructor(
         keySwitchStatusCodes = keySwitchStatusCodes,
         customIcon = customIcon,
         fallbackProviderId = fallbackProviderId, fallbackModel = fallbackModel, fallbackChain = fallbackChain,
-        maxConcurrentRequests = maxConcurrentRequests
+        maxConcurrentRequests = maxConcurrentRequests, pluginProviderRef = pluginProviderRef
     )
 
     private fun ProviderDto.toEntity() = AIProviderEntity(
@@ -889,7 +889,7 @@ class BackupManagerImpl @Inject constructor(
         keySwitchStatusCodes = keySwitchStatusCodes ?: "",
         customIcon = customIcon ?: "",
         fallbackProviderId = fallbackProviderId ?: "", fallbackModel = fallbackModel ?: "",
-        fallbackChain = fallbackChain ?: "", maxConcurrentRequests = maxConcurrentRequests?.takeIf { it in 0..com.aharou.feature.settings.domain.model.PROVIDER_MAX_CONCURRENT_REQUESTS } ?: 0
+        fallbackChain = fallbackChain ?: "", maxConcurrentRequests = maxConcurrentRequests?.takeIf { it in 0..com.aharou.feature.settings.domain.model.PROVIDER_MAX_CONCURRENT_REQUESTS } ?: 0, pluginProviderRef = pluginProviderRef
     )
 
     private fun RemoteConnectionEntity.toDto() = RemoteConnectionDto(
@@ -917,14 +917,14 @@ class BackupManagerImpl @Inject constructor(
     private fun ChatSessionEntity.toDto() = ChatSessionDto(
         id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
         mode = mode, modeBeforePlan = modeBeforePlan, reasoningEffort = reasoningEffort, providerId = providerId,
-        model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType
-    )
+        model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType, forkParentSessionId = forkParentSessionId,
+        forkAnchorMessageId = forkAnchorMessageId)
 
     private fun ChatSessionDto.toEntity() = ChatSessionEntity(
         id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
         mode = mode, modeBeforePlan = modeBeforePlan, reasoningEffort = reasoningEffort, providerId = providerId,
-        model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType
-    )
+        model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
+        forkParentSessionId = forkParentSessionId, forkAnchorMessageId = forkAnchorMessageId)
 
     private fun AgentMessageEntity.toDto() = AgentMessageDto(
         id, sessionId, role, content, timestamp, toolCallsJson, toolCallId, toolName, toolArgs,

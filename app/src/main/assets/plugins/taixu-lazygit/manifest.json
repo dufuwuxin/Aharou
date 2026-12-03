@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "id": "taixu.lazygit",
+  "name": "Lazygit",
+  "description": "Official Linux ARM64 Lazygit CLI. Aharou installs the pinned upstream release into the container and exposes its entry from the native PTY.",
+  "version": "0.66.2",
+  "publisher": "jesseduffield/lazygit; Aharou compatibility package",
+  "homepage": "https://github.com/jesseduffield/lazygit",
+  "category": "DEVELOPER",
+  "architectures": ["ARM64"],
+  "license": "MIT (upstream release LICENSE retained in package installation)",
+  "permissions": ["WORKSPACE_READ", "WORKSPACE_WRITE", "NETWORK for Git remotes and fixed-version installation download"],
+  "launchType": "pty",
+  "installSteps": ["/bin/sh \"$TAIXU_PLUGIN_PAYLOAD/scripts/install.sh\""],
+  "verifyCommand": "\"$TAIXU_TOOL_DIR/bin/lazygit\" --version && /bin/sh \"$TAIXU_PLUGIN_PAYLOAD/scripts/verify.sh\"",
+  "launchCommand": "lazygit",
+  "commandLinks": ["lazygit"],
+  "plugin": {
+    "id": "aharou.lazygit",
+    "api": {"minimum": 1, "maximum": 1},
+    "execution": "PROCESS",
+    "extensions": [{"id": "launch", "point": "PROCESS"}],
+    "capabilities": [{"name": "WORKSPACE_READ", "target": "/root/workspace"}, {"name": "WORKSPACE_WRITE", "target": "/root/workspace"}, {"name": "NETWORK", "target": "Git remotes and fixed official installer release"}],
+    "dependencies": [],
+    "resources": [],
+    "integrity": {}
+  }
+}

@@ -39,7 +39,7 @@ class HostPluginBridgeTest {
     @get:Rule val temp = TemporaryFolder()
     private val registry = ToolRegistry()
     private val policy = mockk<ToolPermissionPolicyEngine>()
-    private val bridge = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy, ToolPermissionManager(), mockk(), mockk())
+    private val bridge = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy, ToolPermissionManager(), mockk(), mockk(), mockk())
 
     @Test fun closingHostRevokesItsReflectionHandlesAndNoOtherHost() {
         val one = bridge.createHost(temp.root) { null }
@@ -60,13 +60,48 @@ class HostPluginBridgeTest {
         assertTrue(java.io.File(host.dataDirectory(), "hello.txt").isFile)
     }
 
+    @Test fun scopedNetworkOperationRequiresExplicitGrantAndRejectsPrivateDestinations() {
+        val invocation = AgentContext(null, null, temp.root.path, null, sessionId = "network-test")
+        val denied = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy,
+            ToolPermissionManager(), mockk(), mockk(), mockk()).createHost(temp.root,
+            emptySet(), scoped = true) { invocation }
+        val deniedResult = runCatching {
+            denied.call("network.request", """{"url":"http://127.0.0.1:18081/denied"}""")
+        }.exceptionOrNull()
+        assertTrue(deniedResult?.message.orEmpty().contains("PLUGIN_CAPABILITY_DENIED:NETWORK"))
+        val granted = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy,
+            ToolPermissionManager(), mockk(), mockk(), mockk()).createHost(temp.root,
+            setOf("NETWORK"), scoped = true) { invocation }
+        listOf("127.0.0.1", "100.64.0.1", "[fc00::1]").forEach { address ->
+            val privateResult = runCatching {
+                granted.call("network.request", """{"url":"http://$address:18081/denied"}""")
+            }.exceptionOrNull()
+            assertTrue("$address: ${privateResult?.message}",
+                privateResult?.message.orEmpty().contains("PLUGIN_NETWORK_PRIVATE_ADDRESS_DENIED"))
+        }
+    }
+
+    @Test fun declaredPluginCapabilitiesFilterOperationsAndConfineFileAccessToData() {
+        val host = bridge.createHost(temp.root, setOf("FILE_DATA_READ"), scoped = true) { null }
+        val operations = Json.parseToJsonElement(host.call("host.capabilities", "{}")).jsonObject
+            .getValue("operations").jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertTrue("file.read" in operations)
+        assertFalse("file.write" in operations)
+        assertTrue(runCatching {
+            host.call("file.write", """{"path":"denied.txt","content":"x"}""")
+        }.exceptionOrNull()?.message.orEmpty().contains("PLUGIN_CAPABILITY_DENIED:FILE_DATA_WRITE"))
+        assertTrue(runCatching {
+            host.call("file.read", """{"path":"/etc/passwd"}""")
+        }.isFailure)
+    }
+
     @Test fun hostCapabilitiesReportsActualSdkAndSupportedOperations() {
         val host = bridge.createHost(temp.root) { null }
         val capabilities = Json.parseToJsonElement(host.call("host.capabilities", "{}")).jsonObject
         assertEquals(host.apiVersion(), capabilities.getValue("apiVersion").jsonPrimitive.int)
         val operations = capabilities.getValue("operations").jsonArray.map { it.jsonPrimitive.content }
         assertEquals(setOf("host.capabilities", "file.read", "file.write", "log",
-            "tool.list", "tool.describe", "tool.invoke", "config.get", "config.set",
+            "tool.list", "tool.describe", "tool.invoke", "config.get", "config.set", "network.request",
             "reflect.context", "reflect.class", "reflect.new", "reflect.invoke",
             "reflect.get", "reflect.set", "reflect.release"), operations.toSet())
         assertEquals(operations.size, operations.toSet().size)
@@ -260,7 +295,7 @@ class HostPluginBridgeTest {
                     ToolResult.Success(JsonNull)
                 }
                 tools.bindDiscoveryTools(listOf(configTool), context)
-                hostBridge = HostPluginBridge(app, Lazy { tools }, policy, ToolPermissionManager(), mockk(), mockk())
+                hostBridge = HostPluginBridge(app, Lazy { tools }, policy, ToolPermissionManager(), mockk(), mockk(), mockk())
                 val cleanups = AtomicInteger()
                 val cleaned = CompletableDeferred<Unit>()
                 every { loader.load(any(), any()) } answers {

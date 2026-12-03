@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aharou.feature.plugin.domain.PluginManager
+import com.aharou.feature.agent.domain.command.SlashCommandRegistry
 import com.aharou.feature.plugin.domain.model.InstalledPlugin
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -40,11 +41,19 @@ sealed interface PluginEvent {
 @HiltViewModel
 class PluginViewModel @Inject constructor(
     private val pluginManager: PluginManager,
+    private val slashCommandRegistry: SlashCommandRegistry,
     @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     private val _plugins = MutableStateFlow<List<InstalledPlugin>>(emptyList())
     val plugins: StateFlow<List<InstalledPlugin>> = _plugins.asStateFlow()
+    val providers get() = pluginManager.hostProviders
+    val generations get() = pluginManager.hostGenerations
+
+    suspend fun sessionComponents(contextJson: String) = pluginManager.hostSessionComponents(contextJson)
+
+    suspend fun executeSessionComponentAction(pluginId: String, componentId: String, actionId: String, contextJson: String) =
+        pluginManager.executeHostSessionComponentAction(pluginId, componentId, actionId, contextJson)
 
     /** 正在处理的插件 id；[IMPORT_BUSY] 表示正在导入。null 表示空闲。 */
     private val _busyId = MutableStateFlow<String?>(null)
@@ -64,6 +73,9 @@ class PluginViewModel @Inject constructor(
 
     fun setEnabled(id: String, enabled: Boolean) = operate(id) { pluginManager.setEnabled(it, enabled) }
 
+    fun setCapabilityGranted(id: String, capability: String, granted: Boolean) =
+        operate(id) { pluginManager.setCapabilityGranted(it, capability, granted) }
+
     fun compile(id: String) = operate(id) {
         val result = pluginManager.compile(it)
         _compileOutput.value = withContext(Dispatchers.IO) { pluginManager.compileOutput(it) }
@@ -72,10 +84,14 @@ class PluginViewModel @Inject constructor(
         result
     }
 
-    fun openHostView(id: String, androidContext: Context = context) = operate(id) {
+    fun hostSettingsPages(id: String) = pluginManager.hostSettingsPages(id)
+
+    fun openHostView(id: String, androidContext: Context = context) = openHostSettingsPage(id, "default", androidContext)
+
+    fun openHostSettingsPage(id: String, pageId: String, androidContext: Context = context) = operate(id) {
         try {
             val serial = pluginManager.hostGenerations.value[it] ?: error("Plugin is not loaded")
-            val view = pluginManager.createHostView(it, androidContext)
+            val view = pluginManager.createHostView(it, pageId, androidContext)
             if (pluginManager.hostGenerations.value[it] != serial) {
                 detach(view)
                 error("Plugin generation changed while opening View")
@@ -128,23 +144,64 @@ class PluginViewModel @Inject constructor(
         if (_busyId.value != null) return
         viewModelScope.launch {
             _busyId.value = IMPORT_BUSY
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
+            val result = try {
+                withContext(Dispatchers.IO) {
                     val tmp = File(context.cacheDir, "plugin-import.txplugin")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        tmp.outputStream().use { input.copyTo(it) }
-                    } ?: error("openInputStream returned null")
-                    val manifest = pluginManager.importPackage(tmp).getOrThrow()
-                    pluginManager.install(manifest.id).getOrThrow()
-                    manifest
+                    try {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            tmp.outputStream().use { input.copyTo(it) }
+                        } ?: error("openInputStream returned null")
+                        pluginManager.importAndInstallPackage(tmp)
+                    } finally {
+                        tmp.delete()
+                    }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                Result.failure(failure)
+            } finally {
+                _busyId.value = null
             }
-            _busyId.value = null
             _event.value = result.fold(
                 onSuccess = { PluginEvent.Installed(it.name, it.version) },
                 onFailure = { PluginEvent.Failed(it.message ?: it::class.java.simpleName) },
             )
             refresh()
+            slashCommandRegistry.refresh()
+        }
+    }
+
+    /** 安装随应用提供的包；显式安装后由用户决定是否启用。 */
+    fun installBundledPlugin(assetPath: String) {
+        if (_busyId.value != null) return
+        viewModelScope.launch {
+            _busyId.value = IMPORT_BUSY
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val tmp = File(context.cacheDir, "bundled-plugin-import.txplugin")
+                    try {
+                        context.assets.open(assetPath).use { input ->
+                            tmp.outputStream().use { input.copyTo(it) }
+                        }
+                        pluginManager.importAndInstallPackage(tmp)
+                    } finally {
+                        tmp.delete()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                Result.failure(failure)
+            } finally {
+                _busyId.value = null
+            }
+            _event.value = result.fold(
+                onSuccess = { PluginEvent.Installed(it.name, it.version) },
+                onFailure = { PluginEvent.Failed(it.message ?: it::class.java.simpleName) },
+            )
+            refresh()
+            slashCommandRegistry.refresh()
         }
     }
 
@@ -171,6 +228,7 @@ class PluginViewModel @Inject constructor(
                 onFailure = { PluginEvent.Failed(it.message ?: it::class.java.simpleName) },
             )
             refresh()
+            slashCommandRegistry.refresh()
         }
     }
 
