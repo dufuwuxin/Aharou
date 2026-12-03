@@ -267,7 +267,7 @@ class HostPluginRuntime @Inject constructor(
         val generation = loaded[pluginId] ?: error("Plugin provider is not enabled")
         check(generation.scoped && "PROVIDER" in generation.capabilities) { "Plugin provider capability is not granted" }
         require(generation.providers.any { it.id == providerId }) { "Plugin provider is not registered: $providerId" }
-        val invocation = parseSessionContext(contextJson)
+        val invocation = parseSessionContext(contextJson, requireBoundSession = false)
         val worker = launch(Dispatchers.IO) {
             val providerJob = currentCoroutineContext()[kotlinx.coroutines.Job]
             if (providerJob != null) generation.providerJobs.add(providerJob)
@@ -371,15 +371,17 @@ class HostPluginRuntime @Inject constructor(
         return providers
     }
 
-    private fun parseSessionContext(contextJson: String): AgentContext {
+    private fun parseSessionContext(contextJson: String, requireBoundSession: Boolean = true): AgentContext {
         val context = Json.parseToJsonElement(contextJson).jsonObject
         val sessionId = context["sessionId"]?.jsonPrimitive?.contentOrNull
         val projectRoot = context["projectRoot"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val mode = context["mode"]?.jsonPrimitive?.contentOrNull
             ?.let { value -> com.aharou.feature.agent.domain.model.AgentMode.entries.firstOrNull { it.name == value } }
             ?: com.aharou.feature.agent.domain.model.AgentMode.AUTO
-        require(!sessionId.isNullOrBlank() && projectRoot.isNotBlank()) {
-            "Session component requires a bound session and workspace"
+        if (requireBoundSession) {
+            require(!sessionId.isNullOrBlank() && projectRoot.isNotBlank()) {
+                "Session component requires a bound session and workspace"
+            }
         }
         return AgentContext(null, null, projectRoot, null, sessionId = sessionId, mode = mode)
     }
