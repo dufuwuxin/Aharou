@@ -180,7 +180,7 @@ class ModelApiService @Inject constructor(
                     requestBody = "",
                     responseCode = response.code,
                     responseHeaders = respHeadersMap,
-                    responseBody = body
+                    responseBody = safeBody
                 )
                 FetchModelsResult(modelList, debug)
             }
