@@ -32,7 +32,7 @@ class LspServerCatalogTest {
     fun byPath_unsupportedExtensions_returnNull() {
         assertNull(LspServerCatalog.byPath("a.rb"))
         assertNull(LspServerCatalog.byPath("a.kt"))
-        assertNull(LspServerCatalog.byPath("a.cpp"))
+        assertEquals(LspServerCatalog.CLANGD, LspServerCatalog.byPath("a.cpp"))
     }
 
     @Test

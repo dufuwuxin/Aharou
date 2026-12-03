@@ -74,7 +74,7 @@ class RouteProviderExpansionTest {
         val betaModel = compose.onNodeWithTag("route_model_q_third")
         alphaModel.assertDoesNotExist()
         betaModel.assertDoesNotExist()
-        compose.onNodeWithText("1. first").assertIsDisplayed()
+        compose.onNodeWithText("主代理模型 · first").assertIsDisplayed()
         compose.onNodeWithText("2. first").assertIsDisplayed()
 
         betaHeader.performClick()

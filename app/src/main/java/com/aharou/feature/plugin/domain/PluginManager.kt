@@ -156,8 +156,8 @@ class PluginManager @Inject constructor(
                 "插件包不支持本机架构（需要 ${manifest.architectures.joinToString("/")}，" +
                     "本机 ${Build.SUPPORTED_ABIS.orEmpty().joinToString("/")})"
             }
+            // Validate the id and path without creating plugin/staging directories.
             val validatedRoot = PluginPaths.resolve(File(containerInstaller.aharouDir, "plugins"), manifest.id)
-            hostDir(manifest.id) // Validate the host plugin root before creating staging files.
             val verified = if (manifest.schemaVersion == 2) verifyProcessPayload(zip, manifest) else null
             if (manifest.schemaVersion == 1) validatedRoot.parentFile?.mkdirs()
             val stageRoot = if (manifest.schemaVersion == 2) processStagingRoot() else pluginsRoot()

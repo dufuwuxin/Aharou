@@ -47,6 +47,6 @@ class ConfigModelRouteFieldsTest {
         }
         coVerify(exactly = 1) { repository.create("test", group.models, ModelRouteStrategy.WEIGHTED) }
         coVerify(exactly = 1) { repository.update("route-id", "test", group.models, ModelRouteStrategy.WEIGHTED) }
-        verify(exactly = 1) { registry.register(any<ClosureField>()) }
+        verify(exactly = 1) { registry.register(any<ConfigCollection>()) }
     }
 }

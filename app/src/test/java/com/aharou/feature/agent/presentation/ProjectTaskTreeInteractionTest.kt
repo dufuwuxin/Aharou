@@ -36,6 +36,8 @@ class ProjectTaskTreeInteractionTest {
         val vm = mockk<ProjectTaskViewModel>(relaxed = true)
         every { vm.state } returns MutableStateFlow(ProjectTaskUiState(loading = false, tasks = listOf(task, child)))
         compose.setContent { MaterialTheme { ProjectTaskWorkbench("p", vm, {}, { _, _ -> }) } }
+        compose.onNodeWithContentDescription("项目视图与操作").performClick()
+        compose.onNodeWithTag("project_mode_toggle").performClick()
         compose.onNodeWithTag("project_tree_body").assertExists()
         compose.onNodeWithTag("project_map_body").assertDoesNotExist()
         compose.onNodeWithTag("task_node_parent").performClick()

@@ -36,6 +36,7 @@ private const val MAX_REQUEST_BODY_CHARS = 800
 
 /** 网络错误重试前的退避时长（毫秒）。 */
 private const val NETWORK_RETRY_DELAY_MS = 3_000L
+private val QUERY_SECRET = Regex("""([?&][^=&#]*(?:key|token|secret|password|auth|cookie)[^=&#]*=)[^&#]*""", RegexOption.IGNORE_CASE)
 
 /** 拉取模型列表的结果，包含解析出的模型列表及完整的调试信息。 */
 data class FetchModelsResult(
@@ -89,6 +90,7 @@ class ModelApiService @Inject constructor(
         val start = System.nanoTime()
         // recoverCatching 在外层作用域，看不到块内的 url 与请求头；
         // 排错时最需要的恰好是「请求发到哪了」，所以先带出来再兜底。
+        val secrets = diagnosticSecrets(provider.firstUsableApiKey, provider.customHeaders)
         var failedUrl = ""
         var failedHeaders: Map<String, String> = emptyMap()
         return runCatching {
@@ -96,7 +98,7 @@ class ModelApiService @Inject constructor(
 
             val modelsPath = if (type == ProviderType.GEMINI) "v1beta/models" else "v1/models"
             val url = if (provider.useFullUrl) provider.baseUrl else joinUrl(provider.baseUrl, modelsPath)
-            failedUrl = url
+            failedUrl = redactDiagnostic(url, secrets)
             val request = Request.Builder()
                 .url(url)
                 .applyAuth(provider.firstUsableApiKey, type)
@@ -104,28 +106,29 @@ class ModelApiService @Inject constructor(
                 .get()
                 .build()
 
-            val reqHeadersMap = maskedHeaders(request)
+            val reqHeadersMap = maskedHeaders(request, secrets)
             failedHeaders = reqHeadersMap
 
             client.newCall(request).execute().use { response ->
                 val latency = (System.nanoTime() - start) / 1_000_000
                 val body = response.body?.string().orEmpty()
-                val respHeadersMap = response.headers.names().associateWith { response.header(it).orEmpty() }
+                val safeBody = redactDiagnostic(body, secrets)
+                val respHeadersMap = maskedHeaders(response.headers, secrets)
 
                 if (!response.isSuccessful) {
                     val debug = ModelTestResult(
                         success = false,
                         latencyMs = latency,
-                        message = "HTTP ${response.code}: ${body.take(160)}",
-                        requestUrl = url,
+                        message = redactDiagnostic("HTTP ${response.code}: ${safeBody.take(160)}", secrets),
+                        requestUrl = failedUrl,
                         requestHeaders = reqHeadersMap,
                         requestBody = "",
                         responseCode = response.code,
                         responseHeaders = respHeadersMap,
-                        responseBody = body,
-                        errorDetail = body
+                        responseBody = safeBody,
+                        errorDetail = safeBody
                     )
-                    throw FetchModelsException("HTTP ${response.code}: ${body.take(200)}", debug)
+                    throw FetchModelsException(redactDiagnostic("HTTP ${response.code}: ${safeBody.take(200)}", secrets), debug)
                 }
 
                 // 有的网关用 HTTP 200 + 业务错误码回鉴权失败（如讯飞系返回 `data: {}`），
@@ -136,25 +139,25 @@ class ModelApiService @Inject constructor(
                 } ?: run {
                     val serverError = jsonObj?.let { serverErrorMessage(it) }
                     val message = if (serverError != null) {
-                        context.getString(R.string.provider_fetch_server_error, serverError)
+                        redactDiagnostic(context.getString(R.string.provider_fetch_server_error, serverError), secrets)
                     } else {
                         context.getString(R.string.provider_fetch_missing_fields)
                     }
                     val errorDetail = if (serverError != null) {
-                        context.getString(R.string.provider_fetch_server_error_detail, serverError, body)
+                        redactDiagnostic(context.getString(R.string.provider_fetch_server_error_detail, serverError, safeBody), secrets)
                     } else {
-                        context.getString(R.string.provider_fetch_missing_fields_detail, body)
+                        context.getString(R.string.provider_fetch_missing_fields_detail, safeBody)
                     }
                     val debug = ModelTestResult(
                         success = false,
                         latencyMs = latency,
                         message = message,
-                        requestUrl = url,
+                        requestUrl = failedUrl,
                         requestHeaders = reqHeadersMap,
                         requestBody = "",
                         responseCode = response.code,
                         responseHeaders = respHeadersMap,
-                        responseBody = body,
+                        responseBody = safeBody,
                         errorDetail = errorDetail
                     )
                     throw FetchModelsException(message, debug)
@@ -189,12 +192,12 @@ class ModelApiService @Inject constructor(
             val debug = ModelTestResult(
                 success = false,
                 latencyMs = latency,
-                message = e.message ?: fallback,
+                message = redactDiagnostic(e.message ?: fallback, secrets),
                 requestUrl = failedUrl,
                 requestHeaders = failedHeaders,
-                errorDetail = e.stackTraceToString()
+                errorDetail = redactDiagnostic(e.stackTraceToString(), secrets)
             )
-            throw FetchModelsException(e.message ?: fallback, debug)
+            throw FetchModelsException(debug.message, debug)
         }
     }
 
@@ -275,20 +278,22 @@ class ModelApiService @Inject constructor(
                 .build()
         }.getOrElse { e ->
             // 地址本身就非法（如少写协议头）：没有可发的请求，直接回失败结果。
-            return TestAttempt(failure(e, url, emptyMap(), payload.take(MAX_REQUEST_BODY_CHARS), start))
+            return TestAttempt(failure(e, url, emptyMap(), payload.take(MAX_REQUEST_BODY_CHARS), start, diagnosticSecrets(apiKey, customHeaders)))
         }
 
         // 失败时用户要能看清「发到哪、带了什么头、发了什么体」：不回填这三项就分不清
         // 是地址错、鉴权错还是网络错，故在请求构造完就固定下来。
-        val requestUrl = request.url.toString()
-        val requestHeaders = maskedHeaders(request)
-        val requestBody = payload.take(MAX_REQUEST_BODY_CHARS)
+        val secrets = diagnosticSecrets(apiKey, customHeaders)
+        val requestUrl = redactDiagnostic(request.url.toString(), secrets)
+        val requestHeaders = maskedHeaders(request, secrets)
+        val requestBody = redactDiagnostic(payload.take(MAX_REQUEST_BODY_CHARS), secrets)
 
         return try {
             client.newCall(request).execute().use { response ->
                 val latency = elapsedMs(start)
                 val body = response.body?.string().orEmpty()
-                val respHeadersMap = response.headers.names().associateWith { response.header(it).orEmpty() }
+                val safeBody = redactDiagnostic(body, secrets)
+                val respHeadersMap = maskedHeaders(response.headers, secrets)
                 TestAttempt(
                     ModelTestResult(
                         success = response.isSuccessful,
@@ -296,21 +301,21 @@ class ModelApiService @Inject constructor(
                         message = if (response.isSuccessful) {
                             context.getString(R.string.provider_test_success, latency)
                         } else {
-                            "HTTP ${response.code}: ${body.take(160)}"
+                            redactDiagnostic("HTTP ${response.code}: ${safeBody.take(160)}", secrets)
                         },
                         requestUrl = requestUrl,
                         requestHeaders = requestHeaders,
                         requestBody = requestBody,
                         responseCode = response.code,
                         responseHeaders = respHeadersMap,
-                        responseBody = body,
-                        errorDetail = if (response.isSuccessful) "" else body
+                        responseBody = safeBody,
+                        errorDetail = if (response.isSuccessful) "" else safeBody
                     )
                 )
             }
         } catch (e: Exception) {
             TestAttempt(
-                failure(e, requestUrl, requestHeaders, requestBody, start),
+                failure(e, requestUrl, requestHeaders, requestBody, start, secrets),
                 retryable = e.isRetryableNetworkError()
             )
         }
@@ -322,15 +327,16 @@ class ModelApiService @Inject constructor(
         requestUrl: String,
         requestHeaders: Map<String, String>,
         requestBody: String,
-        start: Long
+        start: Long,
+        secrets: List<String> = emptyList()
     ): ModelTestResult = ModelTestResult(
         success = false,
         latencyMs = elapsedMs(start),
-        message = e.message ?: context.getString(R.string.chat_error_title),
-        requestUrl = requestUrl,
-        requestHeaders = requestHeaders,
-        requestBody = requestBody,
-        errorDetail = e.stackTraceToString()
+        message = redactDiagnostic(e.message ?: context.getString(R.string.chat_error_title), secrets),
+        requestUrl = redactDiagnostic(requestUrl, secrets),
+        requestHeaders = requestHeaders.mapValues { redactDiagnostic(it.value, secrets) },
+        requestBody = redactDiagnostic(requestBody, secrets),
+        errorDetail = redactDiagnostic(e.stackTraceToString(), secrets)
     )
 
     /** 单次尝试的结果，附带是否值得退避重试。 */
@@ -354,14 +360,40 @@ class ModelApiService @Inject constructor(
     }
 
     /** 带凭据的请求头一律打码（保留前 7 位与后 4 位，便于核对是哪把 Key）：调试详情会展示给用户。 */
-    private fun maskedHeaders(request: Request): Map<String, String> =
+    private fun maskedHeaders(request: Request, secrets: List<String> = emptyList()): Map<String, String> =
         request.headers.names().associateWith { name ->
             val raw = request.header(name).orEmpty()
             val header = name.lowercase()
             val sensitive = header == "authorization" || header.contains("key") ||
-                header.contains("token") || header.contains("secret") || header.contains("cookie")
-            if (sensitive) maskSecret(raw) else raw
+                header.contains("token") || header.contains("secret") || header.contains("cookie") ||
+                header.contains("password")
+            redactDiagnostic(raw, secrets, maskSensitive = sensitive)
         }
+
+    private fun maskedHeaders(headers: okhttp3.Headers, secrets: List<String>): Map<String, String> =
+        headers.names().associateWith { name ->
+            val raw = headers[name].orEmpty()
+            val header = name.lowercase()
+            val sensitive = header == "authorization" || header.contains("key") ||
+                header.contains("token") || header.contains("secret") || header.contains("cookie") ||
+                header.contains("password")
+            redactDiagnostic(raw, secrets, maskSensitive = sensitive)
+        }
+
+    private fun redactDiagnostic(value: String, secrets: List<String>, maskSensitive: Boolean = false): String {
+        var result = value
+        secrets.filter(String::isNotBlank).distinct().sortedByDescending(String::length).forEach { secret ->
+            result = result.replace(secret, maskSecret(secret))
+        }
+        result = QUERY_SECRET.replace(result) { match -> "${match.groupValues[1]}***" }
+        return if (maskSensitive && result == value) maskSecret(result) else result
+    }
+
+    private fun diagnosticSecrets(apiKey: String, customHeaders: Map<String, String>): List<String> =
+        listOf(apiKey) + customHeaders.values + customHeaders.filterKeys { name ->
+            val key = name.lowercase()
+            key.contains("key") || key.contains("token") || key.contains("secret") || key.contains("cookie") || key.contains("password")
+        }.values
 
     private fun maskSecret(raw: String): String =
         if (raw.length > 12) raw.take(7) + "..." + raw.takeLast(4) else "***"

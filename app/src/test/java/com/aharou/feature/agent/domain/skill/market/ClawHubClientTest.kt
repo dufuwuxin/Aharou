@@ -1,11 +1,11 @@
 package com.aharou.feature.agent.domain.skill.market
 
+import com.aharou.feature.plugin.pluginTestHttpClient
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -25,7 +25,7 @@ class ClawHubClientTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        client = ClawHubClient(OkHttpClient(), server.url("/api/v1").toString())
+        client = ClawHubClient(pluginTestHttpClient(), server.url("/api/v1").toString())
     }
 
     @After
