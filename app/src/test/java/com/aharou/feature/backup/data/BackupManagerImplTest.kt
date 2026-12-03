@@ -11,6 +11,7 @@ import com.aharou.feature.settings.data.repository.AIProviderRepositoryImpl
 import com.aharou.feature.workspace.data.repository.WorkspaceRepository
 import com.aharou.feature.workspace.domain.model.Workspace
 import io.mockk.coVerify
+import io.mockk.capture
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject

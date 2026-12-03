@@ -922,9 +922,9 @@ class BackupManagerImpl @Inject constructor(
         providerId = providerId, model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
         forkParentSessionId = forkParentSessionId, forkAnchorMessageId = forkAnchorMessageId
     )
-
     private fun ChatSessionDto.toEntity() = ChatSessionEntity(
-        id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath, mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD).name,
+        id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
+        mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD).name,
         modeBeforePlan = AgentMode.fromStored(modeBeforePlan)?.name, reasoningEffort = reasoningEffort,
         providerId = providerId, model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
         forkParentSessionId = forkParentSessionId, forkAnchorMessageId = forkAnchorMessageId
