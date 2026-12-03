@@ -37,6 +37,7 @@ class AppSidebarTest {
             }
         }
         compose.onNodeWithTag("sidebar_project_p1").assertIsDisplayed()
+        compose.onNodeWithTag("sidebar_session_list").performScrollToNode(hasTestTag("sidebar_session_s1"))
         compose.onNodeWithTag("sidebar_session_s1").assertIsDisplayed()
         compose.onNodeWithTag("sidebar_section_projects").performClick()
         compose.onNodeWithTag("sidebar_project_p1").assertDoesNotExist()
@@ -48,6 +49,7 @@ class AppSidebarTest {
         compose.onNodeWithTag("sidebar_section_projects_collapsed").performClick()
         compose.onNodeWithTag("sidebar_section_sessions_collapsed").performClick()
         compose.onNodeWithTag("sidebar_project_p1").assertIsDisplayed()
+        compose.onNodeWithTag("sidebar_session_list").performScrollToNode(hasTestTag("sidebar_session_s1"))
         compose.onNodeWithTag("sidebar_session_s1").assertIsDisplayed()
     }
 
@@ -84,8 +86,10 @@ class AppSidebarTest {
                     Text(route, Modifier.testTag("active_primary_route"))
                     Text(drawerOpen.toString(), Modifier.testTag("drawer_open"))
                     AppSidebar(
-                        projects = emptyList(),
-                        sessions = listOf(SidebarSessionItem("ps1", "Project chat", "workspace", isProjectSession = true)),
+                        projects = listOf(SidebarProjectItem("p1", "Project One", sessions = listOf(
+                            SidebarSessionItem("ps1", "Project chat", "workspace", isProjectSession = true, projectId = "p1")
+                        ))),
+                        sessions = emptyList(),
                         selectedIndex = 0, onIndexSelected = {}, onProjectSelected = {},
                         onSessionSelected = { id -> selected = id; route = "chat"; drawerOpen = false },
                         drawerOpen = drawerOpen,
@@ -93,7 +97,8 @@ class AppSidebarTest {
                 }
             }
         }
-        compose.onNodeWithTag("sidebar_session_ps1").performClick()
+        compose.onNodeWithTag("sidebar_project_sessions_p1").performClick()
+        compose.onNodeWithTag("sidebar_session_ps1").assertExists().performClick()
         compose.runOnIdle { assertEquals("ps1", selected) }
         compose.onNodeWithTag("active_primary_route").assertTextEquals("chat")
         compose.onNodeWithTag("drawer_open").assertTextEquals("false")

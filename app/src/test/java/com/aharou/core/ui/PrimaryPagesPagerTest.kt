@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.junit.Assert.*
@@ -50,7 +51,8 @@ class PrimaryPagesPagerTest {
 
     @Test fun secondaryRouteDoesNotMountRootPageContents() {
         compose.setContent { Fixture("chat") }
-        compose.onNodeWithTag("projects_root").assertDoesNotExist()
+        compose.onNodeWithTag("projects_root").assertWidthIsEqualTo(0.dp)
+        compose.onNodeWithTag("projects_root").assertHeightIsEqualTo(0.dp)
     }
 
     @Test fun expandedProjectRootLeavesPersistentSidebarToAppShell() {

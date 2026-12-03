@@ -280,7 +280,8 @@ private fun ProjectSessionIndex(
                         }
                         if (project.id in expandedProjectIds) project.sessions.forEach { session ->
                             SidebarSessionRow(session, onSessionSelected, onDeleteSession, onRenameSession, onTogglePinSession,
-                                availableWorkspaces, onMoveSession, modifier = Modifier.padding(start = Spacing.lg))
+                                availableWorkspaces, onMoveSession,
+                                modifier = Modifier.padding(start = Spacing.lg).testTag("sidebar_session_${session.id}"))
                         }
                     }
                 }
@@ -317,7 +318,7 @@ private fun ProjectSessionIndex(
                     }
                     items(rows, key = { "session:${it.id}" }) { session ->
                         SidebarSessionRow(session, onSessionSelected, onDeleteSession, onRenameSession, onTogglePinSession,
-                            availableWorkspaces, onMoveSession)
+                            availableWorkspaces, onMoveSession, modifier = Modifier.testTag("sidebar_session_${session.id}"))
                     }
                 }
             }

@@ -112,8 +112,9 @@ class ModelApiService @Inject constructor(
             client.newCall(request).execute().use { response ->
                 val latency = (System.nanoTime() - start) / 1_000_000
                 val body = response.body?.string().orEmpty()
-                val safeBody = redactDiagnostic(body, secrets)
-                val respHeadersMap = maskedHeaders(response.headers, secrets)
+                val responseSecrets = secrets + responseHeaderSecrets(response.headers)
+                val safeBody = redactDiagnostic(body, responseSecrets)
+                val respHeadersMap = maskedHeaders(response.headers, responseSecrets)
 
                 if (!response.isSuccessful) {
                     val debug = ModelTestResult(
@@ -292,8 +293,9 @@ class ModelApiService @Inject constructor(
             client.newCall(request).execute().use { response ->
                 val latency = elapsedMs(start)
                 val body = response.body?.string().orEmpty()
-                val safeBody = redactDiagnostic(body, secrets)
-                val respHeadersMap = maskedHeaders(response.headers, secrets)
+                val responseSecrets = secrets + responseHeaderSecrets(response.headers)
+                val safeBody = redactDiagnostic(body, responseSecrets)
+                val respHeadersMap = maskedHeaders(response.headers, responseSecrets)
                 TestAttempt(
                     ModelTestResult(
                         success = response.isSuccessful,
@@ -387,6 +389,19 @@ class ModelApiService @Inject constructor(
         }
         result = QUERY_SECRET.replace(result) { match -> "${match.groupValues[1]}***" }
         return if (maskSensitive && result == value) maskSecret(result) else result
+    }
+
+    private fun responseHeaderSecrets(headers: okhttp3.Headers): List<String> = headers.names().flatMap { name ->
+        val key = name.lowercase()
+        if (key != "set-cookie" && !key.contains("token") && !key.contains("secret") && !key.contains("password")) {
+            emptyList()
+        } else {
+            headers.values(name).flatMap { value ->
+                listOf(value) + value.split(';', ',').mapNotNull { part ->
+                    part.substringAfter('=', "").trim().trim('"').takeIf(String::isNotBlank)
+                }
+            }
+        }
     }
 
     private fun diagnosticSecrets(apiKey: String, customHeaders: Map<String, String>): List<String> =

@@ -966,11 +966,10 @@ class StatefulAgentWorkflowTest {
         registry.register(discovery.name, discovery)
         registry.register(read.name, read)
         val definition = AgentDefinition(name = "strict", description = "reader", allowedTools = listOf("echo"), prompt = "")
+        coEvery { metadata.resolve(any(), any(), any()) } returns
+            ModelMetadata("model", contextTokens = 1000, supportsTools = true)
         val turn = runToolBatchTurn(discovery, listOf(ToolCall("discover", discovery.name,
-            mapOf("query" to JsonPrimitive("echo")))), context.copy(agentDefinition = definition), listOf(read)) {
-            coEvery { metadata.resolve(any(), any(), any()) } returns
-                ModelMetadata("model", contextTokens = 1000, supportsTools = true)
-        }
+            mapOf("query" to JsonPrimitive("echo")))), context.copy(agentDefinition = definition), listOf(read))
         assertEquals(listOf("tool_search"), turn.schemas.first().map { it.name })
         assertEquals(setOf("tool_search", "echo"), turn.schemas.last().map { it.name }.toSet())
         assertFalse(turn.finished.single().isError)

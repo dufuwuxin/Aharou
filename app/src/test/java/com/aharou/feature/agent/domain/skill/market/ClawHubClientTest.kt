@@ -16,7 +16,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.annotation.ConscryptMode
 
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class ClawHubClientTest {
     private lateinit var server: MockWebServer
     private lateinit var client: ClawHubClient
