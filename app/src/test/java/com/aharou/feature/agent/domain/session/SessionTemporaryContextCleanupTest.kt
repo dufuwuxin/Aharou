@@ -34,7 +34,7 @@ class SessionTemporaryContextCleanupTest {
     private fun useCase(chats: ChatSessionDao, contexts: ContextLibraryRepository) = SessionUseCase(
         chats, mockk<AgentMessageDao>(relaxed = true), mockk<MessageArchiveStore>(relaxed = true),
         StewardSettingsStore.Noop
-    ).also { it.contextLibrary = contexts }
+    ).also { it.contextLibrary = javax.inject.Provider { contexts } }
 
     @Test
     fun deleteSession_removesParentAndChildTemporaryEntriesOnly() = runTest {
