@@ -58,7 +58,7 @@ fun ProjectTaskWorkbench(projectId: String, viewModel: ProjectTaskViewModel, onB
     val branchHasChildren = selectedBranch?.let { branch -> ProjectTaskGraph.subtree(branch.id, tasks).any { !it.isRequirementBranch } } == true
     var deletingBranchId by rememberSaveable(projectId) { mutableStateOf<String?>(null) }
     val rootId = ProjectTaskMapLayout.rootId(projectId)
-    var viewMode by rememberSaveable(projectId) { mutableStateOf("tree") }
+    var viewMode by rememberSaveable(projectId) { mutableStateOf("map") }
     var workbenchTab by rememberSaveable(projectId) { mutableStateOf("tasks") }
     var menuOpen by rememberSaveable(projectId) { mutableStateOf(false) }
     var expandedId by rememberSaveable(projectId) { mutableStateOf<String?>(null) }

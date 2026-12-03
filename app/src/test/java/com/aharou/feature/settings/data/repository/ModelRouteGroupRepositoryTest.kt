@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteGroupCodec
 import com.aharou.feature.settings.domain.model.ModelRouteMember
+import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -38,12 +39,18 @@ class ModelRouteGroupRepositoryTest {
             val repository = ModelRouteGroupRepository(store)
             assertEquals(emptyList<ModelRouteGroup>(), repository.snapshot())
             repository.markMember("child", true)
-            val created = repository.create(" Created ", models)
+            val created = repository.create(" Created ", models, ModelRouteStrategy.WEIGHTED)
             assertEquals("Created", created.name)
+            assertEquals(ModelRouteStrategy.WEIGHTED, repository.get(created.id)?.strategy)
             assertEquals(created, repository.get(created.id))
-            val updated = repository.update(created.id, " Updated ", models)
+            assertEquals(
+                ModelRouteStrategy.WEIGHTED,
+                ModelRouteGroupCodec.decode(store.current.value[groupsKey]!!).single().strategy,
+            )
+            val updated = repository.update(created.id, " Updated ", models, ModelRouteStrategy.ROUND_ROBIN)
             assertEquals(listOf(updated), repository.snapshot())
             assertEquals("Updated", updated.name)
+            assertEquals(ModelRouteStrategy.ROUND_ROBIN, updated.strategy)
             assertTrue(repository.delete(created.id))
             assertFalse(repository.delete(created.id))
             assertEquals(emptyList<ModelRouteGroup>(), repository.snapshot())

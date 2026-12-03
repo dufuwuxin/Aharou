@@ -67,6 +67,18 @@ class IntegrationContracts(unittest.TestCase):
         for entry in entries:
             self.assertIn('program = "${VendoredLanguageServers.ROOT}/bin/' + entry["command"] + '"', catalog)
 
+    def test_clangd_is_an_explicit_system_extension_not_a_release_artifact(self):
+        installer = self.read("feature/editor/lsp/LanguageServerInstaller.kt")
+        enum = installer[installer.index("enum class LanguageExtension"):installer.index("sealed interface ExtensionStatus")]
+        self.assertIn('CLANGD(ServerSpec("clangd", "clangd", "C / C++ (clangd)", InstallKind.SYSTEM', enum)
+        bundle = self.read("feature/editor/lsp/VendoredLanguageServers.kt")
+        self.assertIn("LanguageExtension.entries.filterNot { it == LanguageExtension.CLANGD }", bundle)
+        self.assertIn("installClangd = extension == LanguageExtension.CLANGD", bundle)
+        bootstrap = self.read("feature/editor/lsp/ExtensionRuntimeBootstrap.kt")
+        self.assertIn("CLANGD_SCRIPT", bootstrap)
+        self.assertIn("ca-certificates clangd", bootstrap)
+        self.assertIn("command -v clangd", bootstrap)
+
     def test_install_consumer_uses_the_vendored_bundle(self):
         installer = self.read("feature/editor/lsp/LanguageServerInstaller.kt")
         public_install = installer[installer.index("suspend fun install("):installer.index("suspend fun cachedStatus(")]
@@ -155,7 +167,7 @@ class IntegrationContracts(unittest.TestCase):
 
     def test_project_header_is_compact_and_map_first(self):
         ui = self.read("feature/agent/presentation/component/ProjectTaskWorkbench.kt")
-        self.assertIn('testTag("project_compact_header")', ui)
+        self.assertIn('testTag("project_workbench_header")', ui)
         self.assertIn('mutableStateOf("map")', ui)
         self.assertIn("DropdownMenuItem", ui)
         self.assertNotIn("SingleChoiceSegmentedButtonRow", ui)

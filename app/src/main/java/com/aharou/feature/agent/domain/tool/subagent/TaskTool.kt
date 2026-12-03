@@ -123,8 +123,7 @@ class TaskTool @Inject constructor(
         onCreated: (suspend (String, String) -> Unit)? = null): ToolResult {
         val spawned = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         try {
-            return teamTasks.run(buildJsonObject { put("team", teamName); put("goal", goal) },
-                context.sessionId.orEmpty(), workspace = context.projectRoot, expectedSignature = signature) { pipeline ->
+            val execute: suspend (JsonArray) -> ToolResult = { pipeline ->
                 runPipeline(buildJsonObject { put("pipeline", pipeline) }, context) { id ->
                     spawned += id
                     try {
@@ -137,6 +136,14 @@ class TaskTool @Inject constructor(
                         throw failure
                     }
                 }
+            }
+            val args = buildJsonObject { put("team", teamName); put("goal", goal) }
+            val parentId = context.sessionId.orEmpty()
+            return if (context.agentDefinition == null) {
+                teamTasks.run(args, parentId, workspace = context.projectRoot, expectedSignature = signature, exec = execute)
+            } else {
+                teamTasks.run(args, parentId, workspace = context.projectRoot, expectedSignature = signature,
+                    callerRole = context.agentDefinition, exec = execute)
             }
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -197,12 +204,29 @@ class TaskTool @Inject constructor(
             .toSet()
     }
 
-    private suspend fun createSubagent(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
+    internal suspend fun createSubagent(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
         val parentSessionId = context.sessionId ?: return ToolResult.Error("缺少会话上下文", "NO_SESSION")
+        // 选角与委派策略必须先于任何会话读取或创建，越权拒绝不得留下会话副作用。
+        val selector = DelegationSelector(args)
+        var definition: AgentDefinition? = null
+        if (selector.isSpecified) {
+            val enabled = try {
+                agentDefinitionRepository.listEnabled().map { it.definition }
+            } catch (e: Exception) {
+                FileLogger.e(TAG, "读取成员定义失败", e)
+                return ToolResult.Error("读取成员定义失败：${e.message ?: "未知错误"}", "AGENT_LIST_FAILED")
+            }
+            var missing: String? = null
+            definition = selector.resolve(enabled) { missing = it }
+            if (missing != null) return ToolResult.Error(missing!!, "AGENT_NOT_FOUND")
+        }
+        val callerRole = context.agentDefinition
+        if (callerRole != null && !callerRole.allowsAgent(definition?.name)) {
+            return ToolResult.Error("当前角色的可委派名单不允许此目标，未创建成员会话。", "AGENT_NOT_ALLOWED")
+        }
+
         val parentSession = sessionUseCase.getSessionById(parentSessionId)
             ?: return ToolResult.Error("当前会话不存在", "SESSION_NOT_FOUND")
-
-        // 深度按会话记录的 parentId 链回溯，模型无法用参数伪造。
         val depth = subagentDepth(parentSessionId)
         depthError(depth)?.let { return it }
 
@@ -227,35 +251,6 @@ class TaskTool @Inject constructor(
             ?.replace(Regex("\\s+"), " ")
             ?.take(TASK_DESCRIPTION_MAX)
             ?: "成员任务"
-
-        // 选角顺序：agent 精确名（兼容旧用法）→ department + agentQuery 关键词匹配 → 默认通用成员。
-        // 前两条找不到定义时直接报错并给出可用部门，不静默回退成通用成员——
-        // 否则会拿着错的工具集与提示词跑完整个任务。
-        val agentName = (args["agent"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-        val department = (args["department"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-        val agentQuery = (args["agentQuery"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-        var definition: AgentDefinition? = null
-        if (agentName != null || department != null || agentQuery != null) {
-            val enabled: List<AgentDefinition> = try {
-                agentDefinitionRepository.listEnabled().map { it.definition }
-            } catch (e: Exception) {
-                FileLogger.e(TAG, "读取成员定义失败", e)
-                return ToolResult.Error("读取成员定义失败：${e.message ?: "未知错误"}", "AGENT_LIST_FAILED")
-            }
-            definition = if (agentName != null) {
-                enabled.firstOrNull { it.name.equals(agentName, ignoreCase = true) }
-                    ?: return ToolResult.Error(
-                        "成员定义不存在: $agentName。可用部门：${SubAgentProfileMatcher.departmentHint(enabled)}；" +
-                            "也可改用 department + agentQuery 让系统选角。",
-                        "AGENT_NOT_FOUND"
-                    )
-            } else {
-                when (val outcome = SubAgentProfileMatcher.match(enabled, department, agentQuery)) {
-                    is SubAgentProfileMatcher.MatchOutcome.Matched -> outcome.definition
-                    is SubAgentProfileMatcher.MatchOutcome.Unmatched -> return ToolResult.Error(outcome.reason, "AGENT_NOT_FOUND")
-                }
-            }
-        }
 
         // 显式 model/provider 覆盖：传了就盖掉角色定义里的同名值，未传则沿用定义（再退到父会话继承）。
         // provider 解析不出时不静默回退，否则用户显式指定的提供商被悄悄忽略，跑在别的模型上。
@@ -434,14 +429,22 @@ class TaskTool @Inject constructor(
         return depth
     }
 
-    private suspend fun runTeam(args: Map<String, JsonElement>, context: AgentContext): ToolResult =
-        teamTasks.run(args, context.sessionId.orEmpty(), context.projectRoot, currentUserText = context.currentUserText) { pipeline ->
+    private suspend fun runTeam(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
+        val execute: suspend (JsonArray) -> ToolResult = { pipeline ->
             runPipeline(buildJsonObject { put("pipeline", pipeline) }, context)
         }
+        val parentId = context.sessionId.orEmpty()
+        return if (context.agentDefinition == null) {
+            teamTasks.run(args, parentId, context.projectRoot, currentUserText = context.currentUserText, exec = execute)
+        } else {
+            teamTasks.run(args, parentId, context.projectRoot, currentUserText = context.currentUserText,
+                callerRole = context.agentDefinition, exec = execute)
+        }
+    }
 
     private fun publicTeamResult(result: ToolResult, args: Map<String, JsonElement>): ToolResult {
         if (result is ToolResult.Error) return when (result.code) {
-            "TEAM_INPUT_NEEDS_SCOPING" -> result
+            "TEAM_INPUT_NEEDS_SCOPING", "AGENT_NOT_ALLOWED" -> result
             "INVALID_TEAM_BRIEFS" -> ToolResult.Error("请按已授权查看的团队详情提供已有阶段和任务的唯一非空简述", result.code)
             "AGENT_NOT_FOUND" -> ToolResult.Error("团队引用了不可用的成员，请在团队配置中选择已启用的成员", result.code)
             "TEAM_ADMIN_DENIED" -> ToolResult.Error("该团队仅能接收共同目标，不能从外部指定内部步骤", result.code)

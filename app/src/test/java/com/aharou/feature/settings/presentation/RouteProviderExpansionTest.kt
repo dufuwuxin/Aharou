@@ -61,9 +61,9 @@ class RouteProviderExpansionTest {
         every { viewModel.readError } returns MutableStateFlow(false)
         every { viewModel.selectedGroupId } returns MutableStateFlow("")
         var saved = emptyList<ModelRouteMember>()
-        coEvery { viewModel.update(group.id, any(), any()) } coAnswers {
+        coEvery { viewModel.update(group.id, any(), any(), any()) } coAnswers {
             saved = thirdArg()
-            group.copy(models = saved)
+            group.copy(models = saved, strategy = arg(3))
         }
         compose.setContent { AIEditorTheme { ModelRouteGroupsSection(listOf(alpha, beta), {}, viewModel) } }
         compose.onNodeWithText(group.name).performClick()

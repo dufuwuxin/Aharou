@@ -10,8 +10,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Historical spec categories retained for existing callers; installation always uses CI artifacts. */
-enum class InstallKind { APK, NPM, PIP, COMPOSER, RUSTUP, RELEASE }
+/** C/C++ clangd is system-managed; other servers use verified CI artifacts. */
+enum class InstallKind { APK, NPM, PIP, COMPOSER, RUSTUP, RELEASE, SYSTEM }
 
 data class ServerSpec(
     val id: String,
@@ -35,7 +35,8 @@ enum class LanguageExtension(val spec: ServerSpec) {
     SHELL(ServerSpec("shell", "bash-language-server", "Bash Language Server", InstallKind.NPM, packageName = "bash-language-server")),
     YAML(ServerSpec("yaml", "yaml-language-server", "YAML Language Server", InstallKind.NPM, packageName = "yaml-language-server")),
     VUE(ServerSpec("vue", "vue-language-server", "Vue Language Server", InstallKind.NPM, packageName = "@vue/language-server,typescript")),
-    RUST(ServerSpec("rust", "rust-analyzer", "Rust Analyzer", InstallKind.RUSTUP));
+    RUST(ServerSpec("rust", "rust-analyzer", "Rust Analyzer", InstallKind.RUSTUP)),
+    CLANGD(ServerSpec("clangd", "clangd", "C / C++ (clangd)", InstallKind.SYSTEM, packageName = "clangd"));
 
     val id: String get() = spec.id
     val command: String get() = spec.command
@@ -75,13 +76,18 @@ class LanguageServerInstaller @Inject constructor(
 
     suspend fun probe(extension: LanguageExtension): ExtensionStatus = withContext(Dispatchers.IO) {
         val cmd = vendored.activeProgram(extension) ?: return@withContext unavailable()
+        val probeCommand = if (extension == LanguageExtension.CLANGD) {
+            "command -v ${shellQuote(cmd)} >/dev/null 2>&1 && clangd --version | head -1"
+        } else {
+            "test -x ${shellQuote(cmd)} && test -x ${shellQuote("${requireNotNull(vendored.rootForCurrentBackend())}/${extension.id}/current/launch.sh")} && printf ready"
+        }
         val result = commandEngine.runCommandSyncIfReady(
-            "test -x ${shellQuote(cmd)} && test -x ${shellQuote("${requireNotNull(vendored.rootForCurrentBackend())}/${extension.id}/current/launch.sh")} && printf ready",
-            projectPath = null, timeoutMs = PROBE_TIMEOUT_MS,
+            probeCommand, projectPath = null, timeoutMs = PROBE_TIMEOUT_MS,
         ) ?: return@withContext unavailable()
         if (result.exitCode != 0) return@withContext ExtensionStatus.NotInstalled
-        val version = vendored.installedVersion(extension) ?: return@withContext ExtensionStatus.NotInstalled
-        ExtensionStatus.Installed(version)
+        val version = if (extension == LanguageExtension.CLANGD) result.output.trim().take(80) else vendored.installedVersion(extension)
+            ?: return@withContext ExtensionStatus.NotInstalled
+        ExtensionStatus.Installed(version.ifBlank { UNKNOWN_VERSION })
     }
 
     suspend fun install(extension: LanguageExtension): InstallResult = withContext(Dispatchers.IO) {
@@ -102,7 +108,8 @@ class LanguageServerInstaller @Inject constructor(
 
     /** Read the backend's actual version fingerprint, never a stale global status cache. */
     suspend fun cachedStatus(extension: LanguageExtension): ExtensionStatus? = withContext(Dispatchers.IO) {
-        vendored.installedVersion(extension)?.let { ExtensionStatus.Installed(it) }
+        if (extension == LanguageExtension.CLANGD) null
+        else vendored.installedVersion(extension)?.let { ExtensionStatus.Installed(it) }
     }
 
     private fun unavailable(): ExtensionStatus.Unavailable = ExtensionStatus.Unavailable(

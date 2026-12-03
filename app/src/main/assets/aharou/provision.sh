@@ -11,7 +11,7 @@
 # 默认内置镜像为 Ubuntu 24.04 LTS ARM64；以下包管理器分支按实际环境识别，
 # 保留多发行版适配，不将其它发行版的软件源混入默认 Ubuntu。
 
-PROVISION_VERSION="provision-script-v15"
+PROVISION_VERSION="provision-script-v16"
 PROVISION_SKIPPED="provision-script-skipped"
 MARKER="/.provisioned"
 

@@ -858,6 +858,7 @@ class SettingsViewModel @Inject constructor(
                         mode = entry.definition.mode,
                         allowedTools = entry.definition.allowedTools,
                         disallowedTools = entry.definition.disallowedTools,
+                        allowedAgents = entry.definition.allowedAgents,
                         skills = entry.definition.skills,
                         keywordInjections = entry.definition.keywordInjections,
                         inject = entry.definition.inject,
