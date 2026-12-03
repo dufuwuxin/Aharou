@@ -28,6 +28,7 @@ import com.aharou.feature.settings.presentation.SettingsViewModel
 import com.aharou.feature.workspace.presentation.WorkspaceViewModel
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronLeft
+import compose.icons.feathericons.Menu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 
@@ -111,7 +112,8 @@ fun ProjectChatScreen(projectId: String, agentViewModel: AIAgentViewModel, proje
     settingsViewModel: SettingsViewModel, workspaceViewModel: WorkspaceViewModel,
     onBack: () -> Unit, onToolDetail: (AgentUIMessage) -> Unit,
     onNavigateToTerminal: () -> Unit, onNavigateToGit: () -> Unit, onNavigateToBrowser: () -> Unit,
-    onNavigateToSandbox: () -> Unit, onNavigateToShared: () -> Unit, onNavigateToObserve: () -> Unit) {
+    onNavigateToSandbox: () -> Unit, onNavigateToShared: () -> Unit, onNavigateToObserve: () -> Unit,
+    onOpenSidebar: (() -> Unit)? = null) {
     val state by projectViewModel.state.collectAsStateWithLifecycle()
     val project = state.projects.singleOrNull { it.id == projectId }
     LaunchedEffect(projectId, project?.workspace) {
@@ -132,6 +134,11 @@ fun ProjectChatScreen(projectId: String, agentViewModel: AIAgentViewModel, proje
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("project_route_back")) {
                 Icon(FeatherIcons.ChevronLeft, stringResource(R.string.project_back))
+            }
+            onOpenSidebar?.let { open ->
+                IconButton(onClick = open, modifier = Modifier.size(48.dp).testTag("project_chat_open_sidebar")) {
+                    Icon(FeatherIcons.Menu, stringResource(R.string.primary_navigation_open))
+                }
             }
             Text(project?.title ?: stringResource(R.string.pmap_title), modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

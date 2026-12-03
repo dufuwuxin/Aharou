@@ -499,11 +499,14 @@ fun AppNavigation(
 
     // 项目会话索引覆盖工作区列表。
     val sessionsByWorkspace by agentViewModel.sessionsByWorkspace.collectAsStateWithLifecycle()
+    val sidebarWorkspaces by workspaceViewModel.workspaces.collectAsStateWithLifecycle()
     LaunchedEffect(sessionsByWorkspace.keys) { projectTaskViewModel.indexSessions(sessionsByWorkspace.keys.toList()) }
     val currentSessionId by agentViewModel.currentSessionId.collectAsStateWithLifecycle()
     val agentStates by agentViewModel.agentStates.collectAsStateWithLifecycle(); val activeAgentSessions by agentViewModel.activeAgentSessions.collectAsStateWithLifecycle()
     val awaitingPermissionSessionIds by agentViewModel.awaitingPermissionSessionIds.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val appDrawerState = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+    val appDrawerScope = rememberCoroutineScope()
 
     // ── 大屏（平板横屏及以上）布局 ──
     val expanded = isExpandedWidth()
@@ -608,8 +611,13 @@ fun AppNavigation(
             popExitTransition = { pageExit(forward = false) }
         ) {
             composable("chat") {
-                // 从会话详情页按返回键回到会话列表页（不再是退出 App）。
-                BackHandler(enabled = true) { navController.navigate("projects") { popUpTo("chat") { inclusive = true } } }
+                // 从任意路由进入的会话页按返回，统一回到会话列表根页。
+                BackHandler(enabled = !appDrawerState.isOpen) {
+                    navController.navigate("projects") {
+                        popUpTo("projects") { inclusive = false }
+                        launchSingleTop = true
+                    }
+                }
                 // 聊天区内覆盖 LocalUriHandler：Markdown 链接点击默认经此 handler 派发。
                 // http/https 链接与本地 .html 文件都送内置浏览器预览；其它文件路径跳编辑器；
                 // mailto/tel 等非 http 网址仍走系统外部处理。
@@ -683,6 +691,7 @@ fun AppNavigation(
                                 settingsViewModel = settingsViewModel,
                                 workspaceViewModel = workspaceViewModel,
                                 onBackToSessions = { navController.navigate("projects") { popUpTo(navController.graph.startDestinationId) { inclusive = true } } },
+                                onOpenSidebar = if (expanded) null else { { appDrawerScope.launch { appDrawerState.open() } } },
                                 onCreateTask = { taskCreateRequested = true; navController.navigate("projects") { popUpTo("projects"); launchSingleTop = true } },
                                 onNavigateToTerminal = { openWorkbench(WorkbenchPaneKind.TERMINAL) },
                                 onNavigateToGit = { openWorkbench(WorkbenchPaneKind.GIT) },
@@ -726,7 +735,8 @@ fun AppNavigation(
                         com.aharou.feature.agent.presentation.component.ToolCallPreviewHolder.current = msg; navController.navigate("toolDetail") },
                     onNavigateToTerminal = { navController.navigate("terminal") }, onNavigateToGit = { navController.navigate("git") },
                     onNavigateToBrowser = { navController.navigate("browser") }, onNavigateToSandbox = { navController.navigate("sandbox") },
-                    onNavigateToShared = { navController.navigate("shared") }, onNavigateToObserve = { navController.navigate("observe") })
+                    onNavigateToShared = { navController.navigate("shared") }, onNavigateToObserve = { navController.navigate("observe") },
+                    onOpenSidebar = if (expanded) null else { { appDrawerScope.launch { appDrawerState.open() } } })
             }
             composable("tasks/{taskId}") { entry ->
                 ProjectTaskDetailScreen(taskId = entry.arguments?.getString("taskId").orEmpty(), viewModel = projectTaskViewModel,
@@ -745,8 +755,48 @@ fun AppNavigation(
                     }
                 )
             }
-            composable("config") {}
-            composable("settings") {}
+            composable("config") {
+                SettingsScreen(
+                    viewModel = settingsViewModel,
+                    onNavigateBack = { navController.popBackStack() },
+                    onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
+                    menuGroups = listOf(com.aharou.feature.settings.presentation.component.SettingsSection.AiGroup),
+                    standaloneSection = com.aharou.feature.settings.presentation.component.SettingsSection.AiGroup,
+                    onboardingStep = onboardingUiState.step.takeIf { onboardingUiState.active },
+                    onOnboardingModelAdded = {
+                        if (onboardingUiState.active && onboardingUiState.step == OnboardingStep.SIMULATE_FETCH_DIALOG) {
+                            navController.popBackStack(); onboardingCoordinator.nextStep()
+                        }
+                    },
+                    onOnboardingDismissFetchDialog = {
+                        if (onboardingUiState.active && onboardingUiState.step == OnboardingStep.SIMULATE_FETCH_DIALOG) {
+                            onboardingCoordinator.goToStep(OnboardingStep.PROVIDER_FETCH_MODELS)
+                        }
+                    },
+                )
+            }
+            composable("settings") {
+                SettingsScreen(
+                    viewModel = settingsViewModel,
+                    onNavigateBack = { navController.popBackStack() },
+                    onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
+                )
+            }
+            composable("settings/{section}") { entry ->
+                val section = entry.arguments?.getString("section")?.let { raw ->
+                    com.aharou.feature.settings.presentation.component.SettingsSection.entries.firstOrNull { it.name == raw }
+                }
+                if (section == null) {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                } else {
+                    SettingsScreen(
+                        viewModel = settingsViewModel,
+                        onNavigateBack = { navController.popBackStack() },
+                        onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
+                        standaloneSection = section,
+                    )
+                }
+            }
             composable("terminal") { entry ->
                 val terminalViewModel: TerminalViewModel = hiltViewModel()
                 TerminalScreen(
@@ -883,8 +933,97 @@ fun AppNavigation(
         }
     }
 
+    val projectSessionIdsByProject = projectTaskViewModel.projectSessionIdsByProject()
+    val sidebarProjects = projectTaskState.projects.map { project ->
+        val linkedIds = projectSessionIdsByProject[project.id].orEmpty()
+        com.aharou.core.ui.SidebarProjectItem(
+            id = project.id,
+            title = project.title,
+            workspace = project.workspace,
+            sessions = sessionsByWorkspace.values.flatten().filter { it.id in linkedIds }.map { session ->
+                com.aharou.core.ui.SidebarSessionItem(
+                    id = session.id, title = session.title, workspace = session.workspacePath,
+                    isProjectSession = true, projectId = project.id, selected = session.id == currentSessionId,
+                    isExecuting = session.id in activeAgentSessions,
+                    awaitingPermission = session.id in awaitingPermissionSessionIds,
+                    pinned = session.isPinned,
+                    forkOrigin = session.forkParentSessionId?.let { parent -> sessionsByWorkspace.values.flatten().firstOrNull { it.id == parent }?.title }
+                )
+            }
+        )
+    }
+    val projectLinkedSessionIds = projectSessionIdsByProject.values.flatten().toSet()
+    val sidebarSessions = sessionsByWorkspace.values.flatten()
+        .filter { it.parentId == null && it.id !in projectLinkedSessionIds }
+        .map { session -> com.aharou.core.ui.SidebarSessionItem(
+            id = session.id, title = session.title, workspace = session.workspacePath,
+            selected = session.id == currentSessionId, isExecuting = session.id in activeAgentSessions,
+            awaitingPermission = session.id in awaitingPermissionSessionIds, pinned = session.isPinned,
+            forkOrigin = session.forkParentSessionId?.let { parent -> sessionsByWorkspace.values.flatten().firstOrNull { it.id == parent }?.title }
+        ) }
+
     CompositionLocalProvider(
         LocalOnboardingTargetRegistry provides onboardingRegistry
+    ) {
+    com.aharou.core.ui.AdaptiveAppSidebar(
+        drawerState = appDrawerState,
+        drawerContent = {
+            com.aharou.core.ui.AppSidebar(
+                    projects = sidebarProjects,
+                    sessions = sidebarSessions,
+                    selectedIndex = 0,
+                    onIndexSelected = {},
+                    onProjectSelected = { id ->
+                        projectTaskViewModel.openProject(id) { navController.navigate("projects/$id") }
+                        appDrawerScope.launch { appDrawerState.close() }
+                    },
+                    onSessionSelected = { id ->
+                        agentViewModel.selectSession(id)
+                        navController.navigate("chat") {
+                            popUpTo("projects") { inclusive = false }
+                            launchSingleTop = true
+                        }
+                        appDrawerScope.launch { appDrawerState.close() }
+                    },
+                    onCreateProject = { taskCreateRequested = true; navController.navigate("projects") { launchSingleTop = true }; appDrawerScope.launch { appDrawerState.close() } },
+                    onCreateSession = { newSessionRequested = true; navController.navigate("projects") { launchSingleTop = true }; appDrawerScope.launch { appDrawerState.close() } },
+                    onDeleteSession = { agentViewModel.deleteSession(it) },
+                    onRenameSession = { id, title -> agentViewModel.renameSession(id, title) },
+                    onTogglePinSession = { agentViewModel.togglePinSession(it) },
+                    availableWorkspaces = sidebarWorkspaces.map { com.aharou.core.ui.SidebarWorkspaceItem(it.name, it.path, it.available) },
+                    onMoveSession = { id, path ->
+                        appDrawerScope.launch {
+                            try {
+                                agentViewModel.bindSessionWorkspace(id, path)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                Toast.makeText(context, context.getString(R.string.session_workspace_move_failed), Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onboardingSettingsTarget = expanded,
+                    settingsContent = {
+                        com.aharou.core.ui.SidebarSettingsIndex(settingsViewModel) { section ->
+                            if (section == com.aharou.feature.settings.presentation.component.SettingsSection.Menu) navController.navigate("settings")
+                            else navController.navigate("settings/${section.name}")
+                            appDrawerScope.launch { appDrawerState.close() }
+                        }
+                    },
+                    featuresContent = {
+                        com.aharou.core.ui.SidebarFeaturesIndex(
+                            onOpenConfig = { navController.navigate("config"); appDrawerScope.launch { appDrawerState.close() } },
+                            onOpenTerminal = { navController.navigate("terminal"); appDrawerScope.launch { appDrawerState.close() } },
+                            onOpenGit = { navController.navigate("git"); appDrawerScope.launch { appDrawerState.close() } },
+                            onOpenBrowser = { navController.navigate("browser"); appDrawerScope.launch { appDrawerState.close() } },
+                            onOpenSandbox = { navController.navigate("sandbox"); appDrawerScope.launch { appDrawerState.close() } },
+                            onOpenShared = { navController.navigate("shared"); appDrawerScope.launch { appDrawerState.close() } },
+                            onOpenObserve = { navController.navigate("observe"); appDrawerScope.launch { appDrawerState.close() } },
+                            onOpenSection = { section -> navController.navigate("settings/${section.name}"); appDrawerScope.launch { appDrawerState.close() } },
+                        )
+                    }
+            )
+        },
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
     navBody()
@@ -892,10 +1031,6 @@ fun AppNavigation(
     PrimaryPagesPager(
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
         route = currentRoute,
-        onRouteChange = { route -> navController.navigate(route) {
-            popUpTo(navController.graph.startDestinationId) { saveState = true }
-            launchSingleTop = true; restoreState = true
-        } },
         projects = {
             com.aharou.feature.agent.presentation.component.WorkspaceSessionBrowser(
                 agentViewModel, projectTaskViewModel, workspaceViewModel,
@@ -904,27 +1039,14 @@ fun AppNavigation(
                 onOpenTask = { id -> projectTaskViewModel.select(id); navController.navigate("tasks/$id") },
                 onOpenChat = { navController.navigate("chat") { launchSingleTop = true } },
                 newSessionRequested = newSessionRequested,
-                onNewSessionConsumed = { newSessionRequested = false })
+                onNewSessionConsumed = { newSessionRequested = false },
+                sidebarMode = true,
+            )
         },
-        settings = { config, active, onRootChange ->
-            SettingsScreen(viewModel = settingsViewModel,
-                onNavigateBack = { navController.popBackStack() },
-                onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
-                menuGroups = if (config) listOf(com.aharou.feature.settings.presentation.component.SettingsSection.AiGroup) else emptyList(),
-                onRootChange = onRootChange,
-                onboardingStep = onboardingUiState.step.takeIf { config && active && onboardingUiState.active },
-                onOnboardingModelAdded = {
-                    if (onboardingUiState.active && onboardingUiState.step == OnboardingStep.SIMULATE_FETCH_DIALOG) {
-                        navController.popBackStack(); onboardingCoordinator.nextStep()
-                    }
-                },
-                onOnboardingDismissFetchDialog = {
-                    if (onboardingUiState.active && onboardingUiState.step == OnboardingStep.SIMULATE_FETCH_DIALOG) {
-                        onboardingCoordinator.goToStep(OnboardingStep.PROVIDER_FETCH_MODELS)
-                    }
-                })
-        },
+        onOpenSidebar = { appDrawerScope.launch { appDrawerState.open() } },
     )
+    }
+    }
 
     // 外部分享进来的文件：确认「预览 / 插入输入框 / 取消」后才投给聊天面板。
     // 本函数是独立 Composable，够不到 Activity 的注入字段，走 EntryPoint 取同一个单例。
@@ -1014,7 +1136,6 @@ fun AppNavigation(
                 }
             }
         )
-    }
     }
     }
 }

@@ -220,6 +220,16 @@ class ProjectCompactLayoutContract(unittest.TestCase):
         self.assertIn("tasks.count { !it.isRequirementBranch && ProjectWorkflowPlan.delivered(it) }", MAP)
         self.assertIn("tasks.count { !it.isRequirementBranch }", MAP)
 
+    def test_sidebar_session_selection_and_chat_back_return_to_project_root(self):
+        main = (ROOT / "app/src/main/java/com/aharou/MainActivity.kt").read_text()
+        select = main[main.index("onSessionSelected = {"):main.index("onCreateProject = {")]
+        self.assertIn('navController.navigate("chat") {', select)
+        self.assertIn('popUpTo("projects") { inclusive = false }', select)
+        chat = main[main.index('composable("chat")'):main.index('composable("browser")')]
+        self.assertIn('BackHandler(enabled = !appDrawerState.isOpen)', chat)
+        self.assertIn('navController.navigate("projects")', chat)
+        self.assertIn('popUpTo("projects") { inclusive = false }', chat)
+
     def test_menu_semantics_use_existing_chinese_resources(self):
         strings = {item.attrib["name"]: "".join(item.itertext()) for item in ET.parse(ROOT / "app/src/main/res/values/strings.xml").getroot() if item.tag == "string"}
         for resource in ("project_view_actions", "project_task_overview", "project_map_search_close", "project_add_task", "project_task_tree", "project_task_map"):
