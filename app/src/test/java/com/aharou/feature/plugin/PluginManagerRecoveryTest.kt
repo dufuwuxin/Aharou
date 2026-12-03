@@ -11,6 +11,8 @@ import com.aharou.feature.plugin.data.PluginRecordStore
 import com.aharou.feature.plugin.domain.PluginManager
 import com.aharou.feature.plugin.domain.model.PluginManifest
 import com.aharou.feature.plugin.domain.model.PluginStatus
+import com.aharou.feature.terminal.domain.RunState
+import com.aharou.feature.terminal.domain.TerminalTab
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -123,9 +125,15 @@ class PluginManagerRecoveryTest {
             ).firstOrNull { it.isFile } ?: throw AssertionError("Bundled Aharou PROCESS package is missing: $name")
         }
         val terminal = mockk<com.aharou.feature.terminal.domain.TerminalSessionManager>()
+        val tabs = mutableMapOf<String, TerminalTab>()
         coEvery { terminal.startInteractiveCommand(any(), any(), any()) } answers {
-            "pty-${firstArg<String>().substringAfterLast('/')}"
+            val id = "pty-${firstArg<String>().substringAfterLast('/')}"
+            val tab = mockk<TerminalTab>()
+            every { tab.runState } returns RunState.Running
+            tabs[id] = tab
+            id
         }
+        every { terminal.tab(any()) } answers { tabs[firstArg()] }
         coEvery { terminal.closeInteractiveCommand(any()) } just Runs
         coEvery { engine.runCommandSyncWithExit(match { it.startsWith("pkill -f '") }, any(), any()) } returns CommandResult("", 1)
         val processManager = PluginManager(engine, installer, records, processes, terminal = terminal)
