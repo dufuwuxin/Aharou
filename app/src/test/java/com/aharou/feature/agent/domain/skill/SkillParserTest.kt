@@ -1,5 +1,6 @@
 package com.aharou.feature.agent.domain.skill
 
+import com.aharou.feature.agent.domain.common.Frontmatter
 import com.aharou.testutil.TestFileAccessProvider
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -31,6 +32,29 @@ class SkillParserTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun frontmatterDiagnosticMapsCrLfYamlMarkToOriginalLineAndColumn() {
+        val diagnostic = Frontmatter.diagnostic("---\r\nname: valid\r\ndescription: [broken\r\n---\r\n正文")
+
+        assertNotNull(diagnostic)
+        assertEquals(3, diagnostic?.line)
+        assertEquals(21, diagnostic?.column)
+        assertEquals(null, Frontmatter.diagnostic("---\nname: valid\n---\n正文"))
+    }
+
+    @Test
+    fun missingFrontmatterEndReportsUnknownLocationAndKeepsFallbackBody() {
+        val malformed = "---\nname: sample\n正文"
+        val diagnostic = Frontmatter.diagnostic(malformed)
+        val parsed = SkillParser.parseText(malformed, "sample")
+
+        assertNotNull(diagnostic)
+        assertEquals(null, diagnostic?.line)
+        assertEquals(null, diagnostic?.column)
+        assertEquals("sample", parsed.name)
+        assertEquals(malformed, parsed.instructions)
     }
 
     @Test

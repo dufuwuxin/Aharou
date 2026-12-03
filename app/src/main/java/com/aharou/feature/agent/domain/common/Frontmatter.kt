@@ -11,6 +11,32 @@ import org.yaml.snakeyaml.Yaml
  */
 internal object Frontmatter {
 
+    data class Diagnostic(val line: Int?, val column: Int?, val message: String)
+
+    /** @return 解析失败的定位；无可用位置时保留诊断并将 line/column 置空。 */
+    fun diagnostic(text: String): Diagnostic? {
+        val normalized = text.replace("\r\n", "\n")
+        if (!normalized.startsWith("---\n")) return null
+
+        val end = normalized.indexOf("\n---", startIndex = 3)
+        if (end < 0) {
+            return Diagnostic(line = null, column = null, message = "Frontmatter closing delimiter is missing")
+        }
+
+        val block = normalized.substring(4, end)
+        return try {
+            Yaml().load<Map<String, Any>>(block)
+            null
+        } catch (e: Exception) {
+            val mark = (e as? org.yaml.snakeyaml.error.MarkedYAMLException)?.problemMark
+            Diagnostic(
+                line = mark?.line?.plus(normalized.substring(0, 4).count { it == '\n' } + 1),
+                column = mark?.column?.plus(1),
+                message = e.message.orEmpty()
+            )
+        }
+    }
+
     /** @return (frontmatter 键值对, 正文)。[tag]/[failureMessage] 仅用于解析失败的日志。 */
     fun splitAndParse(
         text: String,
