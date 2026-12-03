@@ -24,7 +24,7 @@ class SessionUseCase @Inject constructor(
     private val stewardSettings: StewardSettingsStore
 ) {
     @Inject lateinit var modelRoutes: com.aharou.feature.settings.data.repository.ModelRouteGroupRepository
-    @Inject lateinit var contextLibrary: ContextLibraryRepository
+    @Inject lateinit var contextLibrary: javax.inject.Provider<ContextLibraryRepository>
     @Inject lateinit var projectTasks: javax.inject.Provider<com.aharou.feature.agent.data.task.ProjectTaskRepository>
 
     private val workspaceBindings = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Unit>>()
@@ -131,15 +131,16 @@ class SessionUseCase @Inject constructor(
 
     private suspend fun deleteTemporaryContext(sessions: List<ChatSessionEntity>) {
         if (!::contextLibrary.isInitialized) return
+        val repository = contextLibrary.get()
         sessions.distinctBy { it.id }.groupBy { it.workspacePath.takeIf(String::isNotBlank) }.forEach { (root, scopedSessions) ->
             val sessionIds = scopedSessions.mapTo(mutableSetOf()) { it.id }
-            contextLibrary.list(root, null).filter { entry ->
+            repository.list(root, null).filter { entry ->
                 entry.category == ContextCategory.TEMPORARY && entry.sessionId in sessionIds && when (entry.scope) {
                     MemoryScope.GLOBAL -> true
                     MemoryScope.PROJECT -> !root.isNullOrBlank() && entry.workspaceRoot == root
                 }
             }.forEach { entry ->
-                check(contextLibrary.delete(entry, root)) { "TEMPORARY_CONTEXT_CHANGED:${entry.id}" }
+                check(repository.delete(entry, root)) { "TEMPORARY_CONTEXT_CHANGED:${entry.id}" }
             }
         }
     }
