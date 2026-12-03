@@ -1,0 +1,4 @@
+- name: Super-Linter
+  uses: super-linter/super-linter@v9.0.0
+- name: Super-Linter
+  uses: super-linter/super-linter@v9.0.0
