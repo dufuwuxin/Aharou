@@ -1453,6 +1453,17 @@ private fun SkillImportResultDialog(state: SkillImportState, onDismiss: () -> Un
                                     report.failures.size
                                 )
                             )
+                            report.diagnostics.forEach { diagnostic ->
+                                Text(
+                                    text = if (diagnostic.line != null && diagnostic.column != null) {
+                                        stringResource(R.string.skills_import_frontmatter_warning, diagnostic.line, diagnostic.column)
+                                    } else {
+                                        stringResource(R.string.skills_import_frontmatter_warning_unknown)
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             report.failures.forEach { failure ->
                                 Text(
                                     text = stringResource(

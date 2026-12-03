@@ -99,6 +99,69 @@ class SkillImporterTest {
     }
 
     @Test
+    fun importMarkdown_reportsMalformedFrontmatterWithoutBlockingImport() {
+        val root = tempRoot()
+        try {
+            val report = SkillImporter.importMarkdown(
+                provider, root.absolutePath, emptySet(),
+                text = "---\nname: valid\ndescription: [broken\n---\n正文步骤",
+                fallbackName = "ignored",
+                includeDiagnostics = true
+            )
+
+            assertEquals(listOf("ignored"), report.imported)
+            assertEquals(null, report.fatal)
+            assertEquals(3, report.diagnostics.single().line)
+            assertEquals(21, report.diagnostics.single().column)
+            assertTrue(File(root, "ignored/SKILL.md").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun importMarkdown_reportsMissingFrontmatterEndWithoutBlockingImport() {
+        val root = tempRoot()
+        try {
+            val text = "---\nname: valid\n正文步骤"
+            val report = SkillImporter.importMarkdown(
+                provider, root.absolutePath, emptySet(), text,
+                fallbackName = "fallback",
+                includeDiagnostics = true
+            )
+
+            assertEquals(listOf("fallback"), report.imported)
+            assertEquals(null, report.fatal)
+            assertEquals(1, report.diagnostics.size)
+            assertEquals(null, report.diagnostics.single().line)
+            assertEquals(null, report.diagnostics.single().column)
+            val file = File(root, "fallback/SKILL.md")
+            assertTrue(file.exists())
+            val parsed = SkillParser.parse(provider, File(root, "fallback").absolutePath, "zh")!!
+            assertEquals(text, parsed.instructions)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun importMarkdown_diagnosticsAreDisabledByDefault() {
+        val root = tempRoot()
+        try {
+            val report = SkillImporter.importMarkdown(
+                provider, root.absolutePath, emptySet(),
+                text = "---\nname: valid\n正文步骤",
+                fallbackName = "ignored"
+            )
+
+            assertEquals(listOf("ignored"), report.imported)
+            assertTrue(report.diagnostics.isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun importMarkdown_usesFallbackNameWhenFrontmatterMissing() {
         val root = tempRoot()
         try {
@@ -144,6 +207,7 @@ class SkillImporterTest {
             val report = importZip(root, bytes)
 
             assertEquals(listOf("my-skill"), report.imported)
+            assertTrue(report.diagnostics.isEmpty())
             assertTrue(File(root, "my-skill/SKILL.md").exists())
             assertTrue(File(root, "my-skill/run.py").exists())
         } finally {

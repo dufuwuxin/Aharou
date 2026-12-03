@@ -1468,6 +1468,8 @@
     <string name="skills_import_running">正在导入…</string>
     <string name="skills_import_result_title">导入结果</string>
     <string name="skills_import_success">已导入 %1$d 个技能</string>
+    <string name="skills_import_frontmatter_warning">Frontmatter YAML 格式有问题（第 %1$d 行，第 %2$d 列）；已按原有回退规则继续导入。</string>
+    <string name="skills_import_frontmatter_warning_unknown">Frontmatter YAML 格式有问题；已按原有回退规则继续导入。</string>
     <string name="skills_import_partial">已导入 %1$d 个，%2$d 个跳过</string>
     <string name="skills_import_failure_line">%1$s：%2$s</string>
     <string name="skills_import_error_invalid_name">名称不合法</string>

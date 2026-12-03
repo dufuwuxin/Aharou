@@ -341,7 +341,9 @@ class SkillSettingsController @Inject constructor(
                             val text = context.contentResolver.openInputStream(uri)
                                 ?.bufferedReader()?.use { it.readText() }
                                 ?: throw java.io.IOException("openInputStream returned null")
-                            skillRepository.importMarkdown(text, name.substringBeforeLast('.'), skillScope)
+                            skillRepository.importMarkdown(
+                                text, name.substringBeforeLast('.'), skillScope, includeDiagnostics = true
+                            )
                         }.getOrElse { error ->
                             if (error is CancellationException) throw error
                             SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED)

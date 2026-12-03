@@ -1,6 +1,7 @@
 package com.aharou.feature.agent.domain.skill
 
 import com.aharou.core.util.FileLogger
+import com.aharou.feature.agent.domain.common.Frontmatter
 import com.aharou.feature.workspace.domain.FileAccessProvider
 import java.io.InputStream
 import java.util.zip.ZipInputStream
@@ -47,6 +48,8 @@ enum class SkillImportError {
 /** 批量导入中某个技能的失败记录。 */
 data class SkillImportFailure(val name: String, val error: SkillImportError)
 
+data class SkillImportDiagnostic(val line: Int?, val column: Int?)
+
 /**
  * 一次导入的结果：[imported] 为成功写入的技能名；[failures] 为被跳过的技能及原因；
  * [fatal] 非空表示整体失败（一个技能都没导入，如压缩包非法或包内无技能）。
@@ -54,7 +57,8 @@ data class SkillImportFailure(val name: String, val error: SkillImportError)
 data class SkillImportReport(
     val imported: List<String>,
     val failures: List<SkillImportFailure> = emptyList(),
-    val fatal: SkillImportError? = null
+    val fatal: SkillImportError? = null,
+    val diagnostics: List<SkillImportDiagnostic> = emptyList()
 )
 
 /** 从压缩包解析出的单个技能：名称 + 该技能目录下的文件（相对技能根，`/` 分隔）。 */
@@ -87,8 +91,10 @@ internal object SkillImporter {
         text: String,
         fallbackName: String,
         overwrite: Boolean = false,
-        canWrite: (String) -> Boolean = { true }
+        canWrite: (String) -> Boolean = { true },
+        includeDiagnostics: Boolean = false
     ): SkillImportReport {
+        val diagnostic = if (includeDiagnostics) Frontmatter.diagnostic(text) else null
         val parsed = SkillParser.parseText(text, fallbackName)
         val name = parsed.name.trim()
         if (!canWrite(name)) return SkillImportReport(emptyList(), fatal = SkillImportError.NAME_CONFLICT)
@@ -100,7 +106,10 @@ internal object SkillImporter {
             parsed.keywordEnabled, parsed.keywords, parsed.tags, parsed.typeId, parsed.selectedTypeIds)
         return try {
             provider.writeFile("${rootFor(skillsRoot, name)}/$SKILL_FILE", content, overwrite = true)
-            SkillImportReport(imported = listOf(name))
+            SkillImportReport(
+                imported = listOf(name),
+                diagnostics = diagnostic?.let { listOf(SkillImportDiagnostic(it.line, it.column)) }.orEmpty()
+            )
         } catch (e: Exception) {
             FileLogger.e(TAG, "导入技能失败: $name", e)
             SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED)
