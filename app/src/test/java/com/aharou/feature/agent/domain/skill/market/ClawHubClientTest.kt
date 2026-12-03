@@ -36,9 +36,10 @@ class ClawHubClientTest {
     @Test
     fun searchAndDetailReturnPublicCatalogMetadata() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"results":[{"slug":"owner/pdf","displayName":"PDF","summary":"Convert files","version":"1.2","ownerHandle":"owner"}]}"""))
-        val result = client.search("pdf")
-        assertEquals("owner/pdf", result?.single()?.slug)
-        assertEquals("1.2", result.single().version)
+        val result = client.search("pdf")?.single()
+        assertNotNull(result)
+        assertEquals("owner/pdf", result?.slug)
+        assertEquals("1.2", result?.version)
         assertEquals("pdf", server.takeRequest().requestUrl?.queryParameter("q"))
 
         server.enqueue(MockResponse().setBody("""{"skill":{"slug":"owner/pdf","displayName":"PDF","summary":"Convert files"},"latestVersion":{"version":"1.3"},"owner":{"handle":"owner"},"moderation":{"isPendingScan":true}}"""))
