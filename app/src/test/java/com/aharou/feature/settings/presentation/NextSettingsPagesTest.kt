@@ -12,6 +12,7 @@ import com.aharou.feature.settings.data.local.ProviderLibraryPreferences
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
+import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.settings.presentation.component.ModelRouteGroupsSection
 import com.aharou.feature.settings.presentation.component.ProvidersSection
@@ -61,20 +62,26 @@ class NextSettingsPagesTest {
         every { model.readError } returns MutableStateFlow(false)
         every { model.selectedGroupId } returns selected
         var saved = emptyList<ModelRouteMember>()
-        coEvery { model.create(any(), any()) } coAnswers {
+        coEvery { model.create(any(), any(), any()) } coAnswers {
             saved = secondArg()
-            ModelRouteGroup("g", firstArg(), saved).also { groups.value = listOf(it) }
+            ModelRouteGroup("g", firstArg(), saved, thirdArg()).also { groups.value = listOf(it) }
         }
         coEvery { model.select("g") } coAnswers { selected.value = "g"; groups.value.single() }
         compose.setContent { AIEditorTheme { ModelRouteGroupsSection(listOf(provider), {}, model) } }
         compose.onNodeWithTag("route_group_create").performClick()
         compose.onNodeWithTag("route_group_name").performTextInput("ordered")
+        compose.onNodeWithTag("route_group_strategy_weighted").performClick()
         compose.onNodeWithText("OpenAI").performScrollTo().performClick()
         compose.onNodeWithTag("route_model_p_second").performScrollTo().performClick()
         compose.onNodeWithTag("route_model_p_first").performScrollTo().performClick()
+        compose.onNodeWithTag("route_group_weight_up_0").performScrollTo().performClick()
+        compose.onNodeWithText("主代理模型 · second").assertIsDisplayed()
+        compose.onNodeWithTag("route_group_move_up_0").assertIsNotEnabled()
+        compose.onNodeWithTag("route_group_move_up_1").performScrollTo().assertIsEnabled()
         compose.onNodeWithTag("route_group_save").performClick()
         compose.waitForIdle()
-        assertEquals(listOf(ModelRouteMember("p", "second"), ModelRouteMember("p", "first")), saved)
+        assertEquals(listOf(ModelRouteMember("p", "second", 2), ModelRouteMember("p", "first", 1)), saved)
+        assertEquals(ModelRouteStrategy.WEIGHTED, groups.value.single().strategy)
         compose.onNodeWithTag("route_group_select_g").performScrollTo().performClick()
         compose.waitForIdle()
         coVerify(exactly = 1) { model.select("g") }
@@ -82,22 +89,22 @@ class NextSettingsPagesTest {
     }
 
     @Test fun editingRepeatedRouteMembersKeepsDistinctSlotsAndRemovesOnlyOne() {
-        val first = ModelRouteMember("p", "first")
-        val second = ModelRouteMember("p", "second")
-        val group = ModelRouteGroup("repeated", "weighted", listOf(first, second, first))
+        val first = ModelRouteMember("p", "first", 2)
+        val second = ModelRouteMember("p", "second", 1)
+        val group = ModelRouteGroup("repeated", "weighted", listOf(first, second, first.copy(weight = 3)), strategy = ModelRouteStrategy.WEIGHTED)
         val groups = MutableStateFlow(listOf(group))
         val model = mockk<ModelRouteGroupViewModel>()
         every { model.groups } returns groups
         every { model.readError } returns MutableStateFlow(false)
         every { model.selectedGroupId } returns MutableStateFlow("")
         var saved = emptyList<ModelRouteMember>()
-        coEvery { model.update("repeated", any(), any()) } coAnswers {
+        coEvery { model.update("repeated", any(), any(), any()) } coAnswers {
             saved = thirdArg()
-            group.copy(name = secondArg(), models = saved).also { groups.value = listOf(it) }
+            group.copy(name = secondArg(), models = saved, strategy = arg(3)).also { groups.value = listOf(it) }
         }
         compose.setContent { AIEditorTheme { ModelRouteGroupsSection(listOf(provider), {}, model) } }
         compose.onNodeWithText("weighted").performClick()
-        compose.onNodeWithText("1. first").assertIsDisplayed()
+        compose.onNodeWithText("主代理模型 · first").assertIsDisplayed()
         compose.onNodeWithText("3. first").assertIsDisplayed()
         compose.onNodeWithTag("route_group_remove_2").performScrollTo().performClick()
         compose.onNodeWithTag("route_group_save").performClick()

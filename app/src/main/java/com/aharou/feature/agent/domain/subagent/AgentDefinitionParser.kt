@@ -57,6 +57,7 @@ object AgentDefinitionParser {
             mode = parseMode(frontmatter["mode"]),
             allowedTools = stringList(frontmatter["tools"]),
             disallowedTools = stringList(frontmatter["disallowedTools"]),
+            allowedAgents = parseAllowedAgents(frontmatter["allowedAgents"]) ?: return null,
             skills = stringList(frontmatter["skills"]),
             inject = parseInject(frontmatter["inject"]),
             keywordInjections = parseKeywordInjections(frontmatter["keywordInjection"]),
@@ -64,6 +65,15 @@ object AgentDefinitionParser {
             filePath = filePath,
             tags = tags
         )
+    }
+
+    private fun parseAllowedAgents(raw: Any?): List<String>? = when (raw) {
+        null -> emptyList()
+        is List<*> -> if (raw.any { it !is String || it.isBlank() }) null
+            else raw.filterIsInstance<String>().map { it.trim() }.distinct()
+        is String -> raw.split(',').map { it.trim() }
+            .takeIf { values -> values.none { it.isBlank() } }?.distinct()
+        else -> null
     }
 
     /** 同时接受 YAML 列表与逗号分隔字符串两种写法。 */
@@ -135,7 +145,8 @@ object AgentDefinitionParser {
         keywordInjections: List<KeywordInjection> = emptyList(),
         inject: Set<InjectPart>,
         prompt: String,
-        tags: List<String> = emptyList()
+        tags: List<String> = emptyList(),
+        allowedAgents: List<String> = emptyList()
     ): String = buildString {
         require(AgentDefinition.validTags(tags)) { "Invalid role tags (maximum 24 tags, 64 characters each; no commas or control characters)" }
         appendLine("---")
@@ -147,6 +158,7 @@ object AgentDefinitionParser {
         mode?.let { appendLine("mode: ${it.name.lowercase()}") }
         if (allowedTools.isNotEmpty()) appendLine("tools: [${allowedTools.joinToString(", ")}]")
         if (disallowedTools.isNotEmpty()) appendLine("disallowedTools: [${disallowedTools.joinToString(", ")}] ")
+        if (allowedAgents.isNotEmpty()) appendLine("allowedAgents: [${allowedAgents.joinToString(", ") { Frontmatter.quote(it) }}]")
         if (skills.isNotEmpty()) appendLine("skills: [${skills.joinToString(", ") { Frontmatter.quote(it) }}]")
         if (tags.isNotEmpty()) appendLine("tags: [${AgentDefinition.normalizeTags(tags).joinToString(", ") { Frontmatter.quote(it) }}]")
         if (keywordInjections.isNotEmpty()) {

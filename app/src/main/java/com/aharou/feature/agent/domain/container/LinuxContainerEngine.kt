@@ -117,7 +117,7 @@ class LinuxContainerEngine @Inject constructor(
         private const val TAG = "LinuxContainerEngine"
 
         /** 容器内 PATH，与 [buildContainerEnv] 注入的那份保持同源（改这里一处即可）。 */
-        private const val CONTAINER_PATH = "/root/.aharou/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        private const val CONTAINER_PATH = "/root/.aharou/bin:/root/.local/share/aharou/toolchains/llvm-mingw/current/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
         /** PATH 中来自 aharou 目录绑定的那一段，物理上不在 rootfs 下。 */
         private const val AHAROU_BIN_DIR = "/root/.aharou/bin"
@@ -146,7 +146,7 @@ class LinuxContainerEngine @Inject constructor(
          * 标记文件由脚本自身写入（内容为下方版本号，或自定义镜像用户选择手动安装时的跳过标记
          * provision-script-skipped），App 端仅读它判断是否完成。
          */
-        private const val PROVISION_VERSION = "provision-script-v15"
+        private const val PROVISION_VERSION = "provision-script-v16"
     }
 
     /** 标记基础包已按 [PROVISION_VERSION] 配置完成（内容为版本号，或用户手动安装的跳过标记），按当前 profile 的 rootfs 目录存放（内置/自定义各自独立）。 */

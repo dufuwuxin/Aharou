@@ -229,7 +229,7 @@ class CiLayersTest(unittest.TestCase):
             ":terminal-emulator:compileDebugJavaWithJavac",
             ":terminal-view:compileDebugJavaWithJavac", ":app:assembleArmsoloDebug",
             "check_migrations.py", "test_check_migrations.py", "check_skills.py",
-            "check_builtin_container.py", "test_builtin_ubuntu.py", "test_container_image_sync.py",
+            "check_builtin_container.py", "test_builtin_ubuntu.py", "test_container_image_sync.py", "test_cpp_toolchain.py",
             "check_architecture.py --check-ratchet", "test_security_audit.py",
             "test_builtin_team_evidence.py", "test_release_yaml.py", "test_plugin_sdk.py",
             "test_plugin_preflight.py", "test_translation_quality.py --bridge-test",
