@@ -171,10 +171,7 @@ class ConfigMcpFields @Inject constructor(
                     path = "$path.transport",
                     displayName = "HTTP 传输（$forId）",
                     description = "streamable-http 或 legacy-sse；未设置时使用 streamable-http。",
-                    valueSchema = ConfigSchema.StrEnum(
-                        listOf("streamable-http", "legacy-sse"),
-                        listOf("Streamable HTTP", "Legacy SSE"),
-                    ),
+                    valueSchema = ConfigSchema.StrEnum(listOf("streamable-http", "legacy-sse")),
                     revertable = true,
                     reader = { ConfigValue.Str(server(forId)?.httpTransport?.configValue.orEmpty()) },
                     writer = { value ->
