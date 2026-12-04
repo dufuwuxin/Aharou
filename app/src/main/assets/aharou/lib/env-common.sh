@@ -608,10 +608,26 @@ install_lua_ls_release() {
 
 # ── 探测单个 URL 的 http 状态码（curl 优先，wget 兑底，无法探测返回 000）──
 http_code() {
+    case "$1" in
+        http://*|https://*) http_host=${1#*://} ;;
+        *) echo "000"; return 0 ;;
+    esac
+    http_host=${http_host%%/*}
+    http_host_allowed=0
+    for http_mirror in $MIRRORS $VOID_MIRRORS; do
+        if [ "$http_host" = "$http_mirror" ]; then
+            http_host_allowed=1
+            break
+        fi
+    done
+    if [ "$http_host_allowed" -ne 1 ]; then
+        echo "000"
+        return 0
+    fi
     if command -v curl >/dev/null 2>&1; then
         curl -s -o /dev/null --max-time 8 -w '%{http_code}' "$1" 2>/dev/null || echo "000"
     elif command -v wget >/dev/null 2>&1; then
-        wget -q -T 8 -O /dev/null "$1" 2>/dev/null && echo "200" || echo "000"
+        wget -q -T 8 --max-redirect=0 -O /dev/null "$1" 2>/dev/null && echo "200" || echo "000"
     else
         echo "000"
     fi

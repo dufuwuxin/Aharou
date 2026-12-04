@@ -26,6 +26,10 @@ MSG
 # runner 注入，本地想伪造它就是改脚本本身，那是另一回事。
 if [ "${AHAROU_CI_BUILD:-0}" = "1" ] && [ "${GITHUB_ACTIONS:-}" = "true" ]; then
   :
+elif [ "${GITHUB_ACTIONS:-}" = "true" ] &&
+     [ "${GITHUB_EVENT_NAME:-}" = "dynamic" ] &&
+     [ "${GITHUB_WORKFLOW:-}" = "Automatic Dependency Submission" ]; then
+  :
 elif [ "${AHAROU_CI_BUILD:-0}" = "1" ]; then
   echo "[拒绝] 声明了 AHAROU_CI_BUILD=1 但不在 GitHub Actions 中（GITHUB_ACTIONS != true），闸门不放行。" >&2
   exit 1

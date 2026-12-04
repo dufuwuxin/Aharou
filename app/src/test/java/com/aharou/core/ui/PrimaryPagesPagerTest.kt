@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,6 +41,35 @@ class PrimaryPagesPagerTest {
                 onOpenSidebar = { openCount++ },
             )
         }
+    }
+
+    @Test fun swipingRootsUpdatesRouteAndRetainsSettingsState() {
+        val route = mutableStateOf("projects")
+        val visits = mutableStateOf(0)
+        compose.setContent {
+            MaterialTheme {
+                PrimaryPagesPager(route = route.value,
+                    onRouteChange = { route.value = it },
+                    projects = { Box(Modifier.fillMaxSize().testTag("projects_root")) },
+                    settings = { config, _ ->
+                        val marker = remember { Any() }
+                        androidx.compose.runtime.DisposableEffect(marker) {
+                            if (config) visits.value++
+                            onDispose { }
+                        }
+                        Box(Modifier.fillMaxSize().testTag(if (config) "config_root" else "settings_root"))
+                    })
+            }
+        }
+        compose.onNodeWithTag("primary_pages_pager").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals("config", route.value) }
+        compose.onNodeWithTag("primary_pages_pager").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals("settings", route.value); assertEquals(1, visits.value) }
+        compose.onNodeWithTag("primary_pages_pager").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals("config", route.value); assertEquals(1, visits.value) }
     }
 
     @Test fun compactProjectsRootOpensSharedDrawer() {

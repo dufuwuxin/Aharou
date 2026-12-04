@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.buffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
@@ -274,6 +275,61 @@ class HostPluginRuntimeTest {
             action.cancelAndJoin()
             runtime.unload("fixture")
         }
+    }
+
+    @Test fun slowProviderReceiverKeepsAllEventsWhenBufferFills() = runBlocking {
+        every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun providersJson() = """[{"id":"chat","name":"Plugin Chat","models":["m1"]}]"""
+            override fun streamProvider(providerId: String, requestJson: String, contextJson: String,
+                emitter: AharouPlugin.ProviderEventEmitter) {
+                repeat(256) { emitter.emit(it.toString()) }
+            }
+        }
+        val scoped = manifest().copy(permissions = listOf("PROVIDER"),
+            hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED"))
+        runtime.load(scoped, temp.root, setOf("PROVIDER"))
+        try {
+            val received = mutableListOf<String>()
+            withTimeout(10_000) {
+                runtime.streamProvider("fixture", "chat", "{}", "{}").collect {
+                    delay(1)
+                    received += it
+                }
+            }
+            assertEquals((0 until 256).map { it.toString() }, received)
+        } finally { runtime.unload("fixture") }
+        Unit
+    }
+
+    @Test fun cancellingFullProviderBufferUnblocksPublisher() = runBlocking {
+        val secondEventAttempted = CompletableDeferred<Unit>()
+        val callbackFinished = CompletableDeferred<Unit>()
+        every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun providersJson() = """[{"id":"chat","name":"Plugin Chat","models":["m1"]}]"""
+            override fun streamProvider(providerId: String, requestJson: String, contextJson: String,
+                emitter: AharouPlugin.ProviderEventEmitter) {
+                try {
+                    emitter.emit("first")
+                    secondEventAttempted.complete(Unit)
+                    emitter.emit("second")
+                } finally { callbackFinished.complete(Unit) }
+            }
+        }
+        val scoped = manifest().copy(permissions = listOf("PROVIDER"),
+            hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED"))
+        runtime.load(scoped, temp.root, setOf("PROVIDER"))
+        val received = CompletableDeferred<Unit>()
+        val collector = launch(Dispatchers.IO) {
+            runtime.streamProvider("fixture", "chat", "{}", "{}").buffer(0).collect {
+                received.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        try {
+            withTimeout(2000) { received.await(); secondEventAttempted.await() }
+            withTimeout(2000) { collector.cancelAndJoin(); callbackFinished.await() }
+        } finally { collector.cancelAndJoin(); runtime.unload("fixture") }
+        Unit
     }
 
     @Test fun cancelledProviderReceiverStopsSynchronousEventProduction() = runBlocking {

@@ -1944,7 +1944,7 @@
     <string name="perm_promote_to_global">提升为全局</string>
     <string name="perm_safety_group">安全防护</string>
     <string name="perm_disable_safety_interception">禁用安全拦截</string>
-    <string name="perm_disable_safety_interception_desc">开启后 AUTO 模式下不再拦截灾难性删除，Shizuku 也不再逐次确认</string>
+    <string name="perm_disable_safety_interception_desc">开启后 AUTO 模式下不再拦截灾难性删除，Shizuku 也不再逐次确认（ALLOW 完全放行档默认已关闭，无需此开关）</string>
     <string name="perm_safety_confirm_title">确认禁用安全拦截？</string>
     <string name="perm_safety_confirm_message">禁用后，AUTO 模式下连灾难性删除也不再拦截，Shizuku 工具也不再逐次确认。请谨慎操作。</string>
     <string name="perm_safety_confirm_action">确认（%1$d）</string>
@@ -4572,7 +4572,8 @@
     <string name="project_workbench_duration_method">模型耗时有记录：%1$d / %2$d 次调用。</string>
     <string name="project_workbench_usage_empty">当前项目还没有可汇总的模型调用记录。</string>
     <string name="project_workbench_select_task">选择一个任务查看详情。</string>
-    <string name="chat_mode_auto_description">自动批准工具调用；默认保留灾难性删除拦截和 Shizuku 逐次确认。</string>
+    <string name="chat_mode_auto_description">自动批准工具调用；保留灾难性操作和敏感操作拦截。</string>
+    <string name="chat_mode_allow_description">不逐次确认并关闭安全拦截；仅在明确授权时使用。</string>
     <string name="chat_mode_plan_description">只读规划；不执行修改操作。</string>
     <string name="chat_mode_build_description">需确认的操作会先征求批准。</string>
     <string name="chat_effort_with_service_tier">%1$s · %2$s</string>

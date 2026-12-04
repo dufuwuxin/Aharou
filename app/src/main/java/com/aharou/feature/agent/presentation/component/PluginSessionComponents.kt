@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aharou.R
 import com.aharou.core.theme.Spacing
 import com.aharou.feature.plugin.presentation.PluginViewModel
+import com.aharou.feature.agent.domain.model.AgentMode
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -32,26 +33,30 @@ internal fun PluginSessionComponents(
     sessionId: String?,
     workspacePath: String,
     slot: String,
+    mode: AgentMode,
     isCurrentBinding: () -> Boolean,
 ) {
     val generationIds by viewModel.generations.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val contextJson = remember(sessionId, workspacePath) {
+    val contextJson = remember(sessionId, workspacePath, mode) {
         buildJsonObject {
             put("sessionId", sessionId)
             put("projectRoot", workspacePath)
+            put("mode", mode.name)
         }.toString()
     }
-    var components by remember(sessionId, workspacePath, slot) {
+    var components by remember(sessionId, workspacePath, slot, mode) {
         mutableStateOf(emptyList<com.aharou.feature.plugin.runtime.HostPluginRuntime.SessionComponent>())
     }
 
-    LaunchedEffect(sessionId, workspacePath, slot, generationIds) {
+    LaunchedEffect(sessionId, workspacePath, slot, mode, generationIds) {
         components = emptyList()
         if (sessionId != null && workspacePath.isNotBlank()) {
-            components = runCatching { viewModel.sessionComponents(contextJson) }
-                .getOrDefault(emptyList())
-                .filter { it.slot == slot }
+            components = try {
+                viewModel.sessionComponents(contextJson).filter { it.slot == slot }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { emptyList() }
         }
     }
 
@@ -68,11 +73,13 @@ internal fun PluginSessionComponents(
                                 val expectedGenerations = generationIds
                                 scope.launch {
                                     if (!isCurrentBinding()) return@launch
-                                    val updated = runCatching {
+                                    val updated = try {
                                         viewModel.executeSessionComponentAction(
                                             component.pluginId, component.id, action.id, contextJson
                                         )
-                                    }.getOrNull() ?: return@launch
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) { return@launch }
                                     if (isCurrentBinding() && generationIds == expectedGenerations) {
                                         components = (components.filterNot { it.pluginId == component.pluginId && it.id == component.id } + updated)
                                             .filter { it.slot == slot }

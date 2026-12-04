@@ -755,33 +755,8 @@ fun AppNavigation(
                     }
                 )
             }
-            composable("config") {
-                SettingsScreen(
-                    viewModel = settingsViewModel,
-                    onNavigateBack = { navController.popBackStack() },
-                    onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
-                    menuGroups = listOf(com.aharou.feature.settings.presentation.component.SettingsSection.AiGroup),
-                    standaloneSection = com.aharou.feature.settings.presentation.component.SettingsSection.AiGroup,
-                    onboardingStep = onboardingUiState.step.takeIf { onboardingUiState.active },
-                    onOnboardingModelAdded = {
-                        if (onboardingUiState.active && onboardingUiState.step == OnboardingStep.SIMULATE_FETCH_DIALOG) {
-                            navController.popBackStack(); onboardingCoordinator.nextStep()
-                        }
-                    },
-                    onOnboardingDismissFetchDialog = {
-                        if (onboardingUiState.active && onboardingUiState.step == OnboardingStep.SIMULATE_FETCH_DIALOG) {
-                            onboardingCoordinator.goToStep(OnboardingStep.PROVIDER_FETCH_MODELS)
-                        }
-                    },
-                )
-            }
-            composable("settings") {
-                SettingsScreen(
-                    viewModel = settingsViewModel,
-                    onNavigateBack = { navController.popBackStack() },
-                    onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
-                )
-            }
+            composable("config") { }
+            composable("settings") { }
             composable("settings/{section}") { entry ->
                 val section = entry.arguments?.getString("section")?.let { raw ->
                     com.aharou.feature.settings.presentation.component.SettingsSection.entries.firstOrNull { it.name == raw }
@@ -794,6 +769,8 @@ fun AppNavigation(
                         onNavigateBack = { navController.popBackStack() },
                         onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
                         standaloneSection = section,
+                        menuGroups = if (section == com.aharou.feature.settings.presentation.component.SettingsSection.AiGroup)
+                            listOf(section) else emptyList(),
                     )
                 }
             }
@@ -1031,6 +1008,26 @@ fun AppNavigation(
     PrimaryPagesPager(
         modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
         route = currentRoute,
+        onRouteChange = { route -> navController.navigate(route) {
+            popUpTo(navController.graph.startDestinationId) { saveState = true }
+            launchSingleTop = true; restoreState = true
+        } },
+        settings = { config, active ->
+            SettingsScreen(viewModel = settingsViewModel,
+                onNavigateBack = { navController.popBackStack() },
+                onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
+                menuGroups = if (config) listOf(com.aharou.feature.settings.presentation.component.SettingsSection.AiGroup) else emptyList(),
+                onboardingStep = onboardingUiState.step.takeIf { config && active && onboardingUiState.active },
+                onOnboardingModelAdded = {
+                    if (onboardingUiState.active && onboardingUiState.step == OnboardingStep.SIMULATE_FETCH_DIALOG) {
+                        navController.popBackStack(); onboardingCoordinator.nextStep()
+                    }
+                },
+                onOnboardingDismissFetchDialog = {
+                    if (onboardingUiState.active && onboardingUiState.step == OnboardingStep.SIMULATE_FETCH_DIALOG)
+                        onboardingCoordinator.goToStep(OnboardingStep.PROVIDER_FETCH_MODELS)
+                })
+        },
         projects = {
             com.aharou.feature.agent.presentation.component.WorkspaceSessionBrowser(
                 agentViewModel, projectTaskViewModel, workspaceViewModel,

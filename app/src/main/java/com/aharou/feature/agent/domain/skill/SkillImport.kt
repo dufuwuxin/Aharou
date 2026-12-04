@@ -221,6 +221,7 @@ internal object SkillImporter {
                         }
                     } catch (restore: Exception) { e.addSuppressed(restore); rollbackFailed = true }
                 }
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 if (rollbackFailed) throw IllegalStateException("SKILL_IMPORT_ROLLBACK_FAILED", e)
                 if (rollbackAll) throw e
                 while (attempted.size > attemptStart) attempted.removeAt(attempted.lastIndex)

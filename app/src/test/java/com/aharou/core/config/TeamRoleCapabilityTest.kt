@@ -66,12 +66,11 @@ class TeamRoleCapabilityTest {
             val unknown = buildJsonObject { put("scope", "unknown"); put("form", form) }
             assertTrue(request("add", "roles", envelope(collection.getValue("revision"), unknown)) is ToolResult.Error)
             val legacyForm = JsonObject(form + ("mode" to JsonPrimitive("ALLOW")))
-            val legacyCreate = buildJsonObject { put("scope", "project"); put("form", legacyForm) }
-            assertTrue(request("add", "roles", envelope(collection.getValue("revision"), legacyCreate)) is ToolResult.Error)
-            val global = buildJsonObject { put("scope", "global"); put("form", form) }
+            val global = buildJsonObject { put("scope", "global"); put("form", legacyForm) }
             assertTrue(request("add", "roles", envelope(collection.getValue("revision"), global)) is ToolResult.Success)
             val legacyRole = repo.forWorkspace("/a").listInScope(AgentDefinitionScope.GLOBAL).single()
             assertEquals("Fixture", legacyRole.name)
+            assertEquals("ALLOW", legacyRole.mode?.name)
             assertTrue(legacyRole.allowedAgents.isEmpty())
             val removeGlobal = buildJsonObject { put("id", "global:46697874757265") }
             assertTrue(request("remove", "roles", envelope(read("roles").getValue("revision"), removeGlobal)) is ToolResult.Success)
@@ -91,8 +90,8 @@ class TeamRoleCapabilityTest {
             assertTrue(request("set", field, "{\"value\":$changed}") is ToolResult.Error)
             val parsed = repo.forWorkspace("/a").listInScope(AgentDefinitionScope.PROJECT).single()
             assertEquals("updated prompt", parsed.prompt)
-            assertEquals("AUTO", parsed.mode?.name)
-            assertEquals("AUTO", read(field).getValue("value").jsonObject.getValue("mode").jsonPrimitive.content)
+            assertEquals("ALLOW", parsed.mode?.name)
+            assertEquals("ALLOW", read(field).getValue("value").jsonObject.getValue("mode").jsonPrimitive.content)
             assertEquals(listOf("readFile"), parsed.allowedTools)
             assertEquals(listOf("Mobile App Builder", "Code Reviewer"), parsed.allowedAgents)
             assertEquals(allowedAgents, read(field).getValue("value").jsonObject.getValue("allowedAgents"))

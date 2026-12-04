@@ -28,27 +28,42 @@ on:
     branches: [ "main" ]
 jobs:
   appknox:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Validate Appknox token
+        env:
+          APPKNOX_ACCESS_TOKEN: ${{ secrets.APPKNOX_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$APPKNOX_ACCESS_TOKEN" ]; then
+            echo "::error::APPKNOX_ACCESS_TOKEN is required to run the Appknox scan."
+            exit 1
+          fi
+
+      - name: Set up verification
+        uses: ./.github/actions/setup-verification
 
       - name: Build the app
-        run: ./gradlew build                                         # Update this to build your Android or iOS application
+        env:
+          AHAROU_CI_BUILD: "1"
+        run: ./gradlew :app:assembleArmsoloDebug --stacktrace
 
       - name: Appknox GitHub action
         uses: appknox/appknox-github-action@b7d2bfb2321d5544e97bffcba48557234ab953a4
         with:
           appknox_access_token: ${{ secrets.APPKNOX_ACCESS_TOKEN }}
-          file_path: app/build/outputs/apk/debug/app-debug.apk        # Specify the path to your .ipa or .apk here
+          file_path: app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
           risk_threshold: MEDIUM                                      # Update this to desired risk threshold [LOW, MEDIUM, HIGH, CRITICAL]
           sarif: Enable
 
       - name: Upload SARIF to GHAS
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('report.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: report.sarif

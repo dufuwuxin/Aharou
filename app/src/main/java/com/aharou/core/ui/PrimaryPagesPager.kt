@@ -1,6 +1,10 @@
 package com.aharou.core.ui
 
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,12 +48,31 @@ fun PrimaryPagesPager(
     modifier: Modifier = Modifier,
     projects: @Composable () -> Unit,
     onOpenSidebar: () -> Unit = {},
+    onRouteChange: (String) -> Unit = {},
+    settings: @Composable (config: Boolean, active: Boolean) -> Unit = { _, _ -> },
 ) {
-    val visible = route == "projects"
+    val routes = listOf("projects", "config", "settings")
+    val routeIndex = routes.indexOf(route)
+    val visible = routeIndex >= 0
+    val pager = rememberPagerState(initialPage = routeIndex.coerceAtLeast(0)) { routes.size }
+    val navigate by rememberUpdatedState(onRouteChange)
     var multiTouch by remember { mutableStateOf(false) }
+    LaunchedEffect(route) {
+        if (!visible) return@LaunchedEffect
+        if (pager.settledPage != routeIndex) pager.scrollToPage(routeIndex)
+        snapshotFlow { if (!pager.isScrollInProgress) pager.settledPage else null }
+            .distinctUntilChanged().collect { page ->
+                if (page != null && routes[page] != route) navigate(routes[page])
+            }
+    }
     val pageContent: @Composable () -> Unit = {
-        Box(Modifier.fillMaxSize().testTag("primary_pages_pager")) {
-            PrimaryPageLifecycle(visible, projects)
+        HorizontalPager(state = pager, beyondViewportPageCount = 2, key = { routes[it] },
+            userScrollEnabled = visible && !multiTouch,
+            modifier = Modifier.fillMaxSize().testTag("primary_pages_pager")) { page ->
+            val active = visible && pager.currentPage == page
+            PrimaryPageLifecycle(active) {
+                if (page == 0) projects() else settings(page == 1, active)
+            }
         }
     }
     Row(modifier = (if (visible) modifier.fillMaxSize() else Modifier.size(0.dp)).pointerInput(visible) {

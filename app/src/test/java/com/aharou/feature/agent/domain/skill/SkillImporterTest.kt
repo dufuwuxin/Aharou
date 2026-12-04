@@ -76,6 +76,30 @@ class SkillImporterTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun cancellationPreservesOriginalExceptionWhenRollbackFails() {
+        val root = tempRoot()
+        try {
+            val cancelled = kotlinx.coroutines.CancellationException("import cancelled")
+            val cleanupFailure = java.io.IOException("cleanup failed")
+            val access = object : com.aharou.feature.workspace.domain.FileAccessProvider by provider {
+                override fun writeBytes(path: String, bytes: ByteArray, overwrite: Boolean) {
+                    if (path.endsWith("run.py")) throw cancelled
+                    provider.writeBytes(path, bytes, overwrite)
+                }
+                override fun delete(path: String) { throw cleanupFailure }
+            }
+            val bytes = zipOf("demo/SKILL.md" to "---\nname: demo\n---\nbody", "demo/run.py" to "pass")
+            try {
+                SkillImporter.importArchive(access, root.path, emptySet(), bytes.inputStream(), "demo")
+                throw AssertionError("Cancellation must propagate")
+            } catch (expected: kotlinx.coroutines.CancellationException) {
+                org.junit.Assert.assertSame(cancelled, expected)
+                assertTrue(expected.suppressed.any { it === cleanupFailure })
+            }
+            assertTrue(File(root, "demo/SKILL.md").exists())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test
     fun importMarkdown_writesSkillMd() {
         val root = tempRoot()

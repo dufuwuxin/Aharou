@@ -1195,16 +1195,20 @@ fun AIChatPanel(
             Column(modifier = Modifier.fillMaxSize()) {
             PluginSessionComponents(
                 pluginViewModel, currentSessionId, currentSession?.workspacePath.orEmpty(), "chat_header",
+                mode = currentSession?.mode ?: com.aharou.feature.agent.domain.model.AgentMode.BUILD,
                 isCurrentBinding = {
                     viewModel.currentSessionId.value == currentSessionId &&
-                        viewModel.currentSessionState.value?.workspacePath.orEmpty() == currentSession?.workspacePath.orEmpty()
+                        viewModel.currentSessionState.value?.workspacePath.orEmpty() == currentSession?.workspacePath.orEmpty() &&
+                        viewModel.currentSessionState.value?.mode == currentSession?.mode
                 }
             )
             PluginSessionComponents(
                 pluginViewModel, currentSessionId, currentSession?.workspacePath.orEmpty(), "chat_status",
+                mode = currentSession?.mode ?: com.aharou.feature.agent.domain.model.AgentMode.BUILD,
                 isCurrentBinding = {
                     viewModel.currentSessionId.value == currentSessionId &&
-                        viewModel.currentSessionState.value?.workspacePath.orEmpty() == currentSession?.workspacePath.orEmpty()
+                        viewModel.currentSessionState.value?.workspacePath.orEmpty() == currentSession?.workspacePath.orEmpty() &&
+                        viewModel.currentSessionState.value?.mode == currentSession?.mode
                 }
             )
             Box(modifier = Modifier.weight(1f)) {

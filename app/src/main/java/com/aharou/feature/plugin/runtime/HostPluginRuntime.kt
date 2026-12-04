@@ -112,7 +112,7 @@ class HostPluginRuntime @Inject constructor(
                 if (manifest.hostRuntime?.capabilityMode.equals("SCOPED", ignoreCase = true)) {
                     val supported = setOf("APP_CONTEXT", "FILE_DATA_READ", "FILE_DATA_WRITE", "WORKSPACE_READ",
                         "WORKSPACE_WRITE", "TOOL_INVOKE", "EXTERNAL_TOOL", "CONFIG_READ", "CONFIG_WRITE", "REFLECTION",
-                        "COMMANDS", "UI_COMPONENTS", "PROVIDER", "NETWORK")
+                        "COMMANDS", "UI_COMPONENTS", "PROVIDER", "NETWORK", "CONTEXT_INJECTION", "MODEL_HOOKS")
                     require(requestedCapabilities.all { it in supported }) { "Unsupported scoped plugin capability" }
                     require(grantedCapabilities.all { it in requestedCapabilities }) { "Granted plugin capability is no longer requested" }
                 }
@@ -227,6 +227,7 @@ class HostPluginRuntime @Inject constructor(
     suspend fun onContext(context: AgentContext, systemPrompt: String): String {
         var current = systemPrompt
         for ((id, generation) in loaded.entries.sortedBy { it.key }) {
+            if (generation.scoped && "CONTEXT_INJECTION" !in generation.capabilities) continue
             try {
                 val input = buildJsonObject {
                     put("context", Json.parseToJsonElement(contextJson(context)))
@@ -249,6 +250,7 @@ class HostPluginRuntime @Inject constructor(
     private suspend fun transform(original: String, request: Boolean): String {
         var current = original
         loaded.entries.sortedBy { it.key }.forEach { (id, generation) ->
+            if (generation.scoped && "MODEL_HOOKS" !in generation.capabilities) return@forEach
             try {
                 val next = invoke(generation, null) {
                     if (request) generation.plugin.onModelRequest(current) else generation.plugin.onModelEvent(current)
@@ -279,11 +281,8 @@ class HostPluginRuntime @Inject constructor(
                             object : AharouPlugin.ProviderEventEmitter {
                                 override fun emit(eventJson: String) {
                                     if (isCancelled()) throw CancellationException("Plugin provider stream was cancelled")
-                                    val result = trySend(eventJson)
-                                    if (result.isFailure) {
-                                        val cancelled = CancellationException("Plugin provider stream receiver is unavailable")
-                                        providerJob?.cancel(cancelled)
-                                        throw cancelled
+                                    runBlocking(providerJob ?: kotlin.coroutines.EmptyCoroutineContext) {
+                                        send(eventJson)
                                     }
                                 }
                                 override fun isCancelled() = providerJob?.isActive != true || !generation.active
