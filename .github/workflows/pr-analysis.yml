@@ -1,0 +1,46 @@
+name: PR Analysis
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-analysis-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  aletheore:
+    name: Aletheore PR analysis
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Analyze the pull request
+        uses: Aletheore/Aletheore@8e8dabe2981bd141c38fb842f48936bfe8a824f1 # v0.14.1
+        with:
+          base-ref: ${{ github.event.pull_request.base.sha }}
+          head-ref: ${{ github.event.pull_request.head.sha }}
+          post-pr-comment: false
+
+  agnix:
+    name: agnix agent-configuration validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository contents
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Validate agent configuration
+        uses: agent-sh/agnix@7958578dddcba2eeea7e4c357f1fe47ae8e7af64 # v0
+        with:
+          path: .

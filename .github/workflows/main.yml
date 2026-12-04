@@ -5,7 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    types: [opened, reopened, synchronize, labeled]
+    types: [opened, reopened, synchronize, labeled, ready_for_review]
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       bernstein_task:
@@ -13,6 +15,11 @@ on:
         required: false
         type: string
         default: ""
+      update_action_versions:
+        description: Open a pull request with pinned GitHub Action SHA updates (requires ACTIONS_VERSION_UPDATER_TOKEN)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -113,6 +120,16 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      - name: Verify official OpenAI API key is configured
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "OPENAI_API_KEY is missing; configure an official OpenAI API key in repository Actions secrets." >&2
+            exit 1
+          fi
+          echo "Official OpenAI API key is configured; its value is not displayed."
+
       - name: Request ChatGPT review
         uses: anc95/ChatGPT-CodeReview@1af98686be7c2079f7be2f16ae887c8c023cc506 # v1.0.24
         env:
@@ -122,6 +139,161 @@ jobs:
           MODEL: gpt-4o
           LANGUAGE: Chinese
           MAX_PATCH_LENGTH: "10000"
+
+  auto-assign:
+    name: Assign same-repository PR authors
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == false &&
+      (github.event.action == 'opened' || github.event.action == 'ready_for_review')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+      pull-requests: read
+    steps:
+      - name: Assign the pull request author
+        uses: kentaro-m/auto-assign-action@0a2c53d3721e4c5cfcce6afd4014aecc337979f6 # v2.0.2
+
+  dependency-review:
+    name: Review changed dependencies
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check dependency changes for known vulnerabilities
+        uses: actions/dependency-review-action@789feb0d345fabae66e2f42aa6c3e49ff814c35a # pinned action source
+        with:
+          fail-on-severity: high
+
+  cpp-linter:
+    name: C/C++ lint (only when C/C++ sources exist)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Lint C and C++ files
+        if: >-
+          hashFiles('**/*.c', '**/*.cc', '**/*.cpp', '**/*.cxx', '**/*.h',
+                    '**/*.hh', '**/*.hpp', '**/*.hxx') != ''
+        uses: cpp-linter/cpp-linter-action@f00129419240baeb5d34e89d087f5f013514b309 # v2
+        with:
+          files-changed-only: true
+
+  sonarqube-scan:
+    name: Optional SonarQube analysis
+    if: >-
+      vars.SONARQUBE_ENABLED == 'true' &&
+      vars.SONARQUBE_HOST != '' &&
+      vars.SONARQUBE_PROJECT_KEY != '' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check whether a SonarQube token is configured
+        id: sonar-token
+        env:
+          SONARQUBE_TOKEN: ${{ secrets.SONARQUBE_TOKEN }}
+        run: |
+          if [ -z "$SONARQUBE_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "SONARQUBE_TOKEN is missing; SonarQube analysis is skipped." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "The SonarQube token is configured; its value is not displayed."
+          fi
+
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Scan with SonarQube
+        if: steps.sonar-token.outputs.configured == 'true'
+        uses: kitabisa/sonarqube-action@513476d3b8845ec1776adaf7e1314019e5151e00 # v1.2.0
+        with:
+          host: ${{ vars.SONARQUBE_HOST }}
+          projectKey: ${{ vars.SONARQUBE_PROJECT_KEY }}
+          login: ${{ secrets.SONARQUBE_TOKEN }}
+
+  automatic-rebase:
+    name: Rebase a pull request on explicit member request
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      github.event.comment.body == '/rebase' &&
+      (github.event.comment.author_association == 'MEMBER' ||
+       github.event.comment.author_association == 'OWNER')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Match the exact rebase command
+        id: rebase-command
+        env:
+          PR_COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          if [ "$PR_COMMENT_BODY" = "/rebase" ]; then
+            echo "matched=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "matched=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout PR history for rebase
+        if: steps.rebase-command.outputs.matched == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+
+      - name: Rebase the pull request branch
+        if: steps.rebase-command.outputs.matched == 'true'
+        uses: cirrus-actions/rebase@b87d48154a87a85666003575337e27b8cd65f691 # 1.8
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  update-action-versions:
+    name: Opt-in pinned GitHub Action updates
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.update_action_versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Verify the version-updater token is configured
+        env:
+          ACTIONS_VERSION_UPDATER_TOKEN: ${{ secrets.ACTIONS_VERSION_UPDATER_TOKEN }}
+        run: |
+          if [ -z "$ACTIONS_VERSION_UPDATER_TOKEN" ]; then
+            echo "ACTIONS_VERSION_UPDATER_TOKEN is missing; configure a dedicated token with workflow and pull-request access." >&2
+            exit 1
+          fi
+          echo "The action-updater token is configured; its value is not displayed."
+
+      - name: Update workflow action pins and open a pull request
+        uses: saadmk11/github-actions-version-updater@764bee6cd2905c6c91624f35332f1472fa736c23 # v1.0.3
+        with:
+          token: ${{ secrets.ACTIONS_VERSION_UPDATER_TOKEN }}
+          update_version_with: release-commit-sha
 
   phplint:
     name: PHP syntax check (only when PHP files exist)
