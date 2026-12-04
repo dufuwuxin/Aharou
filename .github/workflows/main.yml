@@ -1,4 +1,168 @@
-- name: Super-Linter
-  uses: super-linter/super-linter@v9.0.0
-- name: jscpd-copy-paste-detector
-  uses: kucherenko/jscpd@v5.4.3
+name: Code Quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, labeled]
+  workflow_dispatch:
+    inputs:
+      bernstein_task:
+        description: Optional task; requires API key configuration and a non-main branch
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Super-Linter
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run Super-Linter
+        uses: super-linter/super-linter@2da136927bd4a73596db63044b504547c62cb854 # v9.0.0
+        env:
+          VALIDATE_ALL_CODEBASE: "true"
+          MULTI_STATUS: "false"
+          ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: "false"
+          VALIDATE_JSCPD: "false"
+
+  aislop:
+    name: aislop AI-code quality gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      - name: Run aislop quality gate
+        run: npx --yes aislop@0.24.0 ci
+
+  jscpd:
+    name: jscpd duplicate-code report
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect copy-paste code
+        uses: kucherenko/jscpd@b82d84186389590fed0813d005391f3b8147dcfa # v5.4.3
+        with:
+          upload-report: "true"
+          upload-sarif: "false"
+
+  skylos:
+    name: Skylos Python SAST and dead-code gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Scan with Skylos
+        uses: duriantaco/skylos@754355dec981b0b6520753dbf6842fb258814242 # v5.9.0
+        with:
+          mode: gate
+
+  chatgpt-review:
+    name: Opt-in ChatGPT pull request review
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'ai-review') &&
+      vars.CHATGPT_REVIEW_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Request ChatGPT review
+        uses: anc95/ChatGPT-CodeReview@1af98686be7c2079f7be2f16ae887c8c023cc506 # v1.0.24
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_ENDPOINT: https://api.openai.com/v1
+          MODEL: gpt-4o
+          LANGUAGE: Chinese
+          MAX_PATCH_LENGTH: "10000"
+
+  phplint:
+    name: PHP syntax check (only when PHP files exist)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Check PHP syntax
+        if: hashFiles('**/*.php') != ''
+        uses: overtrue/phplint@8fcb7234d6c9aa0281f02abfa87ee25b070ad24f # 9.8.4
+
+  bernstein:
+    name: Opt-in Bernstein agent orchestration
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref_type == 'branch' &&
+      github.ref != 'refs/heads/main' &&
+      inputs.bernstein_task != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Run Bernstein without committing changes
+        uses: sipyourdrink-ltd/bernstein@9dfe6eaab1a9a28c2db521e206b097b9064ca88f # v4.0.3
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BERNSTEIN_SKIP_AUTO_COMMIT: "true"
+        with:
+          task: ${{ inputs.bernstein_task }}
+          cli: claude
+          budget: "5.00"
+          post-comment: "false"
