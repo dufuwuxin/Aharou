@@ -70,7 +70,7 @@ class BackupManagerImplTest {
 
     @After fun tearDown() { unmockkObject(FileLogger) }
 
-    @Test fun jsonlImportPreservesAllowModes() = runTest {
+    @Test fun jsonlImportMapsLegacyAllowModesToAuto() = runTest {
         val session = """{"id":"legacy","title":"Legacy","createdAt":1,"updatedAt":1,"workspacePath":"","mode":"ALLOW","modeBeforePlan":"ALLOW","reasoningEffort":"MEDIUM"}"""
         val archive = backupFixture(
             "metadata.json" to VALID_METADATA,
@@ -79,8 +79,8 @@ class BackupManagerImplTest {
         assertTrue(manager.import(archive.inputStream(), null).isSuccess)
         val saved = slot<List<com.aharou.feature.agent.data.local.entity.ChatSessionEntity>>()
         coVerify { sessions.upsertAll(capture(saved)) }
-        assertEquals("ALLOW", saved.captured.single().mode)
-        assertEquals("ALLOW", saved.captured.single().modeBeforePlan)
+        assertEquals("AUTO", saved.captured.single().mode)
+        assertEquals("AUTO", saved.captured.single().modeBeforePlan)
     }
 
     @Test fun invalidArchivesFailPreviewAndImportWithoutChangingExistingFile() = runTest {

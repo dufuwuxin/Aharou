@@ -18,12 +18,14 @@ class BuildIntentTest(unittest.TestCase):
         end = source.index('\n#\n# Copyright', start)
         guard = source[start:end]
         cases = [
-            ({'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'dynamic', 'GITHUB_WORKFLOW': 'Automatic Dependency Submission'}, True),
+            ({'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'dynamic', 'GITHUB_WORKFLOW': 'Automatic Dependency Submission (Gradle)'}, True),
             ({'AHAROU_CI_BUILD': '1', 'GITHUB_ACTIONS': 'true'}, True),
             ({'AHAROU_CI_BUILD': '1'}, False),
             ({'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'push', 'GITHUB_WORKFLOW': 'CI'}, False),
             ({'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'dynamic', 'GITHUB_WORKFLOW': 'Other'}, False),
-            ({'GITHUB_EVENT_NAME': 'dynamic', 'GITHUB_WORKFLOW': 'Automatic Dependency Submission'}, False),
+            ({'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'push', 'GITHUB_WORKFLOW': 'Automatic Dependency Submission (Gradle)'}, False),
+            ({'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'dynamic', 'GITHUB_WORKFLOW': 'Automatic Dependency Submission'}, False),
+            ({'GITHUB_EVENT_NAME': 'dynamic', 'GITHUB_WORKFLOW': 'Automatic Dependency Submission (Gradle)'}, False),
         ]
         with tempfile.TemporaryDirectory() as home:
             for variables, allowed in cases:

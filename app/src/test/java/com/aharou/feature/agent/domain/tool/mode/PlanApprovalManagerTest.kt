@@ -41,7 +41,7 @@ class PlanApprovalManagerTest {
         val args = mapOf("action" to kotlinx.serialization.json.JsonPrimitive("exit"),
             "reason" to kotlinx.serialization.json.JsonPrimitive("test"))
         for ((prior, expectedMode, expectedPrior) in listOf(
-            Triple("ALLOW", "ALLOW", "ALLOW"), Triple(null, "BUILD", null), Triple("invalid", "BUILD", null)
+            Triple("ALLOW", "AUTO", "AUTO"), Triple(null, "BUILD", null), Triple("invalid", "BUILD", null)
         )) {
             var stored = session.copy(mode = "PLAN", modeBeforePlan = prior)
             coEvery { dao.getById("s") } answers { stored }

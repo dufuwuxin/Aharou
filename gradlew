@@ -28,7 +28,7 @@ if [ "${AHAROU_CI_BUILD:-0}" = "1" ] && [ "${GITHUB_ACTIONS:-}" = "true" ]; then
   :
 elif [ "${GITHUB_ACTIONS:-}" = "true" ] &&
      [ "${GITHUB_EVENT_NAME:-}" = "dynamic" ] &&
-     [ "${GITHUB_WORKFLOW:-}" = "Automatic Dependency Submission" ]; then
+     [ "${GITHUB_WORKFLOW:-}" = "Automatic Dependency Submission (Gradle)" ]; then
   :
 elif [ "${AHAROU_CI_BUILD:-0}" = "1" ]; then
   echo "[拒绝] 声明了 AHAROU_CI_BUILD=1 但不在 GitHub Actions 中（GITHUB_ACTIONS != true），闸门不放行。" >&2

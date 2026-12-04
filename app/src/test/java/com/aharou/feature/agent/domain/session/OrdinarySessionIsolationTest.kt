@@ -33,23 +33,23 @@ class OrdinarySessionIsolationTest {
         coEvery { messages.hasMessages(any()) } returns false
     }
 
-    @Test fun allowIsPreservedInForksChildrenAndManualPlanEntry() = runTest {
+    @Test fun historicalAllowIsNormalizedInForksChildrenAndManualPlanEntry() = runTest {
         val parent = session("legacy").copy(mode = "ALLOW", modeBeforePlan = "ALLOW")
         var stored = parent
         coEvery { chats.getById("legacy") } answers { stored }
         coEvery { chats.upsert(any()) } coAnswers { stored = firstArg() }
 
         assertEquals("AUTO", sessions.newSessionEntity("/w").mode)
-        assertEquals("ALLOW", sessions.newSessionEntity("/w", mode = parent.mode).mode)
-        assertEquals("ALLOW", sessions.newSubSessionEntity("child", parent.id, parent, "worker").mode)
+        assertEquals("AUTO", sessions.newSessionEntity("/w", mode = parent.mode).mode)
+        assertEquals("AUTO", sessions.newSubSessionEntity("child", parent.id, parent, "worker").mode)
         sessions.updateMode("legacy", "PLAN")
         assertEquals("PLAN", stored.mode)
-        assertEquals("ALLOW", stored.modeBeforePlan)
+        assertEquals("AUTO", stored.modeBeforePlan)
         sessions.updateMode("legacy", "ALLOW")
-        assertEquals("ALLOW", stored.mode)
+        assertEquals("PLAN", stored.mode)
         sessions.upsertSession(parent)
-        assertEquals("ALLOW", stored.mode)
-        assertEquals("ALLOW", stored.modeBeforePlan)
+        assertEquals("AUTO", stored.mode)
+        assertEquals("AUTO", stored.modeBeforePlan)
     }
 
     @Test fun projectRootTaskAndProcessSessionsCannotBeReusedEvenWhenEmpty() = runTest {
