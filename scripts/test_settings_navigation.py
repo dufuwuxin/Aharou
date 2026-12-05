@@ -47,15 +47,16 @@ class SettingsNavigationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.screen = source(SETTINGS / "SettingsScreen.kt")
+        cls.sidebar = source(SRC / "core/ui/SidebarIndexes.kt")
         cls.groups = source(SETTINGS / "SettingsGroupScreens.kt")
         cls.tools = source(SETTINGS / "ToolManagementSection.kt")
         cls.installer = source(LSP / "LanguageServerInstaller.kt")
         cls.catalog = source(LSP / "LspServerCatalog.kt")
 
     def test_role_management_has_its_own_entry_and_returns_to_config(self):
-        config = function(self.groups, "SettingsAiGroupScreen")
-        self.assertIn("onOpen(SettingsSection.SubAgents)", config)
-        self.assertIn("SettingsSection.SubAgents -> (configHome ?: SettingsSection.AiGroup)", self.screen)
+        config = self.sidebar
+        self.assertIn("onOpenSection(SettingsSection.SubAgents)", config)
+        self.assertIn("SettingsSection.SubAgents -> SettingsSection.Menu", self.screen)
         for name in ("SubAgents", "SubAgentDetail"):
             actions = self.screen[self.screen.index("actions = {"):]
             self.assertIn(f"SettingsSection.{name} ->", actions)
@@ -103,8 +104,7 @@ class SettingsNavigationTest(unittest.TestCase):
         self.assertIn("setCommunicationEnabled", source(SETTINGS / "SubAgentsSection.kt"))
 
     def test_bottom_roots_hide_titles_and_back_but_keep_child_navigation(self):
-        self.assertIn("current == SettingsSection.Menu || current == configHome", self.screen)
-        self.assertIn("val isRoot = standaloneSection == null && (current == SettingsSection.Menu || current == configHome)", self.screen)
+        self.assertIn("val isRoot = standaloneSection == null && current == SettingsSection.Menu", self.screen)
         self.assertIn("if (!isRoot) TopAppBar(", self.screen)
         self.assertIn("if (!isRoot && (parentSection != null || standaloneSection != null))", self.screen)
         self.assertNotIn("settings_category_", self.groups)
@@ -170,10 +170,10 @@ class SettingsNavigationTest(unittest.TestCase):
         self.assertFalse((SRC / "feature/account/presentation/UserIdentityCard.kt").exists())
         self.assertNotIn("SettingsSection.Soul", self.screen + self.groups)
         self.assertFalse((SETTINGS / "SoulSettingsSection.kt").exists())
-        self.assertNotIn("onOpen(SettingsSection.Memory)", masked(account))
-        config = function(self.groups, "SettingsAiGroupScreen")
-        self.assertIn("onOpen(SettingsSection.Memory)", masked(config))
-        self.assertEqual(1, masked(self.groups).count("onOpen(SettingsSection.Memory)"))
+        self.assertNotIn("onOpenSection(SettingsSection.Memory)", masked(account))
+        config = self.sidebar
+        self.assertIn("onOpenSection(SettingsSection.Memory)", masked(config))
+        self.assertEqual(1, masked(self.sidebar).count("onOpenSection(SettingsSection.Memory)"))
         self.assertIn("onOpen(SettingsSection.SpecialPermissions)", account)
         special = source(SETTINGS / "SpecialPermissionsSection.kt")
         self.assertIn("onOpen(SettingsSection.ConfigAudit)", special)
@@ -193,31 +193,31 @@ class SettingsNavigationTest(unittest.TestCase):
                 self.assertFalse((SETTINGS.parent / f"{name}ViewModel.kt").exists())
 
     def test_ai_configuration_lives_in_config_not_general_or_more(self):
-        config = function(self.groups, "SettingsAiGroupScreen")
+        config = self.sidebar
         general = function(self.groups, "SettingsGeneralRows")
         more = function(self.groups, "SettingsMoreRows")
         for name in ("Providers", "DefaultModels", "Plugins", "Connectors", "Vault"):
             with self.subTest(section=name):
-                self.assertIn(f"onOpen(SettingsSection.{name})", config)
+                self.assertIn(f"onOpenSection(SettingsSection.{name})", config)
                 self.assertNotIn(f"onOpen(SettingsSection.{name})", general)
                 self.assertNotIn(f"onOpen(SettingsSection.{name})", more)
 
     def test_existing_config_capabilities_remain_reachable(self):
-        config = function(self.groups, "SettingsAiGroupScreen")
+        config = self.sidebar
         for name in ("Memory", "Skills", "Teams", "Tools"):
             with self.subTest(section=name):
-                self.assertIn(f"onOpen(SettingsSection.{name})", config)
+                self.assertIn(f"onOpenSection(SettingsSection.{name})", config)
         for name in ("Prompts", "Rules", "Knowledge", "Soul"):
             self.assertNotIn(f"SettingsSection.{name}", self.screen + self.groups)
         self.assertIn("sectionHistory.dropLast(1).lastOrNull()", self.screen)
         self.assertIn("settingsNavigationPath(sectionHistory, value)", self.screen)
-        self.assertIn("OnboardingStep.CONFIG_PROVIDER", config)
+        self.assertIn("onOpenSection(SettingsSection.Memory)", config)
 
     def test_automation_has_one_entry_in_tools_and_keeps_existing_page(self):
         self.assertNotIn("SettingsSection.ScheduledTasks", self.groups + self.screen)
         enum = block(self.screen, "enum class SettingsSection")
         self.assertNotRegex(enum, r"\bScheduledTasks\(")
-        self.assertIn("onOpen(SettingsSection.Tools)", function(self.groups, "SettingsAiGroupScreen"))
+        self.assertIn("onOpenSection(SettingsSection.Tools)", self.sidebar)
         unified = source(SETTINGS / "UnifiedToolsSection.kt")
         self.assertEqual(1, len(re.findall(r"\bScheduledTasksSection\s*\(", self.tools + unified)))
         task_args = block(unified, "ScheduledTasksSection", "(", ")")
@@ -252,33 +252,12 @@ class SettingsNavigationTest(unittest.TestCase):
         self.assertIsNotNone(origin, "Connectors must return through captured origin, not a fixed page")
         return origin.group(1)
 
-    def assert_ai_group_route_wiring(self):
-        marker = "SettingsSection.AiGroup -> SettingsQuickSearch"
-        self.assertIn(marker, self.screen, "AiGroup must mount SettingsQuickSearch")
-        args = block(self.screen, marker, "(", ")")
-        masked_screen = masked(self.screen)
-        opening = masked_screen.index("(", masked_screen.index(marker) + len(marker))
-        depth = 0
-        for end, char in enumerate(masked_screen[opening:], opening):
-            if char == "(":
-                depth += 1
-            elif char == ")":
-                depth -= 1
-                if depth == 0:
-                    break
-        else:
-            self.fail("Unclosed SettingsQuickSearch arguments")
-        content = block(self.screen[end + 1:], "", "{", "}")
-        self.assertIn("openSection = openSection", masked(args))
-        self.assertRegex(masked(content), r"SettingsAiGroupScreen\s*\(\s*onOpen\s*=\s*openSection\s*\)")
-
     def test_connectors_parent_returns_to_captured_origin(self):
         origin = self.connector_origin()
-        self.assertRegex(self.screen, rf"var {origin}\s+by remember\s*\{{\s*mutableStateOf\(SettingsSection\.AiGroup\)")
+        self.assertRegex(self.screen, rf"var {origin}\s+by remember\s*\{{\s*mutableStateOf\(SettingsSection\.Menu\)")
         opening = block(self.screen, "val openSection:")
         self.assertRegex(opening, rf"if\s*\(target == SettingsSection\.Connectors\)\s*\{{?\s*{origin}\s*=\s*section\b")
         self.assertLess(opening.index(f"{origin} ="), opening.index("section = target"))
-        self.assert_ai_group_route_wiring()
         tools = block(self.screen, "SettingsSection.Tools -> ToolManagementSection", "(", ")")
         browse = block(tools, "onBrowseDirectory =")
         self.assertIn("openSection(SettingsSection.Connectors)", browse)
@@ -309,30 +288,20 @@ class SettingsNavigationTest(unittest.TestCase):
         provider = block(steps, "\n    CONFIG_PROVIDER", "(", ")")
         route_match = re.search(r'route\s*=\s*"([^"]+)"', provider)
         self.assertIsNotNone(route_match)
-        self.assertEqual("config", route_match.group(1))
+        self.assertEqual("settings", route_match.group(1))
         activity = source(SRC / "MainActivity.kt")
-        route = block(activity, f'composable("{route_match.group(1)}")')
-        self.assertNotIn("SettingsScreen", route)
-        pager = block(activity, "\n    PrimaryPagesPager", "(", ")")
-        retained_settings = block(pager, "settings =")
-        mount = block(retained_settings, "SettingsScreen", "(", ")")
-        self.assertIn("onboardingStep = onboardingUiState.step.takeIf { config && active && onboardingUiState.active }", mount)
-        self.assertIn("onOnboardingModelAdded =", mount)
-        self.assertIn("onOnboardingDismissFetchDialog =", mount)
-        self.assertIn("menuGroups = if (config) listOf(com.aharou.feature.settings.presentation.component.SettingsSection.AiGroup) else emptyList()", mount)
+        self.assertNotIn('composable("config")', activity)
         pager_source = source(SRC / "core/ui/PrimaryPagesPager.kt")
-        self.assertIn('listOf("projects", "config", "settings")', pager_source)
-        self.assertIn("settings(page == 1, active)", pager_source)
+        self.assertIn('listOf("projects", "settings")', pager_source)
+        self.assertIn("settings(active)", pager_source)
         for name in ("PROVIDER_ADD", "PROVIDER_CONFIG_INFO", "PROVIDER_FETCH_MODELS", "SIMULATE_FETCH_DIALOG"):
-            self.assertIn('route = "config"', block(steps, f"\n    {name}", "(", ")"))
+            self.assertIn('route = "settings"', block(steps, f"\n    {name}", "(", ")"))
         effect = block(self.screen, "LaunchedEffect(onboardingStep)")
         step = block(effect, "OnboardingStep.CONFIG_PROVIDER ->")
-        self.assertRegex(step, r"section\s*=\s*SettingsSection\.AiGroup\b")
-        self.assertNotIn("section = SettingsSection.Menu", step)
-        self.assert_ai_group_route_wiring()
-        config = function(self.groups, "SettingsAiGroupScreen")
-        row = next(line for line in config.splitlines() if "OnboardingStep.CONFIG_PROVIDER" in line)
-        self.assertIn("onOpen(SettingsSection.Providers)", row)
+        self.assertRegex(step, r"section\s*=\s*SettingsSection\.Providers\b")
+        providers = source(SETTINGS / "ProviderLibrarySection.kt")
+        self.assertIn("OnboardingStep.CONFIG_PROVIDER", providers)
+        self.assertIn("onOpenSection(SettingsSection.Providers)", self.sidebar)
 
     def test_settings_cards_use_theme_radius(self):
         components = source(SETTINGS / "SettingsGroupComponents.kt")
