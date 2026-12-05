@@ -17,7 +17,7 @@ import androidx.compose.ui.res.stringResource
 import com.aharou.R
 import com.aharou.core.theme.Spacing
 
-/** 仅包含设置首页和 AI 配置组中的稳定一级设置目的地。 */
+/** 设置页可搜索的稳定一级目的地：仅设置首页菜单（AI 条目已并入侧栏「功能」页，不再经此索引）。 */
 internal data class SettingsSearchDestination(
     val section: SettingsSection,
     @param:StringRes val titleRes: Int,
@@ -25,8 +25,7 @@ internal data class SettingsSearchDestination(
 )
 
 /** 当前调用页的索引事实源；也供点击时复核目标仍属于当前 scope。 */
-internal fun settingsSearchDestinations(menuGroups: List<SettingsSection>): List<SettingsSection> = when {
-    menuGroups.isEmpty() -> listOf(
+internal fun settingsSearchDestinations(): List<SettingsSection> = listOf(
         SettingsSection.SpecialPermissions,
         SettingsSection.General,
         SettingsSection.Theme,
@@ -41,20 +40,6 @@ internal fun settingsSearchDestinations(menuGroups: List<SettingsSection>): List
         SettingsSection.TokenStats,
         SettingsSection.Backup,
     )
-    menuGroups == listOf(SettingsSection.AiGroup) -> listOf(
-        SettingsSection.Providers,
-        SettingsSection.DefaultModels,
-        SettingsSection.Plugins,
-        SettingsSection.Connectors,
-        SettingsSection.Vault,
-        SettingsSection.Memory,
-        SettingsSection.Skills,
-        SettingsSection.SubAgents,
-        SettingsSection.Teams,
-        SettingsSection.Tools,
-    )
-    else -> emptyList()
-}
 
 private fun SettingsSection.searchAliases(): List<String> = when (this) {
     SettingsSection.Providers -> listOf("api", "模型服务")
@@ -83,8 +68,8 @@ private fun SettingsSection.searchAliases(): List<String> = when (this) {
     else -> emptyList()
 }
 
-internal fun settingsSearchIndex(menuGroups: List<SettingsSection>): List<SettingsSearchDestination> =
-    settingsSearchDestinations(menuGroups).map { section ->
+internal fun settingsSearchIndex(): List<SettingsSearchDestination> =
+    settingsSearchDestinations().map { section ->
         SettingsSearchDestination(section, section.titleRes, section.searchAliases())
     }
 
@@ -103,22 +88,20 @@ internal fun filterSettingsDestinations(
 }
 
 internal fun openVisibleSettingsDestination(
-    menuGroups: List<SettingsSection>,
     target: SettingsSection,
     openSection: (SettingsSection) -> Unit,
 ) {
-    if (target in settingsSearchDestinations(menuGroups)) openSection(target)
+    if (target in settingsSearchDestinations()) openSection(target)
 }
 
 @Composable
 internal fun SettingsQuickSearch(
-    menuGroups: List<SettingsSection>,
     query: String,
     onQueryChange: (String) -> Unit,
     openSection: (SettingsSection) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val index = settingsSearchIndex(menuGroups)
+    val index = settingsSearchIndex()
     val titles = index.associate { destination ->
         destination.section to stringResource(destination.titleRes)
     }
@@ -158,7 +141,7 @@ internal fun SettingsQuickSearch(
                         if (indexInGroup > 0) SettingsDivider()
                         SettingsRow(
                             title = stringResource(section.titleRes),
-                            onClick = { openVisibleSettingsDestination(menuGroups, section, openSection) },
+                            onClick = { openVisibleSettingsDestination(section, openSection) },
                         )
                     }
                 }

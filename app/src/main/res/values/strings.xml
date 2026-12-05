@@ -41,7 +41,6 @@
     <string name="sidebar_feature_skills">技能</string>
     <string name="sidebar_feature_agents">成员与团队</string>
     <string name="sidebar_feature_tools">工具与 MCP</string>
-    <string name="sidebar_open_settings_ai">AI 配置</string>
     <string name="sidebar_feature_workspace_title">开发工作台</string>
     <string name="sidebar_feature_terminal">终端</string>
     <string name="sidebar_feature_git">Git</string>
@@ -456,7 +455,6 @@
     <string name="settings_permission_notification_denied_desc">后台保活与 Agent 完成通知需要通知权限才能生效，当前无法弹出系统授权框，请在系统设置中手动开启</string>
     <string name="settings_permission_storage_denied_desc">存储权限已被拒绝且无法再次申请，请在系统设置中手动开启</string>
     <!-- Settings category titles -->
-    <string name="settings_category_ai">AI 配置</string>
     <string name="settings_category_permissions">权限与后台</string>
     <string name="settings_category_general">通用设置</string>
     <string name="settings_category_more">更多</string>

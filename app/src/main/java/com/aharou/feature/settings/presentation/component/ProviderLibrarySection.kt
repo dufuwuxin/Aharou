@@ -85,7 +85,11 @@ internal fun ProvidersSection(
         val last = providers.indexOfFirst { it.id == to.key }
         if (first >= 0 && last >= 0) onReorder(first, last)
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .onboardingTarget(OnboardingStep.CONFIG_PROVIDER)
+    ) {
         if (!managingVisibility) {
             com.aharou.core.ui.AppTextField(query, { query = it }, placeholder = stringResource(R.string.providers_library_search),
                 singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg).testTag("providers_library_search"))

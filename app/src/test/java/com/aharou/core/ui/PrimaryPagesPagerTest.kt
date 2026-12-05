@@ -51,25 +51,22 @@ class PrimaryPagesPagerTest {
                 PrimaryPagesPager(route = route.value,
                     onRouteChange = { route.value = it },
                     projects = { Box(Modifier.fillMaxSize().testTag("projects_root")) },
-                    settings = { config, _ ->
+                    settings = { _ ->
                         val marker = remember { Any() }
                         androidx.compose.runtime.DisposableEffect(marker) {
-                            if (config) visits.value++
+                            visits.value++
                             onDispose { }
                         }
-                        Box(Modifier.fillMaxSize().testTag(if (config) "config_root" else "settings_root"))
+                        Box(Modifier.fillMaxSize().testTag("settings_root"))
                     })
             }
         }
         compose.onNodeWithTag("primary_pages_pager").performTouchInput { swipeLeft() }
         compose.waitForIdle()
-        compose.runOnIdle { assertEquals("config", route.value) }
-        compose.onNodeWithTag("primary_pages_pager").performTouchInput { swipeLeft() }
-        compose.waitForIdle()
         compose.runOnIdle { assertEquals("settings", route.value); assertEquals(1, visits.value) }
         compose.onNodeWithTag("primary_pages_pager").performTouchInput { swipeRight() }
         compose.waitForIdle()
-        compose.runOnIdle { assertEquals("config", route.value); assertEquals(1, visits.value) }
+        compose.runOnIdle { assertEquals("projects", route.value); assertEquals(1, visits.value) }
     }
 
     @Test fun compactProjectsRootOpensSharedDrawer() {

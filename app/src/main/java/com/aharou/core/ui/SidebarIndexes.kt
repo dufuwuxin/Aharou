@@ -21,12 +21,15 @@ import com.aharou.feature.settings.presentation.component.SettingsGroupHeader
 import com.aharou.feature.settings.presentation.component.SettingsMenu
 import com.aharou.feature.settings.presentation.component.SettingsRow
 import com.aharou.feature.settings.presentation.component.SettingsSection
+import com.aharou.feature.settings.presentation.component.OfflineTranslationSettings
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.BarChart2
 import compose.icons.feathericons.Code
 import compose.icons.feathericons.FileText
 import compose.icons.feathericons.Folder
 import compose.icons.feathericons.Globe
+import compose.icons.feathericons.Lock
+import compose.icons.feathericons.Server
 import compose.icons.feathericons.HardDrive
 import compose.icons.feathericons.RefreshCw
 import compose.icons.feathericons.Save
@@ -43,9 +46,6 @@ fun SidebarSettingsIndex(viewModel: SettingsViewModel, onOpen: (SettingsSection)
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val terminalSettings by viewModel.terminalSettings.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
-        SettingsGroup {
-            SettingsRow(title = stringResource(R.string.sidebar_open_settings_ai), onClick = { onOpen(SettingsSection.AiGroup) })
-        }
         Box(Modifier.weight(1f)) {
             SettingsMenu(
                 scrollState = rememberScrollState(),
@@ -60,7 +60,6 @@ fun SidebarSettingsIndex(viewModel: SettingsViewModel, onOpen: (SettingsSection)
 
 @Composable
 fun SidebarFeaturesIndex(
-    onOpenConfig: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenGit: () -> Unit,
     onOpenBrowser: () -> Unit,
@@ -73,7 +72,11 @@ fun SidebarFeaturesIndex(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         SettingsGroupHeader(text = stringResource(R.string.sidebar_feature_ai_title))
         SettingsGroup {
-            SettingsRow(icon = FeatherIcons.Code, title = stringResource(R.string.settings_category_ai), onClick = onOpenConfig)
+            SettingsRow(icon = FeatherIcons.Server, title = stringResource(SettingsSection.Providers.titleRes),
+                onClick = { onOpenSection(SettingsSection.Providers) })
+            SettingsDivider()
+            SettingsRow(icon = FeatherIcons.Zap, title = stringResource(SettingsSection.DefaultModels.titleRes),
+                onClick = { onOpenSection(SettingsSection.DefaultModels) })
             SettingsDivider()
             SettingsRow(icon = FeatherIcons.Smile, title = stringResource(R.string.sidebar_feature_memory),
                 onClick = { onOpenSection(SettingsSection.Memory) })
@@ -95,7 +98,11 @@ fun SidebarFeaturesIndex(
             SettingsDivider()
             SettingsRow(icon = FeatherIcons.Folder, title = stringResource(SettingsSection.Plugins.titleRes),
                 onClick = { onOpenSection(SettingsSection.Plugins) })
+            SettingsDivider()
+            SettingsRow(icon = FeatherIcons.Lock, title = stringResource(SettingsSection.Vault.titleRes),
+                onClick = { onOpenSection(SettingsSection.Vault) })
         }
+        OfflineTranslationSettings()
         SettingsGroupHeader(text = stringResource(R.string.sidebar_feature_workspace_title))
         SettingsGroup {
             SettingsRow(icon = FeatherIcons.Terminal, title = stringResource(R.string.sidebar_feature_terminal), onClick = onOpenTerminal)
