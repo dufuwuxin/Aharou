@@ -65,10 +65,14 @@ class SettingsSearchTest {
             ),
             settingsSearchDestinations(),
         )
-        // AI 条目已并入侧栏「功能」页，设置页搜索不再索引它们。
+        // AI 条目已并入侧栏「功能」页，设置页搜索不再索引它们；Terminal 仍属设置菜单，可搜到。
+        assertEquals(
+            listOf(SettingsSection.Terminal),
+            filterSettingsDestinations("terminal", settingsSearchDestinations(), title = { it.name }),
+        )
         assertEquals(
             emptyList<SettingsSection>(),
-            filterSettingsDestinations("terminal", settingsSearchDestinations(), title = { it.name }),
+            filterSettingsDestinations("providers", settingsSearchDestinations(), title = { it.name }),
         )
     }
 
@@ -95,12 +99,11 @@ class SettingsSearchTest {
         val staleResult = filterSettingsDestinations(
             "terminal", settingsSearchDestinations(), title = { it.name },
         ).single()
-        listOf(staleResult, SettingsSection.SpecialPermissions, SettingsSection.Menu,
-            SettingsSection.ProviderEditor, SettingsSection.SkillMarketDetail).forEach { target ->
-            openVisibleSettingsDestination(target, open)
-        }
+        // 索引内目标会打开；索引外的（Providers/ProviderEditor/SkillMarketDetail）必须被拒。
+        openVisibleSettingsDestination(SettingsSection.ProviderEditor, open)
+        openVisibleSettingsDestination(SettingsSection.SkillMarketDetail, open)
         assertEquals(listOf(SettingsSection.Menu), history)
-        openVisibleSettingsDestination(SettingsSection.Terminal, open)
+        openVisibleSettingsDestination(staleResult, open)
         assertEquals(listOf(SettingsSection.Menu, SettingsSection.Terminal), history)
     }
 }
