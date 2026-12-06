@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.viewModelScope
 import com.aharou.feature.settings.data.repository.CompactionModelSettingsRepository
+import com.aharou.feature.agent.domain.model.RouteGroupAllocation
 import com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository
 import com.aharou.feature.settings.data.repository.ImageGenModelSettingsRepository
 import com.aharou.feature.settings.data.repository.MemoryModelSettingsRepository
@@ -74,7 +75,7 @@ class ModelSceneViewModelTest {
         val corrupt = preferencesOf(groupsKey to "{broken")
         val store = MemoryStore(valid)
         val routes = ModelRouteGroupRepository(store)
-        val defaults = spyk(DefaultModelSettingsRepository(RuntimeEnvironment.getApplication(), routes))
+        val defaults = spyk(DefaultModelSettingsRepository(RuntimeEnvironment.getApplication(), routes, RouteGroupAllocation(null)))
         every { defaults.providerIdFlow } returns flowOf(group.selectionId)
         every { defaults.modelFlow } returns flowOf("")
         coEvery { defaults.getDefaultProviderId() } returns group.selectionId
@@ -139,7 +140,7 @@ class ModelSceneViewModelTest {
                 error("Read-only test must not write")
         }
         val defaults = DefaultModelSettingsRepository(
-            RuntimeEnvironment.getApplication(), ModelRouteGroupRepository(store),
+            RuntimeEnvironment.getApplication(), ModelRouteGroupRepository(store), RouteGroupAllocation(null),
         )
 
         try {
