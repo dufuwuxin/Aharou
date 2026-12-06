@@ -162,8 +162,11 @@ internal fun PluginSettingsSection(
                 PluginOfficialMarketPanel(
                     entries = entries,
                     installedVersions = installedVersions,
+                    installedPlugins = plugins,
                     busy = anyBusy,
                     onInstall = { assetPath -> runIfIdle { viewModel.installBundledPlugin(assetPath) } },
+                    onLaunch = { pluginId -> runIfIdle { viewModel.launch(pluginId) } },
+                    onStop = { pluginId -> runIfIdle { viewModel.stop(pluginId) } },
                     modifier = Modifier.weight(1f),
                 )
             }

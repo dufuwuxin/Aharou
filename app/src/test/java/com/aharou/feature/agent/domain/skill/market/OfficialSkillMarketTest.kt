@@ -1,6 +1,9 @@
 package com.aharou.feature.agent.domain.skill.market
 
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.AssetManager
 import com.aharou.feature.workspace.domain.FileAccessProvider
 import com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository
 import com.aharou.feature.agent.domain.skill.SkillConfigRepository
@@ -16,12 +19,15 @@ import com.aharou.feature.agent.domain.skill.SkillScope
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,12 +40,42 @@ import org.robolectric.annotation.ConscryptMode
 @Config(application = Application::class, sdk = [35])
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class OfficialSkillMarketTest {
-    private val context get() = RuntimeEnvironment.getApplication()
+    private val context: Context by lazy {
+        val host = RuntimeEnvironment.getApplication()
+        val assets = mockk<AssetManager>()
+        val files = mapOf(
+            "skills/security-audit/SKILL.md" to "---\nname: security-audit\ndescription: Offline fixture\n---\nOffline instructions.".toByteArray(),
+            "skills/security-audit/scripts/audit.py" to "print(\"ok\")\n".toByteArray(),
+            "skills/security-audit/references/entropy-MIT-LICENSE.txt" to "MIT License\n".toByteArray()
+        )
+        every { assets.list(any()) } answers {
+            when (val path = firstArg<String>()) {
+                "skills" -> arrayOf("security-audit")
+                "skills/security-audit" -> arrayOf("SKILL.md", "scripts", "references")
+                "skills/security-audit/scripts" -> arrayOf("audit.py")
+                "skills/security-audit/references" -> arrayOf("entropy-MIT-LICENSE.txt")
+                else -> emptyArray()
+            }
+        }
+        every { assets.open(any()) } answers { ByteArrayInputStream(files.getValue(firstArg())) }
+        val storage = Files.createTempDirectory("official-skill-market-test").toFile()
+        object : ContextWrapper(host) {
+            override fun getAssets() = assets
+            override fun getFilesDir() = storage
+        }
+    }
     private val catalog = mockk<SkillMarketCatalog> {
         every { load() } returns SkillMarketData()
     }
     private val installs = mockk<SkillInstallRepository>(relaxed = true)
     private val skills = mockk<SkillRepository>(relaxed = true)
+
+    @After
+    fun cleanUp() {
+        context.filesDir.deleteRecursively()
+        BuiltinSkillEditCapability.setEnabled(false)
+    }
+
     private fun repository() = SkillMarketRepository(catalog, installs, skills, mockk(relaxed = true), context)
 
     @Test

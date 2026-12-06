@@ -156,6 +156,74 @@ class MigrationTest {
         db.close()
     }
 
+    private fun insertMessage(
+        db: androidx.sqlite.db.SupportSQLiteDatabase,
+        id: String,
+        timestamp: Long,
+        cachedInputTokens: Int
+    ) {
+        db.execSQL(
+            "INSERT INTO agent_messages(id, sessionId, role, content, timestamp, isError, " +
+                "isCompacted, isContextSummary, isCompactionMarker, inputTokens, outputTokens, cachedInputTokens) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            arrayOf<Any>(id, "s1", "ASSISTANT", "ok", timestamp, 0, 0, 0, 0, 100, 10, cachedInputTokens)
+        )
+    }
+
+    private fun readCachedInputTokens(
+        db: androidx.sqlite.db.SupportSQLiteDatabase,
+        id: String
+    ): Int = db.query(
+        "SELECT cachedInputTokens FROM agent_messages WHERE id = ?",
+        arrayOf(id)
+    ).use { cursor ->
+        assertTrue("message should exist: $id", cursor.moveToFirst())
+        cursor.getInt(0)
+    }
+
+    @Test
+    fun migrate_85_to_86_marks_only_pre_47_zero_as_unknown() {
+        helper.createDatabase(dbName, 85).apply {
+            execSQL(
+                "CREATE TABLE migration_history (version INTEGER PRIMARY KEY, script_name TEXT, executed_at INTEGER)"
+            )
+            execSQL(
+                "INSERT INTO migration_history(version, script_name, executed_at) VALUES (?, ?, ?)",
+                arrayOf<Any>(47, "47_add_message_cached_input_tokens.sql", 2_000L)
+            )
+            insertMessage(this, "old-zero", 1_999L, 0)
+            insertMessage(this, "new-zero", 2_001L, 0)
+            insertMessage(this, "old-positive", 1_999L, 4)
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
+            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .build()
+        db.openHelper.writableDatabase
+        db.openHelper.readableDatabase.apply {
+            assertEquals(-1, readCachedInputTokens(this, "old-zero"))
+            assertEquals(0, readCachedInputTokens(this, "new-zero"))
+            assertEquals(4, readCachedInputTokens(this, "old-positive"))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate_85_to_86_without_47_history_keeps_zero_unchanged() {
+        helper.createDatabase(dbName, 85).apply {
+            insertMessage(this, "unknown-boundary", 1_999L, 0)
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
+            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .build()
+        db.openHelper.writableDatabase
+        assertEquals(0, readCachedInputTokens(db.openHelper.readableDatabase, "unknown-boundary"))
+        db.close()
+    }
+
     /**
      * Future migrations must add an upgrade test from the last schema and assert old-row defaults.
      */
