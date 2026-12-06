@@ -2,16 +2,30 @@ package com.aharou.feature.plugin.presentation
 
 import android.app.Application
 import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.aharou.R
+import com.aharou.feature.plugin.domain.model.HostRuntimeSpec
+import com.aharou.feature.plugin.domain.model.InstalledPlugin
+import com.aharou.feature.plugin.domain.model.PluginManifest
+import com.aharou.feature.plugin.domain.model.PluginStatus
+import com.aharou.feature.plugin.domain.model.ProcessPluginSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -20,8 +34,14 @@ import java.util.zip.ZipInputStream
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class, sdk = [35])
+@Config(application = Application::class, sdk = [35], qualifiers = "w411dp-h891dp")
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class PluginOfficialMarketPanelTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
     @Test fun onlyFiveBundledArm64ToolsAreInstallableAndOthersHaveNoButton() {
         val entries = officialPluginEntries(
             "taixu-android-cli.txplugin", "taixu-lazygit.txplugin", "taixu-yazi.txplugin",
@@ -141,5 +161,224 @@ class PluginOfficialMarketPanelTest {
                 assertTrue("$id must disclose $disclosure", disclosure in text)
             }
         }
+    }
+
+    @Test
+    fun officialMarketSearchAndFilterOnlyShowMatchingEntriesAndCanClear() {
+        var installs = 0
+        compose.setContent {
+            MaterialTheme {
+                PluginOfficialMarketPanel(
+                    entries = listOf(
+                        OfficialPluginEntry(
+                            id = "android-cli",
+                            capability = R.string.plugin_official_android_cli,
+                            status = OfficialPluginStatus.AVAILABLE,
+                            assetPath = "plugins/taixu-android-cli.txplugin",
+                            manifestId = "taixu.android-cli",
+                        ),
+                        OfficialPluginEntry(
+                            id = "lazygit",
+                            capability = R.string.plugin_official_lazygit,
+                            status = OfficialPluginStatus.AVAILABLE,
+                            assetPath = "plugins/taixu-lazygit.txplugin",
+                            manifestId = "taixu.lazygit",
+                        ),
+                    ),
+                    installedVersions = emptyMap(),
+                    installedPlugins = emptyList(),
+                    busy = false,
+                    onInstall = { installs++ },
+                    onLaunch = {},
+                    onStop = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("plugin_official_search").performTextInput("Android")
+        compose.onNodeWithText("android-cli").assertIsDisplayed()
+        compose.onNodeWithText("lazygit").assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_clear_filter)).performClick()
+        compose.onNodeWithText("lazygit").assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_install, "android-cli")).performClick()
+        assertEquals(1, installs)
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_filter_installed)).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_no_results)).assertIsDisplayed()
+    }
+
+    @Test
+    fun officialMarketDetailsExpandAndRuntimeButtonsUseLiveInstalledState() {
+        val entry = OfficialPluginEntry(
+            id = "lazygit",
+            capability = R.string.plugin_official_lazygit,
+            status = OfficialPluginStatus.AVAILABLE,
+            assetPath = "plugins/taixu-lazygit.txplugin",
+            manifestId = "taixu.lazygit",
+            source = R.string.plugin_official_lazygit_source,
+            license = R.string.plugin_official_lazygit_license,
+            dependencies = R.string.plugin_official_lazygit_dependencies,
+            permissions = R.string.plugin_official_lazygit_permissions,
+        )
+        val installed = InstalledPlugin(
+            manifest = PluginManifest(
+                id = entry.manifestId,
+                name = "Lazygit",
+                version = "0.66.2",
+                schemaVersion = 2,
+                launchType = "pty",
+                launchCommand = "lazygit",
+                plugin = ProcessPluginSpec(execution = "PROCESS", integrity = emptyMap()),
+            ),
+            hostDir = "/plugins/lazygit",
+            installedAt = 1L,
+            status = PluginStatus.STOPPED,
+        )
+        val live = mutableStateOf(listOf(installed))
+        var launches = 0
+        var stops = 0
+
+        compose.setContent {
+            MaterialTheme {
+                PluginOfficialMarketPanel(
+                    entries = listOf(entry),
+                    installedVersions = emptyMap(),
+                    installedPlugins = live.value,
+                    busy = false,
+                    onInstall = {},
+                    onLaunch = {
+                        launches++
+                        live.value = listOf(installed.copy(status = PluginStatus.RUNNING))
+                    },
+                    onStop = {
+                        stops++
+                        live.value = listOf(installed.copy(status = PluginStatus.STOPPED))
+                    },
+                )
+            }
+        }
+
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_action_start)).performClick()
+        assertEquals(1, launches)
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_action_stop)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_details_expand)).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_lazygit_license)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_action_stop)).performClick()
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun runtimeActionsFollowSupportedPluginManagerBranchesOnly() {
+        val nonCanonicalPty = InstalledPlugin(
+            manifest = PluginManifest(
+                id = "taixu.legacy-pty",
+                name = "Legacy label only",
+                version = "1.0",
+                launchType = "pty",
+                launchCommand = "legacy-tool",
+            ),
+            hostDir = "/plugins/legacy-pty",
+            installedAt = 1L,
+            status = PluginStatus.STOPPED,
+        )
+        val hostPlugin = InstalledPlugin(
+            manifest = PluginManifest(
+                id = "host.js",
+                name = "Host JavaScript",
+                version = "1.0",
+                hostRuntime = HostRuntimeSpec(runtime = "js", entry = "plugin.js"),
+            ),
+            hostDir = "/plugins/host.js",
+            installedAt = 1L,
+            status = PluginStatus.STOPPED,
+        )
+        var launches = 0
+
+        compose.setContent {
+            MaterialTheme {
+                PluginOfficialMarketPanel(
+                    entries = listOf(
+                        OfficialPluginEntry(
+                            id = "legacy-pty",
+                            capability = R.string.plugin_official_term_devtools,
+                            status = OfficialPluginStatus.BLOCKED,
+                            manifestId = nonCanonicalPty.manifest.id,
+                        ),
+                        OfficialPluginEntry(
+                            id = "host-js",
+                            capability = R.string.plugin_official_lazygit,
+                            status = OfficialPluginStatus.BLOCKED,
+                            manifestId = hostPlugin.manifest.id,
+                        ),
+                    ),
+                    installedVersions = emptyMap(),
+                    installedPlugins = listOf(nonCanonicalPty, hostPlugin),
+                    busy = false,
+                    onInstall = {},
+                    onLaunch = { launches++ },
+                    onStop = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_runtime_unavailable))
+            .assertExists()
+        compose.onAllNodesWithText(compose.activity.getString(R.string.plugin_official_action_start))
+            .assertCountEquals(1).onFirst().performClick()
+        assertEquals(1, launches)
+    }
+
+    @Test
+    fun officialMarketBusyStateDisablesInstallAndRuntimeActions() {
+        val available = OfficialPluginEntry(
+            id = "android-cli",
+            capability = R.string.plugin_official_android_cli,
+            status = OfficialPluginStatus.AVAILABLE,
+            assetPath = "plugins/taixu-android-cli.txplugin",
+            manifestId = "taixu.android-cli",
+        )
+        val installed = InstalledPlugin(
+            manifest = PluginManifest(
+                id = available.manifestId,
+                name = "Android CLI",
+                version = "1.0",
+                schemaVersion = 2,
+                launchType = "pty",
+                launchCommand = "android",
+                plugin = ProcessPluginSpec(execution = "PROCESS", integrity = emptyMap()),
+            ),
+            hostDir = "/plugins/android-cli",
+            installedAt = 1L,
+            status = PluginStatus.RUNNING,
+        )
+        val live = mutableStateOf(listOf(installed))
+
+        compose.setContent {
+            MaterialTheme {
+                PluginOfficialMarketPanel(
+                    entries = listOf(
+                        available,
+                        available.copy(
+                            id = "lazygit",
+                            capability = R.string.plugin_official_lazygit,
+                            assetPath = "plugins/taixu-lazygit.txplugin",
+                            manifestId = "taixu.lazygit",
+                        ),
+                    ),
+                    installedVersions = emptyMap(),
+                    installedPlugins = live.value,
+                    busy = true,
+                    onInstall = {},
+                    onLaunch = {},
+                    onStop = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_action_stop)).assertIsNotEnabled()
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_install, "lazygit"))
+            .assertExists().assertIsNotEnabled()
+        compose.runOnIdle { live.value = listOf(installed.copy(status = PluginStatus.STOPPED)) }
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_action_start))
+            .assertExists().assertIsNotEnabled()
     }
 }
