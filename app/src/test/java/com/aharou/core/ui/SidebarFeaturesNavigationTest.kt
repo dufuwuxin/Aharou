@@ -73,7 +73,7 @@ class SidebarFeaturesNavigationTest {
         compose.onNodeWithTag("destination").assertDoesNotExist()
         for (section in listOf(SettingsSection.Providers, SettingsSection.DefaultModels, SettingsSection.Vault)) {
             val destination = hasText(compose.activity.getString(section.titleRes)) and !hasSetTextAction()
-            compose.onNode(hasScrollAction() and hasAnyChild(destination))
+            compose.onNode(hasScrollAction() and hasAnyDescendant(destination))
                 .performScrollToNode(destination)
             compose.onNode(destination).performClick()
             compose.onNodeWithTag("destination").assertTextEquals(section.name)
