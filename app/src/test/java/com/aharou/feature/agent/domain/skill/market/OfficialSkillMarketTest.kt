@@ -41,7 +41,7 @@ import org.robolectric.annotation.ConscryptMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class OfficialSkillMarketTest {
     private val context: Context by lazy {
-        val host = RuntimeEnvironment.getApplication<Application>()
+        val host = RuntimeEnvironment.getApplication()
         val assets = mockk<AssetManager>()
         val files = mapOf(
             "skills/security-audit/SKILL.md" to "---\nname: security-audit\ndescription: Offline fixture\n---\nOffline instructions.".toByteArray(),
