@@ -875,7 +875,6 @@ class StatefulAgentWorkflow @Inject constructor(
                 if (budget.baselineUsage > 0) budget.baselineUsage else requestEstimate, inputBudget, budget.baselineUsage <= 0
             ))
             val responseWithReasoning = aiResponse.copy(reasoning = snapshot.reasoning)
-
             if (snapshot.hasSnapshotData()) publishSnapshot()
             actionQueue.addLast(
                 AgentAction.LlmResponse(
@@ -890,11 +889,7 @@ class StatefulAgentWorkflow @Inject constructor(
             flushMaskTail()
             if (finalResponse == null && !captureSnapshot().hasSnapshotData() &&
                 (workspaceModelChain.configured(currentContext.sessionId) || e.isKeySwitchFailure() || e.isQuotaExhausted())) {
-                // 路由组分配失败：推进组内候选，让下一次请求换模型（Magpie 失败切换语义）。
-                val session = currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }
-                if (session != null && session.providerId?.startsWith("route:") == true) {
-                    defaultModelSettingsRepository.advanceRoute(session)
-                }
+                defaultModelSettingsRepository.advanceRoute(currentContext.sessionId?.let { sessionUseCase.getSessionById(it) })
                 val target = if (workspaceModelChain.configured(currentContext.sessionId)) workspaceModelChain.next(currentContext.sessionId)
                     else failoverCoordinator.nextForProvider(currentContext.sessionId, providerInUse)
                 if (target != null) {

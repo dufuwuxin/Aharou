@@ -188,7 +188,7 @@ class RouteGroupAllocation @Inject constructor(
     suspend fun resolveOrdered(
         parent: String,
         group: ModelRouteGroup,
-        findProvider: (String) -> AIProviderConfig?,
+        findProvider: suspend (String) -> AIProviderConfig?,
     ): AIProviderConfig {
         require(group.models.isNotEmpty())
         (signals as? ModelRouteSignalProvider)?.bind(group)
@@ -220,7 +220,7 @@ class RouteGroupAllocation @Inject constructor(
         error("MODEL_ROUTE_MODEL_UNAVAILABLE")
     }
 
-    private fun resolveMember(member: ModelRouteMember, findProvider: (String) -> AIProviderConfig?): AIProviderConfig? {
+    private suspend fun resolveMember(member: ModelRouteMember, findProvider: suspend (String) -> AIProviderConfig?): AIProviderConfig? {
         val provider = findProvider(member.providerId) ?: return null
         if (!provider.isEnabled || !provider.hasUsableApiKey || member.model !in provider.models) return null
         return provider.copy(selectedModel = member.model)

@@ -144,6 +144,7 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
         var raceAllModels = rememberSaveable(initial?.id) { mutableStateOf(initial?.raceAllModels ?: false) }
         var raceWifiOnly = rememberSaveable(initial?.id) { mutableStateOf(initial?.raceWifiOnly ?: true) }
         var strategyMenuOpen = remember { mutableStateOf(false) }
+    var expandedProviderIds by remember { mutableStateOf(emptySet<String>()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
