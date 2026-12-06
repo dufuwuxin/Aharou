@@ -48,9 +48,9 @@ class AccountGatewayInterceptorTest {
             }
             okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
                 .code(200).message("OK").body(body).build()
-        }.build()
+        }.connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build()
         val manager = AccountProviderManager(Vault(), transport, AccountEndpoints(raccoon = "https://fixture.invalid"))
-        val client = OkHttpClient.Builder().addInterceptor(AccountGatewayInterceptor(manager, cooldown)).build()
+        val client = OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).addInterceptor(AccountGatewayInterceptor(manager, cooldown)).build()
         init {
             manager.importCredentials("id", AccountProviderKind.RACCOON,
                 """{"kind":"raccoon","poolVersion":2,"accounts":[{"kind":"raccoon","accountId":"first","accessToken":"fixture-first"},{"kind":"raccoon","accountId":"second","accessToken":"fixture-second"}]}""")
