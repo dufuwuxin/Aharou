@@ -5,6 +5,7 @@ import com.aharou.feature.settings.data.remote.ModelMetadataService
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -52,8 +53,12 @@ class ModelRouteSignalProvider @Inject constructor(
         val current = group ?: return emptyMap()
         val result = mutableMapOf<ModelRouteMember, Double>()
         for (member in current.models) {
-            val provider = runCatching { providers.getProviderById(member.providerId) }.getOrNull() ?: continue
-            val metadata = runCatching { modelMetadataService.resolve(provider.id, provider.type, member.model) }.getOrNull() ?: continue
+            val provider = runCatching { providers.getProviderById(member.providerId) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull() ?: continue
+            val metadata = runCatching { modelMetadataService.resolve(provider.id, provider.type, member.model) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull() ?: continue
             val input = metadata.inputCostUsdPerM
             val output = metadata.outputCostUsdPerM
             if (input != null || output != null) {
@@ -67,8 +72,12 @@ class ModelRouteSignalProvider @Inject constructor(
         val current = group ?: return emptyMap()
         val result = mutableMapOf<ModelRouteMember, Int>()
         for (member in current.models) {
-            val provider = runCatching { providers.getProviderById(member.providerId) }.getOrNull() ?: continue
-            val metadata = runCatching { modelMetadataService.resolve(provider.id, provider.type, member.model) }.getOrNull() ?: continue
+            val provider = runCatching { providers.getProviderById(member.providerId) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull() ?: continue
+            val metadata = runCatching { modelMetadataService.resolve(provider.id, provider.type, member.model) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull() ?: continue
             if (metadata.contextTokens > 0) result[member] = metadata.contextTokens
         }
         return result

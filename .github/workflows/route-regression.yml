@@ -15,32 +15,23 @@ concurrency:
   cancel-in-progress: true
 jobs:
   selected-test:
-    name: '${{ matrix.method }}'
+    name: Selected route regressions
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - class: com.aharou.feature.agent.domain.tool.subagent.TaskRouteBindingTest
-            method: drainKeepsUsingCurrentMemberAfterSuccessfulCommit
-          - class: com.aharou.feature.agent.domain.model.RouteGroupAllocationTest
-            method: strategy signal cancellation propagates to caller
-          - class: com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest
-            method: price propagates provider lookup cancellation
-          - class: com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest
-            method: context window propagates provider lookup cancellation
-          - class: com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest
-            method: price propagates metadata lookup cancellation
-          - class: com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest
-            method: context window propagates metadata lookup cancellation
     env:
       AHAROU_CI_BUILD: '1'
       AHAROU_CI_CONTEXT: '1'
       AHAROU_CI_FETCH_ROBOLECTRIC: '1'
       JAVA_TOOL_OPTIONS: -Xmx4g
-      TEST_CLASS: '${{ matrix.class }}'
-      TEST_METHOD: '${{ matrix.method }}'
+      TEST_CASES: |
+        com.aharou.feature.agent.domain.tool.subagent.TaskRouteBindingTest.drainKeepsUsingCurrentMemberAfterSuccessfulCommit
+        com.aharou.feature.agent.domain.model.RouteGroupAllocationTest.strategy signal cancellation propagates to caller
+        com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest.price propagates provider lookup cancellation
+        com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest.context window propagates provider lookup cancellation
+        com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest.price propagates metadata lookup cancellation
+        com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest.context window propagates metadata lookup cancellation
+        com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest.ordinary lookup failures return empty signals
+        com.aharou.feature.agent.domain.model.RouteGroupAllocationTest.ordinary strategy signal failure falls back to list order
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -50,27 +41,44 @@ jobs:
       - name: Compile test sources
         id: compile
         run: ./gradlew :app:compileArmsoloDebugUnitTestKotlin --console=plain
-      - name: Run selected regression
-        run: ./gradlew :app:testArmsoloDebugUnitTest --tests "$TEST_CLASS.$TEST_METHOD" --rerun --no-build-cache --console=plain
-      - name: Verify exact testcase and expose result
+      - name: Run selected regressions
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          command = ['./gradlew', ':app:testArmsoloDebugUnitTest']
+          for case in os.environ['TEST_CASES'].splitlines():
+              if case.strip():
+                  command.extend(['--tests', case.strip()])
+          command.extend(['--rerun', '--no-build-cache', '--console=plain'])
+          raise SystemExit(subprocess.call(command))
+          PY
+      - name: Verify exact testcases and expose results
         if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         run: |
           python3 - <<'PY'
           import os
           from pathlib import Path
           from xml.etree import ElementTree
+          expected = [case.strip().rsplit('.', 1) for case in os.environ['TEST_CASES'].splitlines() if case.strip()]
+          assert len(expected) == 8 and len({tuple(case) for case in expected}) == 8, 'Expected eight distinct test filters'
           cases = []
           for path in Path('app/build/test-results/testArmsoloDebugUnitTest').glob('TEST-*.xml'):
-              cases.extend(case for case in ElementTree.parse(path).iter('testcase')
-                           if case.get('classname') == os.environ['TEST_CLASS']
-                           and case.get('name') == os.environ['TEST_METHOD'])
-          assert len(cases) == 1, f'Expected one selected testcase; found {len(cases)}'
-          failures = list(cases[0].iter('failure')) + list(cases[0].iter('error'))
-          assert cases[0].find('skipped') is None, 'Selected testcase was skipped'
-          print('::notice title=Selected testcase::' + os.environ['TEST_METHOD'])
-          for failure in failures:
-              message = failure.get('message', failure.get('type', 'test failure'))
-              message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print('::error title=Selected testcase failure::' + message[:1000])
-          assert not failures, 'Selected testcase failed'
+              cases.extend(ElementTree.parse(path).iter('testcase'))
+          failed = False
+          for classname, name in expected:
+              matches = [case for case in cases if case.get('classname') == classname and case.get('name') == name]
+              if len(matches) != 1 or matches[0].find('skipped') is not None:
+                  print('::error title=Selected testcase missing or skipped::' + name)
+                  failed = True
+                  continue
+              print('::notice title=Selected testcase::' + name)
+              failures = list(matches[0].iter('failure')) + list(matches[0].iter('error'))
+              for failure in failures:
+                  message = failure.get('message', failure.get('type', 'test failure'))
+                  message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print('::error title=Selected testcase failure::' + message[:1000])
+              failed |= bool(failures)
+          assert not failed, 'Selected testcases failed, were skipped, or were absent'
+          print('::notice title=Regression summary::8/8 selected testcases passed')
           PY
