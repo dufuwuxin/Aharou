@@ -78,4 +78,30 @@ class ModelRouteGroupTest {
             ModelRouteGroupCodec.parseForm("""{"name":"Test","strategy":"round_robin","models":[{"providerId":"route:nested","model":"B"}]}""")
         }
     }
+
+    @Test fun `every strategy round trips through storage and form codec`() {
+        for (strategy in ModelRouteStrategy.entries) {
+            val group = ModelRouteGroup("s-1", "S", listOf(ModelRouteMember("p", "A")), strategy)
+            assertEquals("storage: $strategy", listOf(group), ModelRouteGroupCodec.decode(ModelRouteGroupCodec.encode(listOf(group))))
+            val form = ModelRouteGroupCodec.parseForm(ModelRouteGroupCodec.form(group).toString())
+            assertEquals("form: $strategy", strategy, form.strategy)
+        }
+    }
+
+    @Test fun `lowercase wire names parse into the matching strategy`() {
+        val expected = mapOf(
+            "ordered" to ModelRouteStrategy.ORDERED,
+            "rotate" to ModelRouteStrategy.ROTATE,
+            "least_used" to ModelRouteStrategy.LEAST_USED,
+            "cheapest" to ModelRouteStrategy.CHEAPEST,
+            "fastest" to ModelRouteStrategy.FASTEST,
+            "small_first" to ModelRouteStrategy.SMALL_FIRST,
+            "drain" to ModelRouteStrategy.DRAIN,
+            "free_first" to ModelRouteStrategy.FREE_FIRST,
+        )
+        for ((wire, strategy) in expected) {
+            val raw = """{"name":"N","strategy":"$wire","models":[{"providerId":"p","model":"A"}]}"""
+            assertEquals(wire, strategy, ModelRouteGroupCodec.parseForm(raw).strategy)
+        }
+    }
 }

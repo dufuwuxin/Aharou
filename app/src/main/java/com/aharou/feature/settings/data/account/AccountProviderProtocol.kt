@@ -32,7 +32,7 @@ data class AccountProviderModel(
 
 data class AccountSnapshot(val models: List<AccountProviderModel>, val balance: String?, val fetchedAt: Long, val balanceError: String? = null, val accountIssues: List<AccountPoolIssue> = emptyList())
 
-class AccountProviderException(val errorCode: String, message: String, val httpStatus: Int = 502) : IOException(message)
+class AccountProviderException(val errorCode: String, message: String, val httpStatus: Int = 502, val retryAfterMs: Long? = null) : IOException(message)
 
 internal data class AccountEndpoints(
     val raccoon: String = "https://xiaohuanxiong.com",

@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,7 +31,34 @@ import kotlinx.serialization.json.Json
 
 @Composable
 private fun routeStrategyLabel(strategy: ModelRouteStrategy): String = stringResource(
-    if (strategy == ModelRouteStrategy.WEIGHTED) R.string.route_group_strategy_weighted else R.string.route_group_strategy_round_robin
+    when (strategy) {
+        ModelRouteStrategy.ROUND_ROBIN -> R.string.route_group_strategy_round_robin
+        ModelRouteStrategy.WEIGHTED -> R.string.route_group_strategy_weighted
+        ModelRouteStrategy.ORDERED -> R.string.route_group_strategy_ordered
+        ModelRouteStrategy.ROTATE -> R.string.route_group_strategy_rotate
+        ModelRouteStrategy.LEAST_USED -> R.string.route_group_strategy_least_used
+        ModelRouteStrategy.CHEAPEST -> R.string.route_group_strategy_cheapest
+        ModelRouteStrategy.FASTEST -> R.string.route_group_strategy_fastest
+        ModelRouteStrategy.SMALL_FIRST -> R.string.route_group_strategy_small_first
+        ModelRouteStrategy.DRAIN -> R.string.route_group_strategy_drain
+        ModelRouteStrategy.FREE_FIRST -> R.string.route_group_strategy_free_first
+    }
+)
+
+@Composable
+private fun routeStrategyHint(strategy: ModelRouteStrategy): String = stringResource(
+    when (strategy) {
+        ModelRouteStrategy.ROUND_ROBIN -> R.string.route_group_round_robin_hint
+        ModelRouteStrategy.WEIGHTED -> R.string.route_group_weighted_hint
+        ModelRouteStrategy.ORDERED -> R.string.route_group_ordered_hint
+        ModelRouteStrategy.ROTATE -> R.string.route_group_rotate_hint
+        ModelRouteStrategy.LEAST_USED -> R.string.route_group_least_used_hint
+        ModelRouteStrategy.CHEAPEST -> R.string.route_group_cheapest_hint
+        ModelRouteStrategy.FASTEST -> R.string.route_group_fastest_hint
+        ModelRouteStrategy.SMALL_FIRST -> R.string.route_group_small_first_hint
+        ModelRouteStrategy.DRAIN -> R.string.route_group_drain_hint
+        ModelRouteStrategy.FREE_FIRST -> R.string.route_group_free_first_hint
+    }
 )
 
 @Composable
@@ -111,9 +140,10 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
         })
     }
     var strategy by rememberSaveable { mutableStateOf(initial?.strategy ?: ModelRouteStrategy.ROUND_ROBIN) }
-    var retryOtherOnFailure by rememberSaveable(initial?.id) { mutableStateOf(initial?.retryOtherOnFailure ?: false) }
-    var raceAllModels by rememberSaveable(initial?.id) { mutableStateOf(initial?.raceAllModels ?: false) }
-    var raceWifiOnly by rememberSaveable(initial?.id) { mutableStateOf(initial?.raceWifiOnly ?: true) }
+        var retryOtherOnFailure by rememberSaveable(initial?.id) { mutableStateOf(initial?.retryOtherOnFailure ?: false) }
+        var raceAllModels by rememberSaveable(initial?.id) { mutableStateOf(initial?.raceAllModels ?: false) }
+        var raceWifiOnly by rememberSaveable(initial?.id) { mutableStateOf(initial?.raceWifiOnly ?: true) }
+        var strategyMenuOpen by remember { mutableStateOf(false) }
     var expandedProviderIds by remember { mutableStateOf(emptySet<String>()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
@@ -137,14 +167,31 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
             }) { Text(stringResource(R.string.common_save)) }
         }
         AppTextField(name, { name = it }, label = stringResource(R.string.common_name), modifier = Modifier.fillMaxWidth().testTag("route_group_name"))
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.padding(vertical = Spacing.sm)) {
-            ModelRouteStrategy.entries.forEach { option ->
-                FilterChip(selected = strategy == option, enabled = !saving, onClick = { strategy = option },
-                    modifier = Modifier.testTag("route_group_strategy_${option.name.lowercase()}"),
-                    label = { Text(routeStrategyLabel(option)) })
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = Spacing.sm)) {
+                TextButton(
+                    onClick = { strategyMenuOpen = true },
+                    enabled = !saving,
+                    modifier = Modifier.testTag("route_group_strategy_selector"),
+                ) {
+                    Text(routeStrategyLabel(strategy))
+                }
+                DropdownMenu(
+                    expanded = strategyMenuOpen,
+                    onDismissRequest = { strategyMenuOpen = false },
+                ) {
+                    ModelRouteStrategy.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(routeStrategyLabel(option)) },
+                            onClick = {
+                                strategy = option
+                                strategyMenuOpen = false
+                            },
+                            modifier = Modifier.testTag("route_group_strategy_${option.name.lowercase()}"),
+                        )
+                    }
+                }
             }
-        }
-        Text(stringResource(if (strategy == ModelRouteStrategy.WEIGHTED) R.string.route_group_weighted_hint else R.string.route_group_round_robin_hint),
+        Text(routeStrategyHint(strategy),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SettingsGroup {
             SettingsRow(title = stringResource(R.string.route_group_retry_other),

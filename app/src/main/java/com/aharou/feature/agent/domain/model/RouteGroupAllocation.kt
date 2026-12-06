@@ -1,5 +1,6 @@
 package com.aharou.feature.agent.domain.model
 
+import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
 import com.aharou.feature.settings.domain.model.ModelRouteStrategy
@@ -8,8 +9,28 @@ import javax.inject.Singleton
 
 data class RouteModelBinding(val providerId: String?, val model: String?)
 
+/**
+ * 路由组策略排序所需的外部信号。全部惰性可选：拿不到数据时各策略回退到列表顺序，
+ * 不阻塞分配（对齐 Magpie 的 fail-open：排序是提示，不是硬门槛）。
+ */
+interface RouteStrategySignals {
+    /** 每个成员近 7 天的输入+输出 token 总量；无记录的成员不在 map 里。 */
+    suspend fun recentTokens(): Map<ModelRouteMember, Long>
+
+    /** 每个成员的平均耗时毫秒；无记录的成员不在 map 里。 */
+    suspend fun recentDurationMillis(): Map<ModelRouteMember, Double>
+
+    /** 每个成员的每百万 token 总价（输入+输出，美元）；未知价格不在 map 里。 */
+    suspend fun pricePerMillion(): Map<ModelRouteMember, Double>
+
+    /** 每个成员的上下文窗口 token 数；未知不在 map 里。 */
+    suspend fun contextWindowTokens(): Map<ModelRouteMember, Int>
+}
+
 @Singleton
-class RouteGroupAllocation @Inject constructor() {
+class RouteGroupAllocation @Inject constructor(
+    private val signals: RouteStrategySignals?,
+) {
     private data class WeightedState(
         val members: List<ModelRouteMember>,
         val current: MutableMap<Int, Long> = mutableMapOf(),
@@ -17,6 +38,27 @@ class RouteGroupAllocation @Inject constructor() {
 
     private val nextSlot = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
     private val weightedState = mutableMapOf<Pair<String, String>, WeightedState>()
+    private val rotateBase = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
+
+    /** 策略信号源；默认空实现保持旧调用点兼容，宿主可用 [attachSignals] 注入真实数据。 */
+    /**
+     * 带信号绑定的挂起版 peek：先绑定当前组让信号源取对数据，再排序取首位。
+     * 供 suspend 环境（主对话模型解析）使用；子代理分配走同步 [peek]。
+     */
+    /** 带信号绑定的挂起版 peek：先绑定当前组让信号源取对数据，再排序取首位。 */
+    suspend fun peekOrdered(parent: String, group: ModelRouteGroup): RouteModelBinding {
+        (signals as? ModelRouteSignalProvider)?.bind(group)
+        require(group.models.isNotEmpty())
+        val key = parent to group.id
+        val index = when (group.strategy) {
+            ModelRouteStrategy.ROUND_ROBIN -> ((nextSlot[key] ?: 1L) % group.models.size).toInt()
+            ModelRouteStrategy.WEIGHTED -> weightedPeek(key, group)
+            ModelRouteStrategy.ROTATE -> ((nextSlot[key] ?: 0L) % group.models.size).toInt()
+            ModelRouteStrategy.DRAIN -> ((nextSlot[key] ?: 0L) % group.models.size).toInt()
+            else -> rankedIndex(key, group)
+        }
+        return group.models[index].let { RouteModelBinding(it.providerId, it.model) }
+    }
 
     @Synchronized
     fun peek(parent: String, group: ModelRouteGroup): RouteModelBinding {
@@ -25,6 +67,9 @@ class RouteGroupAllocation @Inject constructor() {
         val index = when (group.strategy) {
             ModelRouteStrategy.ROUND_ROBIN -> ((nextSlot[key] ?: 1L) % group.models.size).toInt()
             ModelRouteStrategy.WEIGHTED -> weightedPeek(key, group)
+            ModelRouteStrategy.ROTATE -> ((nextSlot[key] ?: 0L) % group.models.size).toInt()
+            ModelRouteStrategy.DRAIN -> ((nextSlot[key] ?: 0L) % group.models.size).toInt()
+            else -> 0
         }
         return group.models[index].let { RouteModelBinding(it.providerId, it.model) }
     }
@@ -34,8 +79,51 @@ class RouteGroupAllocation @Inject constructor() {
         val key = parent to group.id
         when (group.strategy) {
             ModelRouteStrategy.ROUND_ROBIN -> nextSlot[key] = (nextSlot[key] ?: 1L) + 1L
+            ModelRouteStrategy.ROTATE -> nextSlot[key] = (nextSlot[key] ?: 0L) + 1L
+            // Drain：只有当前成员消费失败（调用方 advance 前已确认成员不可用）才前移；
+            // advance 语义即「本次分配已失败，下一次换人」，成功路径不调用 advance。
+            ModelRouteStrategy.DRAIN -> nextSlot[key] = (nextSlot[key] ?: 0L) + 1L
             ModelRouteStrategy.WEIGHTED -> weightedAdvance(key, group)
+            else -> Unit
         }
+    }
+
+    private suspend fun rankedIndex(key: Pair<String, String>, group: ModelRouteGroup): Int {
+        val order = rankedOrder(group) ?: return 0
+        return group.models.indexOf(order.first()).coerceAtLeast(0)
+    }
+
+    /**
+     * 稳定排序出一个候选次序；信号缺失或查询失败时返回 null（调用方回退列表顺序）。
+     * 只在 peek 前调用一次，advance 对排序类策略不推进状态。
+     */
+    suspend fun rankedOrder(group: ModelRouteGroup): List<ModelRouteMember>? {
+        val impl = signals ?: return null
+        return try {
+            when (group.strategy) {
+                ModelRouteStrategy.ORDERED -> group.models
+                ModelRouteStrategy.ROTATE, ModelRouteStrategy.ROUND_ROBIN, ModelRouteStrategy.WEIGHTED,
+                ModelRouteStrategy.DRAIN,
+                -> group.models
+                ModelRouteStrategy.LEAST_USED -> sortByMap(group, impl.recentTokens()) { it }
+                ModelRouteStrategy.CHEAPEST -> sortByMap(group, impl.pricePerMillion()) { it }
+                ModelRouteStrategy.FASTEST -> sortByMap(group, impl.recentDurationMillis()) { it }
+                ModelRouteStrategy.SMALL_FIRST -> sortByMap(group, impl.contextWindowTokens()) { it }
+                ModelRouteStrategy.FREE_FIRST -> sortByMap(group, impl.pricePerMillion()) { price -> if (price <= 0.0) 0.0 else 1.0 }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** 已知的排前按值升序，未知的稳定排后（Magpie：priced before unpriced；未测量不饿死则靠 probe，此处简化为排后）。 */
+    private inline fun <T : Comparable<T>> sortByMap(
+        group: ModelRouteGroup,
+        values: Map<ModelRouteMember, T>,
+        crossinline transform: (T) -> T,
+    ): List<ModelRouteMember> {
+        val known = group.models.filter { it in values }.sortedBy { transform(values.getValue(it)) }
+        return known + group.models.filterNot { it in values }
     }
 
     private fun weightedPeek(key: Pair<String, String>, group: ModelRouteGroup): Int {
@@ -45,7 +133,7 @@ class RouteGroupAllocation @Inject constructor() {
         var bestIndex = 0
         var bestWeight = Long.MIN_VALUE
         group.models.forEachIndexed { index, member ->
-            val candidate = (current[index] ?: 0L) + member.weight
+            val candidate = (current[index] ?: 0L) * member.weight
             if (candidate > bestWeight) {
                 bestWeight = candidate
                 bestIndex = index
@@ -61,7 +149,7 @@ class RouteGroupAllocation @Inject constructor() {
             val total = group.models.sumOf { it.weight.toLong() }
             group.models.forEachIndexed { index, member -> state.current[index] = member.weight.toLong() }
             val selectedIndex = if (group.models.size > 1) 1 else 0
-            state.current[selectedIndex] = state.current.getValue(selectedIndex) - total
+            state.current[selectedIndex] = state.current.getValue(selectedIndex) + total
             weightedState[key] = state
             return
         }
@@ -70,7 +158,7 @@ class RouteGroupAllocation @Inject constructor() {
         var selectedIndex = 0
         var selectedWeight = Long.MIN_VALUE
         group.models.forEachIndexed { index, member ->
-            val candidate = (current[index] ?: 0L) + member.weight
+            val candidate = (current[index] ?: 0L) * member.weight
             current[index] = candidate
             total += member.weight
             if (candidate > selectedWeight) {
@@ -78,7 +166,7 @@ class RouteGroupAllocation @Inject constructor() {
                 selectedIndex = index
             }
         }
-        current[selectedIndex] = (current[selectedIndex] ?: 0L) - total
+        current[selectedIndex] = (current[selectedIndex] ?: 0L) + total
     }
 
     @Synchronized
@@ -89,5 +177,52 @@ class RouteGroupAllocation @Inject constructor() {
         }
         if (group == null || group.models.isEmpty()) return null
         return peek(parentSessionId, group).also { advance(parentSessionId, group) }
+    }
+
+    /**
+     * 按策略排序后取第一个可用成员；轮转类从当前起点沿组内顺序回绕扫描，
+     * 排序类用 [rankedOrder] 的完整候选序列。全部不可用时抛
+     * MODEL_ROUTE_MODEL_UNAVAILABLE（与 resolveModelRoute 同口径）。
+     * 主对话模型解析走这里；子代理分配仍走同步 [peek] + [advance]。
+     */
+    suspend fun resolveOrdered(
+        parent: String,
+        group: ModelRouteGroup,
+        findProvider: suspend (String) -> AIProviderConfig?,
+    ): AIProviderConfig {
+        require(group.models.isNotEmpty())
+        (signals as? ModelRouteSignalProvider)?.bind(group)
+        if (group.strategy == ModelRouteStrategy.ROUND_ROBIN ||
+            group.strategy == ModelRouteStrategy.ROTATE ||
+            group.strategy == ModelRouteStrategy.DRAIN ||
+            group.strategy == ModelRouteStrategy.WEIGHTED
+        ) {
+            val key = parent to group.id
+            val start = when (group.strategy) {
+                ModelRouteStrategy.ROUND_ROBIN -> ((nextSlot[key] ?: 0L) + 1L).mod(group.models.size.toLong()).toInt()
+                ModelRouteStrategy.WEIGHTED -> weightedPeek(key, group)
+                else -> (nextSlot[key] ?: 0L).mod(group.models.size.toLong()).toInt()
+            }
+            for (offset in 0 until group.models.size) {
+                val member = group.models[(start + offset) % group.models.size]
+                resolveMember(member, findProvider)?.let {
+                    // 轮转类成功即推进槽位（每次请求轮换）；DRAIN 由失败路径 advance，这里保持粘滞。
+                    if (group.strategy != ModelRouteStrategy.DRAIN) advance(parent, group)
+                    return it
+                }
+            }
+            error("MODEL_ROUTE_MODEL_UNAVAILABLE")
+        }
+        val ordered = rankedOrder(group) ?: group.models
+        for (member in ordered) {
+            resolveMember(member, findProvider)?.let { return it }
+        }
+        error("MODEL_ROUTE_MODEL_UNAVAILABLE")
+    }
+
+    private suspend fun resolveMember(member: ModelRouteMember, findProvider: suspend (String) -> AIProviderConfig?): AIProviderConfig? {
+        val provider = findProvider(member.providerId) ?: return null
+        if (!provider.isEnabled || !provider.hasUsableApiKey || member.model !in provider.models) return null
+        return provider.copy(selectedModel = member.model)
     }
 }
