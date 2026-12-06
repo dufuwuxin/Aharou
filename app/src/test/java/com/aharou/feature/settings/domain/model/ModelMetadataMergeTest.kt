@@ -188,7 +188,7 @@ class ModelMetadataMergeTest {
     }
 
     @Test
-    fun customRuntimeOverrides_mergeWithoutReplacingDetectedCapabilitiesOrPrices() {
+    fun customRuntimeOverrides_replaceDeclaredCapabilitiesAndKeepDetectedPrices() {
         val auto = meta(inputCost = 5.0, outputCost = 25.0).copy(
             supportsTools = true,
             supportsVision = true
@@ -206,8 +206,8 @@ class ModelMetadataMergeTest {
 
         val merged = mergeModelMetadata("gpt-test", auto, custom)
 
-        assertEquals(true, merged.supportsTools)
-        assertEquals(true, merged.supportsVision)
+        assertEquals(false, merged.supportsTools)
+        assertEquals(false, merged.supportsVision)
         assertEquals(1.0, merged.inputCostUsdPerM!!, 0.0)
         assertEquals(25.0, merged.outputCostUsdPerM!!, 0.0)
         assertEquals(2.0, merged.temperature!!, 0.0)
@@ -232,7 +232,7 @@ class ModelMetadataMergeTest {
 
     @Test
     fun legacyMetadataMigratesToPersistentFile() {
-        val directory = createTempDir()
+        val directory = java.nio.file.Files.createTempDirectory("model-metadata-legacy").toFile()
         try {
             val legacy = File(directory, "cache.json").apply { writeText("legacy") }
             val target = File(directory, "files.json")
@@ -249,7 +249,7 @@ class ModelMetadataMergeTest {
 
     @Test
     fun existingPersistentMetadataIsNeverOverwritten() {
-        val directory = createTempDir()
+        val directory = java.nio.file.Files.createTempDirectory("model-metadata-existing").toFile()
         try {
             val legacy = File(directory, "cache.json").apply { writeText("legacy") }
             val target = File(directory, "files.json").apply { writeText("current") }

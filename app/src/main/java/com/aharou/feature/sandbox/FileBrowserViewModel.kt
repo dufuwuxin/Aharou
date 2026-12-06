@@ -5,11 +5,14 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aharou.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
 import java.text.SimpleDateFormat
@@ -232,6 +235,7 @@ class FileBrowserViewModel(
     // the opaque /data/user/0/.../minis-sessions/<sid>/workspace/foo.py host
     // path. When null, [linuxRootPath] (if any) drives the copy path as before.
     private val displayLinuxPrefix: String? = null,
+    private val loadingDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FileBrowserUiState())
@@ -239,6 +243,7 @@ class FileBrowserViewModel(
 
     /** Cached unsorted listing so re-sort doesn't need to re-stat the dir. */
     private var rawItems: List<FileItem> = emptyList()
+    private var loadGeneration = 0L
 
     /** Path relative to [rootPath] (e.g. "skills/skill-creator"); empty = at root. */
     private var relativePath: String = initialPath?.let { init ->
@@ -469,9 +474,10 @@ class FileBrowserViewModel(
     }
 
     private fun loadItems() {
+        val generation = ++loadGeneration
         _uiState.value = _uiState.value.copy(isLoading = true)
         val hostPath = currentHostPath
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(loadingDispatcher) {
             try {
                 // Resolve symlinks for listing but keep logical path for breadcrumbs
                 val resolvedPath = try {
@@ -490,20 +496,29 @@ class FileBrowserViewModel(
                     ?.mapNotNull { FileItem.from(it) }
                     ?: emptyList()
 
-                rawItems = files
-                val sorted = applySort(files, _uiState.value)
-                _uiState.value = _uiState.value.copy(
-                    items = sorted,
-                    isLoading = false,
-                    isEmpty = sorted.isEmpty(),
-                )
+                withContext(Dispatchers.Main.immediate) {
+                    if (generation != loadGeneration) return@withContext
+                    rawItems = files
+                    val sorted = applySort(files, _uiState.value)
+                    _uiState.value = _uiState.value.copy(
+                        items = sorted,
+                        isLoading = false,
+                        isEmpty = sorted.isEmpty(),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    items = emptyList(),
-                    isLoading = false,
-                    isEmpty = true,
-                    errorMessage = e.message,
-                )
+                withContext(Dispatchers.Main.immediate) {
+                    if (generation != loadGeneration) return@withContext
+                    rawItems = emptyList()
+                    _uiState.value = _uiState.value.copy(
+                        items = emptyList(),
+                        isLoading = false,
+                        isEmpty = true,
+                        errorMessage = e.message,
+                    )
+                }
             }
         }
     }

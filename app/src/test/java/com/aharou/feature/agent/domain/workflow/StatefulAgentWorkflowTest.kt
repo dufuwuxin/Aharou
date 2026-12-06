@@ -16,6 +16,8 @@ import com.aharou.feature.agent.domain.provider.AIProvider
 import com.aharou.feature.agent.domain.provider.AIResponse
 import com.aharou.feature.agent.domain.provider.AIStreamChunk
 import com.aharou.feature.agent.domain.provider.ProviderFailoverCoordinator
+import com.aharou.feature.agent.domain.provider.PluginAIProvider
+import com.aharou.feature.agent.domain.provider.PluginModelCapabilities
 import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aharou.feature.agent.domain.session.SessionUseCase
 import com.aharou.feature.agent.domain.subagent.AgentDefinition
@@ -79,6 +81,8 @@ class StatefulAgentWorkflowTest {
     // 规则提醒：这些用例不验证提醒，relaxed mock 下所有方法不抛异常（decorate 在 init 里打桩成原样返回）。
     private val reminderEngine = mockk<com.aharou.feature.agent.domain.reminder.ReminderEngine>(relaxed = true)
     private val provider = mockk<AIProvider>(relaxed = true)
+    private val pluginProviders = mockk<PluginProviderFactory>(relaxed = true)
+    private val keyRotator = mockk<com.aharou.feature.settings.data.repository.ProviderKeyRotator>()
     // 直出图片落盘已抽成独立类；这些用例只关心「图片被换成路径」，行为用 stub 保留
     private val imagePersister = mockk<GeneratedImagePersister>(relaxed = true)
     // 回退协调器：用例不覆盖跨供应商回退，relaxed 下 isActive=false、activate 返回 null
@@ -112,7 +116,7 @@ class StatefulAgentWorkflowTest {
     private val workflow = spyk(StatefulAgentWorkflow(
         toolRegistry = registry,
         aiProviderRepository = providers,
-        pluginProviderFactory = mockk(relaxed = true),
+        pluginProviderFactory = pluginProviders,
         openAIApi = mockk(),
         anthropicApi = mockk(),
         geminiApi = mockk(),
@@ -127,13 +131,14 @@ class StatefulAgentWorkflowTest {
         titleModelSettingsRepository = mockk(),
         defaultModelSettingsRepository = mockk {
             coEvery { resolveRouting(any(), any()) } returns null
+            coEvery { routeForSession(any()) } returns null
         },
         generalSettingsRepository = generalSettings,
         sessionUseCase = sessions,
         messagePersistenceUseCase = persistence,
         checkpointManager = mockk(),
         llmCallRecordDao = mockk<LlmCallRecordDao>(relaxed = true),
-        keyRotator = mockk(),
+        keyRotator = keyRotator,
         generatedImagePersister = imagePersister,
         failoverCoordinator = failoverCoordinator,
         providerRequestLimiter = com.aharou.feature.agent.domain.provider.ProviderRequestLimiter(),
@@ -691,6 +696,48 @@ class StatefulAgentWorkflowTest {
             signature = response.signature, thinkingBlocksJson = response.thinkingBlocksJson,
             attachments = listOf(attachment), inputTokens = response.inputTokens, outputTokens = response.outputTokens,
             cachedInputTokens = response.cachedInputTokens) }
+    }
+
+    @Test
+    fun pluginWithConfiguredFallbackRequestsBackupAfterQuotaFailure() = runTest {
+        prepare(flow { throw java.io.IOException("unexpected primary request") })
+        val backupConfig = config.copy(id = "backup-provider", defaultModel = "backup", selectedModel = "backup", models = listOf("backup"))
+        val pluginConfig = config.copy(apiKey = "", selectedModel = "model", pluginProviderRef = "fixture:provider",
+            fallbackChain = listOf(com.aharou.feature.settings.domain.model.FallbackTarget(backupConfig.id, "backup")))
+        var pluginRequests = 0
+        val plugin = PluginAIProvider("fixture:provider", PluginModelCapabilities(
+            contextTokens = 100_000, maxOutputTokens = null, supportsTools = false,
+            supportsVision = false, supportsReasoning = false, supportsCustomTemperature = false)) { _, _, _ ->
+            flow {
+                pluginRequests++
+                throw java.io.IOException("quota exceeded")
+            }
+        }
+        coEvery { providers.getProviderById(config.id) } returns pluginConfig
+        coEvery { pluginProviders.create("fixture:provider", "session") } returns plugin
+        coEvery { keyRotator.activeKey(pluginConfig, "session") } returns null
+        coEvery { failoverCoordinator.nextForProvider("session", any()) } returns backupConfig
+        val backup = mockk<AIProvider>(relaxed = true)
+        every { backup.providerId } returns backupConfig.id
+        every { backup.model } returns "backup"
+        coEvery { workflow["createStandaloneProvider"](backupConfig, "session") } returns backup
+        val requests = mutableListOf<List<AgentMessage>>()
+        every { backup.completeStream(any(), capture(requests), any(), any()) } returns flow {
+            emit(AIStreamChunk.Final(AIResponse("backup result", emptyList())))
+        }
+        val events = mutableListOf<AgentEvent>()
+        workflow.executeEvents("request", context, emptyList()).collect {
+            events += it
+            if (it is AgentEvent.AssistantText) it.persisted?.complete(Unit)
+        }
+        assertEquals(1, pluginRequests)
+        assertEquals(1, requests.size)
+        assertTrue(events.filterIsInstance<AgentEvent.AssistantText>().any { it.content == "backup result" })
+        assertTrue(requests.single().filterIsInstance<AgentMessage.UserMessage>().any { it.content == "request" })
+        assertTrue(events.none { it is AgentEvent.Failed })
+        coVerify(exactly = 1) { pluginProviders.create("fixture:provider", "session") }
+        verify(exactly = 1) { failoverCoordinator.bindOrigin(any(), pluginConfig) }
+        coVerify(exactly = 1) { failoverCoordinator.nextForProvider("session", any()) }
     }
 
     @Test

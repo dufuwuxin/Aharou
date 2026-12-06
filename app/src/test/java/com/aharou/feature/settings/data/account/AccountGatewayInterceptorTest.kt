@@ -1,5 +1,6 @@
 package com.aharou.feature.settings.data.account
 
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -7,12 +8,127 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
+import okio.buffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class AccountGatewayInterceptorTest {
+    private class StreamFixture {
+        val cooldown = AccountCooldown()
+        val chats = mutableListOf<String>()
+        var businessCode: String? = null
+        var readFailure: java.io.IOException? = null
+        var closed = false
+        private val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val chat = request.url.encodedPath.endsWith("/chat/completions")
+            val slot = if (request.header("Authorization") == "Bearer fixture-first") "first" else "second"
+            val wire = if (!chat) {
+                """{"data":{"categories":[{"type":"chat","models":[{"name":"m"}]}]}}"""
+            } else {
+                chats.add(slot)
+                if (slot == "first" && businessCode != null) "data: {\"code\":\"$businessCode\"}\n\n"
+                else "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"
+            }
+            val body = object : okhttp3.ResponseBody() {
+                private val buffered = object : okio.Source {
+                    private val remaining = okio.Buffer().writeUtf8(wire)
+                    override fun read(sink: okio.Buffer, byteCount: Long): Long {
+                        if (chat) readFailure?.let { throw it }
+                        return remaining.read(sink, byteCount)
+                    }
+                    override fun timeout() = okio.Timeout.NONE
+                    override fun close() { if (chat) closed = true }
+                }.buffer()
+                override fun contentType() = (if (chat) "text/event-stream" else "application/json").toMediaType()
+                override fun contentLength() = -1L
+                override fun source() = buffered
+            }
+            okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body).build()
+        }.build()
+        val manager = AccountProviderManager(Vault(), transport, AccountEndpoints(raccoon = "https://fixture.invalid"))
+        val client = OkHttpClient.Builder().addInterceptor(AccountGatewayInterceptor(manager, cooldown)).build()
+        init {
+            manager.importCredentials("id", AccountProviderKind.RACCOON,
+                """{"kind":"raccoon","poolVersion":2,"accounts":[{"kind":"raccoon","accountId":"first","accessToken":"fixture-first"},{"kind":"raccoon","accountId":"second","accessToken":"fixture-second"}]}""")
+        }
+        fun call() = client.newCall(Request.Builder()
+            .url(manager.baseUrl(AccountProviderKind.RACCOON, "id") + "/chat/completions")
+            .post("""{"model":"m","stream":true,"messages":[]}""".toRequestBody()).build())
+    }
+
+    @Test fun streamBusinessFailuresDeferOnlyTheFailingSlotOnTheNextRequest() {
+        for ((code, status) in listOf("14003" to 429, "14018" to 402)) {
+            val fixture = StreamFixture().apply { businessCode = code }
+            fixture.call().execute().use { response ->
+                assertEquals(200, response.code)
+                try {
+                    response.body!!.string()
+                    fail("Expected the real stream parser to reject business code $code")
+                } catch (error: AccountProviderException) {
+                    assertEquals(status, error.httpStatus)
+                }
+            }
+            assertTrue(fixture.closed)
+            assertEquals(listOf("first"), fixture.chats)
+            assertTrue(fixture.cooldown.cooling("id", "raccoon", "first"))
+            assertFalse(fixture.cooldown.cooling("id", "raccoon", "second"))
+            assertFalse(fixture.cooldown.cooling("other", "raccoon", "first"))
+            assertFalse(fixture.cooldown.cooling("id", "workbuddy", "first"))
+            fixture.call().execute().use { assertTrue(it.body!!.string().contains("[DONE]")) }
+            assertEquals(listOf("first", "second"), fixture.chats)
+            assertTrue(fixture.cooldown.cooling("id", "raccoon", "first"))
+        }
+    }
+
+    @Test fun successfulStreamClearsOnlyItsOwnCooldownAfterReadingToEnd() {
+        val fixture = StreamFixture()
+        for ((provider, kind, slot) in listOf(
+            Triple("id", "raccoon", "first"), Triple("id", "raccoon", "second"),
+            Triple("other", "raccoon", "first"), Triple("id", "workbuddy", "first"),
+        )) fixture.cooldown.mark(provider, kind, slot, 429)
+        fixture.call().execute().use { response ->
+            assertTrue(fixture.cooldown.cooling("id", "raccoon", "first"))
+            assertTrue(response.body!!.source().readUtf8Line()!!.startsWith("data:"))
+            assertTrue(fixture.cooldown.cooling("id", "raccoon", "first"))
+            response.body!!.string()
+            assertFalse(fixture.cooldown.cooling("id", "raccoon", "first"))
+        }
+        assertTrue(fixture.closed)
+        assertTrue(fixture.cooldown.cooling("id", "raccoon", "second"))
+        assertTrue(fixture.cooldown.cooling("other", "raccoon", "first"))
+        assertTrue(fixture.cooldown.cooling("id", "workbuddy", "first"))
+    }
+
+    @Test fun ioCancellationAndEarlyCloseNeitherMarkNorClearCooldown() {
+        for (cooling in listOf(false, true)) for (mode in listOf("io", "cancel", "close")) {
+            val fixture = StreamFixture()
+            if (cooling) for (slot in listOf("first", "second")) fixture.cooldown.mark("id", "raccoon", slot, 429)
+            val call = fixture.call()
+            call.execute().use { response ->
+                if (mode != "close") {
+                    val failure = java.io.IOException(if (mode == "cancel") "Canceled" else "fixture read failure")
+                    fixture.readFailure = failure
+                    if (mode == "cancel") call.cancel()
+                    try {
+                        response.body!!.string()
+                        fail("Expected the original read failure")
+                    } catch (error: java.io.IOException) {
+                        if (mode == "cancel") assertEquals("Account request cancelled", error.message)
+                        else assertSame(failure, error)
+                    }
+                }
+            }
+            assertTrue(fixture.closed)
+            assertEquals(cooling, fixture.cooldown.cooling("id", "raccoon", "first"))
+            assertEquals(cooling, fixture.cooldown.cooling("id", "raccoon", "second"))
+            assertEquals(listOf("first"), fixture.chats)
+        }
+    }
+
     private class Vault : AccountCredentialVault {
         val values = ConcurrentHashMap<String, String>()
         override fun read(id: String) = values[id]

@@ -11,6 +11,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import okio.Buffer
 import okio.ForwardingSink
+import okio.ForwardingSource
 import okio.buffer
 import java.io.IOException
 
@@ -73,6 +74,39 @@ class AccountGatewayInterceptor internal constructor(
                     complete(request, id, kind, body, model, streaming)
                 }
                 if (completed != null) {
+                    val raw = completed.body
+                    if (streaming && raw?.contentType()?.subtype?.contains("event-stream") == true) {
+                        val source = object : ForwardingSource(raw.source()) {
+                            private var settled = false
+                            override fun read(sink: Buffer, byteCount: Long): Long = try {
+                                super.read(sink, byteCount).also { count ->
+                                    if (count == -1L && !settled) {
+                                        settled = true
+                                        cooldown.clear(id, kind.wireId, slot.accountId)
+                                    }
+                                }
+                            } catch (error: IOException) {
+                                if (!settled && error is AccountProviderException &&
+                                    kind != AccountProviderKind.OUR_FREE_MODEL &&
+                                    !(kind in setOf(AccountProviderKind.DEEPSEEK, AccountProviderKind.CODEARTS) && error.httpStatus == 403)
+                                ) {
+                                    cooldown.mark(id, kind.wireId, slot.accountId, error.httpStatus)
+                                }
+                                settled = true
+                                try {
+                                    super.close()
+                                } catch (closeError: IOException) {
+                                    if (closeError !== error) error.addSuppressed(closeError)
+                                }
+                                throw error
+                            }
+                        }.buffer()
+                        return completed.newBuilder().body(object : ResponseBody() {
+                            override fun contentType() = raw.contentType()
+                            override fun contentLength() = raw.contentLength()
+                            override fun source() = source
+                        }).build()
+                    }
                     cooldown.clear(id, kind.wireId, slot.accountId)
                     return completed
                 }
