@@ -8,6 +8,7 @@ import com.aharou.feature.agent.domain.skill.ProjectDirectorySkillSource
 import com.aharou.feature.agent.domain.skill.GlobalDirectorySkillSource
 import com.aharou.feature.agent.domain.skill.BuiltinSkillSource
 import com.aharou.core.config.BuiltinSkillEditCapability
+import com.aharou.feature.agent.domain.skill.Skill
 import com.aharou.feature.agent.domain.skill.SkillImportError
 import com.aharou.feature.agent.domain.skill.SkillImportReport
 import com.aharou.feature.agent.domain.skill.SkillRepository
@@ -33,7 +34,7 @@ import org.robolectric.annotation.ConscryptMode
 @Config(application = Application::class, sdk = [35])
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class OfficialSkillMarketTest {
-    private val context get() = RuntimeEnvironment.getApplication<Application>()
+    private val context get() = RuntimeEnvironment.getApplication()
     private val catalog = mockk<SkillMarketCatalog> {
         every { load() } returns SkillMarketData()
     }
