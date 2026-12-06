@@ -10,6 +10,7 @@ import com.aharou.core.translation.*
 import com.aharou.feature.settings.presentation.component.OfflineTranslationSettings
 import dagger.hilt.internal.GeneratedComponent
 import dagger.hilt.internal.GeneratedComponentManager
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -26,7 +27,7 @@ class TranslationSettingsTestApplication : Application(), GeneratedComponentMana
     val service = mockk<OfflineTranslation>(relaxed = true) {
         every { enabled } returns MutableStateFlow(true)
         every { modelState } returns forward
-        every { translate(any()) } answers { firstArg() }
+        coEvery { translate(any()) } answers { firstArg() }
         every { reverseModelState } returns reverse
     }
     private val component = object : GeneratedComponent, TranslationEntryPoint {
