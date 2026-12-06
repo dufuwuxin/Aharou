@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -303,25 +304,27 @@ class SkillSettingsController @Inject constructor(
      * 保存技能。[originalName] 为编辑前的名称，新建时为 null；
      * 结果转成 [saveState]，编辑页据此退回列表或就地报错。
      */
-    fun saveSkill(form: SkillForm, skillScope: SkillScope, originalName: String? = null) {
-        if (_saveState.value.state is SkillSaveState.Saving) return
-        val requestId = _saveState.value.id + 1
-        _saveState.value = SkillSaveRequest(requestId, SkillSaveState.Saving)
+    fun saveSkill(form: SkillForm, skillScope: SkillScope, originalName: String? = null){
+        val current = _saveState.value
+        if (current.state is SkillSaveState.Saving) return
+        val saving = SkillSaveRequest(current.id + 1, SkillSaveState.Saving)
+        if (!_saveState.compareAndSet(current, saving)) return
         scope.launch{
             val error = withContext(Dispatchers.IO){
                 skillRepository.save(form, skillScope, originalName)
             }
-            _saveState.value = SkillSaveRequest(requestId, if (error == null){
+            val result = SkillSaveRequest(saving.id, if (error == null){
                 SkillSaveState.Saved
             } else {
                 SkillSaveState.Failed(error)
             })
+            if (!_saveState.compareAndSet(saving, result)) return@launch
             if (error == null)refreshSkills()
         }
     }
 
-    funclearSaveState(){
-        _saveState.value = SkillSaveRequest(_saveState.value.id, SkillSaveState.Idle)
+    fun clearSaveState(){
+        _saveState.update { SkillSaveRequest(it.id + 1, SkillSaveState.Idle) }
     }
 
     /**

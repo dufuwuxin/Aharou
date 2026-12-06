@@ -60,7 +60,7 @@ class SkillAddSheetTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val saves = mutableListOf<Pair<SkillForm, SkillScope>>()
     private val sources = mutableListOf<Pair<String, SkillScope>>()
-    private val state = mutableStateOf<SkillSaveState>(SkillSaveState.Idle)
+    private val state = mutableStateOf(SkillSaveRequest(0, SkillSaveState.Idle))
 
     @Test fun manualSourceCarriesChangedScopeThroughEditorAndSave() {
         var scope by mutableStateOf(SkillScope.GLOBAL)
@@ -68,7 +68,7 @@ class SkillAddSheetTest {
         compose.setContent {
             MaterialTheme {
                 if (editing) {
-                    SkillEditorScreen(null, state, { form, target -> saves += form to target }, {}, {}, scope)
+                    SkillEditorScreen(null, state.value, { form, target -> saves += form to target }, {}, {}, scope)
                 } else {
                     SkillAddSheet(scope, { scope = it }, { editing = true }, {}, {}, {}, {})
                 }
@@ -152,7 +152,7 @@ class SkillAddSheetTest {
     @Test fun nameConflictAppearsInlineAndAllowsCorrectedRetry() {
         openEditor(onSave = { form, scope ->
             saves += form to scope
-            state.value = SkillSaveRequest(saves.size, if (saves.size == 1) SkillSaveState.Failed(SkillSaveError.NAME_CONFLICT) else SkillSaveState.Saving)
+            state.value = SkillSaveRequest(state.value.id + 1, if (saves.size == 1) SkillSaveState.Failed(SkillSaveError.NAME_CONFLICT) else SkillSaveState.Saving)
         })
         fillRequired()
         save().performClick()
@@ -165,15 +165,30 @@ class SkillAddSheetTest {
 
 
     @Test fun repeatedSameFailureStillUnlocksSecondSubmit() {
+        val failureRequests = mutableListOf<SkillSaveRequest>()
         openEditor { form, scope ->
             saves += form to scope
-            state.value = SkillSaveRequest(saves.size, SkillSaveState.Failed(SkillSaveError.NAME_CONFLICT))
+            val requestId = state.value.id + 1
+            state.value = SkillSaveRequest(requestId, SkillSaveState.Saving)
+            state.value = SkillSaveRequest(requestId, SkillSaveState.Failed(SkillSaveError.NAME_CONFLICT))
+            failureRequests += state.value
         }
         fillRequired()
         save().performClick()
         text(R.string.skills_editor_error_name_conflict).assertIsDisplayed()
         save().assertIsEnabled().performClick()
-        compose.runOnIdle { assertEquals(2, saves.size) }
+        save().assertIsEnabled()
+        compose.runOnIdle {
+            assertEquals(2, saves.size)
+            assertEquals(
+                listOf(
+                    SkillSaveRequest(1, SkillSaveState.Failed(SkillSaveError.NAME_CONFLICT)),
+                    SkillSaveRequest(2, SkillSaveState.Failed(SkillSaveError.NAME_CONFLICT))
+                ),
+                failureRequests
+            )
+            assertEquals(SkillSaveRequest(2, SkillSaveState.Failed(SkillSaveError.NAME_CONFLICT)), state.value)
+        }
     }
 
     @Test fun editingPreservesOptionalMetadataAndOriginalScope() {
@@ -216,7 +231,7 @@ class SkillAddSheetTest {
     @Test fun failedInstructionsAreReportedBesideBodyAndDoNotEraseDraft() {
         openEditor(onSave = { form, scope ->
             saves += form to scope
-            state = SkillSaveState.Failed(SkillSaveError.EMPTY_INSTRUCTIONS)
+            state.value = SkillSaveRequest(state.value.id + 1, SkillSaveState.Failed(SkillSaveError.EMPTY_INSTRUCTIONS))
         })
         fillRequired()
         save().performClick()
@@ -239,10 +254,12 @@ class SkillAddSheetTest {
     private fun openEditor(
         initial: SkillUiEntry? = null,
         defaultScope: SkillScope = SkillScope.GLOBAL,
+        saveState: SkillSaveRequest = SkillSaveRequest(0, SkillSaveState.Idle),
         onSave: (SkillForm, SkillScope) -> Unit = { form, scope -> saves += form to scope }
     ) {
+        state.value = saveState
         compose.setContent {
-            MaterialTheme { SkillEditorScreen(initial, state, onSave, {}, {}, defaultScope) }
+            MaterialTheme { SkillEditorScreen(initial, state.value, onSave, {}, {}, defaultScope) }
         }
     }
 

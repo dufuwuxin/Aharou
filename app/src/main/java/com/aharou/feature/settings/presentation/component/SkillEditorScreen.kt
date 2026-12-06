@@ -45,8 +45,8 @@ import com.aharou.feature.agent.domain.skill.SkillRepository
 import com.aharou.feature.agent.domain.skill.SkillResources
 import com.aharou.feature.agent.domain.skill.SkillSaveError
 import com.aharou.feature.agent.domain.skill.SkillScope
-importcom.aharou.feature.settings.presentation.SkillSaveRequest
-importcom.aharou.feature.settings.presentation.SkillSaveState
+import com.aharou.feature.settings.presentation.SkillSaveRequest
+import com.aharou.feature.settings.presentation.SkillSaveState
 import com.aharou.feature.settings.presentation.SkillUiEntry
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
@@ -97,8 +97,8 @@ internal fun SkillEditorScreen(
     val canSave = resourcePath.isBlank() && SkillRepository.isValidName(name.trim()) &&
         instructions.isNotBlank() && (!keywordEnabled || keywords.isNotEmpty())
 
-    LaunchedEffect(saveState.id){
-        if (saveState.id > 0) submitPending = false
+    LaunchedEffect(saveState){
+        if (saveState.state !is SkillSaveState.Saving) submitPending = false
         if (saveState.state is SkillSaveState.Saved) onSaved(name.trim())
     }
     BackHandler { onNavigateBack() }
