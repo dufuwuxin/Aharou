@@ -140,10 +140,10 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
         })
     }
     var strategy by rememberSaveable { mutableStateOf(initial?.strategy ?: ModelRouteStrategy.ROUND_ROBIN) }
-        var retryOtherOnFailure = rememberSaveable(initial?.id) { mutableStateOf(initial?.retryOtherOnFailure ?: false) }
-        var raceAllModels = rememberSaveable(initial?.id) { mutableStateOf(initial?.raceAllModels ?: false) }
-        var raceWifiOnly = rememberSaveable(initial?.id) { mutableStateOf(initial?.raceWifiOnly ?: true) }
-        var strategyMenuOpen = remember { mutableStateOf(false) }
+        var retryOtherOnFailure by rememberSaveable(initial?.id) { mutableStateOf(initial?.retryOtherOnFailure ?: false) }
+        var raceAllModels by rememberSaveable(initial?.id) { mutableStateOf(initial?.raceAllModels ?: false) }
+        var raceWifiOnly by rememberSaveable(initial?.id) { mutableStateOf(initial?.raceWifiOnly ?: true) }
+        var strategyMenuOpen by remember { mutableStateOf(false) }
     var expandedProviderIds by remember { mutableStateOf(emptySet<String>()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
