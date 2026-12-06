@@ -26,7 +26,7 @@ class TaskRouteBinding @Inject constructor(
         if (id == null) return Selection(RouteModelBinding(provider, model), parent.id, null, false)
         val group = groups.get(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
         val ordered = provider == null && model == null
-        val binding = if (ordered) allocation.peek(parent.id, group) else {
+        val binding = if (ordered) allocation.peekOrdered(parent.id, group) else {
             val all = providers.getAllProviders().first()
             val chosenProvider = provider ?: group.models.firstOrNull { it.model == model }?.providerId
                 ?: all.firstOrNull { model in it.models && it.isEnabled && it.hasUsableApiKey }?.id

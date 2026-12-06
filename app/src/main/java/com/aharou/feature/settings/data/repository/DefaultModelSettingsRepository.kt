@@ -5,8 +5,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aharou.core.datastore.preferencesCorruptionHandler
+import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
+import com.aharou.feature.agent.domain.model.RouteGroupAllocation
+import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
-import com.aharou.feature.settings.domain.model.resolveModelRoute
+import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -30,6 +33,7 @@ private val Context.defaultModelDataStore by preferencesDataStore(
 class DefaultModelSettingsRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val routeGroupRepository: ModelRouteGroupRepository,
+    private val allocation: RouteGroupAllocation,
 ) {
     private companion object {
         val PROVIDER_ID_KEY = stringPreferencesKey("default_provider_id")
@@ -59,7 +63,7 @@ class DefaultModelSettingsRepository @Inject constructor(
 
     suspend fun resolveRouting(session: com.aharou.feature.agent.data.local.entity.ChatSessionEntity?, providers: com.aharou.feature.settings.domain.repository.AIProviderRepository): com.aharou.feature.settings.domain.model.AIProviderConfig? {
         val selection = session?.providerId?.takeIf(String::isNotBlank) ?: getDefaultProviderId()
-        if (selection.startsWith("route:")) return resolveRoute(selection, providers)
+        if (selection.startsWith("route:")) return resolveRoute(selection, session?.id ?: "", providers)
         if (session?.parentId != null && routeGroupRepository.isAllocatedMember(session.id)) {
             val provider = session.providerId?.let { providers.getProviderById(it) } ?: error("MODEL_ROUTE_ASSIGNED_PROVIDER_REMOVED")
             check(provider.isEnabled && provider.hasUsableApiKey && session.model in provider.models) { "MODEL_ROUTE_ASSIGNED_MODEL_UNAVAILABLE" }
@@ -68,9 +72,22 @@ class DefaultModelSettingsRepository @Inject constructor(
         return null
     }
 
-    suspend fun resolveRoute(selection: String, providers: com.aharou.feature.settings.domain.repository.AIProviderRepository): com.aharou.feature.settings.domain.model.AIProviderConfig {
+    suspend fun resolveRoute(selection: String, parent: String, providers: AIProviderRepository): AIProviderConfig {
         val id = requireNotNull(ModelRouteGroup.idFromSelection(selection))
-        return resolveModelRoute(getRouteGroup(id)) { providers.getProviderById(it) }
+        val group = getRouteGroup(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
+        return allocation.resolveOrdered(parent, group) { providers.getProviderById(it) }
+    }
+
+    /**
+     * 路由组分配失败后推进到下一候选；仅当该会话绑定的是路由组时生效。
+     * 返回是否推进了候选（非路由组返回 false，调用方按原失败处理）。
+     */
+    suspend fun advanceRoute(session: ChatSessionEntity): Boolean {
+        val providerId = session.providerId?.takeIf { it.isNotBlank() } ?: return false
+        val id = ModelRouteGroup.idFromSelection(providerId) ?: return false
+        val group = getRouteGroup(id) ?: return false
+        allocation.advance(session.id, group)
+        return true
     }
 
     /** 写入新会话默认模型（设空字符串即等同 [clear]）。 */

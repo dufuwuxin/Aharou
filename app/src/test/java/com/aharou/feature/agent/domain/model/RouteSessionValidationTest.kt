@@ -33,7 +33,7 @@ class RouteSessionValidationTest {
         every { readState } returns kotlinx.coroutines.flow.flowOf(Result.success(emptyList()))
     }
     private val providers = mockk<AIProviderRepository>()
-    private val defaults = DefaultModelSettingsRepository(ApplicationProvider.getApplicationContext<Context>(), groups)
+    private val defaults = DefaultModelSettingsRepository(ApplicationProvider.getApplicationContext<Context>(), groups, RouteGroupAllocation(null))
     private val child = ChatSessionEntity("child", "member", 1, 1, providerId = "b", model = "B", parentId = "parent")
     private val provider = AIProviderConfig("b", "B", ProviderType.OPENAI, "fixture", baseUrl = "https://example.invalid", defaultModel = "B", models = listOf("B"))
 
@@ -68,7 +68,7 @@ class RouteSessionValidationTest {
         coEvery { providers.getProviderById("a") } returns null
         coEvery { providers.getProviderById("b") } returns provider.copy(models = listOf("Other"))
 
-        val failure = runCatching { defaults.resolveRoute(group.selectionId, providers) }.exceptionOrNull()
+        val failure = runCatching { defaults.resolveRoute(group.selectionId, "main", providers) }.exceptionOrNull()
         assertTrue(failure is IllegalStateException)
         assertEquals("MODEL_ROUTE_MODEL_UNAVAILABLE", failure?.message)
     }
@@ -76,7 +76,7 @@ class RouteSessionValidationTest {
     @Test fun removedGroupKeepsItsDistinctError() = runTest {
         coEvery { groups.get("removed") } returns null
 
-        val failure = runCatching { defaults.resolveRoute("route:removed", providers) }.exceptionOrNull()
+        val failure = runCatching { defaults.resolveRoute("route:removed", "main", providers) }.exceptionOrNull()
         assertTrue(failure is IllegalStateException)
         assertEquals("MODEL_ROUTE_GROUP_REMOVED", failure?.message)
         coVerify(exactly = 0) { providers.getProviderById(any()) }

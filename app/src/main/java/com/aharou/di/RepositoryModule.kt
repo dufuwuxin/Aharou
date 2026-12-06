@@ -2,6 +2,8 @@ package com.aharou.di
 
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import com.aharou.feature.settings.data.repository.AIProviderRepositoryImpl
+import com.aharou.feature.agent.domain.model.ModelRouteSignalProvider
+import com.aharou.feature.agent.domain.model.RouteStrategySignals
 import com.aharou.feature.credentials.domain.repository.CredentialRepository
 import com.aharou.feature.credentials.data.repository.FileCredentialRepository
 import dagger.Binds
@@ -19,6 +21,12 @@ abstract class RepositoryModule {
     abstract fun bindAIProviderRepository(
         aiProviderRepositoryImpl: AIProviderRepositoryImpl
     ): AIProviderRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindRouteStrategySignals(
+        modelRouteSignalProvider: ModelRouteSignalProvider
+    ): RouteStrategySignals
 
     @Binds
     @Singleton

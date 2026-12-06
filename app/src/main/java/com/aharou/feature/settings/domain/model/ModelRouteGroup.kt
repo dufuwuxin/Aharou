@@ -13,7 +13,29 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** An ordered set of public provider/model references used as one selectable model. */
-enum class ModelRouteStrategy { ROUND_ROBIN, WEIGHTED }
+/** 路由组成员的分配策略；序列化小写形式见 [ModelRouteGroupCodec]。 */
+enum class ModelRouteStrategy {
+    /** 每次任务提交后轮到下一个成员。 */
+    ROUND_ROBIN,
+    /** 按成员权重平滑分配。 */
+    WEIGHTED,
+    /** 永远从列表顺序开始，首个不可用才轮到下一个（对齐 Magpie Ordered）。 */
+    ORDERED,
+    /** 每次请求把起点轮转一位，成员被均匀当作主候选（对齐 Magpie Rotate）。 */
+    ROTATE,
+    /** 近 7 天用量（输入+输出 token）最少的成员优先（对齐 Magpie LeastUsed）。 */
+    LEAST_USED,
+    /** 单价（输入+输出每百万 token）最低的成员优先；未知价格排在已知后面（对齐 Magpie Cheapest）。 */
+    CHEAPEST,
+    /** 近 7 天平均耗时最短的成员优先；无记录的排后面（对齐 Magpie Fastest）。 */
+    FASTEST,
+    /** 上下文窗口最小的成员优先；未知窗口排后面（对齐 Magpie SmallFirst）。 */
+    SMALL_FIRST,
+    /** 固定用当前成员直到它不可用，再粘滞到下一个（对齐 Magpie Drain）。 */
+    DRAIN,
+    /** 零成本模型优先，其余按列表顺序（对齐 Magpie FreeFirst）。 */
+    FREE_FIRST,
+}
 
 data class ModelRouteGroup(
     val id: String,
@@ -128,6 +150,14 @@ object ModelRouteGroupCodec {
     private fun parseStrategy(raw: String): ModelRouteStrategy = when (raw.trim().lowercase()) {
         "round_robin" -> ModelRouteStrategy.ROUND_ROBIN
         "weighted" -> ModelRouteStrategy.WEIGHTED
+        "ordered" -> ModelRouteStrategy.ORDERED
+        "rotate" -> ModelRouteStrategy.ROTATE
+        "least_used" -> ModelRouteStrategy.LEAST_USED
+        "cheapest" -> ModelRouteStrategy.CHEAPEST
+        "fastest" -> ModelRouteStrategy.FASTEST
+        "small_first" -> ModelRouteStrategy.SMALL_FIRST
+        "drain" -> ModelRouteStrategy.DRAIN
+        "free_first" -> ModelRouteStrategy.FREE_FIRST
         else -> error("strategy is unsupported")
     }
 
