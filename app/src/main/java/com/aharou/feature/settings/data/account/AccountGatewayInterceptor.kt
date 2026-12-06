@@ -14,7 +14,10 @@ import okio.ForwardingSink
 import okio.buffer
 import java.io.IOException
 
-class AccountGatewayInterceptor internal constructor(private val manager: AccountProviderManager) : Interceptor {
+class AccountGatewayInterceptor internal constructor(
+    private val manager: AccountProviderManager,
+    private val cooldown: AccountCooldown = AccountCooldown(),
+) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         if (request.url.host != AccountProviderManager.SENTINEL) return chain.proceed(request)
@@ -60,19 +63,25 @@ class AccountGatewayInterceptor internal constructor(private val manager: Accoun
         val streaming = body.get("stream")?.asBoolean == true
         val slots = manager.accounts(id, kind)
         if (slots.isEmpty()) throw AccountProviderException("login_required", "Sign in to the account provider", 401)
+        // 冷却中的账号排到队尾，减少反复撞已配额耗尽/限流的账号；全部冷却时仍全试（fail-open）。
+        val ordered = cooldown.deferCooling(id, kind.wireId, slots, accountId = { it.accountId })
         var failure: IOException? = null
-        for (slot in slots) {
+        for (slot in ordered) {
             try {
                 val completed = manager.withPoolAccount(id, kind, slot.accountId) {
                     val model = manager.catalogForAccount(id, kind).firstOrNull { it.id == modelId } ?: return@withPoolAccount null
                     complete(request, id, kind, body, model, streaming)
                 }
-                if (completed != null) return completed
+                if (completed != null) {
+                    cooldown.clear(id, kind.wireId, slot.accountId)
+                    return completed
+                }
             } catch (error: AccountProviderException) {
                 if (kind == AccountProviderKind.OUR_FREE_MODEL) throw error
                 // A website WAF refusal must not trigger account cycling to evade the block.
                 if (kind in setOf(AccountProviderKind.DEEPSEEK, AccountProviderKind.CODEARTS) && error.httpStatus == 403) throw error
                 if (error.httpStatus !in setOf(401, 402, 403, 429)) throw error
+                cooldown.mark(id, kind.wireId, slot.accountId, error.httpStatus)
                 failure = error
             } catch (error: IOException) {
                 // Retrying after a write/read timeout can duplicate a billable completion.
