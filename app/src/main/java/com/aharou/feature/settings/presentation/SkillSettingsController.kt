@@ -62,8 +62,8 @@ class SkillSettingsController @Inject constructor(
     /** 技能配置变更信号（含外部改动）：主 ViewModel 据此刷新列表。 */
     val changes: Flow<Unit> = skillConfigRepository.changes
 
-    private val _saveState = MutableStateFlow<SkillSaveState>(SkillSaveState.Idle)
-    val saveState: StateFlow<SkillSaveState> = _saveState.asStateFlow()
+    private val _saveState = MutableStateFlow(SkillSaveRequest(0, SkillSaveState.Idle))
+    val saveState: StateFlow<SkillSaveRequest> = _saveState.asStateFlow()
 
     private val _importState = MutableStateFlow<SkillImportState>(SkillImportState.Idle)
     val importState: StateFlow<SkillImportState> = _importState.asStateFlow()
@@ -304,23 +304,24 @@ class SkillSettingsController @Inject constructor(
      * 结果转成 [saveState]，编辑页据此退回列表或就地报错。
      */
     fun saveSkill(form: SkillForm, skillScope: SkillScope, originalName: String? = null) {
-        if (_saveState.value is SkillSaveState.Saving) return
-        _saveState.value = SkillSaveState.Saving
-        scope.launch {
-            val error = withContext(Dispatchers.IO) {
+        if (_saveState.value.state is SkillSaveState.Saving) return
+        val requestId = _saveState.value.id + 1
+        _saveState.value = SkillSaveRequest(requestId, SkillSaveState.Saving)
+        scope.launch{
+            val error = withContext(Dispatchers.IO){
                 skillRepository.save(form, skillScope, originalName)
             }
-            _saveState.value = if (error == null) {
+            _saveState.value = SkillSaveRequest(requestId, if (error == null){
                 SkillSaveState.Saved
             } else {
                 SkillSaveState.Failed(error)
-            }
-            if (error == null) refreshSkills()
+            })
+            if (error == null)refreshSkills()
         }
     }
 
-    fun clearSaveState() {
-        _saveState.value = SkillSaveState.Idle
+    funclearSaveState(){
+        _saveState.value = SkillSaveRequest(_saveState.value.id, SkillSaveState.Idle)
     }
 
     /**

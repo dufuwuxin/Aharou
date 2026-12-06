@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -15,12 +16,91 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.res.stringResource
 import com.aharou.R
 import com.aharou.core.theme.Spacing
 import com.aharou.core.ui.AppTextField
+import com.aharou.core.ui.AppSwitch
+import com.aharou.feature.settings.domain.model.AIProviderConfig
+
+@Composable
+internal fun ProviderConnectionSummary(provider: AIProviderConfig, modifier: Modifier = Modifier) {
+    val model = provider.effectiveModel.ifBlank { stringResource(R.string.provider_detail_no_model) }
+    val limit = if (provider.maxConcurrentRequests > 0) {
+        stringResource(R.string.provider_detail_limit_count, provider.maxConcurrentRequests)
+    } else {
+        stringResource(R.string.provider_detail_limit_unlimited)
+    }
+    val proxy = stringResource(if (provider.proxyEnabled) R.string.provider_detail_proxy_custom else R.string.provider_detail_proxy_global)
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+    ) {
+        Text(
+            text = stringResource(R.string.provider_detail_current_model, model),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("provider_detail_model_summary_${provider.id}")
+        )
+        Text(
+            text = stringResource(R.string.provider_detail_runtime_summary, limit, proxy),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("provider_detail_runtime_summary_${provider.id}")
+        )
+    }
+}
+
+@Composable
+internal fun ProviderDetailOverview(
+    config: AIProviderConfig,
+    accountManaged: Boolean,
+    onOpenModels: () -> Unit,
+    onEnabledChange: (Boolean) -> Unit
+) {
+    val enabledLabel = stringResource(R.string.common_enabled)
+    val source = when {
+        config.pluginProviderRef != null -> stringResource(R.string.provider_detail_source_plugin)
+        accountManaged -> stringResource(R.string.provider_detail_source_account)
+        config.multiKeyEnabled -> stringResource(R.string.provider_detail_source_multi_key, config.apiKeys.count { it.value.isNotBlank() })
+        else -> stringResource(R.string.provider_detail_source_builtin, providerTypeLabel(config.type))
+    }
+    val model = config.effectiveModel.ifBlank { stringResource(R.string.provider_detail_no_model) }
+    SettingsGroup(modifier = Modifier.testTag("provider_detail_overview")) {
+        SettingsRow(
+            title = enabledLabel,
+            subtitle = stringResource(R.string.provider_detail_enabled_hint),
+            trailing = {
+                AppSwitch(
+                    checked = config.isEnabled,
+                    onCheckedChange = onEnabledChange,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("provider_detail_enabled").semantics { contentDescription = enabledLabel }
+                )
+            }
+        )
+        SettingsDivider()
+        SettingsRow(title = stringResource(R.string.provider_detail_source), subtitle = source)
+        SettingsDivider()
+        SettingsRow(
+            title = stringResource(R.string.provider_detail_models, config.models.size),
+            subtitle = stringResource(R.string.provider_detail_current_model, model),
+            onClick = onOpenModels,
+            modifier = Modifier.testTag("provider_detail_models")
+        )
+    }
+}
 
 /** 自定义供应商图标：相册选图 / 填图片链接 / 恢复默认。 */
 @Composable

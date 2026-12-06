@@ -132,5 +132,6 @@ data class MarketSkill(
     val licenseFile: String = "",
     val licenseSha256: String = "",
     /** ClawHub v1 identifies entries by slug rather than a Git repository path. */
-    val clawHubSlug: String = ""
+    val clawHubSlug: String = "",
+    val bundledAssetDir: String = ""
 )

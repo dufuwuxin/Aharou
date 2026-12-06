@@ -1,0 +1,218 @@
+package com.aharou.feature.settings.presentation
+
+import android.app.Application
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.aharou.R
+import com.aharou.core.theme.AIEditorTheme
+import com.aharou.core.translation.OfflineTranslation
+import com.aharou.core.translation.TranslationEntryPoint
+import com.aharou.core.translation.TranslationModelState
+import com.aharou.feature.plugin.presentation.PluginViewModel
+import com.aharou.feature.settings.data.account.AccountProviderManager
+import com.aharou.feature.settings.domain.model.AIProviderConfig
+import com.aharou.feature.settings.domain.model.FallbackTarget
+import com.aharou.feature.settings.domain.model.KeyRotationStrategy
+import com.aharou.feature.settings.domain.model.ProviderDashboardState
+import com.aharou.feature.settings.domain.model.ProviderKey
+import com.aharou.feature.settings.domain.model.ProviderType
+import com.aharou.feature.settings.domain.model.ProxyType
+import com.aharou.feature.settings.presentation.component.AccountProviderEntryPoint
+import com.aharou.feature.settings.presentation.component.ProviderConnectionSummary
+import com.aharou.feature.settings.presentation.component.ProviderEditorScreen
+import dagger.hilt.android.EntryPointAccessors
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35], qualifiers = "w411dp-h891dp")
+@ConscryptMode(ConscryptMode.Mode.OFF)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+class ProviderEditorNavigationTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val saves = mutableListOf<AIProviderConfig>()
+    private var exits = 0
+
+    @Before fun isolateServices() {
+        val translation = mockk<OfflineTranslation>(relaxed = true)
+        every { translation.enabled } returns MutableStateFlow(false)
+        every { translation.modelState } returns MutableStateFlow(TranslationModelState.READY)
+        val translationEntry = mockk<TranslationEntryPoint>()
+        every { translationEntry.translation() } returns translation
+        val accounts = mockk<AccountProviderManager>(relaxed = true)
+        every { accounts.kind(any()) } returns null
+        every { accounts.normalizeConfig(any()) } answers { firstArg<AIProviderConfig>() }
+        val accountEntry = mockk<AccountProviderEntryPoint>()
+        every { accountEntry.accountProviderManager() } returns accounts
+        mockkStatic(EntryPointAccessors::class)
+        every { EntryPointAccessors.fromApplication(any(), TranslationEntryPoint::class.java) } returns translationEntry
+        every { EntryPointAccessors.fromApplication(any(), AccountProviderEntryPoint::class.java) } returns accountEntry
+    }
+
+    @After fun clearServices() = unmockkStatic(EntryPointAccessors::class)
+
+    @Test fun modelShortcutAndConfigTabKeepDraftAndSaveAllExistingFields() {
+        val initial = fixture()
+        open(initial)
+        compose.onNodeWithTag("provider_detail_enabled").assertIsOn().performClick().assertIsOff()
+            .performClick().assertIsOn()
+        compose.runOnIdle { assertEquals(emptyList<AIProviderConfig>(), saves) }
+        compose.onNode(hasSetTextAction() and hasText(initial.name))
+            .performScrollTo().performTextReplacement("Renamed fixture")
+        compose.onNodeWithTag("provider_detail_models").performScrollTo().performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_models_count, initial.models.size))
+            .assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_config)).performClick()
+        compose.onNode(hasSetTextAction() and hasText("Renamed fixture")).performScrollTo().assertIsDisplayed()
+        back()
+        compose.runOnIdle {
+            assertEquals(initial.copy(name = "Renamed fixture"), saves.single())
+            assertEquals(1, exits)
+        }
+    }
+
+    @Test fun expandingEditingAndCollapsingMiddlewareKeepsDraftUntilBackSave() {
+        val initial = fixture()
+        open(initial)
+        val section = compose.onNodeWithTag("provider_detail_section_middleware")
+        section.performScrollTo().assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, compose.activity.getString(R.string.provider_detail_state_collapsed)
+        )).performClick()
+        section.assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, compose.activity.getString(R.string.provider_detail_state_expanded)
+        ))
+        val changed = "{\"params\":{\"temperature\":0.4}}"
+        compose.onNode(hasSetTextAction() and hasText(initial.requestMiddleware))
+            .performScrollTo().performTextReplacement(changed)
+        section.performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(emptyList<AIProviderConfig>(), saves) }
+        section.performClick()
+        compose.onNode(hasSetTextAction() and hasText(changed)).performScrollTo().assertIsDisplayed()
+        back()
+        compose.runOnIdle { assertEquals(initial.copy(requestMiddleware = changed), saves.single()) }
+    }
+
+    @Test fun overviewEnableSwitchKeepsPluginReferenceAndHiddenConfiguration() {
+        val initial = fixture().copy(pluginProviderRef = "fixture-plugin:provider")
+        open(initial)
+        compose.onNodeWithTag("provider_detail_enabled").performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_detail_source_plugin)).assertExists()
+        back()
+        compose.runOnIdle {
+            assertEquals(initial.copy(isEnabled = false), saves.single())
+            assertEquals(initial.pluginProviderRef, saves.single().pluginProviderRef)
+        }
+    }
+
+    @Test fun listSummaryShowsEffectiveModelAndConfiguredLimitWithoutConnectivityClaims() {
+        val initial = fixture()
+        compose.setContent { AIEditorTheme { ProviderConnectionSummary(initial) } }
+        compose.onNodeWithTag("provider_detail_model_summary_${initial.id}")
+            .assertTextContains(compose.activity.getString(R.string.provider_detail_current_model, initial.effectiveModel))
+        compose.onNodeWithTag("provider_detail_runtime_summary_${initial.id}")
+            .assertTextContains(compose.activity.getString(R.string.provider_detail_limit_count, initial.maxConcurrentRequests), substring = true)
+            .assertTextContains(compose.activity.getString(R.string.provider_detail_proxy_custom), substring = true)
+    }
+
+    private fun open(initial: AIProviderConfig) {
+        val settings = mockk<SettingsViewModel>(relaxed = true)
+        every { settings.fetchState } returns MutableStateFlow(FetchState.Idle)
+        every { settings.autoRemoveStaleModels } returns MutableStateFlow(false)
+        every { settings.testResults } returns MutableStateFlow(emptyMap())
+        every { settings.providers } returns MutableStateFlow(listOf(initial))
+        every { settings.testing } returns MutableStateFlow(emptySet())
+        every { settings.proxyTestState } returns MutableStateFlow(SettingsViewModel.ProxyTestUiState.Idle)
+        every { settings.dashboardTestState } returns MutableStateFlow(ProviderDashboardState.Idle)
+        every { settings.dashboardScripts } returns MutableStateFlow(emptyList())
+        every { settings.modelMetadata } returns MutableStateFlow(emptyMap())
+        val plugins = mockk<PluginViewModel>(relaxed = true)
+        every { plugins.providers } returns MutableStateFlow(emptyList())
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore().apply {
+                put("androidx.lifecycle.ViewModelProvider.DefaultKey:${PluginViewModel::class.java.canonicalName}", plugins)
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                AIEditorTheme {
+                    ProviderEditorScreen(settings, initial, { exits++ }, { saves += it })
+                }
+            }
+        }
+    }
+
+    private fun back() = compose.onNodeWithContentDescription(
+        compose.activity.getString(R.string.common_back)
+    ).performClick()
+
+    private fun fixture() = AIProviderConfig(
+        id = "provider-navigation-fixture",
+        name = "Fixture provider",
+        type = ProviderType.OPENAI,
+        apiKey = "fixture-key",
+        multiKeyEnabled = true,
+        apiKeys = listOf(ProviderKey("fixture-key", 2), ProviderKey("fixture-other-key", 3)),
+        keyRotationStrategy = KeyRotationStrategy.ROUND_ROBIN,
+        keyCooldownMinutes = 7,
+        keySwitchStatusCodes = listOf(401, 429),
+        baseUrl = "https://fixture.invalid/v1",
+        defaultModel = "fixture-model",
+        models = listOf("fixture-model", "fixture-second"),
+        selectedModel = "fixture-second",
+        useFullUrl = true,
+        useResponseApi = true,
+        anthropicCacheBreakpoints = false,
+        openaiChatCacheKey = true,
+        maxConcurrentRequests = 7,
+        dashboardScriptPath = "fixture-dashboard.py",
+        dashboardRefreshInterval = 10,
+        customHeaders = mapOf("X-Fixture" to "fixture-value"),
+        sortOrder = 4,
+        proxyEnabled = true,
+        proxyType = ProxyType.HTTP,
+        proxyHost = "fixture.invalid",
+        proxyPort = 1080,
+        proxyUsername = "fixture-user",
+        proxyPassword = "fixture-password",
+        scriptParams = mapOf("fixture" to "value"),
+        customIcon = "",
+        fallbackChain = listOf(FallbackTarget("fixture-backup", "fixture-model")),
+        fallbackProviderId = "fixture-backup",
+        fallbackModel = "fixture-model",
+        requestMiddleware = "{\"params\":{\"temperature\":0.2}}"
+    )
+}

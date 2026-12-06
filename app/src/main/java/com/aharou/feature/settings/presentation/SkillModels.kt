@@ -40,6 +40,9 @@ sealed interface SkillSaveState {
     data class Failed(val error: SkillSaveError) : SkillSaveState
 }
 
+/** 保存请求序号：即使连续两次失败结果相同，编辑页也能据此解锁重试。 */
+data class SkillSaveRequest(val id: Int, val state: SkillSaveState)
+
 /** 技能导入的 UI 状态：空闲 / 导入中 / 完成（含结果报告）。 */
 sealed interface SkillImportState {
     data object Idle : SkillImportState

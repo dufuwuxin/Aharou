@@ -27,38 +27,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.aharou.R
 import com.aharou.core.theme.Spacing
-import com.aharou.core.ui.AppTextField
 import com.aharou.core.ui.AppSwitch
+import com.aharou.core.ui.AppTextField
 import com.aharou.feature.agent.domain.skill.SkillForm
+import com.aharou.feature.agent.domain.skill.SkillParser
+import com.aharou.feature.agent.domain.skill.SkillRepository
+import com.aharou.feature.agent.domain.skill.SkillResources
 import com.aharou.feature.agent.domain.skill.SkillSaveError
 import com.aharou.feature.agent.domain.skill.SkillScope
-import com.aharou.feature.settings.presentation.SkillSaveState
+importcom.aharou.feature.settings.presentation.SkillSaveRequest
+importcom.aharou.feature.settings.presentation.SkillSaveState
 import com.aharou.feature.settings.presentation.SkillUiEntry
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
 
-/**
- * 技能新建/编辑页：自带顶栏（与 [SubAgentEditorScreen] 一致，不能嵌进设置页的 Scaffold）。
- *
- * 表单字段对应 `SKILL.md` 的 frontmatter 与正文，保存时由 SkillParser.serialize 写回文件，
- * 所以在 App 内建的技能与手写的技能完全等价，可继续用文本编辑器改。
- *
- * @param initial 编辑目标；null 表示新建。
- * @param onSaved 保存成功后回调，带回存盘后的名称（改过名就是新名），供调用方定位详情页。
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SkillEditorScreen(
     initial: SkillUiEntry?,
-    saveState: SkillSaveState,
+ saveState: SkillSaveRequest,
     onSave: (SkillForm, SkillScope) -> Unit,
     onSaved: (String) -> Unit,
     onNavigateBack: () -> Unit,
@@ -73,36 +70,44 @@ internal fun SkillEditorScreen(
     var resourcePath by rememberSaveable { mutableStateOf("") }
     var resourceText by rememberSaveable { mutableStateOf("") }
     var resourceError by rememberSaveable { mutableStateOf(false) }
+    var resourcesExpanded by rememberSaveable { mutableStateOf(false) }
     var typeIds by rememberSaveable { mutableStateOf(initial?.selectedTypeIds.orEmpty()) }
     var keywordEnabled by rememberSaveable { mutableStateOf(initial?.keywordEnabled ?: false) }
     var keywordInputs by rememberSaveable {
         mutableStateOf(initial?.keywords.orEmpty().let { it + List((2 - it.size).coerceAtLeast(0)) { "" } })
     }
-    val keywords = com.aharou.feature.agent.domain.skill.SkillParser.parseKeywordInput(keywordInputs.joinToString("\n"))
     var scopeIsGlobal by rememberSaveable {
         mutableStateOf(initial?.scope?.let { it == SkillScope.GLOBAL } ?: (defaultScope == SkillScope.GLOBAL))
     }
-
-    LaunchedEffect(saveState) {
-        if (saveState is SkillSaveState.Saved) onSaved(name.trim())
+    var submitPending by remember { mutableStateOf(false) }
+    var submittedName by remember { mutableStateOf<String?>(null) }
+    var submittedInstructions by remember { mutableStateOf<String?>(null) }
+    val keywords = SkillParser.parseKeywordInput(keywordInputs.joinToString("\n"))
+    val saving = submitPending || saveState.state is SkillSaveState.Saving
+    val failure = (saveState.state as? SkillSaveState.Failed)?.error
+    val nameError = when {
+        name.isNotBlank() && !SkillRepository.isValidName(name.trim()) -> SkillSaveError.INVALID_NAME
+        submittedName == name.trim() && failure in listOf(
+            SkillSaveError.INVALID_NAME, SkillSaveError.NAME_CONFLICT, SkillSaveError.BOUND_RENAME
+        ) -> failure
+        else -> null
     }
-
-    BackHandler { onNavigateBack() }
-
+    val bodyError = failure == SkillSaveError.EMPTY_INSTRUCTIONS && submittedInstructions == instructions.trim()
     val scope = if (initial?.builtin == true || scopeIsGlobal) SkillScope.GLOBAL else SkillScope.PROJECT
-    val canSave = resourcePath.isBlank() && name.isNotBlank() && instructions.isNotBlank() && (!keywordEnabled || keywords.isNotEmpty())
+    val canSave = resourcePath.isBlank() && SkillRepository.isValidName(name.trim()) &&
+        instructions.isNotBlank() && (!keywordEnabled || keywords.isNotEmpty())
+
+    LaunchedEffect(saveState.id){
+        if (saveState.id > 0) submitPending = false
+        if (saveState.state is SkillSaveState.Saved) onSaved(name.trim())
+    }
+    BackHandler { onNavigateBack() }
 
     Scaffold(
         containerColor = settingsPageBackground(),
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        stringResource(
-                            if (initial == null) R.string.skills_editor_new else R.string.skills_editor_edit
-                        )
-                    )
-                },
+                title = { Text(stringResource(if (initial == null) R.string.skills_editor_new else R.string.skills_editor_edit)) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = settingsPageBackground(),
                     titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -114,190 +119,153 @@ internal fun SkillEditorScreen(
                 },
                 actions = {
                     TextButton(
-                        enabled = canSave && saveState !is SkillSaveState.Saving,
+                        modifier = Modifier.testTag("skill_add_save"),
+                        enabled = canSave && !saving,
                         onClick = {
-                            onSave(
-                                SkillForm(
-                                    name = name.trim(),
-                                    description = description.trim(),
-                                    instructions = instructions.trim(),
-                                    requiredTools = com.aharou.feature.agent.domain.skill.SkillParser.parseKeywordInput(requiredTools),
-                                    resourceEdits = resourceEdits,
-                                    keywordEnabled = keywordEnabled,
-                                    keywords = keywords,
-                                    tags = tags.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-                                    typeId = typeIds.firstOrNull(),
-                                    typeIds = typeIds
-                                ),
-                                scope
-                            )
+        if (!submitPending && saveState.state !is SkillSaveState.Saving) {
+                                submitPending = true
+                                submittedName = name.trim()
+                                submittedInstructions = instructions.trim()
+                                onSave(
+                                    SkillForm(
+                                        name = name.trim(),
+                                        description = description.trim(),
+                                        instructions = instructions.trim(),
+                                        requiredTools = SkillParser.parseKeywordInput(requiredTools),
+                                        resourceEdits = resourceEdits,
+                                        keywordEnabled = keywordEnabled,
+                                        keywords = keywords,
+                                        tags = tags.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                                        typeId = typeIds.firstOrNull(),
+                                        typeIds = typeIds
+                                    ),
+                                    scope
+                                )
+                            }
                         }
                     ) {
-                        if (saveState is SkillSaveState.Saving) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text(stringResource(R.string.common_save))
-                        }
+                        if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text(stringResource(R.string.common_save))
                     }
                 }
             )
         }
     ) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .consumeWindowInsets(padding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg)
-                .padding(bottom = Spacing.xl),
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                .imePadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.lg).padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            (saveState as? SkillSaveState.Failed)?.let { failed ->
-                Text(
-                    text = stringResource(failed.error.messageRes()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = Spacing.sm)
-                )
+            Text(stringResource(R.string.skill_add_editor_intro), style = MaterialTheme.typography.bodyMedium)
+            if (saving) Text(stringResource(R.string.skill_add_saving), color = MaterialTheme.colorScheme.primary)
+            if (failure != null && nameError == null && !bodyError) {
+                Text(stringResource(failure.messageRes()), color = MaterialTheme.colorScheme.error)
             }
-
             SettingsGroupHeader(text = stringResource(R.string.skills_editor_basic))
             SettingsGroup {
-                Column(
-                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
+                Column(Modifier.padding(horizontal = Spacing.lg, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     AppTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = stringResource(R.string.common_name),
-                        placeholder = stringResource(R.string.skills_name_hint),
-                        singleLine = true
+                        value = name, onValueChange = { name = it }, enabled = !saving,
+                        modifier = Modifier.fillMaxWidth().testTag("skill_add_name"),
+                        label = stringResource(R.string.common_name), placeholder = stringResource(R.string.skills_name_hint),
+                        isError = nameError != null,
+                        supportingText = {
+                            Text(stringResource(nameError?.messageRes() ?: if (name.isBlank()) R.string.skill_add_name_required else R.string.skill_add_name_hint))
+                        }
                     )
                     AppTextField(
-                        value = description,
-                        onValueChange = { description = it },
-                        label = stringResource(R.string.skills_description),
-                        placeholder = stringResource(R.string.skills_description_hint),
-                        singleLine = false,
-                        minLines = 2,
-                        maxLines = 4
+                        value = description, onValueChange = { description = it }, enabled = !saving,
+                        label = stringResource(R.string.skills_description), placeholder = stringResource(R.string.skills_description_hint),
+                        singleLine = false, minLines = 2, maxLines = 4
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.skills_editor_scope),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        // 作用域决定技能目录落在哪儿，改已有技能的作用域等于搬目录，这里只允许新建时选。
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        Text(stringResource(R.string.skills_editor_scope), style = MaterialTheme.typography.bodyMedium)
                         FilterChip(
-                            selected = !scopeIsGlobal,
-                            enabled = initial == null,
-                            onClick = { scopeIsGlobal = false },
+                            selected = !scopeIsGlobal, enabled = initial == null && !saving,
+                            onClick = { scopeIsGlobal = false }, modifier = Modifier.testTag("skill_add_scope_project"),
                             label = { Text(stringResource(R.string.skills_scope_project)) }
                         )
                         FilterChip(
-                            selected = scopeIsGlobal,
-                            enabled = initial == null,
-                            onClick = { scopeIsGlobal = true },
+                            selected = scopeIsGlobal, enabled = initial == null && !saving,
+                            onClick = { scopeIsGlobal = true }, modifier = Modifier.testTag("skill_add_scope_global"),
                             label = { Text(stringResource(R.string.skills_scope_global)) }
                         )
                     }
-                }
-            }
-
-            SettingsGroupHeader(text = stringResource(R.string.skills_type_label))
-            SettingsGroup {
-                Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    AppTextField(value = tags, onValueChange = { tags = it },
-                        label = stringResource(R.string.skills_tags),
-                        placeholder = stringResource(R.string.skills_tags_hint), singleLine = false)
-                    SkillTypeSelector(scope, typeIds, { typeIds = it })
-                }
-            }
-
-            SettingsGroupHeader(text = stringResource(R.string.skills_resources_title))
-            SettingsGroup {
-                Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    AppTextField(value = requiredTools, onValueChange = { requiredTools = it },
-                        label = stringResource(R.string.skills_required_tools), singleLine = false)
-                    Text(stringResource(R.string.skills_resources_hint), style = MaterialTheme.typography.bodySmall)
-                    (initial?.resourcePaths.orEmpty() + resourceEdits.keys).distinct().forEach { path ->
-                        val text = resourceEdits[path] ?: initial?.resourceTexts?.get(path)
-                        TextButton(enabled = text != null, onClick = { resourcePath = path; resourceText = text.orEmpty() }) {
-                            Text(path)
-                        }
-                    }
-                    AppTextField(value = resourcePath, onValueChange = { resourcePath = it; resourceError = false },
-                        label = stringResource(R.string.skills_resource_path))
-                    AppTextField(value = resourceText, onValueChange = { resourceText = it },
-                        label = stringResource(R.string.skills_resource_text), singleLine = false, minLines = 4)
-                    TextButton(enabled = resourcePath.isNotBlank() && saveState !is SkillSaveState.Saving, onClick = {
-                        val edits = HashMap(resourceEdits).apply { put(resourcePath, resourceText) }
-                        resourceError = runCatching { com.aharou.feature.agent.domain.skill.SkillResources.validateEdits(edits) }.isFailure
-                        if (!resourceError) {
-                            resourceEdits = edits
-                            resourcePath = ""
-                            resourceText = ""
-                        }
-                    }) { Text(stringResource(R.string.skills_resource_stage)) }
-                    if (resourceError) Text(stringResource(R.string.skills_resource_invalid), color = MaterialTheme.colorScheme.error)
-                    if (resourceEdits.isNotEmpty()) Text(stringResource(R.string.skills_resource_staged, resourceEdits.size))
-                }
-            }
-
-            SettingsGroupHeader(text = stringResource(R.string.skills_keyword_editor_title))
-            SettingsGroup {
-                Column(
-                    modifier = Modifier.padding(Spacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        Text(stringResource(R.string.skills_keyword_editor_title), modifier = Modifier.weight(1f))
-                        AppSwitch(
-                            checked = keywordEnabled,
-                            enabled = saveState !is SkillSaveState.Saving,
-                            onCheckedChange = { keywordEnabled = it }
-                        )
-                    }
                     Text(
-                        stringResource(if (keywordEnabled) R.string.skills_keyword_editor_hint else R.string.skills_normal_editor_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        stringResource(if (scope == SkillScope.PROJECT) R.string.skill_add_scope_project_hint else R.string.skill_add_scope_global_hint),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (keywordEnabled) {
-                        SkillKeywordFields(
-                            values = keywordInputs,
-                            onValuesChange = { keywordInputs = it },
-                            enabled = saveState !is SkillSaveState.Saving
-                        )
-                        if (keywords.isEmpty()) Text(
-                            stringResource(R.string.skills_editor_error_empty_keywords),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
                 }
             }
-
-            com.aharou.core.translation.TranslationPreview(listOf(description, instructions).filter { it.isNotBlank() }.joinToString("\n\n"))
             SettingsGroupHeader(text = stringResource(R.string.skills_instructions))
             SettingsGroup {
                 AppTextField(
-                    value = instructions,
-                    onValueChange = { instructions = it },
-                    placeholder = stringResource(R.string.skills_instructions_hint),
-                    singleLine = false,
-                    minLines = 8,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.lg, vertical = 12.dp)
+                    value = instructions, onValueChange = { instructions = it }, enabled = !saving,
+                    placeholder = stringResource(R.string.skills_instructions_hint), singleLine = false, minLines = 8,
+                    isError = bodyError,
+                    supportingText = {
+                        Text(stringResource(if (bodyError) R.string.skills_editor_error_empty_instructions else R.string.skill_add_instructions_required))
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("skill_add_instructions").padding(horizontal = Spacing.lg, vertical = 12.dp)
                 )
             }
+            SettingsGroupHeader(text = stringResource(R.string.skills_type_label))
+            SettingsGroup {
+                Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    AppTextField(value = tags, onValueChange = { tags = it }, enabled = !saving,
+                        label = stringResource(R.string.skills_tags), placeholder = stringResource(R.string.skills_tags_hint), singleLine = false)
+                    SkillTypeSelector(scope, typeIds, { if (!saving) typeIds = it })
+                }
+            }
+            TextButton(
+                modifier = Modifier.testTag("skill_add_resources_toggle"), enabled = !saving,
+                onClick = { resourcesExpanded = !resourcesExpanded }
+            ) { Text(stringResource(R.string.skill_add_resources_optional)) }
+            if (resourcesExpanded) {
+                SettingsGroup {
+                    Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        AppTextField(value = requiredTools, onValueChange = { requiredTools = it }, enabled = !saving,
+                            label = stringResource(R.string.skills_required_tools), singleLine = false)
+                        Text(stringResource(R.string.skills_resources_hint), style = MaterialTheme.typography.bodySmall)
+                        (initial?.resourcePaths.orEmpty() + resourceEdits.keys).distinct().forEach { path ->
+                            val text = resourceEdits[path] ?: initial?.resourceTexts?.get(path)
+                            TextButton(enabled = text != null && !saving, onClick = { resourcePath = path; resourceText = text.orEmpty() }) { Text(path) }
+                        }
+                        AppTextField(value = resourcePath, onValueChange = { resourcePath = it; resourceError = false }, enabled = !saving,
+                            modifier = Modifier.fillMaxWidth().testTag("skill_add_resource_path"), label = stringResource(R.string.skills_resource_path))
+                        AppTextField(value = resourceText, onValueChange = { resourceText = it }, enabled = !saving,
+                            modifier = Modifier.fillMaxWidth().testTag("skill_add_resource_text"),
+                            label = stringResource(R.string.skills_resource_text), singleLine = false, minLines = 4)
+                        if (resourcePath.isNotBlank()) Text(stringResource(R.string.skill_add_resource_pending), style = MaterialTheme.typography.bodySmall)
+                        TextButton(
+                            modifier = Modifier.testTag("skill_add_resource_stage"), enabled = resourcePath.isNotBlank() && !saving,
+                            onClick = {
+                                val edits = HashMap(resourceEdits).apply { put(resourcePath, resourceText) }
+                                resourceError = runCatching { SkillResources.validateEdits(edits) }.isFailure
+                                if (!resourceError) { resourceEdits = edits; resourcePath = ""; resourceText = "" }
+                            }
+                        ) { Text(stringResource(R.string.skills_resource_stage)) }
+                        if (resourceError) Text(stringResource(R.string.skills_resource_invalid), color = MaterialTheme.colorScheme.error)
+                        if (resourceEdits.isNotEmpty()) Text(stringResource(R.string.skills_resource_staged, resourceEdits.size))
+                    }
+                }
+            }
+            SettingsGroupHeader(text = stringResource(R.string.skills_keyword_editor_title))
+            SettingsGroup {
+                Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        Text(stringResource(R.string.skills_keyword_editor_title), modifier = Modifier.weight(1f))
+                        AppSwitch(checked = keywordEnabled, enabled = !saving, onCheckedChange = { keywordEnabled = it })
+                    }
+                    Text(stringResource(if (keywordEnabled) R.string.skills_keyword_editor_hint else R.string.skills_normal_editor_hint), style = MaterialTheme.typography.bodySmall)
+                    if (keywordEnabled) {
+                        SkillKeywordFields(values = keywordInputs, onValuesChange = { keywordInputs = it }, enabled = !saving)
+                        if (keywords.isEmpty()) Text(stringResource(R.string.skills_editor_error_empty_keywords), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            com.aharou.core.translation.TranslationPreview(listOf(description, instructions).filter { it.isNotBlank() }.joinToString("\n\n"))
         }
     }
 }
