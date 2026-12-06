@@ -10,7 +10,6 @@ from pathlib import Path
 from check_native_memory_contract import (
     AUXILIARY_PROMPTS,
     BUILTINS,
-    GROUPS,
     MENU,
     PROJECTS,
     PROVIDER,
