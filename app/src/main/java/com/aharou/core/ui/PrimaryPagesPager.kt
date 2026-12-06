@@ -50,9 +50,9 @@ fun PrimaryPagesPager(
     projects: @Composable () -> Unit,
     onOpenSidebar: () -> Unit = {},
     onRouteChange: (String) -> Unit = {},
-    settings: @Composable (config: Boolean, active: Boolean) -> Unit = { _, _ -> },
+    settings: @Composable (active: Boolean) -> Unit = { },
 ) {
-    val routes = listOf("projects", "config", "settings")
+    val routes = listOf("projects", "settings")
     val routeIndex = routes.indexOf(route)
     val visible = routeIndex >= 0
     val pager = rememberPagerState(initialPage = routeIndex.coerceAtLeast(0)) { routes.size }
@@ -72,7 +72,7 @@ fun PrimaryPagesPager(
             modifier = Modifier.fillMaxSize().testTag("primary_pages_pager")) { page ->
             val active = visible && pager.currentPage == page
             PrimaryPageLifecycle(active) {
-                if (page == 0) projects() else settings(page == 1, active)
+                if (page == 0) projects() else settings(active)
             }
         }
     }

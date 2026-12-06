@@ -101,60 +101,6 @@ private fun rulesSummary(state: RulesUiState): String {
 }
 
 @Composable
-internal fun SettingsAiGroupScreen(onOpen: (SettingsSection) -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-    ) {
-        OfflineTranslationSettings()
-        SettingsGroup {
-            SettingsRow(icon = FeatherIcons.Server, title = stringResource(SettingsSection.Providers.titleRes), onClick = { onOpen(SettingsSection.Providers) }, modifier = Modifier.onboardingTarget(OnboardingStep.CONFIG_PROVIDER))
-            SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Zap, title = stringResource(SettingsSection.DefaultModels.titleRes), onClick = { onOpen(SettingsSection.DefaultModels) })
-            SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Tool, title = stringResource(SettingsSection.Plugins.titleRes), onClick = { onOpen(SettingsSection.Plugins) })
-            SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Globe, title = stringResource(SettingsSection.Connectors.titleRes), onClick = { onOpen(SettingsSection.Connectors) })
-            SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Lock, title = stringResource(SettingsSection.Vault.titleRes), onClick = { onOpen(SettingsSection.Vault) })
-
-        }
-        SettingsGroup {
-            SettingsRow(
-                icon = FeatherIcons.Smile,
-                title = stringResource(R.string.memory_settings_title),
-                subtitle = stringResource(R.string.context_navigation_summary),
-                onClick = { onOpen(SettingsSection.Memory) }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Zap,
-                title = stringResource(SettingsSection.Skills.titleRes),
-                onClick = { onOpen(SettingsSection.Skills) }
-            )
-            SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Users, title = stringResource(SettingsSection.SubAgents.titleRes),
-                onClick = { onOpen(SettingsSection.SubAgents) })
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Users,
-                title = stringResource(SettingsSection.Teams.titleRes),
-                onClick = { onOpen(SettingsSection.Teams) }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Tool,
-                title = stringResource(SettingsSection.Tools.titleRes),
-                onClick = { onOpen(SettingsSection.Tools) }
-            )
-
-        }
-    }
-}
-
-@Composable
 internal fun SettingsGeneralRows(
     themeMode: AppThemeMode,
     terminalSettings: TerminalSettings,
@@ -268,7 +214,6 @@ internal fun SettingsMoreRows(onOpen: (SettingsSection) -> Unit) {
                 onClick = { onOpen(SettingsSection.Log) }
             )
             SettingsDivider()
-            // 团队入口已收进「配置」页（AiGroup），这里不再重复；角色在团队页里管理。
             SettingsRow(
                 icon = FeatherIcons.Users,
                 title = stringResource(SettingsSection.Experiments.titleRes),

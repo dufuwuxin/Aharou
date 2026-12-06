@@ -24,7 +24,7 @@ internal data class SettingsSearchAction(
     val onClick: () -> Unit,
 )
 
-/** 仅包含设置首页和 AI 配置组中的稳定一级设置目的地。 */
+/** 设置首页默认只索引本页菜单；其它调用页显式传入自己的目的地。 */
 internal data class SettingsSearchDestination(
     val section: SettingsSection,
     @param:StringRes val titleRes: Int,
@@ -32,8 +32,7 @@ internal data class SettingsSearchDestination(
 )
 
 /** 当前调用页的索引事实源；也供点击时复核目标仍属于当前 scope。 */
-internal fun settingsSearchDestinations(menuGroups: List<SettingsSection>): List<SettingsSection> = when {
-    menuGroups.isEmpty() -> listOf(
+internal fun settingsSearchDestinations(): List<SettingsSection> = listOf(
         SettingsSection.SpecialPermissions,
         SettingsSection.General,
         SettingsSection.Theme,
@@ -48,20 +47,6 @@ internal fun settingsSearchDestinations(menuGroups: List<SettingsSection>): List
         SettingsSection.TokenStats,
         SettingsSection.Backup,
     )
-    menuGroups == listOf(SettingsSection.AiGroup) -> listOf(
-        SettingsSection.Providers,
-        SettingsSection.DefaultModels,
-        SettingsSection.Plugins,
-        SettingsSection.Connectors,
-        SettingsSection.Vault,
-        SettingsSection.Memory,
-        SettingsSection.Skills,
-        SettingsSection.SubAgents,
-        SettingsSection.Teams,
-        SettingsSection.Tools,
-    )
-    else -> emptyList()
-}
 
 private fun SettingsSection.searchAliases(): List<String> = when (this) {
     SettingsSection.Providers -> listOf("api", "模型服务")
@@ -90,8 +75,10 @@ private fun SettingsSection.searchAliases(): List<String> = when (this) {
     else -> emptyList()
 }
 
-internal fun settingsSearchIndex(menuGroups: List<SettingsSection>): List<SettingsSearchDestination> =
-    settingsSearchDestinations(menuGroups).map { section ->
+internal fun settingsSearchIndex(
+    destinations: List<SettingsSection> = settingsSearchDestinations(),
+): List<SettingsSearchDestination> =
+    destinations.distinct().map { section ->
         SettingsSearchDestination(section, section.titleRes, section.searchAliases())
     }
 
@@ -110,23 +97,24 @@ internal fun filterSettingsDestinations(
 }
 
 internal fun openVisibleSettingsDestination(
-    menuGroups: List<SettingsSection>,
     target: SettingsSection,
     openSection: (SettingsSection) -> Unit,
+    destinations: List<SettingsSection> = settingsSearchDestinations(),
 ) {
-    if (target in settingsSearchDestinations(menuGroups)) openSection(target)
+    if (target in destinations) openSection(target)
 }
 
 @Composable
 internal fun SettingsQuickSearch(
-    menuGroups: List<SettingsSection>,
     query: String,
     onQueryChange: (String) -> Unit,
     openSection: (SettingsSection) -> Unit,
+    destinations: List<SettingsSection> = settingsSearchDestinations(),
+    contentScrollState: ScrollState? = null,
     extraActions: List<SettingsSearchAction> = emptyList(),
     content: @Composable () -> Unit,
 ) {
-    val index = settingsSearchIndex(menuGroups)
+    val index = settingsSearchIndex(destinations)
     val titles = index.associate { destination ->
         destination.section to stringResource(destination.titleRes)
     }
@@ -157,7 +145,9 @@ internal fun SettingsQuickSearch(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Spacing.lg),
             )
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().then(
+                if (contentScrollState != null) Modifier.verticalScroll(contentScrollState) else Modifier,
+            )) { content() }
         } else if (matches.isEmpty() && actionMatches.isEmpty()) {
             Text(
                 text = stringResource(R.string.settings_search_no_results),
@@ -173,7 +163,7 @@ internal fun SettingsQuickSearch(
                         if (hasPrevious) SettingsDivider()
                         SettingsRow(
                             title = stringResource(section.titleRes),
-                            onClick = { openVisibleSettingsDestination(menuGroups, section, openSection) },
+                            onClick = { openVisibleSettingsDestination(section, openSection, destinations) },
                         )
                         hasPrevious = true
                     }

@@ -153,7 +153,6 @@ enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Storage(R.string.settings_storage),
     TokenStats(R.string.settings_token_stats_title),
     Backup(R.string.settings_backup),
-    AiGroup(R.string.settings_category_ai),
 }
 
 /**
@@ -187,8 +186,6 @@ fun SettingsScreen(
     onboardingStep: OnboardingStep? = null,
     onOnboardingModelAdded: (() -> Unit)? = null,
     onOnboardingDismissFetchDialog: (() -> Unit)? = null,
-    /** 顶层分组过滤：默认空列表展示全部；「配置」页传 listOf(SettingsSection.AiGroup) 只展 AI 组。 */
-    menuGroups: List<SettingsSection> = emptyList(),
     onRootChange: (Boolean) -> Unit = {},
     /** 非空时作为 drawer index 选中的 full-page root；第一层返回由 NavHost 接管。 */
     standaloneSection: SettingsSection? = null,
@@ -263,10 +260,8 @@ fun SettingsScreen(
     val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
 
-    // 单组页（如「配置」只展 AI 组）直接落到该组内容页，不再多一层可点的分组标题行；全量设置页从菜单开始。
-    var sectionHistory by rememberSaveable(standaloneSection, menuGroups) {
-        mutableStateOf(standaloneSection?.let(::listOf)
-            ?: listOf(if (menuGroups.size == 1) menuGroups.first() else SettingsSection.Menu))
+    var sectionHistory by rememberSaveable(standaloneSection) {
+        mutableStateOf(standaloneSection?.let(::listOf) ?: listOf(SettingsSection.Menu))
     }
     var section: SettingsSection by remember<kotlin.properties.ReadWriteProperty<Any?, SettingsSection>> {
         object : kotlin.properties.ReadWriteProperty<Any?, SettingsSection> {
@@ -276,13 +271,11 @@ fun SettingsScreen(
             }
         }
     }
-    // 单组页的「主页」= 该组：组内子页返回一律回这个组，不落到其它组（全量设置页 configHome=null，行为不变）。
-    val configHome = if (menuGroups.size == 1) menuGroups.first() else null
     var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
     // 市场列表的滚动位置：放在这一层，进技能详情页再返回时不会跳回第一条
     val marketListState = rememberLazyListState()
     var logReturnSection by remember { mutableStateOf(SettingsSection.Menu) }
-    var connectorsReturnSection by remember { mutableStateOf(SettingsSection.AiGroup) }
+    var connectorsReturnSection by remember { mutableStateOf(SettingsSection.Menu) }
     var editingProvider by remember { mutableStateOf<AIProviderConfig?>(null) }
     var providerPresetPrefill by remember { mutableStateOf<ProviderPreset?>(null) }
     var mcpDialogRequest by remember { mutableStateOf<McpDialogRequest?>(null) }
@@ -294,7 +287,7 @@ fun SettingsScreen(
         when (onboardingStep) {
             OnboardingStep.CONFIG_PROVIDER -> {
                 settingsSearchQuery = ""
-                section = SettingsSection.AiGroup
+                section = SettingsSection.Providers
             }
             OnboardingStep.PROVIDER_ADD -> {
                 settingsSearchQuery = ""
@@ -388,16 +381,15 @@ fun SettingsScreen(
     val parentSection: SettingsSection? = if (standaloneSection != null && sectionHistory.size == 1) null else
         sectionHistory.dropLast(1).lastOrNull() ?: when (section) {
         SettingsSection.Menu -> null
-        SettingsSection.AiGroup -> if (section == configHome) null else SettingsSection.Menu
         SettingsSection.ConfigAudit, SettingsSection.ShadowScreen -> SettingsSection.SpecialPermissions
-        SettingsSection.Memory -> (configHome ?: SettingsSection.AiGroup)
-        SettingsSection.Providers, SettingsSection.DefaultModels -> (configHome ?: SettingsSection.Menu)
+        SettingsSection.Memory -> SettingsSection.Menu
+        SettingsSection.Providers, SettingsSection.DefaultModels -> SettingsSection.Menu
         SettingsSection.Connectors -> connectorsReturnSection
-        SettingsSection.Skills, SettingsSection.Plugins -> (configHome ?: SettingsSection.Menu)
-        SettingsSection.General, SettingsSection.Theme, SettingsSection.Terminal -> (configHome ?: SettingsSection.Menu)
+        SettingsSection.Skills, SettingsSection.Plugins -> SettingsSection.Menu
+        SettingsSection.General, SettingsSection.Theme, SettingsSection.Terminal -> SettingsSection.Menu
         SettingsSection.AppPermissions,
         SettingsSection.Accessibility,
-        SettingsSection.BackgroundRun -> (configHome ?: SettingsSection.Menu)
+        SettingsSection.BackgroundRun -> SettingsSection.Menu
         SettingsSection.Container,
         SettingsSection.Proxy,
         SettingsSection.SpecialPermissions,
@@ -407,15 +399,15 @@ fun SettingsScreen(
         SettingsSection.Storage,
         SettingsSection.TokenStats,
         SettingsSection.Backup,
-        SettingsSection.Experiments -> (configHome ?: SettingsSection.Menu)
-        SettingsSection.Tools -> (configHome ?: SettingsSection.AiGroup)
+        SettingsSection.Experiments -> SettingsSection.Menu
+        SettingsSection.Tools -> SettingsSection.Menu
         SettingsSection.ProviderEditor -> SettingsSection.Providers
         SettingsSection.Log -> logReturnSection.takeUnless { expanded && it == SettingsSection.Menu }
         SettingsSection.SkillDetail, SettingsSection.SkillMarket -> SettingsSection.Skills
         SettingsSection.SkillMarketDetail -> SettingsSection.SkillMarket
         SettingsSection.SkillEditor -> skillEditorReturn
         SettingsSection.SubAgentDetail -> subAgentDetailReturn
-        SettingsSection.SubAgents -> (configHome ?: SettingsSection.AiGroup)
+        SettingsSection.SubAgents -> SettingsSection.Menu
         SettingsSection.SubAgentEditor -> subAgentEditorReturn
         SettingsSection.ContainerDownloads, SettingsSection.ContainerSources -> SettingsSection.Container
     }
@@ -515,7 +507,6 @@ fun SettingsScreen(
     val sectionStateHolder = rememberSaveableStateHolder()
     val menuBody: @Composable () -> Unit = {
         SettingsQuickSearch(
-            menuGroups = menuGroups,
             query = settingsSearchQuery,
             onQueryChange = { settingsSearchQuery = it },
             openSection = openSection,
@@ -533,7 +524,7 @@ fun SettingsScreen(
     androidx.compose.runtime.SideEffect { onRootChange(sectionHistory.size == 1) }
     Row(modifier = Modifier.fillMaxSize()) {
         // 大屏：菜单常驻左栏，右栏只换详情，不再整页来回切。
-        if (expanded && configHome == null) {
+        if (expanded) {
             Column(
                 modifier = Modifier
                     .width(SettingsMenuWidth)
@@ -631,7 +622,7 @@ fun SettingsScreen(
             // 它的构造即触发一次全盘统计，不能提到 SettingsScreen 顶层（那样每次进设置页都会扫盘）。
             val storageViewModel: com.aharou.feature.settings.presentation.StorageViewModel? =
                 if (current == SettingsSection.Storage) androidx.hilt.navigation.compose.hiltViewModel() else null
-            val isRoot = standaloneSection == null && (current == SettingsSection.Menu || current == configHome)
+            val isRoot = standaloneSection == null && current == SettingsSection.Menu
             Scaffold(
         containerColor = settingsPageBackground(),
         topBar = {
@@ -820,15 +811,7 @@ fun SettingsScreen(
         ) {
             when (current) {
                 // 大屏菜单已常驻左栏，右栏在没选中分区时给个占位提示
-                SettingsSection.Menu -> if (expanded && configHome == null) SettingsDetailPlaceholder() else menuBody()
-                SettingsSection.AiGroup -> SettingsQuickSearch(
-                    menuGroups = menuGroups,
-                    query = settingsSearchQuery,
-                    onQueryChange = { settingsSearchQuery = it },
-                    openSection = openSection,
-                ) {
-                    SettingsAiGroupScreen(onOpen = openSection)
-                }
+                SettingsSection.Menu -> if (expanded) SettingsDetailPlaceholder() else menuBody()
                 SettingsSection.SpecialPermissions -> SpecialPermissionsSection(onOpen = openSection)
                 SettingsSection.ConfigAudit -> ConfigAuditSection()
                 SettingsSection.ShadowScreen -> ShadowScreenSection()

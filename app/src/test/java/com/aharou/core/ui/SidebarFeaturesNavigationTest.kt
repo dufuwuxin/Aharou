@@ -69,7 +69,8 @@ class SidebarFeaturesNavigationTest {
             }
         }
         compose.onNodeWithTag("sidebar_bottom_features").performClick()
-        compose.onNodeWithText(compose.activity.getString(R.string.settings_category_ai)).assertDoesNotExist()
+        compose.onNodeWithText(compose.activity.getString(R.string.sidebar_feature_ai_title)).assertIsDisplayed()
+        compose.onNodeWithTag("destination").assertDoesNotExist()
         for (section in listOf(SettingsSection.Providers, SettingsSection.DefaultModels, SettingsSection.Vault)) {
             compose.onNode(hasText(compose.activity.getString(section.titleRes)) and !hasSetTextAction())
                 .performScrollTo().performClick()
@@ -77,8 +78,9 @@ class SidebarFeaturesNavigationTest {
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithTag("projects").assertExists()
             compose.onNodeWithTag("open_drawer").performClick()
-            compose.onNodeWithText(compose.activity.getString(R.string.sidebar_feature_memory)).assertIsDisplayed()
+            compose.onNodeWithText(compose.activity.getString(R.string.sidebar_feature_ai_title)).performScrollTo().assertIsDisplayed()
         }
+        compose.onAllNodesWithTag("translation_settings_entry").assertCountEquals(1)
         compose.onNodeWithTag("translation_settings_entry").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.sidebar_feature_terminal)).performScrollTo().assertIsDisplayed()
     }
@@ -114,6 +116,11 @@ class SidebarFeaturesNavigationTest {
         compose.onNode(hasText(compose.activity.getString(R.string.translation_bilingual_title)) and !hasSetTextAction())
             .performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.translation_description)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.translation_model)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.translation_reverse_model)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.common_close)).performClick()
+        compose.onNode(hasSetTextAction()).assertTextEquals("")
+        compose.onAllNodesWithTag("translation_settings_entry").assertCountEquals(1)
         compose.onNode(hasSetTextAction()).performTextReplacement("")
         val terminal = compose.activity.getString(R.string.sidebar_feature_terminal)
         compose.onNodeWithText(terminal).performScrollTo()

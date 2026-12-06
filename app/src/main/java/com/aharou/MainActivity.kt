@@ -755,7 +755,6 @@ fun AppNavigation(
                     }
                 )
             }
-            composable("config") { }
             composable("settings") { }
             composable("settings/{section}") { entry ->
                 val section = entry.arguments?.getString("section")?.let { raw ->
@@ -769,8 +768,6 @@ fun AppNavigation(
                         onNavigateBack = { navController.popBackStack() },
                         onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
                         standaloneSection = section,
-                        menuGroups = if (section == com.aharou.feature.settings.presentation.component.SettingsSection.AiGroup)
-                            listOf(section) else emptyList(),
                     )
                 }
             }
@@ -1011,12 +1008,11 @@ fun AppNavigation(
             popUpTo(navController.graph.startDestinationId) { saveState = true }
             launchSingleTop = true; restoreState = true
         } },
-        settings = { config, active ->
+        settings = { active ->
             SettingsScreen(viewModel = settingsViewModel,
                 onNavigateBack = { navController.popBackStack() },
                 onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
-                menuGroups = if (config) listOf(com.aharou.feature.settings.presentation.component.SettingsSection.AiGroup) else emptyList(),
-                onboardingStep = onboardingUiState.step.takeIf { config && active && onboardingUiState.active },
+                onboardingStep = onboardingUiState.step.takeIf { active && onboardingUiState.active },
                 onOnboardingModelAdded = {
                     if (onboardingUiState.active && onboardingUiState.step == OnboardingStep.SIMULATE_FETCH_DIALOG) {
                         navController.popBackStack(); onboardingCoordinator.nextStep()
@@ -1077,7 +1073,7 @@ fun AppNavigation(
                 val step = onboardingStateHolder.state.value.step
                 when (step) {
                     OnboardingStep.ENTER_SETTINGS -> {
-                        navController.navigate("config")
+                        navController.navigate("settings")
                         onboardingCoordinator.nextStep()
                     }
                     OnboardingStep.CONFIG_PROVIDER,
@@ -1106,7 +1102,7 @@ fun AppNavigation(
                 val step = onboardingStateHolder.state.value.step
                 when (step) {
                     OnboardingStep.ENTER_SETTINGS -> {
-                        navController.navigate("config")
+                        navController.navigate("settings")
                         onboardingCoordinator.nextStep()
                     }
                     OnboardingStep.CONFIG_PROVIDER,

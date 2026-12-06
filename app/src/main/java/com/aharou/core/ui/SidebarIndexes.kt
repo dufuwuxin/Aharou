@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,9 +51,6 @@ fun SidebarSettingsIndex(viewModel: SettingsViewModel, onOpen: (SettingsSection)
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val terminalSettings by viewModel.terminalSettings.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
-        SettingsGroup {
-            SettingsRow(title = stringResource(R.string.sidebar_open_settings_ai), onClick = { onOpen(SettingsSection.AiGroup) })
-        }
         Box(Modifier.weight(1f)) {
             SettingsMenu(
                 scrollState = rememberScrollState(),
@@ -81,7 +77,11 @@ fun SidebarFeaturesIndex(
     var translationDetailsOpen by rememberSaveable { mutableStateOf(false) }
     val featuresScrollState = rememberScrollState()
     SettingsQuickSearch(
-        menuGroups = listOf(SettingsSection.AiGroup),
+        destinations = listOf(
+            SettingsSection.Providers, SettingsSection.DefaultModels, SettingsSection.Plugins,
+            SettingsSection.Connectors, SettingsSection.Vault, SettingsSection.Memory,
+            SettingsSection.Skills, SettingsSection.SubAgents, SettingsSection.Teams, SettingsSection.Tools,
+        ),
         query = query,
         onQueryChange = { query = it },
         openSection = onOpenSection,
@@ -89,25 +89,18 @@ fun SidebarFeaturesIndex(
         extraActions = listOf(SettingsSearchAction(
             titleRes = R.string.translation_bilingual_title,
             aliases = listOf("离线翻译", "双向翻译", "翻译模型"),
-            onClick = { translationDetailsOpen = true },
+            onClick = { query = ""; translationDetailsOpen = true },
         )),
     ) {
     Column(Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         SettingsGroupHeader(text = stringResource(R.string.sidebar_feature_ai_title))
-        OfflineTranslationSettings(
-            detailsOpen = translationDetailsOpen,
-            onDetailsOpenChange = { translationDetailsOpen = it },
-        )
         SettingsGroup {
             SettingsRow(icon = FeatherIcons.Server, title = stringResource(SettingsSection.Providers.titleRes),
                 onClick = { onOpenSection(SettingsSection.Providers) })
             SettingsDivider()
             SettingsRow(icon = FeatherIcons.Zap, title = stringResource(SettingsSection.DefaultModels.titleRes),
                 onClick = { onOpenSection(SettingsSection.DefaultModels) })
-            SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Lock, title = stringResource(SettingsSection.Vault.titleRes),
-                onClick = { onOpenSection(SettingsSection.Vault) })
             SettingsDivider()
             SettingsRow(icon = FeatherIcons.Smile, title = stringResource(R.string.sidebar_feature_memory),
                 onClick = { onOpenSection(SettingsSection.Memory) })
@@ -129,7 +122,14 @@ fun SidebarFeaturesIndex(
             SettingsDivider()
             SettingsRow(icon = FeatherIcons.Folder, title = stringResource(SettingsSection.Plugins.titleRes),
                 onClick = { onOpenSection(SettingsSection.Plugins) })
+            SettingsDivider()
+            SettingsRow(icon = FeatherIcons.Lock, title = stringResource(SettingsSection.Vault.titleRes),
+                onClick = { onOpenSection(SettingsSection.Vault) })
         }
+        OfflineTranslationSettings(
+            detailsOpen = translationDetailsOpen,
+            onDetailsOpenChange = { translationDetailsOpen = it },
+        )
         SettingsGroupHeader(text = stringResource(R.string.sidebar_feature_workspace_title))
         SettingsGroup {
             SettingsRow(icon = FeatherIcons.Terminal, title = stringResource(R.string.sidebar_feature_terminal), onClick = onOpenTerminal)

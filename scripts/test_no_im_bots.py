@@ -83,8 +83,9 @@ class NoImBotsTest(unittest.TestCase):
         groups = source(SETTINGS / "component/SettingsGroupScreens.kt")
         for bot in BOTS:
             self.assertNotRegex(screen + groups, rf"\b{bot}\b")
+        sidebar = source(SRC / "core/ui/SidebarIndexes.kt")
         for section in ("Connectors", "Teams", "Tools"):
-            self.assertIn(f"onOpen(SettingsSection.{section})", groups)
+            self.assertIn(f"onOpenSection(SettingsSection.{section})", sidebar)
         self.assertNotIn("SettingsSection.RemoteDevice", screen)
 
     def test_existing_file_to_chat_and_remote_transports_remain(self):

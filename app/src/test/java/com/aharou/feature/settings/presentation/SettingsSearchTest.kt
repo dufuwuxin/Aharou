@@ -16,50 +16,84 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
 class SettingsSearchTest {
-    private val configGroups = listOf(SettingsSection.AiGroup)
+    private val featureDestinations = listOf(
+        SettingsSection.Providers, SettingsSection.DefaultModels, SettingsSection.Plugins,
+        SettingsSection.Connectors, SettingsSection.Vault, SettingsSection.Memory, SettingsSection.Skills,
+        SettingsSection.SubAgents, SettingsSection.Teams, SettingsSection.Tools,
+    )
 
-    @Test fun blankQueryKeepsTheRegularMenuInsteadOfReturningResults() {
-        val destinations = settingsSearchDestinations(configGroups)
+    @Test
+    fun blankQueryKeepsTheRegularMenuInsteadOfReturningResults() {
+        val destinations = settingsSearchDestinations()
         assertEquals(emptyList<SettingsSection>(), filterSettingsDestinations("", destinations, title = { it.name }))
         assertEquals(emptyList<SettingsSection>(), filterSettingsDestinations(" \t", destinations, title = { it.name }))
     }
 
-    @Test fun titlesAndAliasesMatchIgnoringCaseAndSurroundingWhitespace() {
-        val destinations = settingsSearchDestinations(configGroups)
-        val titles = mapOf(SettingsSection.DefaultModels to "Default Models", SettingsSection.Providers to "Providers")
-        assertEquals(listOf(SettingsSection.DefaultModels),
-            filterSettingsDestinations(" dEFAuLT mOd ", destinations, title = { titles[it].orEmpty() }))
-        assertEquals(listOf(SettingsSection.Providers),
-            filterSettingsDestinations(" aPi ", destinations, title = { titles[it].orEmpty() }))
-        assertEquals(emptyList<SettingsSection>(),
-            filterSettingsDestinations("no match", destinations, title = { titles[it].orEmpty() }))
+    @Test
+    fun titlesAndAliasesMatchIgnoringCaseAndSurroundingWhitespace() {
+        val destinations = settingsSearchDestinations() + featureDestinations
+        val titles = mapOf(
+            SettingsSection.General to "General Settings",
+            SettingsSection.Theme to "Theme",
+            SettingsSection.DefaultModels to "Default Models",
+            SettingsSection.Providers to "Providers",
+        )
+        assertEquals(
+            listOf(SettingsSection.General),
+            filterSettingsDestinations(" gENERal ", destinations, title = { titles[it].orEmpty() }),
+        )
+        assertEquals(
+            listOf(SettingsSection.Theme),
+            filterSettingsDestinations(" theme ", destinations, title = { titles[it].orEmpty() }),
+        )
+        assertEquals(
+            listOf(SettingsSection.DefaultModels),
+            filterSettingsDestinations(" dEFAuLT mOd ", destinations, title = { titles[it].orEmpty() }),
+        )
+        assertEquals(
+            listOf(SettingsSection.Providers),
+            filterSettingsDestinations(" aPi ", destinations, title = { titles[it].orEmpty() }),
+        )
+        assertEquals(
+            emptyList<SettingsSection>(),
+            filterSettingsDestinations("no match", destinations, title = { titles[it].orEmpty() }),
+        )
     }
 
-    @Test fun matchesKeepInputOrderAndDoNotRepeatDestinations() {
+    @Test
+    fun matchesKeepInputOrderAndDoNotRepeatDestinations() {
         val destinations = listOf(SettingsSection.Providers, SettingsSection.DefaultModels, SettingsSection.Providers)
-        assertEquals(listOf(SettingsSection.Providers, SettingsSection.DefaultModels),
-            filterSettingsDestinations("model", destinations, title = { "Model settings" }))
+        assertEquals(
+            listOf(SettingsSection.Providers, SettingsSection.DefaultModels),
+            filterSettingsDestinations("model", destinations, title = { "Model settings" }),
+        )
     }
 
-    @Test fun settingsAndConfigIndexExactlyTheirOwnRootDestinations() {
-        assertEquals(listOf(
-            SettingsSection.SpecialPermissions, SettingsSection.General, SettingsSection.Theme,
-            SettingsSection.Terminal, SettingsSection.Accessibility, SettingsSection.BackgroundRun,
-            SettingsSection.Container, SettingsSection.Proxy, SettingsSection.Log, SettingsSection.Experiments,
-            SettingsSection.Storage, SettingsSection.TokenStats, SettingsSection.Backup,
-        ), settingsSearchDestinations(emptyList()))
-        assertEquals(listOf(
-            SettingsSection.Providers, SettingsSection.DefaultModels, SettingsSection.Plugins,
-            SettingsSection.Connectors, SettingsSection.Vault, SettingsSection.Memory, SettingsSection.Skills,
-            SettingsSection.SubAgents, SettingsSection.Teams, SettingsSection.Tools,
-        ), settingsSearchDestinations(configGroups))
-        assertEquals(emptyList<SettingsSection>(), settingsSearchDestinations(listOf(SettingsSection.Menu)))
-        assertEquals(emptyList<SettingsSection>(),
-            filterSettingsDestinations("terminal", settingsSearchDestinations(configGroups), title = { it.name }))
+    @Test
+    fun settingsIndexExposesOnlyTopLevelSettingsMenuDestinations() {
+        assertEquals(
+            listOf(
+                SettingsSection.SpecialPermissions, SettingsSection.General, SettingsSection.Theme,
+                SettingsSection.Terminal, SettingsSection.Accessibility, SettingsSection.BackgroundRun,
+                SettingsSection.Container, SettingsSection.Proxy, SettingsSection.Log, SettingsSection.Experiments,
+                SettingsSection.Storage, SettingsSection.TokenStats, SettingsSection.Backup,
+            ),
+            settingsSearchDestinations(),
+        )
+        // AI 条目已并入侧栏「功能」页，设置页搜索不再索引它们；Terminal 仍属设置菜单，可搜到。
+        assertEquals(
+            listOf(SettingsSection.Terminal),
+            filterSettingsDestinations("terminal", settingsSearchDestinations(), title = { it.name }),
+        )
+        assertEquals(
+            emptyList<SettingsSection>(),
+            filterSettingsDestinations("providers", settingsSearchDestinations(), title = { it.name }),
+        )
     }
 
-    @Test fun contextLayeringSearchReturnsOnlyGeneralSettings() {
-        val index = settingsSearchIndex(emptyList()).associateBy { it.section }
+    @Test
+    fun contextLayeringSearchReturnsOnlyGeneralSettings() {
+        val index = settingsSearchIndex().associateBy { it.section }
         val resources = RuntimeEnvironment.getApplication().resources
 
         assertEquals(
@@ -73,25 +107,61 @@ class SettingsSearchTest {
         )
     }
 
-    @Test fun openingRechecksCurrentScopeBeforeCallingExistingNavigation() {
-        var history = listOf(SettingsSection.AiGroup)
+    @Test
+    fun openingRechecksCurrentScopeBeforeCallingExistingNavigation() {
+        var history = listOf(SettingsSection.Menu)
         val open: (SettingsSection) -> Unit = { history = settingsNavigationPath(history, it) }
         val staleResult = filterSettingsDestinations(
-            "terminal", settingsSearchDestinations(emptyList()), title = { it.name },
+            "terminal", settingsSearchDestinations(), title = { it.name },
         ).single()
-        for (target in listOf(staleResult, SettingsSection.SpecialPermissions, SettingsSection.Menu,
-            SettingsSection.AiGroup, SettingsSection.ProviderEditor, SettingsSection.SkillMarketDetail)) {
-            openVisibleSettingsDestination(configGroups, target, open)
+        for (target in listOf(
+            SettingsSection.Providers, SettingsSection.ProviderEditor,
+            SettingsSection.SkillMarketDetail, SettingsSection.ContainerDownloads,
+        )) {
+            openVisibleSettingsDestination(target, open)
         }
-        assertEquals(listOf(SettingsSection.AiGroup), history)
-        openVisibleSettingsDestination(configGroups, SettingsSection.Providers, open)
-        assertEquals(listOf(SettingsSection.AiGroup, SettingsSection.Providers), history)
-
-        history = listOf(SettingsSection.Menu)
-        openVisibleSettingsDestination(emptyList(), SettingsSection.Providers, open)
-        openVisibleSettingsDestination(emptyList(), SettingsSection.ContainerDownloads, open)
         assertEquals(listOf(SettingsSection.Menu), history)
-        openVisibleSettingsDestination(emptyList(), SettingsSection.Terminal, open)
+        openVisibleSettingsDestination(staleResult, open)
         assertEquals(listOf(SettingsSection.Menu, SettingsSection.Terminal), history)
+    }
+
+    @Test
+    fun explicitFeatureIndexKeepsItsDestinationsAndAliasesWithoutSettingsLeaks() {
+        val index = settingsSearchIndex(featureDestinations + SettingsSection.Providers)
+        assertEquals(featureDestinations, index.map { it.section })
+        assertEquals(emptyList<SettingsSection>(),
+            filterSettingsDestinations("terminal", featureDestinations, title = { it.name }))
+        for ((query, target) in listOf(
+            "api" to SettingsSection.Providers,
+            "成员与团队" to SettingsSection.Teams,
+            "工具与MCP" to SettingsSection.Tools,
+        )) {
+            assertEquals(listOf(target), filterSettingsDestinations(
+                query, featureDestinations, title = { it.name },
+                aliases = { section -> index.single { it.section == section }.aliases },
+            ))
+        }
+    }
+
+    @Test
+    fun featureClicksRejectStaleSettingsResultsAndNonRootDestinations() {
+        val opened = mutableListOf<SettingsSection>()
+        val open: (SettingsSection) -> Unit = { opened.add(it) }
+        val staleResult = filterSettingsDestinations(
+            "terminal", settingsSearchDestinations(), title = { it.name },
+        ).single()
+        for (target in listOf(
+            staleResult, SettingsSection.SpecialPermissions, SettingsSection.Menu,
+            SettingsSection.ProviderEditor, SettingsSection.SkillMarketDetail,
+        )) {
+            openVisibleSettingsDestination(target, open, featureDestinations)
+        }
+        assertEquals(emptyList<SettingsSection>(), opened)
+        for (target in featureDestinations) {
+            openVisibleSettingsDestination(target, open, featureDestinations)
+        }
+        assertEquals(featureDestinations, opened)
+        openVisibleSettingsDestination(SettingsSection.Providers, open, emptyList())
+        assertEquals(featureDestinations, opened)
     }
 }

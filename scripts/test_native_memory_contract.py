@@ -19,6 +19,7 @@ from check_native_memory_contract import (
     RUNNER,
     SESSIONS,
     SETTINGS,
+    SIDEBAR,
     SPEC,
     TASK,
     TEAMS,
@@ -97,11 +98,15 @@ FIXTURES = {
         }
     }''',
     SETTINGS: '''fun SettingsScreen() {
-        val parent = when (section) { SettingsSection.Memory -> (configHome ?: SettingsSection.AiGroup) }
         when (section) { SettingsSection.Memory -> ContextLibrarySection() }
     }
-    fun SettingsMenu() { SettingsRow(onClick = { open(SettingsSection.AiGroup) }) }
-    ''',
+    fun SettingsMenu() = SettingsRow(onClick = { open(SettingsSection.General) })
+''',
+    SIDEBAR: '''fun SidebarFeaturesIndex() {
+        SettingsRow(onClick = { onOpenSection(SettingsSection.Memory) })
+        SettingsRow(onClick = { onOpenSection(SettingsSection.Skills) })
+    }
+''',
     PROJECTS: '''fun ProjectListScreen() {
         Card(Modifier.combinedClickable(onClick = { open(project) },
             onLongClick = { projectMenu = project })) {
@@ -302,12 +307,15 @@ class NativeMemoryContractTest(unittest.TestCase):
                     'team listing exposes execution details')
 
     def test_group_menu_delegation(self) -> None:
-        self.write(SETTINGS, FIXTURES[SETTINGS].replace('open(SettingsSection.AiGroup)', 'SettingsAharouRows(onOpen)'))
-        self.write(GROUPS, '''fun SettingsAharouRows(onOpen: Open) { onOpen(SettingsSection.Memory) }
-            fun ConfigGroup(onOpen: Open) { onOpen(SettingsSection.Memory) }''')
+        self.write(MENU, 'fun SettingsMenu() { SettingsRow(onClick = { open(SettingsSection.Memory) }) }')
         errors = violations(self.root)
         self.assertTrue(any('top-level menu must not duplicate' in error for error in errors), errors)
-        self.assertTrue(any('expected one configuration memory entry' in error for error in errors), errors)
+
+    def test_features_sidebar_requires_single_memory_entry(self) -> None:
+        self.write(SIDEBAR, 'fun SidebarFeaturesIndex() { SettingsRow(onClick = { onOpenSection(SettingsSection.Memory) }) SettingsRow(onClick = { onOpenSection(SettingsSection.Memory) }) }')
+        errors = violations(self.root)
+        self.assertTrue(any('expected exactly one memory entry' in error for error in errors), errors)
+
 
     def test_session_target_workspace_guards_not_only_caller(self) -> None:
         self.mutate(SESSIONS, 'if (session.workspacePath != workspace) return ToolResult.Error("foreign target", "DENIED")',
@@ -326,12 +334,12 @@ class NativeMemoryContractTest(unittest.TestCase):
         self.assertTrue(any('inspectSession must reject cross-workspace targets' in e for e in violations(self.root)))
 
     def test_duplicate_settings_entry(self) -> None:
-        self.mutate(SETTINGS, 'open(SettingsSection.AiGroup)', 'open(SettingsSection.Memory)',
+        self.mutate(SETTINGS, 'open(SettingsSection.General)', 'open(SettingsSection.Memory)',
                     'top-level menu must not duplicate')
 
     def test_extracted_settings_menu(self) -> None:
         self.write(SETTINGS, FIXTURES[SETTINGS].split('    fun SettingsMenu')[0])
-        self.write(MENU, 'fun SettingsMenu() { open(SettingsSection.AiGroup) }')
+        self.write(MENU, 'fun SettingsMenu() { open(SettingsSection.General) }')
         self.assertEqual(violations(self.root), [])
         self.write(MENU, 'fun SettingsMenu() { open(SettingsSection.Memory) }')
         self.assertTrue(any('top-level menu must not duplicate' in e for e in violations(self.root)))

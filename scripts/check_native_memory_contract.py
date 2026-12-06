@@ -25,12 +25,13 @@ SETTINGS = BASE / "settings/presentation/component/SettingsScreen.kt"
 MENU = BASE / "settings/presentation/component/SettingsMenuScreen.kt"
 PROJECTS = BASE / "agent/presentation/component/ProjectListScreen.kt"
 GROUPS = BASE / "settings/presentation/component/SettingsGroupScreens.kt"
+SIDEBAR = Path("app/src/main/java/com/aharou/core/ui/SidebarIndexes.kt")
 MOBILE = DOMAIN / "mobileagent/MobileOperator.kt"
 CROSSCHECK = DOMAIN / "crosscheck/CrossCheckCoordinator.kt"
 STEWARD = DOMAIN / "steward/StewardJudge.kt"
 AUXILIARY_PROMPTS = {MOBILE: "run", CROSSCHECK: "review", STEWARD: "judge"}
 REQUIRED = (PROVIDER, RESOLVER, REPOSITORY, BUILTINS, SPEC, TASK, TEAMS,
-            RUNNER, SESSIONS, SETTINGS, PROJECTS, *AUXILIARY_PROMPTS)
+            RUNNER, SESSIONS, SETTINGS, SIDEBAR, PROJECTS, *AUXILIARY_PROMPTS)
 TOKEN = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|/\*[\s\S]*?\*/|//[^\n]*')
 
 
@@ -239,14 +240,15 @@ def violations(root: Path) -> list[str]:
         errors.append(f"{SETTINGS}: settings menu implementation missing")
     forbid(SETTINGS, menus, r"SettingsSection\.(?:Memory|Soul|Knowledge|Prompts|Rules)\b",
            "top-level menu must not duplicate native memory/configuration entries")
+    # 记忆入口已并入侧栏「功能」页，设置页不再有独立「配置」组页；
+    # 因此只校验设置页仍能直达记忆分区，且侧栏「功能」页保留唯一记忆入口。
+    sidebar = texts[SIDEBAR]
     require(SETTINGS, settings, r"SettingsSection\.Memory\s*->\s*ContextLibrarySection\s*\(",
             "native memory section missing")
-    require(SETTINGS, settings, r"SettingsSection\.Memory\s*->\s*\(?configHome",
-            "memory must return to configuration home")
-    if texts[GROUPS]:
-        count = len(re.findall(r"onOpen\s*\(\s*SettingsSection\.Memory\s*\)", texts[GROUPS]))
-        if count != 1:
-            errors.append(f"{GROUPS}: expected one configuration memory entry, found {count}")
+    require(SIDEBAR, sidebar, r"onOpenSection\(\s*SettingsSection\.Memory\s*\)",
+            "features sidebar must expose memory entry")
+    if len(re.findall(r"onOpenSection\(\s*SettingsSection\.Memory\s*\)", sidebar)) != 1:
+        errors.append(f"{SIDEBAR}: expected exactly one memory entry in features index")
 
     project = texts[PROJECTS]
     code = masked(project, strings=True)

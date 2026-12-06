@@ -16,31 +16,31 @@ enum class OnboardingStep(
         descRes = R.string.onboarding_enter_settings_desc
     ),
     CONFIG_PROVIDER(
-        route = "config",
+        route = "settings",
         persistedIndex = 3,
         titleRes = R.string.onboarding_config_provider_title,
         descRes = R.string.onboarding_config_provider_desc
     ),
     PROVIDER_ADD(
-        route = "config",
+        route = "settings",
         persistedIndex = 4,
         titleRes = R.string.onboarding_provider_add_title,
         descRes = R.string.onboarding_provider_add_desc
     ),
     PROVIDER_CONFIG_INFO(
-        route = "config",
+        route = "settings",
         persistedIndex = 5,
         titleRes = R.string.onboarding_provider_config_info_title,
         descRes = R.string.onboarding_provider_config_info_desc
     ),
     PROVIDER_FETCH_MODELS(
-        route = "config",
+        route = "settings",
         persistedIndex = 6,
         titleRes = R.string.onboarding_provider_fetch_models_title,
         descRes = R.string.onboarding_provider_fetch_models_desc
     ),
     SIMULATE_FETCH_DIALOG(
-        route = "config",
+        route = "settings",
         persistedIndex = 7,
         titleRes = R.string.onboarding_provider_select_fetched_model_title,
         descRes = R.string.onboarding_provider_select_fetched_model_desc
