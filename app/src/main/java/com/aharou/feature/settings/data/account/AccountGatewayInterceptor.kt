@@ -71,7 +71,7 @@ class AccountGatewayInterceptor internal constructor(
             try {
                 val completed = manager.withPoolAccount(id, kind, slot.accountId) {
                     val model = manager.catalogForAccount(id, kind).firstOrNull { it.id == modelId } ?: return@withPoolAccount null
-                    complete(request, id, kind, body, model, streaming)
+                    complete(request, id, kind, body, model, streaming, onStreamDone = { if (streaming) cooldown.clear(id, kind.wireId, slot.accountId) })
                 }
                 if (completed != null) {
                     val raw = completed.body
@@ -127,7 +127,7 @@ class AccountGatewayInterceptor internal constructor(
         throw failure ?: AccountProviderException("unknown_model", "Model is absent from the account pool catalogs", 400)
     }
 
-    private fun complete(request: Request, id: String, kind: AccountProviderKind, body: JsonObject, model: AccountProviderModel, streaming: Boolean): Response {
+    private fun complete(request: Request, id: String, kind: AccountProviderKind, body: JsonObject, model: AccountProviderModel, streaming: Boolean, onStreamDone: () -> Unit): Response {
         val modelId = model.id
         if (kind == AccountProviderKind.OFFICEACE) {
             val upstream = OfficeAceAccountProtocol.complete(manager, id, body, model, streaming)
@@ -191,7 +191,7 @@ class AccountGatewayInterceptor internal constructor(
                 if (json.array("choices").isEmpty) throw AccountProviderException("empty_response", "Account provider returned no completion")
                 return response(request, ResponseBody.create(AccountProviderManager.JSON, json.toString()))
             }
-            val checked = CheckedOpenAiBody(rawBody)
+            val checked = CheckedOpenAiBody(rawBody, onStreamDone)
             return response(request, if (streaming) checked else aggregate(checked, modelId))
         } catch (error: Exception) { upstream.close(); throw error }
     }
@@ -263,7 +263,7 @@ class AccountGatewayInterceptor internal constructor(
             .body(ResponseBody.create("application/json".toMediaType(), json.toString())).build()
     }
 
-    private class CheckedOpenAiBody(private val upstream: ResponseBody) : ResponseBody() {
+    private class CheckedOpenAiBody(private val upstream: ResponseBody, private val onStreamDone: () -> Unit) : ResponseBody() {
         private val converted = object : okio.Source {
             val source = upstream.source()
             val pending = Buffer()
@@ -281,6 +281,7 @@ class AccountGatewayInterceptor internal constructor(
                         if (data == "[DONE]") {
                             if (!sawAnswer) throw AccountProviderException("empty_response", "Account provider completed without an answer")
                             done = true
+                        onStreamDone()
                         } else if (data.isNotEmpty()) {
                             val json = try { JsonParser.parseString(data).asJsonObject } catch (_: RuntimeException) { throw AccountProviderException("invalid_stream", "Account provider returned an invalid stream") }
                             AccountProviderProtocol.check(json)
