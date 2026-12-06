@@ -72,8 +72,10 @@ class SidebarFeaturesNavigationTest {
         compose.onNodeWithText(compose.activity.getString(R.string.sidebar_feature_ai_title)).assertIsDisplayed()
         compose.onNodeWithTag("destination").assertDoesNotExist()
         for (section in listOf(SettingsSection.Providers, SettingsSection.DefaultModels, SettingsSection.Vault)) {
-            compose.onNode(hasText(compose.activity.getString(section.titleRes)) and !hasSetTextAction())
-                .performScrollTo().performClick()
+            val destination = hasText(compose.activity.getString(section.titleRes)) and !hasSetTextAction()
+            compose.onNode(hasScrollAction() and hasAnyChild(destination))
+                .performScrollToNode(destination)
+            compose.onNode(destination).performClick()
             compose.onNodeWithTag("destination").assertTextEquals(section.name)
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithTag("projects").assertExists()

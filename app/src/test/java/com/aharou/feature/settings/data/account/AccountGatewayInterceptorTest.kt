@@ -84,6 +84,22 @@ class AccountGatewayInterceptorTest {
         }
     }
 
+    @Test fun successfulStreamClearsCooldownWhenConsumerStopsAtDone() {
+        val fixture = StreamFixture()
+        fixture.cooldown.mark("id", "raccoon", "first", 429)
+        fixture.cooldown.mark("id", "raccoon", "second", 429)
+        fixture.call().execute().use { response ->
+            val source = response.body!!.source()
+            while (true) {
+                val line = source.readUtf8LineStrict()
+                if (line == "data: [DONE]") break
+            }
+            assertFalse(fixture.cooldown.cooling("id", "raccoon", "first"))
+            assertTrue(fixture.cooldown.cooling("id", "raccoon", "second"))
+        }
+        assertTrue(fixture.closed)
+    }
+
     @Test fun successfulStreamClearsOnlyItsOwnCooldownAfterReadingToEnd() {
         val fixture = StreamFixture()
         for ((provider, kind, slot) in listOf(
