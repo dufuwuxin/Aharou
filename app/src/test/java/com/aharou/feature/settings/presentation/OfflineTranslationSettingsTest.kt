@@ -26,6 +26,7 @@ class TranslationSettingsTestApplication : Application(), GeneratedComponentMana
     val service = mockk<OfflineTranslation>(relaxed = true) {
         every { enabled } returns MutableStateFlow(true)
         every { modelState } returns forward
+        every { translate(any()) } answers { firstArg() }
         every { reverseModelState } returns reverse
     }
     private val component = object : GeneratedComponent, TranslationEntryPoint {
