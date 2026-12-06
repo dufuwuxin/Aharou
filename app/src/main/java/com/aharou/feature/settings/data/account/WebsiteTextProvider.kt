@@ -13,6 +13,9 @@ internal class WebsiteTextProvider(private val delegate: AIProvider) : AIProvide
     override var temperature: Float?
         get() = null
         set(value) { delegate.temperature = null }
+    override var topP: Float?
+        get() = null
+        set(value) { delegate.topP = null }
     override var useResponseApi: Boolean
         get() = false
         set(value) { delegate.useResponseApi = false }

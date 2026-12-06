@@ -80,4 +80,17 @@ class ModelContextPolicyTest {
     fun estimateTokens_largeValue() {
         assertEquals(250_000_000, ModelContextPolicy.estimateTokens(1_000_000_000))
     }
+
+    @Test
+    fun outputReserveTokens_usesPerModelOverrideWithinContextLimit() {
+        val metadata = ModelMetadata("model", contextTokens = 20_000, compactionOutputReserveTokens = 4_000)
+        assertEquals(4_000, ModelContextPolicy.outputReserveTokens(metadata))
+        assertEquals(16_000, ModelContextPolicy.effectiveInputBudget(metadata))
+    }
+
+    @Test
+    fun outputReserveTokens_clampsOverrideToQuarterOfContext() {
+        val metadata = ModelMetadata("model", contextTokens = 20_000, compactionOutputReserveTokens = 20_000)
+        assertEquals(5_000, ModelContextPolicy.outputReserveTokens(metadata))
+    }
 }

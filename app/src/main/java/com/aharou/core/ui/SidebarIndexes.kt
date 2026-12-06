@@ -6,8 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -15,6 +19,9 @@ import androidx.compose.ui.unit.dp
 import com.aharou.R
 import com.aharou.core.theme.Spacing
 import com.aharou.feature.settings.presentation.SettingsViewModel
+import com.aharou.feature.settings.presentation.component.OfflineTranslationSettings
+import com.aharou.feature.settings.presentation.component.SettingsQuickSearch
+import com.aharou.feature.settings.presentation.component.SettingsSearchAction
 import com.aharou.feature.settings.presentation.component.SettingsDivider
 import com.aharou.feature.settings.presentation.component.SettingsGroup
 import com.aharou.feature.settings.presentation.component.SettingsGroupHeader
@@ -29,6 +36,8 @@ import compose.icons.feathericons.Folder
 import compose.icons.feathericons.Globe
 import compose.icons.feathericons.HardDrive
 import compose.icons.feathericons.RefreshCw
+import compose.icons.feathericons.Lock
+import compose.icons.feathericons.Server
 import compose.icons.feathericons.Save
 import compose.icons.feathericons.Shield
 import compose.icons.feathericons.Sliders
@@ -60,7 +69,6 @@ fun SidebarSettingsIndex(viewModel: SettingsViewModel, onOpen: (SettingsSection)
 
 @Composable
 fun SidebarFeaturesIndex(
-    onOpenConfig: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenGit: () -> Unit,
     onOpenBrowser: () -> Unit,
@@ -69,11 +77,37 @@ fun SidebarFeaturesIndex(
     onOpenObserve: () -> Unit,
     onOpenSection: (SettingsSection) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+    var query by rememberSaveable { mutableStateOf("") }
+    var translationDetailsOpen by rememberSaveable { mutableStateOf(false) }
+    val featuresScrollState = rememberScrollState()
+    SettingsQuickSearch(
+        menuGroups = listOf(SettingsSection.AiGroup),
+        query = query,
+        onQueryChange = { query = it },
+        openSection = onOpenSection,
+        contentScrollState = featuresScrollState,
+        extraActions = listOf(SettingsSearchAction(
+            titleRes = R.string.translation_bilingual_title,
+            aliases = listOf("离线翻译", "双向翻译", "翻译模型"),
+            onClick = { translationDetailsOpen = true },
+        )),
+    ) {
+    Column(Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         SettingsGroupHeader(text = stringResource(R.string.sidebar_feature_ai_title))
+        OfflineTranslationSettings(
+            detailsOpen = translationDetailsOpen,
+            onDetailsOpenChange = { translationDetailsOpen = it },
+        )
         SettingsGroup {
-            SettingsRow(icon = FeatherIcons.Code, title = stringResource(R.string.settings_category_ai), onClick = onOpenConfig)
+            SettingsRow(icon = FeatherIcons.Server, title = stringResource(SettingsSection.Providers.titleRes),
+                onClick = { onOpenSection(SettingsSection.Providers) })
+            SettingsDivider()
+            SettingsRow(icon = FeatherIcons.Zap, title = stringResource(SettingsSection.DefaultModels.titleRes),
+                onClick = { onOpenSection(SettingsSection.DefaultModels) })
+            SettingsDivider()
+            SettingsRow(icon = FeatherIcons.Lock, title = stringResource(SettingsSection.Vault.titleRes),
+                onClick = { onOpenSection(SettingsSection.Vault) })
             SettingsDivider()
             SettingsRow(icon = FeatherIcons.Smile, title = stringResource(R.string.sidebar_feature_memory),
                 onClick = { onOpenSection(SettingsSection.Memory) })
@@ -110,5 +144,6 @@ fun SidebarFeaturesIndex(
             SettingsDivider()
             SettingsRow(icon = FeatherIcons.Code, title = stringResource(R.string.sidebar_feature_observe), onClick = onOpenObserve)
         }
+    }
     }
 }

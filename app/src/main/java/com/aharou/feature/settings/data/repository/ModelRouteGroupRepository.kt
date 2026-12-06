@@ -52,6 +52,17 @@ class ModelRouteGroupRepository internal constructor(
 
     suspend fun isAllocatedMember(session: String): Boolean = session in dataStore.data.first()[MEMBERS_KEY].orEmpty()
 
+    suspend fun routeForSession(session: String): String? =
+        dataStore.data.first()[stringPreferencesKey("route_session_$session")]
+
+    suspend fun bindSessionRoute(session: String, routeId: String?) {
+        require(session.isNotBlank())
+        dataStore.edit { preferences ->
+            val key = stringPreferencesKey("route_session_$session")
+            if (routeId.isNullOrBlank()) preferences.remove(key) else preferences[key] = routeId
+        }
+    }
+
     suspend fun markMember(session: String, allocated: Boolean) {
         dataStore.edit {
             val current = it[MEMBERS_KEY].orEmpty()
@@ -67,8 +78,11 @@ class ModelRouteGroupRepository internal constructor(
         name: String,
         models: List<ModelRouteMember>,
         strategy: ModelRouteStrategy = ModelRouteStrategy.ROUND_ROBIN,
+        retryOtherOnFailure: Boolean = false,
+        raceAllModels: Boolean = false,
+        raceWifiOnly: Boolean = true,
     ): ModelRouteGroup {
-        val group = ModelRouteGroup(UUID.randomUUID().toString(), name.trim(), models, strategy).let(ModelRouteGroupCodec::validate)
+        val group = ModelRouteGroup(UUID.randomUUID().toString(), name.trim(), models, strategy, retryOtherOnFailure, raceAllModels, raceWifiOnly).let(ModelRouteGroupCodec::validate)
         dataStore.edit { preferences ->
             val current = preferences.readGroups()
             preferences[GROUPS_KEY] = ModelRouteGroupCodec.encode(current + group)
@@ -81,8 +95,11 @@ class ModelRouteGroupRepository internal constructor(
         name: String,
         models: List<ModelRouteMember>,
         strategy: ModelRouteStrategy = ModelRouteStrategy.ROUND_ROBIN,
+        retryOtherOnFailure: Boolean = false,
+        raceAllModels: Boolean = false,
+        raceWifiOnly: Boolean = true,
     ): ModelRouteGroup {
-        val nextGroup = ModelRouteGroup(id, name.trim(), models, strategy).let(ModelRouteGroupCodec::validate)
+        val nextGroup = ModelRouteGroup(id, name.trim(), models, strategy, retryOtherOnFailure, raceAllModels, raceWifiOnly).let(ModelRouteGroupCodec::validate)
         dataStore.edit { preferences ->
             val current = preferences.readGroups()
             require(current.any { it.id == id }) { "model route group not found: $id" }

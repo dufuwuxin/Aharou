@@ -89,7 +89,7 @@ internal class ContextTrimPlanner(
     private fun keyAt(count: Int, keys: List<String>): String? = when {
         count <= 0 -> null
         count >= keys.size -> keys.last()
-        else -> keys[count]
+        else -> keys[count - 1]
     }
 
     /** 切点 → 该级影响到的迭代数；键已不在列表里就视为该级失效。 */

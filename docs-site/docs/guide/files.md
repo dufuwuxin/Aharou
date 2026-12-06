@@ -134,7 +134,7 @@ AI 在对话中引用代码时会把路径写成可点击的链接（带下划�
 编辑器会像 IDE 那样把问题直接标出来：**错误是红色波浪线、警告是黄色波浪线**，点一下能看到具体信息。诊断有两条来源：
 
 - **轻量语法检查（无需安装）**：打开或保存文件时，在容器里对当前文件跑一次语法检查，目前覆盖 Python（`python3`）与 Lua（`luac`）。容器没初始化、检查器没装、文件超过 512KB 时一律安静跳过，不影响正常编辑；检查的是**磁盘上的文件**，未保存的改动不会立刻反映。
-- **语言服务器（LSP）**：Lua、Python、TypeScript/JavaScript、Shell/Bash、YAML、Vue 与 Rust 使用校验过的预编译扩展包；C/C++ 使用 Ubuntu 软件源中的 `clangd`。在「编辑器设置 → 语言扩展」中查看状态并按需安装。安装目标是当前默认后端，服务器按工作区绑定后端启动；请将默认安装后端与目标工作区绑定保持一致。预编译扩展包要求 ARM64 Ubuntu 24.04。安装时先准备 rootfs 或 SSH 连接，再检查并按需补齐固定运行时包；安装 clangd 会在 ARM64 Ubuntu 24.04 上使用 apt 安装系统包，需要 root 权限；不会自动切换到 sudo。C/C++ 项目建议提供 `compile_commands.json`，否则 clangd 无法完整获知编译参数。Node 扩展自带私有 Node 24.22.2，不替换已有 Node 或 Rust 工具链。切换工作区、容器或连接配置会关闭旧语言服务。PRoot 并非恶意代码隔离沙箱。
+- **语言服务器（LSP）**：Lua、Python、TypeScript/JavaScript、Shell/Bash、YAML、Vue 与 Rust 使用校验过的预编译扩展包；C/C++ 使用 Ubuntu 软件源中的 `clangd`。在「编辑器设置 → 语言扩展」中查看状态并按需安装。安装目标是当前默认后端，服务器按工作区绑定后端启动；请将默认安装后端与目标工作区绑定保持一致。预编译扩展包要求 ARM64 Ubuntu 24.04。安装时先准备 rootfs 或 SSH 连接，再检查并按需补齐固定运行时包；安装 clangd 会在 ARM64 Ubuntu 24.04 上使用 apt 安装系统包，需要 root 权限；不会自动切换到 sudo。如果当前后端已有可执行的 clangd，页面可直接探测并使用，不会要求把后端换成 Ubuntu。C/C++ 项目建议提供 `compile_commands.json`，否则 clangd 无法完整获知编译参数。Node 扩展自带私有 Node 24.22.2，不替换已有 Node 或 Rust 工具链。切换工作区、容器或连接配置会关闭旧语言服务。PRoot 并非恶意代码隔离沙箱。
 
 > `.vue` 文件的高亮目前复用打包好的 HTML 语法：`<template>` 与 `<style>` 能正常上色，`<script>` 里只有 JavaScript 有嵌套高亮，TypeScript 写法暂时按普通文本处理。
 

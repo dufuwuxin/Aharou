@@ -277,7 +277,8 @@ jobs:
         run: |
           if [ -z "$SONARQUBE_TOKEN" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "SONARQUBE_TOKEN is missing; SonarQube analysis is skipped." >> "$GITHUB_STEP_SUMMARY"
+            echo "SONARQUBE_TOKEN is missing; SonarQube analysis is BLOCKED (credential not configured)." >&2
+            exit 1
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
             echo "The SonarQube token is configured; its value is not displayed."

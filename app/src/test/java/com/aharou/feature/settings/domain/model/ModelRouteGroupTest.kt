@@ -13,6 +13,23 @@ class ModelRouteGroupTest {
         assertEquals(1, decoded.models.single().weight)
     }
 
+    @Test fun `route behavior switches persist and default safely for old config`() {
+        val legacy = ModelRouteGroupCodec.decode("""[{"id":"legacy","name":"Old","models":[{"providerId":"p","model":"A"}]}]""").single()
+        assertEquals(false, legacy.retryOtherOnFailure)
+        assertEquals(false, legacy.raceAllModels)
+        assertEquals(true, legacy.raceWifiOnly)
+        val group = legacy.copy(retryOtherOnFailure = true, raceAllModels = true, raceWifiOnly = false)
+        assertEquals(group, ModelRouteGroupCodec.decode(ModelRouteGroupCodec.encode(listOf(group))).single())
+        assertEquals(group.retryOtherOnFailure, ModelRouteGroupCodec.parseForm(ModelRouteGroupCodec.form(group).toString()).retryOtherOnFailure)
+        assertEquals(group.raceAllModels, ModelRouteGroupCodec.parseForm(ModelRouteGroupCodec.form(group).toString()).raceAllModels)
+        assertEquals(group.raceWifiOnly, ModelRouteGroupCodec.parseForm(ModelRouteGroupCodec.form(group).toString()).raceWifiOnly)
+        val wifiOnly = group.copy(raceWifiOnly = true)
+        assertEquals(false, wifiOnly.raceEnabledOn(false))
+        assertEquals(true, wifiOnly.raceEnabledOn(true))
+        assertEquals(true, group.raceEnabledOn(false))
+        assertEquals(false, legacy.raceEnabledOn(true))
+    }
+
     @Test fun `legacy config forms default to round robin`() {
         val form = ModelRouteGroupCodec.parseForm("""{"name":"Old","models":[{"providerId":"p","model":"A"}]}""")
         assertEquals(ModelRouteStrategy.ROUND_ROBIN, form.strategy)

@@ -76,6 +76,7 @@ class OpenAIAdapter @Inject constructor(
 
     // null 时请求体不带 temperature（Gson 跳过 null 字段），交由服务端默认。
     override var temperature: Float? = null
+    override var topP: Float? = null
 
     private val serviceTier: String?
         get() = OpenAIServiceTier.value(resolveCustomHeaders(customHeaders, logSessionId, apiKey))
@@ -159,6 +160,7 @@ class OpenAIAdapter @Inject constructor(
             model = model,
             messages = openAIMessages,
             temperature = temperature,
+            top_p = topP.takeIf { reasoningEffort == null },
             reasoning_effort = normalizeReasoningEffort(reasoningEffort),
             service_tier = serviceTier,
             tools = toolDefs,
@@ -291,6 +293,7 @@ class OpenAIAdapter @Inject constructor(
             request["tool_choice"] = "auto"
         }
         serviceTier?.let { request["service_tier"] = it }
+        topP?.takeIf { reasoningEffort == null }?.let { request["top_p"] = it }
         if (stream) request["stream"] = true
         normalizeReasoningEffort(reasoningEffort)?.let { effort ->
             if (isDeepSeek) {
@@ -450,6 +453,7 @@ class OpenAIAdapter @Inject constructor(
             model = model,
             messages = openAIMessages,
             temperature = temperature,
+            top_p = topP.takeIf { reasoningEffort == null },
             reasoning_effort = normalizeReasoningEffort(reasoningEffort),
             service_tier = serviceTier,
             tools = toolDefs,

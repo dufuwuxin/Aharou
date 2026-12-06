@@ -2,6 +2,9 @@ package com.aharou.feature.agent.domain.workflow
 
 import com.aharou.feature.agent.domain.model.AgentMessage
 import com.aharou.feature.agent.domain.tool.ToolCall
+import com.aharou.feature.workspace.domain.FileAccessProvider
+import com.aharou.feature.workspace.domain.PathHomeResolver
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -14,6 +17,27 @@ class ContextCompactorSoftTrimTest {
 
     private fun batch(id: String) = AgentMessage.AssistantMessage(content = "",
         toolCalls = listOf(ToolCall(id, "readFile", emptyMap())))
+
+    @Test
+    fun planTrimPreservesExactlyTheRequestedRecentIterations() {
+        val planner = ContextTrimPlanner(mockk<FileAccessProvider>(relaxed = true), mockk<PathHomeResolver>())
+        val messages = (0 until 6).map { index ->
+            AgentMessage.AssistantMessage(id = "iteration-$index", content = "answer", reasoning = "reasoning $index")
+        }
+        for (keepRecent in listOf(0, 1, 3, 6)) {
+            val plan = planner.planTrim(messages, target = 0, sendsImages = false,
+                systemPrompt = "", tools = emptyList(), keepRecent = keepRecent)
+            val older = messages.size - keepRecent
+            for (index in messages.indices) {
+                val message = plan.messages[index] as AgentMessage.AssistantMessage
+                if (index < older) assertEquals("", message.reasoning)
+                else assertSame(messages[index], message)
+            }
+            assertEquals(keepRecent, plan.messages.count {
+                (it as AgentMessage.AssistantMessage).reasoning.isNotEmpty()
+            })
+        }
+    }
 
     @Test
     fun trimsOlderCompletedOutputWithReadableReferenceAndBothEnds() {

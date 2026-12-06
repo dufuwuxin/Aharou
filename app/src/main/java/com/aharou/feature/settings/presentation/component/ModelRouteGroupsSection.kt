@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aharou.R
 import com.aharou.core.theme.Spacing
 import com.aharou.core.ui.AppTextField
+import com.aharou.core.ui.AppSwitch
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
@@ -45,8 +46,9 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
     BackHandler { if (editing) editing = false else onBack() }
     if (editing) {
         key(editingId) {
-            ModelRouteEditor(groups.firstOrNull { it.id == editingId }, providers, onBack = { editing = false }, onSave = { name, models, strategy ->
-                if (editingId == null) viewModel.create(name, models, strategy) else viewModel.update(requireNotNull(editingId), name, models, strategy)
+            ModelRouteEditor(groups.firstOrNull { it.id == editingId }, providers, onBack = { editing = false }, onSave = { name, models, strategy, retryOtherOnFailure, raceAllModels, raceWifiOnly ->
+                if (editingId == null) viewModel.create(name, models, strategy, retryOtherOnFailure, raceAllModels, raceWifiOnly)
+                else viewModel.update(requireNotNull(editingId), name, models, strategy, retryOtherOnFailure, raceAllModels, raceWifiOnly)
                 editing = false
             })
         }
@@ -97,7 +99,7 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
 
 @Composable
 private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProviderConfig>, onBack: () -> Unit,
-    onSave: suspend (String, List<ModelRouteMember>, ModelRouteStrategy) -> Unit) {
+    onSave: suspend (String, List<ModelRouteMember>, ModelRouteStrategy, Boolean, Boolean, Boolean) -> Unit) {
     fun memberKey(provider: String, model: String) = Json.encodeToString(listOf(provider, model))
     var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
     var selected by rememberSaveable { mutableStateOf(initial?.models.orEmpty().map { memberKey(it.providerId, it.model) }) }
@@ -109,6 +111,9 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
         })
     }
     var strategy by rememberSaveable { mutableStateOf(initial?.strategy ?: ModelRouteStrategy.ROUND_ROBIN) }
+    var retryOtherOnFailure by rememberSaveable(initial?.id) { mutableStateOf(initial?.retryOtherOnFailure ?: false) }
+    var raceAllModels by rememberSaveable(initial?.id) { mutableStateOf(initial?.raceAllModels ?: false) }
+    var raceWifiOnly by rememberSaveable(initial?.id) { mutableStateOf(initial?.raceWifiOnly ?: true) }
     var expandedProviderIds by remember { mutableStateOf(emptySet<String>()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
@@ -123,7 +128,7 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
                     try {
                         onSave(name.trim(), selected.mapIndexed { index, key ->
                             Json.decodeFromString<List<String>>(key).let { ModelRouteMember(it[0], it[1], weights.getOrNull(index) ?: 1) }
-                        }, strategy)
+                        }, strategy, retryOtherOnFailure, raceAllModels, raceWifiOnly)
                     }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { error = true }
@@ -141,6 +146,17 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
         }
         Text(stringResource(if (strategy == ModelRouteStrategy.WEIGHTED) R.string.route_group_weighted_hint else R.string.route_group_round_robin_hint),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsGroup {
+            SettingsRow(title = stringResource(R.string.route_group_retry_other),
+                subtitle = stringResource(R.string.route_group_retry_other_desc),
+                trailing = { AppSwitch(retryOtherOnFailure, { retryOtherOnFailure = it }, enabled = !saving) })
+            SettingsRow(title = stringResource(R.string.route_group_race_all),
+                subtitle = stringResource(R.string.route_group_race_all_desc),
+                trailing = { AppSwitch(raceAllModels, { raceAllModels = it }, enabled = !saving) })
+            if (raceAllModels) SettingsRow(title = stringResource(R.string.route_group_race_wifi),
+                subtitle = stringResource(R.string.route_group_race_wifi_desc),
+                trailing = { AppSwitch(raceWifiOnly, { raceWifiOnly = it }, enabled = !saving) })
+        }
         if (error) Text(stringResource(R.string.route_group_failed), color = MaterialTheme.colorScheme.error)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(Spacing.sm), contentPadding = PaddingValues(vertical = Spacing.md)) {
             selected.forEachIndexed { index, encoded -> item(key = "selected:$index:$encoded") {

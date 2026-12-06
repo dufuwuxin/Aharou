@@ -107,8 +107,25 @@ class OpenAIAdapterTest {
                 assertEquals(expected, request.captured.service_tier)
                 assertEquals(expected, headers.captured["OpenAI-Service-Tier"])
                 assertEquals("high", request.captured.reasoning_effort)
+                assertNull(request.captured.top_p)
                 assertEquals(tier != null, com.google.gson.Gson().toJsonTree(request.captured).asJsonObject.has("service_tier"))
             }
+        }
+    }
+
+    @Test
+    fun topP_isSentForChatCompleteAndStreamOnlyWhenConfigured() = runTest {
+        for (stream in listOf(false, true)) {
+            val api = api()
+            val request = slot<ChatCompletionRequest>()
+            if (stream) {
+                every { api.streamChatCompletion(any(), any(), any(), capture(request)) } returns sseCall("data: [DONE]")
+            } else {
+                coEvery { api.createChatCompletion(any(), any(), any(), capture(request)) } returns response()
+            }
+            val adapter = adapter(api).apply { topP = 0.42f }
+            if (stream) adapter.completeStream("", emptyList()).toList() else adapter.complete("", emptyList())
+            assertEquals(0.42f, request.captured.top_p)
         }
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,6 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.aharou.R
 import com.aharou.core.theme.Spacing
+
+internal data class SettingsSearchAction(
+    @param:StringRes val titleRes: Int,
+    val aliases: List<String> = emptyList(),
+    val onClick: () -> Unit,
+)
 
 /** 仅包含设置首页和 AI 配置组中的稳定一级设置目的地。 */
 internal data class SettingsSearchDestination(
@@ -65,8 +72,8 @@ private fun SettingsSection.searchAliases(): List<String> = when (this) {
     SettingsSection.Memory -> listOf("memory", "上下文", "context")
     SettingsSection.Skills -> listOf("skill")
     SettingsSection.SubAgents -> listOf("subagents", "子代理")
-    SettingsSection.Teams -> listOf("team")
-    SettingsSection.Tools -> listOf("tools")
+    SettingsSection.Teams -> listOf("team", "成员与团队", "团队")
+    SettingsSection.Tools -> listOf("tools", "工具与 mcp", "工具与MCP")
     SettingsSection.SpecialPermissions -> listOf("special permissions", "授权")
     SettingsSection.General -> listOf("preferences", "偏好", "上下文分层管理", "压缩")
     SettingsSection.Theme -> listOf("appearance", "外观")
@@ -116,6 +123,7 @@ internal fun SettingsQuickSearch(
     query: String,
     onQueryChange: (String) -> Unit,
     openSection: (SettingsSection) -> Unit,
+    extraActions: List<SettingsSearchAction> = emptyList(),
     content: @Composable () -> Unit,
 ) {
     val index = settingsSearchIndex(menuGroups)
@@ -127,6 +135,12 @@ internal fun SettingsQuickSearch(
         title = { section -> titles.getValue(section) },
         aliases = { section -> aliases.getValue(section) },
     )
+    val actionTitles = extraActions.associateWith { action -> stringResource(action.titleRes) }
+    val actionMatches = extraActions.filter { action ->
+        val needle = query.trim().lowercase()
+        needle.isNotEmpty() && sequenceOf(actionTitles.getValue(action), *action.aliases.toTypedArray())
+            .any { it.lowercase().contains(needle) }
+    }
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -144,7 +158,7 @@ internal fun SettingsQuickSearch(
                 modifier = Modifier.padding(horizontal = Spacing.lg),
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
-        } else if (matches.isEmpty()) {
+        } else if (matches.isEmpty() && actionMatches.isEmpty()) {
             Text(
                 text = stringResource(R.string.settings_search_no_results),
                 style = MaterialTheme.typography.bodyMedium,
@@ -154,12 +168,19 @@ internal fun SettingsQuickSearch(
         } else {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                 SettingsGroup {
-                    matches.forEachIndexed { indexInGroup, section ->
-                        if (indexInGroup > 0) SettingsDivider()
+                    var hasPrevious = false
+                    matches.forEach { section ->
+                        if (hasPrevious) SettingsDivider()
                         SettingsRow(
                             title = stringResource(section.titleRes),
                             onClick = { openVisibleSettingsDestination(menuGroups, section, openSection) },
                         )
+                        hasPrevious = true
+                    }
+                    actionMatches.forEach { action ->
+                        if (hasPrevious) SettingsDivider()
+                        SettingsRow(title = actionTitles.getValue(action), onClick = action.onClick)
+                        hasPrevious = true
                     }
                 }
             }

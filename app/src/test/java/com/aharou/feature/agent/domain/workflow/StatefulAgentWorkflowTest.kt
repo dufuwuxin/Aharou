@@ -138,6 +138,7 @@ class StatefulAgentWorkflowTest {
         failoverCoordinator = failoverCoordinator,
         providerRequestLimiter = com.aharou.feature.agent.domain.provider.ProviderRequestLimiter(),
         workspaceModelChain = workspaceModels,
+        routeNetworkState = mockk { every { isWifiConnected() } returns true },
         agentNotificationCenter = notifications,
         eventInjector = eventInjector,
         memoryCurator = mockk(),
@@ -973,6 +974,38 @@ class StatefulAgentWorkflowTest {
         assertEquals(listOf("tool_search"), turn.schemas.first().map { it.name })
         assertEquals(setOf("tool_search", "echo"), turn.schemas.last().map { it.name }.toSet())
         assertFalse(turn.finished.single().isError)
+    }
+
+    @Test
+    fun manualCompactionWithIndependentModelPreservesMainRequestBudget() = runTest {
+        prepare(flow {})
+        val tool = mockk<AgentTool> {
+            every { name } returns "readFile"
+            every { deferredLoading } returns false
+        }
+        registry.register("readFile", tool)
+        registry.activate(listOf("readFile"), context)
+        val history = listOf(AgentMessage.UserMessage(content = "one"),
+            AgentMessage.AssistantMessage(content = "two"), AgentMessage.UserMessage(content = "three"))
+        coEvery { persistence.buildHistory("session", "__manual_compress__") } returns history
+        val summaryConfig = config.copy(id = "summary-provider", selectedModel = "summary-model")
+        val summaryProvider = mockk<AIProvider>(relaxed = true) {
+            every { providerId } returns summaryConfig.id
+            every { model } returns summaryConfig.effectiveModel
+        }
+        coEvery { compactionSettings.getCompactionProviderId() } returns summaryConfig.id
+        coEvery { compactionSettings.getCompactionModel() } returns summaryConfig.effectiveModel
+        coEvery { providers.getProviderById(summaryConfig.id) } returns summaryConfig
+        coEvery { workflow["createStandaloneProvider"](summaryConfig, "session") } returns summaryProvider
+        val mainSystem = slot<String>()
+        val mainTools = slot<List<AgentTool>>()
+        coEvery { compactor.compactIfNeeded(history, summaryProvider, "session", true, provider,
+            capture(mainSystem), capture(mainTools), 0, null, any()) } returns CompactionResult(history, true)
+        assertTrue(workflow.compactSession("session") {})
+        assertEquals("system", mainSystem.captured)
+        assertEquals(listOf(tool), mainTools.captured)
+        coVerify(exactly = 1) { compactor.compactIfNeeded(history, summaryProvider, "session", true,
+            provider, "system", listOf(tool), 0, null, any()) }
     }
 
     @Test

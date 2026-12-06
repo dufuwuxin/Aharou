@@ -2,6 +2,8 @@ package com.aharou.feature.settings.domain.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import java.io.File
+import com.aharou.feature.settings.data.local.migrateCustomModelMetadata
 import org.junit.Test
 
 class ModelMetadataMergeTest {
@@ -183,5 +185,81 @@ class ModelMetadataMergeTest {
 
         assertEquals("我的别名", merged.displayName)
         assertEquals(custom.customIcon, merged.customIcon)
+    }
+
+    @Test
+    fun customRuntimeOverrides_mergeWithoutReplacingDetectedCapabilitiesOrPrices() {
+        val auto = meta(inputCost = 5.0, outputCost = 25.0).copy(
+            supportsTools = true,
+            supportsVision = true
+        )
+        val custom = meta(inputCost = 1.0).copy(
+            supportsTools = false,
+            supportsVision = false,
+            temperature = 2.0,
+            topP = 0.0,
+            supportsCustomTopP = true,
+            disableTools = true,
+            compactionOutputReserveTokens = 4096,
+            compactionKeepRecentMessages = 8
+        )
+
+        val merged = mergeModelMetadata("gpt-test", auto, custom)
+
+        assertEquals(true, merged.supportsTools)
+        assertEquals(true, merged.supportsVision)
+        assertEquals(1.0, merged.inputCostUsdPerM!!, 0.0)
+        assertEquals(25.0, merged.outputCostUsdPerM!!, 0.0)
+        assertEquals(2.0, merged.temperature!!, 0.0)
+        assertEquals(0.0, merged.topP!!, 0.0)
+        assertEquals(true, merged.supportsCustomTopP)
+        assertEquals(true, merged.disableTools)
+        assertEquals(4096, merged.compactionOutputReserveTokens)
+        assertEquals(8, merged.compactionKeepRecentMessages)
+    }
+
+    @Test
+    fun customRuntimeOverridesNull_remainClearable() {
+        val auto = meta().copy(temperature = 1.0, topP = 0.8, disableTools = true)
+        val custom = meta()
+
+        val merged = mergeModelMetadata("gpt-test", auto, custom)
+
+        assertNull(merged.temperature)
+        assertNull(merged.topP)
+        assertNull(merged.disableTools)
+    }
+
+    @Test
+    fun legacyMetadataMigratesToPersistentFile() {
+        val directory = createTempDir()
+        try {
+            val legacy = File(directory, "cache.json").apply { writeText("legacy") }
+            val target = File(directory, "files.json")
+
+            val migrated = migrateCustomModelMetadata(legacy, target)
+
+            assertEquals(target, migrated)
+            assertEquals("legacy", target.readText())
+            assertEquals(false, legacy.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun existingPersistentMetadataIsNeverOverwritten() {
+        val directory = createTempDir()
+        try {
+            val legacy = File(directory, "cache.json").apply { writeText("legacy") }
+            val target = File(directory, "files.json").apply { writeText("current") }
+
+            migrateCustomModelMetadata(legacy, target)
+
+            assertEquals("current", target.readText())
+            assertEquals(true, legacy.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 }

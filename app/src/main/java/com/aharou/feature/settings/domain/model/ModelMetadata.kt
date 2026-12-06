@@ -50,7 +50,15 @@ data class ModelMetadata(
     /** models.dev cost：缓存读取单价（USD/1M tokens）。 */
     val cacheReadCostUsdPerM: Double? = null,
     /** models.dev cost：缓存写入单价（USD/1M tokens），通常高于普通输入价。 */
-    val cacheWriteCostUsdPerM: Double? = null
+    val cacheWriteCostUsdPerM: Double? = null,
+    /** 用户级覆盖；null 跟随默认值。运行消费者接线前仅持久化。 */
+    val temperature: Double? = null,
+    val topP: Double? = null,
+    val supportsCustomTopP: Boolean = false,
+    /** null 跟随 supportsTools；false 也不改变模型声明的工具能力。 */
+    val disableTools: Boolean? = null,
+    val compactionOutputReserveTokens: Int? = null,
+    val compactionKeepRecentMessages: Int? = null
 ) {
     enum class ModelType { CHAT, EMBEDDING }
 
@@ -99,7 +107,13 @@ fun mergeModelMetadata(
         inputCostUsdPerM = c.inputCostUsdPerM ?: a.inputCostUsdPerM,
         outputCostUsdPerM = c.outputCostUsdPerM ?: a.outputCostUsdPerM,
         cacheReadCostUsdPerM = c.cacheReadCostUsdPerM ?: a.cacheReadCostUsdPerM,
-        cacheWriteCostUsdPerM = c.cacheWriteCostUsdPerM ?: a.cacheWriteCostUsdPerM
+        cacheWriteCostUsdPerM = c.cacheWriteCostUsdPerM ?: a.cacheWriteCostUsdPerM,
+        temperature = c.temperature,
+        topP = c.topP,
+        supportsCustomTopP = c.supportsCustomTopP,
+        disableTools = c.disableTools,
+        compactionOutputReserveTokens = c.compactionOutputReserveTokens,
+        compactionKeepRecentMessages = c.compactionKeepRecentMessages
     )
 }
 

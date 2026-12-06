@@ -113,6 +113,7 @@ class PluginAIProvider(
     override var keySwitcher: (suspend (Throwable, String, Set<String>) -> KeySwitchOutcome?)? = null
     override var maxOutputTokens: Int? = null
     override var temperature: Float? = null
+    override var topP: Float? = null
     override var firstByteTimeoutMs: Long = 0L
     override var streamIdleTimeoutMs: Long = 0L
     override var maxNetworkRetries: Int = 0

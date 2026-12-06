@@ -49,6 +49,11 @@ class DefaultModelSettingsRepository @Inject constructor(
 
     suspend fun getRouteGroup(id: String): ModelRouteGroup? = routeGroupRepository.get(id)
 
+    suspend fun routeForSession(sessionId: String): String? = routeGroupRepository.routeForSession(sessionId)
+
+    suspend fun bindSessionRoute(sessionId: String, routeId: String?) =
+        routeGroupRepository.bindSessionRoute(sessionId, routeId)
+
     suspend fun isRouteSelection(session: com.aharou.feature.agent.data.local.entity.ChatSessionEntity?): Boolean =
         (session?.providerId?.takeIf(String::isNotBlank) ?: getDefaultProviderId()).startsWith("route:")
 

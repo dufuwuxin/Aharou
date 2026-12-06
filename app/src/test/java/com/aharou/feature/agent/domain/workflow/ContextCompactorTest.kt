@@ -621,6 +621,54 @@ class ContextCompactorTest {
     }
 
     @Test
+    fun independentSummaryModelDoesNotReuseMainPrefix() = runTest {
+        prepare()
+        compactor.backgroundDispatcher = StandardTestDispatcher(testScheduler)
+        compactor.trimDispatcher = StandardTestDispatcher(testScheduler)
+        every { prompts.resolvePrompt(any()) } returns "Summary only {{INSTRUCTION}}"
+        val tool = mockk<AgentTool>()
+        every { tool.name } returns "readFile"
+        every { tool.description } returns "Read a file"
+        every { tool.toJsonSchema() } returns emptyMap()
+        val identities = listOf("chat-provider" to "summary", "provider" to "chat-model",
+            "chat-provider" to "chat-model")
+        for ((id, model) in identities) {
+            val chat = mockk<AIProvider>(relaxed = true)
+            every { chat.providerId } returns id
+            every { chat.model } returns model
+            val result = compactor.compactIfNeeded(history(6_000), provider, force = true,
+                windowProvider = chat, systemPrompt = "Main request", tools = listOf(tool))
+            assertTrue(result.compacted)
+            coVerify(exactly = 0) { chat.complete(any(), any(), any(), any()) }
+        }
+        coVerify(exactly = 3) { provider.complete("Summary only ", any(), emptyList(), any()) }
+        coVerify(exactly = 0) { provider.complete("Main request", any(), any(), any()) }
+    }
+
+    @Test
+    fun chatFallbackReusesMainPrefixAfterIndependentSummaryFails() = runTest {
+        prepare()
+        compactor.backgroundDispatcher = StandardTestDispatcher(testScheduler)
+        compactor.trimDispatcher = StandardTestDispatcher(testScheduler)
+        every { prompts.resolvePrompt(any()) } returns "Summary only {{INSTRUCTION}}"
+        val tool = mockk<AgentTool>()
+        every { tool.name } returns "readFile"
+        every { tool.description } returns "Read a file"
+        every { tool.toJsonSchema() } returns emptyMap()
+        val chat = mockk<AIProvider>(relaxed = true)
+        every { chat.providerId } returns "chat-provider"
+        every { chat.model } returns "chat-model"
+        every { chat.maxOutputTokens } returns 8_000
+        coEvery { provider.complete(any(), any(), any(), any()) } returns AIResponse("", stopReason = "refusal")
+        coEvery { chat.complete(any(), any(), any(), any()) } returns AIResponse("Concise handoff", stopReason = "stop")
+        val result = compactor.compactIfNeeded(history(6_000), provider, force = true,
+            windowProvider = chat, systemPrompt = "Main request", tools = listOf(tool))
+        assertTrue(result.compacted)
+        coVerify(exactly = 1) { provider.complete("Summary only ", any(), emptyList(), any()) }
+        coVerify(exactly = 1) { chat.complete("Main request", any(), listOf(tool), any()) }
+    }
+
+    @Test
     fun noModelTrimRescuesTheTurnWhenSummaryKeepsFailing() = runTest {
         compactor.backgroundDispatcher = StandardTestDispatcher(testScheduler)
         // 裁剪/软裁剪/forceTrim 也走虚拟调度器（生产默认 Dispatchers.IO 不变），消除本地/CI 时序漂移

@@ -120,6 +120,18 @@ class AnthropicAdapterTest {
     }
 
     @Test
+    fun topP_isSentWithoutThinkingAndOmittedWithThinking() = runTest {
+        val api = FakeApi(response())
+        adapter(api).apply { topP = 0.6f }.complete("sys", listOf(AgentMessage.UserMessage(content = "hi")))
+        assertEquals(0.6f, api.lastRequest?.top_p)
+
+        adapter(api).apply { topP = 0.6f }.complete(
+            "sys", listOf(AgentMessage.UserMessage(content = "hi")), reasoningEffort = "high"
+        )
+        assertEquals(null, api.lastRequest?.top_p)
+    }
+
+    @Test
     fun max_tokens_falls_back_when_metadata_missing() = runTest {
         val api = FakeApi(response())
         adapter(api, maxOutput = null).complete("sys", listOf(AgentMessage.UserMessage(content = "hi")))

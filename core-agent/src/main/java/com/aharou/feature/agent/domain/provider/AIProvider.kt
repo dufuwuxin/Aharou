@@ -174,6 +174,9 @@ interface AIProvider {
      */
     var temperature: Float?
 
+    /** Optional nucleus-sampling threshold; null leaves the provider default unchanged. */
+    var topP: Float?
+
     /**
      * 流式请求等待首个内容块的上限（毫秒），调用前由工作流按「偏好设置 → 网络」写入。
      * 默认 5 分钟；0 表示不限制，此时仅靠连接超时与手动取消兜底。

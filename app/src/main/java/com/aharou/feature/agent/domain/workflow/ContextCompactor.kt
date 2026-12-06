@@ -232,7 +232,9 @@ class ContextCompactor @Inject constructor(
         val sendsImages: Boolean,
         val systemPrompt: String,
         val tools: List<AgentTool>,
-        val materialKey: String
+        val materialKey: String,
+        val prefixProviderId: String,
+        val prefixModel: String
     )
 
     /**
@@ -366,7 +368,8 @@ class ContextCompactor @Inject constructor(
                 if (!force && squeezableBudget > 0 && reachedHard) {
                     val ladderTarget = targetTokens
                     val ladder = withContext(trimDispatcher) {
-                        trimPlanner.planTrim(messages, ladderTarget, sendsImages, systemPrompt, tools, ContextTrimPlanner.TRIM_KEEP_RECENT_ITERATIONS)
+                        trimPlanner.planTrim(messages, ladderTarget, sendsImages, systemPrompt, tools,
+                            metadata.compactionKeepRecentMessages?.takeIf { it > 0 } ?: ContextTrimPlanner.TRIM_KEEP_RECENT_ITERATIONS)
                     }
                     if (ladder.changed && ladder.after <= ladderTarget) {
                         FileLogger.i(TAG, "分级裁剪顶替压缩：${ladder.before} → ${ladder.after} tokens（目标 $ladderTarget），${ladder.steps.joinToString(" ")}")
@@ -438,7 +441,7 @@ class ContextCompactor @Inject constructor(
                 } else null
 
                 val plan = CompactionPlan(messages, inputBudget, estimatedTokens, currentTokens, head, material, tail,
-                    headIds, anchorTs, sendsImages, systemPrompt, tools, materialKey)
+                    headIds, anchorTs, sendsImages, systemPrompt, tools, materialKey, windowModel.providerId, windowModel.model)
                 compactWithFallbacks(plan, aiProvider, sessionId, force, windowProvider, progress, onEvent)
             }
             return timed ?: throw IllegalStateException("Summary timed out after ${SUMMARY_DEADLINE_MS / 1000}s")
@@ -535,16 +538,14 @@ class ContextCompactor @Inject constructor(
             val prompt = systemPromptProvider.resolvePrompt("agent/compact-summary.md").replace(LEADING_COMMENT, "")
             check(prompt.isNotBlank()) { "Native summary request is disabled or missing" }
             val summarySystem = prompt.replace("{{INSTRUCTION}}", "")
-            // 复用主对话的 system + 工具：与主请求逐字节一致才可能命中供应商的前缀缓存，
-            // 否则每次压缩都是全额计费。前缀占掉摘要预算太多时（主提示很长、压缩专用模型窗口又小）
-            // 退回独立短 system + 无工具：不然每块材料被挤得很小，块数撞上 MAX_SUMMARY_BLOCKS 直接失败。
-            // 调用方判断不能复用（压缩模型换了 provider/model）时会传空前缀，这里按「没有主前缀」退回独立短 system。
+            // 主请求预算保留完整前缀；摘要仅在身份一致且前缀足够小时复用，逐级回退各自判定。
             val reusedPrefixTokens = CompactionText.estimateRequest(plan.systemPrompt, plan.tools, emptyList())
-            val reuseMainPrefix = plan.systemPrompt.isNotBlank() && reusedPrefixTokens < summaryBudget * MAX_REUSED_PREFIX_PERCENT / 100
+            val sameModel = provider.providerId == plan.prefixProviderId && provider.model == plan.prefixModel
+            val reuseMainPrefix = sameModel && plan.systemPrompt.isNotBlank() && reusedPrefixTokens < summaryBudget * MAX_REUSED_PREFIX_PERCENT / 100
             val requestSystemPrompt: String = if (reuseMainPrefix) plan.systemPrompt else summarySystem
             val requestTools: List<AgentTool> = if (reuseMainPrefix) plan.tools else emptyList()
             val prefixTokens = if (reuseMainPrefix) reusedPrefixTokens else CompactionText.tokens(summarySystem)
-            if (!reuseMainPrefix && plan.systemPrompt.isNotBlank()) {
+            if (sameModel && !reuseMainPrefix && plan.systemPrompt.isNotBlank()) {
                 FileLogger.i(TAG, "复用主对话前缀约 $reusedPrefixTokens tokens，超过摘要预算 $summaryBudget 的 " +
                     "$MAX_REUSED_PREFIX_PERCENT%，本轮改用独立短提示（放弃前缀缓存）")
             }

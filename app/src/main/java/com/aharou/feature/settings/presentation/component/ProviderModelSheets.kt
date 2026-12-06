@@ -148,6 +148,16 @@ internal fun AddModelSheet(
     var supportsImageOutput by remember { mutableStateOf(initial?.supportsImageOutput ?: false) }
     var supportsTools by remember { mutableStateOf(initial?.supportsTools ?: false) }
     var supportsReasoning by remember { mutableStateOf(initial?.supportsReasoning ?: false) }
+    var disableTools by remember { mutableStateOf(initial?.disableTools) }
+    var temperature by remember { mutableStateOf(initial?.temperature?.toString() ?: "") }
+    var topP by remember { mutableStateOf(initial?.topP?.toString() ?: "") }
+    var supportsCustomTopP by remember { mutableStateOf(initial?.supportsCustomTopP ?: false) }
+    var compactionOutputReserve by remember {
+        mutableStateOf(initial?.compactionOutputReserveTokens?.toString() ?: "")
+    }
+    var compactionKeepRecent by remember {
+        mutableStateOf(initial?.compactionKeepRecentMessages?.toString() ?: "")
+    }
     var contextTokens by remember { mutableStateOf(initial?.contextTokens?.takeIf { it > 0 }?.toString() ?: "") }
     var inputTokens by remember { mutableStateOf(initial?.inputTokens?.toString() ?: "") }
     var outputTokens by remember { mutableStateOf(initial?.outputTokens?.toString() ?: "") }
@@ -160,14 +170,30 @@ internal fun AddModelSheet(
     val contextError = contextTokens.isNotBlank() && (contextTokens.trim().toIntOrNull() ?: 0) <= 0
     val inputError = inputTokens.isNotBlank() && (inputTokens.trim().toIntOrNull() ?: 0) <= 0
     val outputError = outputTokens.isNotBlank() && (outputTokens.trim().toIntOrNull() ?: 0) <= 0
-    val canSave = trimmedModel.isNotEmpty() && !duplicate && !contextError && !inputError && !outputError
+    val temperatureValue = temperature.trim().toDoubleOrNull()
+    val topPValue = topP.trim().toDoubleOrNull()
+    val temperatureError = temperature.isNotBlank() && (temperatureValue == null || temperatureValue !in 0.0..2.0)
+    val topPError = topP.isNotBlank() && (topPValue == null || topPValue !in 0.0..1.0)
+    val compactionOutputError = compactionOutputReserve.isNotBlank() &&
+        (compactionOutputReserve.trim().toIntOrNull() ?: 0) <= 0
+    val compactionRecentError = compactionKeepRecent.isNotBlank() &&
+        (compactionKeepRecent.trim().toIntOrNull() ?: 0) <= 0
+    val canSave = trimmedModel.isNotEmpty() && !duplicate && !contextError && !inputError && !outputError &&
+        !temperatureError && !topPError && !compactionOutputError && !compactionRecentError
 
     // 保存逻辑抽出来，保存按钮和「重置」共用：重置得立刻落盘才算真的重置，只改输入框等于没生效。
     val saveWithName: (String) -> Unit = { rawName ->
         val resolvedName = rawName.trim().ifBlank { trimmedModel }
-        val meta = ModelMetadata(
+        val meta = (initial ?: ModelMetadata(id = trimmedModel, contextTokens = 0)).copy(
             id = trimmedModel,
+            providerId = providerId,
             displayName = resolvedName,
+            temperature = temperature.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull(),
+            topP = topP.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull(),
+            supportsCustomTopP = supportsCustomTopP,
+            disableTools = disableTools,
+            compactionOutputReserveTokens = compactionOutputReserve.trim().takeIf { it.isNotEmpty() }?.toIntOrNull(),
+            compactionKeepRecentMessages = compactionKeepRecent.trim().takeIf { it.isNotEmpty() }?.toIntOrNull(),
             // 只有真的改过名字才在列表里当别名显示；改回原名/重置 = 未改动。
             customName = resolvedName != (defaultAlias?.takeIf { it.isNotBlank() } ?: trimmedModel),
             customIcon = customIcon,
@@ -349,6 +375,58 @@ internal fun AddModelSheet(
                     keyboardType = KeyboardType.Decimal
                 )
 
+                SettingsGroup {
+                    SettingsGroupHeader(text = stringResource(R.string.provider_model_sampling))
+                    ModelSheetTextField(
+                    label = stringResource(R.string.provider_model_temperature),
+                    value = temperature,
+                    onValueChange = { temperature = it },
+                    keyboardType = KeyboardType.Decimal,
+                    isError = temperatureError,
+                    enabled = initial?.supportsCustomTemperature == true
+                )
+                CapabilitySwitchRow(
+                    title = stringResource(R.string.provider_model_top_p_enabled),
+                    checked = supportsCustomTopP,
+                    onCheckedChange = { supportsCustomTopP = it }
+                )
+                ModelSheetTextField(
+                    label = stringResource(R.string.provider_model_top_p),
+                    value = topP,
+                    onValueChange = { topP = it },
+                    keyboardType = KeyboardType.Decimal,
+                    isError = topPError,
+                    enabled = supportsCustomTopP
+                )
+                    Text(stringResource(R.string.provider_model_tools_override), style = MaterialTheme.typography.bodyLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppSwitch(checked = disableTools == true, onCheckedChange = {
+                        disableTools = if (it) true else null
+                    })
+                    Text(
+                        if (disableTools == true) stringResource(R.string.provider_model_tools_disabled)
+                        else stringResource(R.string.provider_model_tools_follow_default)
+                    )
+                    }
+                }
+                SettingsGroup {
+                    SettingsGroupHeader(text = stringResource(R.string.provider_model_compaction))
+                    ModelSheetTextField(
+                    label = stringResource(R.string.provider_model_compaction_output_reserve),
+                    value = compactionOutputReserve,
+                    onValueChange = { compactionOutputReserve = it },
+                    keyboardType = KeyboardType.Number,
+                    isError = compactionOutputError
+                )
+                ModelSheetTextField(
+                    label = stringResource(R.string.provider_model_compaction_keep_recent),
+                    value = compactionKeepRecent,
+                    onValueChange = { compactionKeepRecent = it },
+                    keyboardType = KeyboardType.Number,
+                    isError = compactionRecentError
+                    )
+                }
+
                 SectionLabel(stringResource(R.string.provider_model_capabilities))
                 Card(
                     shape = RoundedCornerShape(12.dp),
@@ -432,12 +510,14 @@ private fun ModelSheetTextField(
     value: String,
     onValueChange: (String) -> Unit,
     keyboardType: KeyboardType = KeyboardType.Text,
-    isError: Boolean = false
+    isError: Boolean = false,
+    enabled: Boolean = true
 ) {
     AppTextField(
         value = value,
         onValueChange = onValueChange,
         label = label,
+        enabled = enabled,
         isError = isError,
         supportingText = if (isError) {
             { Text(stringResource(R.string.provider_model_window_invalid)) }

@@ -138,6 +138,7 @@ class StatefulAgentWorkflow @Inject constructor(
     private val failoverCoordinator: ProviderFailoverCoordinator,
     private val providerRequestLimiter: ProviderRequestLimiter,
     private val workspaceModelChain: WorkspaceModelChain,
+    private val routeNetworkState: RouteNetworkState,
     private val agentNotificationCenter: AgentNotificationCenter,
     private val eventInjector: AgentEventInjector,
     private val memoryCurator: MemoryCurator,
@@ -265,7 +266,48 @@ class StatefulAgentWorkflow @Inject constructor(
             ?: throw IllegalStateException("尚未配置 AI 供应商，请到设置中添加并选择一个")
         if (!config.hasUsableApiKey) throw IllegalStateException("「${config.name}」未填写 API Key")
         if (config.effectiveModel.isBlank()) throw IllegalStateException("「${config.name}」未选择模型")
-        return createStandaloneProvider(config, sessionId)
+        val provider = createStandaloneProvider(config, sessionId)
+        return routeProviderIfConfigured(config, sessionId, provider)
+    }
+
+    private suspend fun routeProviderIfConfigured(
+        selected: AIProviderConfig, sessionId: String?, primary: AIProvider
+    ): AIProvider {
+        val session = sessionId?.let { sessionUseCase.getSessionById(it) }
+        val selection = session?.providerId?.takeIf(String::isNotBlank)
+            ?: defaultModelSettingsRepository.getDefaultProviderId()
+        val routeId = sessionId?.let { defaultModelSettingsRepository.routeForSession(it) }
+            ?: com.aharou.feature.settings.domain.model.ModelRouteGroup.idFromSelection(selection)
+            ?: return primary
+        val group = defaultModelSettingsRepository.getRouteGroup(routeId) ?: return primary
+        val candidates = group.models.mapNotNull { member ->
+            val config = aiProviderRepository.getProviderById(member.providerId) ?: return@mapNotNull null
+            if (!config.isEnabled || !config.hasUsableApiKey || member.model !in config.models) return@mapNotNull null
+            config.copy(selectedModel = member.model)
+        }
+        val shouldRace = group.raceEnabledOn(routeNetworkState.isWifiConnected())
+        if (!shouldRace && !group.retryOtherOnFailure) return primary
+        if (candidates.size < 2 && !group.retryOtherOnFailure) return primary
+        val routedCandidates = candidates.map { member ->
+            val provider = if (member.id == selected.id && member.effectiveModel == selected.effectiveModel) primary
+                else RouteMemberProvider(primary, member.id, member.effectiveModel) { createStandaloneProvider(member, sessionId) }
+            member to provider
+        }
+        val routePrimaryIndex = routedCandidates.indexOfFirst {
+            it.first.id == selected.id && it.first.effectiveModel == selected.effectiveModel
+        }
+        val routePrimary = routedCandidates.getOrNull(routePrimaryIndex) ?: (selected to primary)
+        val alternatives = routedCandidates.filterIndexed { index, _ -> index != routePrimaryIndex }.map { it.second }
+        return com.aharou.feature.agent.domain.provider.RouteAIProvider(
+            routePrimary.second, alternatives, raceAll = shouldRace, retryAlternativesOnRetry = group.retryOtherOnFailure,
+            onWinner = { winner ->
+                val member = routedCandidates.firstOrNull { it.second === winner }?.first
+                if (member != null) sessionId?.let { sid ->
+                    sessionUseCase.updateProviderModel(sid, member.id, member.effectiveModel)
+                    defaultModelSettingsRepository.bindSessionRoute(sid, routeId)
+                }
+            }
+        )
     }
 
     override fun resetModelOverride(sessionId: String) = failoverCoordinator.deactivate(sessionId)
@@ -325,9 +367,8 @@ class StatefulAgentWorkflow @Inject constructor(
         }, null, toolSnapshot)
         val bootstrapTask = toolRegistry.bindTurnDiscoveryTools(tools, context)
         val compactionProvider = resolveCompactionFallbackProvider(sessionId) ?: provider
-        val reuseMainPrefix = compactionProvider.providerId == provider.providerId && compactionProvider.model == provider.model  // 前缀缓存只同 provider 同 model 内生效，配了独立压缩模型就不复用主前缀
         return contextCompactor.compactIfNeeded(history, compactionTransport(compactionProvider), sessionId, force = true, windowProvider = provider,
-            systemPrompt = if (reuseMainPrefix) projectSystemPrompt(provider.providerId, withContext(Dispatchers.IO) { promptProvider.build(context, consumeInbox = false) }) else "", tools = if (reuseMainPrefix) requestTools(tools, context, bootstrapTask) else emptyList(), onEvent = onEvent).compacted
+            systemPrompt = projectSystemPrompt(provider.providerId, withContext(Dispatchers.IO) { promptProvider.build(context, consumeInbox = false) }), tools = requestTools(tools, context, bootstrapTask), onEvent = onEvent).compacted
     }
 
     /** 根据 [config] 为旁路请求创建独立 provider，并应用提供商级缓存设置。 */
@@ -389,7 +430,9 @@ class StatefulAgentWorkflow @Inject constructor(
         provider.maxOutputTokens = (provider as? PluginAIProvider)?.capabilities?.maxOutputTokens ?: metadata.outputTokens
         // 元数据说不接受自定义温度就不发该字段（kimi-k3、gpt-5 系带了直接 400）；允许的只发官方固定值。
         val pluginSupportsTemperature = (provider as? PluginAIProvider)?.capabilities?.supportsCustomTemperature == true
-        provider.temperature = if (pluginSupportsTemperature || metadata.supportsCustomTemperature) fixedTemperature(config.effectiveModel) else null
+        val supportsTemperature = pluginSupportsTemperature || metadata.supportsCustomTemperature
+        provider.temperature = if (supportsTemperature) metadata.temperature?.toFloat() ?: fixedTemperature(config.effectiveModel) else null
+        provider.topP = metadata.topP?.toFloat()?.takeIf { metadata.supportsCustomTopP && config.type != ProviderType.LOCAL }
         applyProviderParamOverrides(config.requestMiddleware, config.id, config.type.name, provider.model, provider)
         provider.firstByteTimeoutMs = generalSettingsRepository.firstByteTimeoutMs()
         provider.streamIdleTimeoutMs = generalSettingsRepository.streamIdleTimeoutMs()
@@ -613,11 +656,10 @@ class StatefulAgentWorkflow @Inject constructor(
         val requestPrompt = promptProvider.buildRequest(currentContext.copy(history = state.messages), native.system, native.transientContext)
         val requestMiddleware = middlewareConfig(providerInUse.providerId)
         val requestSystemPrompt = projectMiddlewareSystemPrompt(requestMiddleware, requestPrompt.system)
-        val promptTools = if (callMetadata.supportsTools &&
+        val promptTools = if (callMetadata.disableTools != true && callMetadata.supportsTools &&
             (providerInUse !is PluginAIProvider || providerInUse.capabilities.supportsTools)
         ) requestTools(currentTools, currentContext, bootstrapTask) else emptyList()
         val compactionProvider = resolveCompactionFallbackProvider(currentContext.sessionId) ?: providerInUse
-        val reuseMainPrefix = compactionProvider.providerId == providerInUse.providerId && compactionProvider.model == providerInUse.model  // 前缀缓存只同 provider 同 model 内生效，配了独立压缩模型就不复用主前缀
         var compactedMessages = state.messages
         // 送模型前的图片投影只算这一次：压缩触发估算、超预算判定与实际发送共用同一份结果。
         val supportsVision = callMetadata.supportsVision
@@ -632,7 +674,7 @@ class StatefulAgentWorkflow @Inject constructor(
             val estimate = withContext(Dispatchers.Default) { ContextTokenEstimator.estimate(requestSystemPrompt, sendProjection, promptTools) }
             val predictedInput = ContextTokenEstimator.calibrated(estimate, budget.baselineEstimate, budget.baselineUsage)
             val compaction = contextCompactor.compactIfNeeded(state.messages, compactionTransport(compactionProvider), currentContext.sessionId,
-                windowProvider = providerInUse, systemPrompt = if (reuseMainPrefix) requestSystemPrompt else "", tools = if (reuseMainPrefix) promptTools else emptyList(),
+                windowProvider = providerInUse, systemPrompt = requestSystemPrompt, tools = promptTools,
                 currentInputTokens = ContextTokenEstimator.forCompactionTrigger(estimate, budget.baselineEstimate, budget.baselineUsage), settingsSnapshot = contextPreferences) { event ->
                 if (event is AgentEvent.CompactionFailed) budget.compactionAttemptFailed = true
                 emit(event)
@@ -818,7 +860,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 budget.overflowRecoveryAttempted = true
                 val recovery = contextCompactor.compactIfNeeded(state.messages, compactionProvider,
                     currentContext.sessionId, force = true, windowProvider = providerInUse,
-                    systemPrompt = if (reuseMainPrefix) requestSystemPrompt else "", tools = if (reuseMainPrefix) promptTools else emptyList(), currentInputTokens = predictedInput, settingsSnapshot = contextPreferences) { emit(it) }
+                    systemPrompt = requestSystemPrompt, tools = promptTools, currentInputTokens = predictedInput, settingsSnapshot = contextPreferences) { emit(it) }
                 if (recovery.compacted) {
                     state = state.copy(messages = recovery.messages)
                     budget.baselineUsage = 0
@@ -863,7 +905,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 budget.overflowRecoveryAttempted = true
                 val recovery = contextCompactor.compactIfNeeded(state.messages, compactionProvider,
                     currentContext.sessionId, force = true, windowProvider = providerInUse,
-                    systemPrompt = if (reuseMainPrefix) requestSystemPrompt else "", tools = if (reuseMainPrefix) promptTools else emptyList(), currentInputTokens = predictedInput, settingsSnapshot = contextPreferences) { emit(it) }
+                    systemPrompt = requestSystemPrompt, tools = promptTools, currentInputTokens = predictedInput, settingsSnapshot = contextPreferences) { emit(it) }
                 if (recovery.compacted) {
                     state = state.copy(messages = recovery.messages)
                     budget.baselineUsage = 0
