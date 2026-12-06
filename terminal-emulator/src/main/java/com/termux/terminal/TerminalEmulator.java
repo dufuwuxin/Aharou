@@ -2000,14 +2000,15 @@ public final class TerminalEmulator {
                         if (endOfInput || textParameter.charAt(charIndex) == ';') {
                             try {
                                 int colorToReset = Integer.parseInt(textParameter.substring(lastIndex, charIndex));
-                                mColors.reset(colorToReset);
-                                mSession.onColorsChanged();
-                                if (endOfInput) break;
-                                charIndex++;
-                                lastIndex = charIndex;
+                                if (colorToReset >= 0 && colorToReset <= 255) {
+                                    mColors.reset(colorToReset);
+                                    mSession.onColorsChanged();
+                                }
                             } catch (NumberFormatException e) {
                                 // Ignore.
                             }
+                            if (endOfInput) break;
+                            lastIndex = charIndex + 1;
                         }
                     }
                 }

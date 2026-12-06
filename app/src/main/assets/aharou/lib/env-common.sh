@@ -749,9 +749,13 @@ setup_apt_mirror() {
     [ -f /usr/share/keyrings/debian-archive-keyring.gpg ] && signed_by="Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg"
     # 备份并清空旧源（sources.list 与 sources.list.d 两种格式一并处理）
     backup_dir=/etc/apt/mirror-backup
-    rm -rf "$backup_dir" && mkdir -p "$backup_dir"
-    [ -f /etc/apt/sources.list ] && cp /etc/apt/sources.list "$backup_dir/" 2>/dev/null
-    [ -d /etc/apt/sources.list.d ] && cp -a /etc/apt/sources.list.d "$backup_dir/" 2>/dev/null
+    rm -rf "$backup_dir" && mkdir -p "$backup_dir" || return 1
+    if [ -f /etc/apt/sources.list ]; then
+        cp /etc/apt/sources.list "$backup_dir/" 2>/dev/null || return 1
+    fi
+    if [ -d /etc/apt/sources.list.d ]; then
+        cp -a /etc/apt/sources.list.d "$backup_dir/" 2>/dev/null || return 1
+    fi
     rm -f /etc/apt/sources.list
     rm -rf /etc/apt/sources.list.d
     mkdir -p /etc/apt/sources.list.d

@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -499,9 +500,9 @@ fun ProviderEditorScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .padding(bottom = 70.dp)
                             .verticalScroll(configScrollState)
-                            .padding(horizontal = Spacing.lg)
-                            .padding(bottom = 70.dp),
+                            .padding(horizontal = Spacing.lg),
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                     ) {
                     ProviderDetailOverview(
@@ -898,7 +899,7 @@ fun ProviderEditorScreen(
                 ),
                 maskColor = settingsPageBackground(),
                 isScrolling = tabsScrolling,
-                modifier = Modifier.align(Alignment.BottomCenter)
+                modifier = Modifier.align(Alignment.BottomCenter).testTag("provider_detail_tabs")
             )
         }
     }

@@ -261,8 +261,12 @@ class PluginOfficialMarketPanelTest {
         assertEquals(1, launches)
         compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_action_stop)).assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_details_expand)).performClick()
-        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_lazygit_license)).assertIsDisplayed()
-        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_action_stop)).performClick()
+        compose.onNodeWithText(compose.activity.getString(
+            R.string.plugin_official_license,
+            compose.activity.getString(R.string.plugin_official_lazygit_license),
+        )).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_action_stop))
+            .performScrollTo().performClick()
         assertEquals(1, stops)
     }
 

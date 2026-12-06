@@ -47,6 +47,7 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -114,6 +115,11 @@ class ProviderEditorNavigationTest {
         ))
         println("middleware bounds=${section.fetchSemanticsNode().boundsInRoot}; " +
             "viewport=${compose.activity.window.decorView.width}x${compose.activity.window.decorView.height}")
+        val headerBounds = section.fetchSemanticsNode().boundsInRoot
+        val tabBounds = compose.onNodeWithTag("provider_detail_tabs").fetchSemanticsNode().boundsInRoot
+        assertTrue("Middleware header must stay above floating tabs: header=$headerBounds; tabs=$tabBounds",
+            headerBounds.bottom <= tabBounds.top)
+        compose.onNode(hasSetTextAction() and hasText(initial.requestMiddleware)).assertDoesNotExist()
         section.assertIsDisplayed().performClick()
         section.assert(SemanticsMatcher.expectValue(
             SemanticsProperties.StateDescription, compose.activity.getString(R.string.provider_detail_state_expanded)
@@ -122,6 +128,10 @@ class ProviderEditorNavigationTest {
         compose.onNode(hasSetTextAction() and hasText(initial.requestMiddleware))
             .performScrollTo().performTextReplacement(changed)
         section.performScrollTo().performClick()
+        section.assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, compose.activity.getString(R.string.provider_detail_state_collapsed)
+        ))
+        compose.onNode(hasSetTextAction() and hasText(changed)).assertDoesNotExist()
         compose.runOnIdle { assertEquals(emptyList<AIProviderConfig>(), saves) }
         section.performClick()
         compose.onNode(hasSetTextAction() and hasText(changed)).performScrollTo().assertIsDisplayed()
