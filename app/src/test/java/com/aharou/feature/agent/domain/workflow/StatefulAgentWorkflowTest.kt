@@ -714,6 +714,7 @@ class StatefulAgentWorkflowTest {
             }
         }
         coEvery { providers.getProviderById(config.id) } returns pluginConfig
+        coEvery { providers.getProviderById(backupConfig.id) } returns backupConfig
         coEvery { pluginProviders.create("fixture:provider", "session") } returns plugin
         coEvery { keyRotator.activeKey(pluginConfig, "session") } returns null
         coEvery { failoverCoordinator.nextForProvider("session", any()) } returns backupConfig
