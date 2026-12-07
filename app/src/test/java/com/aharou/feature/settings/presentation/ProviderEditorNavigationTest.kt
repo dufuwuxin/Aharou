@@ -39,6 +39,7 @@ import com.aharou.feature.settings.domain.model.ProviderDashboardState
 import com.aharou.feature.settings.domain.model.ProviderKey
 import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.settings.domain.model.ProxyType
+import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import com.aharou.feature.settings.presentation.component.AccountProviderEntryPoint
 import com.aharou.feature.settings.presentation.component.ProviderConnectionSummary
 import com.aharou.feature.settings.presentation.component.ProviderEditorScreen
@@ -86,8 +87,10 @@ class ProviderEditorNavigationTest {
             if (firstArg<String>() == "https://account.invalid") AccountProviderKind.LOOMY else null
         }
         every { accounts.normalizeConfig(any()) } answers { firstArg<AIProviderConfig>() }
+        val providerRepository = mockk<AIProviderRepository>(relaxed = true)
         val accountEntry = mockk<AccountProviderEntryPoint>()
         every { accountEntry.accountProviderManager() } returns accounts
+        every { accountEntry.providerRepository() } returns providerRepository
         mockkStatic(EntryPointAccessors::class)
         every { EntryPointAccessors.fromApplication(any(), TranslationEntryPoint::class.java) } returns translationEntry
         every { EntryPointAccessors.fromApplication(any(), AccountProviderEntryPoint::class.java) } returns accountEntry
