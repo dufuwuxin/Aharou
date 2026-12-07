@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 from .lexer import KOTLIN, PYTHON, RUST, scan_source
@@ -23,7 +23,7 @@ class Symbol:
     col: int
     signature: str = ""
     container: Optional[str] = None
-    children: list["Symbol"] = None
+    children: list["Symbol"] = field(default_factory=list)
 
     def __post_init__(self):
         if self.children is None:
@@ -35,15 +35,18 @@ class Symbol:
 _PY_PUBLIC = {"name", "kind", "line", "col", "signature", "children", "container"}
 
 
-def _py_signature(node: ast.AST, src_lines: list[str]) -> str:
+def _py_signature(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, src_lines: list[str]) -> str:
     line = src_lines[node.lineno - 1].strip() if node.lineno - 1 < len(src_lines) else ""
     return line[:120]
 
 
 def _py_doc_skip(body: list[ast.stmt]) -> list[ast.stmt]:
-    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
-            and isinstance(body[0].value.value, str):
-        return body[1:]
+    if body:
+        first = body[0]
+        if isinstance(first, ast.Expr):
+            value = first.value
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                return body[1:]
     return body
 
 
