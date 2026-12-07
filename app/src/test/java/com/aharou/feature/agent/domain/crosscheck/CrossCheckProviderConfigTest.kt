@@ -84,7 +84,7 @@ class CrossCheckProviderConfigTest {
                 "Draft for review.", ContextCategory.MAIN_INJECTED, null, emptyList(), true) } returns "Review the draft."
         }
         val api = Retrofit.Builder().baseUrl(server.url("/"))
-            .client(OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build())
+            .client(OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).callTimeout(5, TimeUnit.SECONDS).build())
             .addConverterFactory(GsonConverterFactory.create()).build().create(OpenAIApi::class.java)
         val coordinator = CrossCheckCoordinator(
             providerRequestLimiter = ProviderRequestLimiter(), aiProviderRepository = providers,
