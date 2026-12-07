@@ -388,11 +388,16 @@ class ViewImageTool @Inject constructor(
 
             val originalOk = sourceMime in ORIGINAL_MIME_TYPES
             val encoded = when (detail) {
+                "original" -> originalImage(access, path, bounds, sourceMime, fileSize)
                 "low" -> encodeJpeg(file, ImageCompressor.LOW_MAX_EDGE, ImageCompressor.LOW_TARGET_BYTES, detail)
-                else -> if (originalOk && fileSize <= MAX_ORIGINAL_BYTES) {
+                else -> if (
+                    originalOk &&
+                    maxOf(bounds.width, bounds.height) <= ImageCompressor.HIGH_MAX_EDGE &&
+                    fileSize <= ImageCompressor.HIGH_TARGET_BYTES
+                ) {
                     originalImage(access, path, bounds, sourceMime, fileSize)
                 } else {
-                    encodeJpeg(file, ImageCompressor.HIGH_MAX_EDGE, ImageCompressor.HIGH_TARGET_BYTES, detail)
+                    encodeJpeg(file, ImageCompressor.HIGH_MAX_EDGE, ImageCompressor.HIGH_TARGET_BYTES, "high")
                 }
             }
             EncodeOutcome.Ok(
@@ -459,7 +464,6 @@ class ViewImageTool @Inject constructor(
     private companion object {
         const val TAG = "ImageTools"
         const val MAX_IMAGES = 5
-        const val MAX_ORIGINAL_BYTES = 4 * 1024 * 1024
         val SUPPORTED_DETAILS = setOf("low", "high", "original")
         val ORIGINAL_MIME_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
     }

@@ -44,6 +44,8 @@ object ImageCompressor {
      * 交给调用方决定是报错还是回退原图。
      */
     fun encodeToJpeg(file: File, maxEdge: Int, targetBytes: Int): Encoded {
+        require(maxEdge > 0) { "最长边必须大于 0" }
+        require(targetBytes > 0) { "目标字节数必须大于 0" }
         val bounds = decodeBounds(file) ?: throw IllegalArgumentException("无法识别图片格式: ${file.name}")
         val options = BitmapFactory.Options().apply {
             inSampleSize = calculateInSampleSize(bounds.width, bounds.height, maxEdge)
@@ -52,15 +54,35 @@ object ImageCompressor {
             ?: throw IllegalArgumentException("无法解码图片: ${file.name}")
 
         try {
-            val scaled = scaleToMaxEdge(decoded, maxEdge)
+            var scaled = scaleToMaxEdge(decoded, maxEdge)
             try {
-                val bytes = compressJpeg(scaled, targetBytes)
-                return Encoded(
-                    base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP),
-                    width = scaled.width,
-                    height = scaled.height,
-                    encodedBytes = bytes.size.toLong()
-                )
+                while (true) {
+                    val bytes = compressJpeg(scaled, targetBytes)
+                    if (bytes.size <= targetBytes) {
+                        return Encoded(
+                            base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                            width = scaled.width,
+                            height = scaled.height,
+                            encodedBytes = bytes.size.toLong()
+                        )
+                    }
+                    val reduction = (kotlin.math.sqrt(targetBytes.toDouble() / bytes.size) * 0.9).coerceAtMost(0.9)
+                    val nextWidth = (scaled.width * reduction).toInt().coerceAtLeast(1)
+                    val nextHeight = (scaled.height * reduction).toInt().coerceAtLeast(1)
+                    val resized = if (nextWidth == scaled.width && nextHeight == scaled.height) {
+                        if (scaled.width >= scaled.height && scaled.width > 1) {
+                            Bitmap.createScaledBitmap(scaled, scaled.width - 1, scaled.height, true)
+                        } else if (scaled.height > 1) {
+                            Bitmap.createScaledBitmap(scaled, scaled.width, scaled.height - 1, true)
+                        } else {
+                            throw IllegalArgumentException("无法将图片压至目标大小: ${file.name}")
+                        }
+                    } else {
+                        Bitmap.createScaledBitmap(scaled, nextWidth, nextHeight, true)
+                    }
+                    if (scaled !== decoded) scaled.recycle()
+                    scaled = resized
+                }
             } finally {
                 if (scaled !== decoded) scaled.recycle()
             }
@@ -91,14 +113,15 @@ object ImageCompressor {
     }
 
     private fun compressJpeg(bitmap: Bitmap, targetBytes: Int): ByteArray {
-        var best = ByteArray(0)
+        var best: ByteArray? = null
         for (quality in JPEG_QUALITIES) {
             val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) { "JPEG 编码失败" }
             val bytes = out.toByteArray()
+            require(bytes.isNotEmpty()) { "JPEG 编码结果为空" }
             best = bytes
             if (bytes.size <= targetBytes) break
         }
-        return best
+        return requireNotNull(best)
     }
 }

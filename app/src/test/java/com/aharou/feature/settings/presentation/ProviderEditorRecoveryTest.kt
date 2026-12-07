@@ -27,6 +27,8 @@ import com.aharou.core.translation.TranslationModelState
 import com.aharou.core.util.LogLevel
 import com.aharou.feature.agent.domain.ocr.TessdataState
 import com.aharou.feature.agent.domain.ocr.TessdataStatus
+import com.aharou.feature.agent.domain.skill.SkillMoveResult
+import com.aharou.feature.agent.domain.skill.market.SkillTranslation
 import com.aharou.feature.plugin.presentation.PluginViewModel
 import com.aharou.feature.settings.data.local.ProviderLibraryPreferences
 import com.aharou.feature.settings.data.repository.AppThemeMode
@@ -174,6 +176,15 @@ class ProviderEditorRecoveryTest {
         every { settings.skillImportState } returns MutableStateFlow(SkillImportState.Idle)
         every { settings.skillExportState } returns MutableStateFlow(SkillExportState.Idle)
         every { settings.skillDeleting } returns MutableStateFlow(null)
+        every { settings.skillMoveResult } returns MutableStateFlow<SkillMoveResult?>(null)
+        every { settings.marketSources } returns MutableStateFlow<List<Pair<String, String>>>(emptyList())
+        every { settings.marketSourceId } returns MutableStateFlow("")
+        every { settings.marketSkills } returns MutableStateFlow<List<MarketSkillUi>>(emptyList())
+        every { settings.marketTranslations } returns MutableStateFlow<Map<String, SkillTranslation>>(emptyMap())
+        every { settings.marketCategories } returns MutableStateFlow<Map<String, List<String>>>(emptyMap())
+        every { settings.marketLoading } returns MutableStateFlow(false)
+        every { settings.marketAlert } returns MutableStateFlow<MarketAlert?>(null)
+        every { settings.marketDetail } returns MutableStateFlow<MarketDetailUi?>(null)
         every { settings.subAgents } returns MutableStateFlow(emptyList())
         every { settings.subAgentSaveState } returns MutableStateFlow(SubAgentSaveState.Idle)
         every { settings.skillBindingSaveState } returns MutableStateFlow(SkillBindingSaveState())
