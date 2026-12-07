@@ -51,6 +51,34 @@ jobs:
           ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: "false"
           VALIDATE_JSCPD: "false"
 
+  git-whatelse:
+    name: Git history companion-file review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted base history
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch exact pull request head
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git fetch --no-tags origin "$PR_HEAD_SHA"
+      - name: Suggest companion files from Git history
+        uses: cynkai/git-whatelse@192b6c95a03c753870f4677eac723be9adee851a
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          require-full-history: "true"
+          pr-comment: "false"
+          use-config: "false"
+          summary-notice: "true"
+
   aislop:
     name: aislop AI-code quality gate
     runs-on: ubuntu-latest

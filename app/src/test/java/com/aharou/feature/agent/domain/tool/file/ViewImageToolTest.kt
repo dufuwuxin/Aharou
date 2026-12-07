@@ -5,12 +5,23 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.util.Base64
+import com.aharou.core.util.AILogger
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
+import com.aharou.feature.agent.data.remote.openai.ChatCompletionRequest
+import com.aharou.feature.agent.data.remote.openai.ChatCompletionResponse
+import com.aharou.feature.agent.data.remote.openai.Choice
+import com.aharou.feature.agent.data.remote.openai.OpenAIApi
+import com.aharou.feature.agent.data.remote.openai.OpenAIChatMessage
+import com.aharou.feature.agent.domain.container.ContainerInstaller
 import com.aharou.feature.agent.domain.model.AgentContext
+import com.aharou.feature.agent.domain.model.AgentMessage
+import com.aharou.feature.agent.domain.provider.ProviderRequestLimiter
 import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.settings.data.remote.ModelMetadataService
 import com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository
+import com.aharou.feature.settings.data.repository.GeneralSettingsRepository
+import com.aharou.feature.settings.data.repository.VisionModelSettingsRepository
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelMetadata
 import com.aharou.feature.settings.domain.model.ProviderType
@@ -133,6 +144,132 @@ class ViewImageToolTest {
         assertTrue("malformed input must not produce an image: $result", result is ToolResult.Error)
         assertEquals("UNSUPPORTED_IMAGE", (result as ToolResult.Error).code)
         assertTrue(result.message.isNotBlank())
+    }
+
+    @After
+    fun restoreVisionLogger() {
+        if (::visionHistory.isInitialized) unmockkObject(AILogger)
+    }
+
+    @Test
+    fun explicitVisionUsesSelectedMiddlewareAtRealAdapterBoundary() {
+        configureVisionCapture(explicit = true)
+        val result = load(png(32, 32), "high")
+        assertTrue("expected a completed vision call: $result", result is ToolResult.Success)
+        val request = visionRequests.single()
+        val parts = request.messages.single { it.role == "user" }.content as List<*>
+        assertTrue(parts.filterIsInstance<Map<*, *>>().any { it["type"] == "image_url" })
+        assertTrue(visionUrls.single().startsWith("https://vision.example.invalid/"))
+        assertVisionRequest(request)
+    }
+
+    @Test
+    fun followChatUsesItsProviderMiddlewareAtRealAdapterBoundary() = runBlocking {
+        configureVisionCapture(explicit = false)
+        visionHistory.save("follow", listOf(AgentMessage.UserMessage(content = "stored image")))
+        val result = tool.executeWithContext(
+            mapOf("id" to JsonPrimitive("follow"), "prompt" to JsonPrimitive("next question")), context
+        )
+        assertTrue("expected a completed vision call: $result", result is ToolResult.Success)
+        assertEquals("next question", visionRequests.single().messages.last().content)
+        assertVisionRequest(visionRequests.single())
+    }
+
+    @Test
+    fun continuationProjectsAssistantThinkWithoutRewritingStoredHistory() = runBlocking {
+        configureVisionCapture(explicit = true)
+        val history = listOf(
+            AgentMessage.UserMessage(content = "stored image"),
+            AgentMessage.AssistantMessage(content = "<think>hidden</think>ok")
+        )
+        visionHistory.save("history", history)
+        val result = tool.executeWithContext(
+            mapOf("id" to JsonPrimitive("history"), "prompt" to JsonPrimitive("next question")), context
+        )
+        assertTrue("expected a completed vision call: $result", result is ToolResult.Success)
+        val stored = requireNotNull(visionHistory.load("history"))
+        assertEquals(history, stored.take(history.size))
+        assertEquals(4, stored.size)
+        assertEquals("<think>hidden</think>ok", (stored[1] as AgentMessage.AssistantMessage).content)
+        assertTrue(visionRequests.single().messages.none { it.role == "system" })
+        assertEquals("ok", visionRequests.single().messages.single { it.role == "assistant" }.content)
+    }
+
+    private lateinit var visionHistory: VisionSessionStore
+    private val visionRequests = mutableListOf<ChatCompletionRequest>()
+    private val visionUrls = mutableListOf<String>()
+
+    private fun configureVisionCapture(explicit: Boolean) {
+        val selected = AIProviderConfig(
+            id = "p", name = "vision", type = ProviderType.OPENAI, apiKey = "",
+            baseUrl = "https://vision.example.invalid/", defaultModel = "friendly-vision",
+            selectedModel = "friendly-vision", models = listOf("friendly-vision"),
+            requestMiddleware = VISION_MIDDLEWARE
+        )
+        val chat = if (explicit) selected.copy(
+            id = "main", baseUrl = "https://main.example.invalid/", defaultModel = "main-friendly",
+            selectedModel = "main-friendly", models = listOf("main-friendly"),
+            requestMiddleware = VISION_MIDDLEWARE.replace("friendly-vision", "main-friendly")
+                .replace("actual-vision", "main-actual").replace("\"p\"", "\"main\"")
+                .replace("0.2", "0.8").replace("\"value\":17", "\"value\":101")
+        ) else selected
+        coEvery { sessions.getSessionById("image-test") } returns ChatSessionEntity(
+            id = "image-test", title = "test", createdAt = 0, updatedAt = 0,
+            providerId = chat.id, model = chat.effectiveModel
+        )
+        coEvery { providers.getProviderById(chat.id) } returns chat
+        coEvery { providers.getProviderById("p") } returns selected
+        coEvery { metadata.resolve(any(), any(), any()) } coAnswers {
+            ModelMetadata(
+                id = thirdArg(), providerId = firstArg(), contextTokens = 8192,
+                outputTokens = 4096, supportsVision = firstArg<String>() == "p",
+                supportsCustomTemperature = false
+            )
+        }
+        val visionSettings = mockk<VisionModelSettingsRepository>()
+        coEvery { visionSettings.getVisionProviderId() } returns if (explicit) "p" else ""
+        coEvery { visionSettings.getVisionModel() } returns if (explicit) "friendly-vision" else ""
+        val generalSettings = mockk<GeneralSettingsRepository>()
+        coEvery { generalSettings.ocrForTextOnlyModels() } returns false
+        coEvery { generalSettings.firstByteTimeoutMs() } returns 1000L
+        coEvery { generalSettings.streamIdleTimeoutMs() } returns 0L
+        coEvery { generalSettings.maxNetworkRetries() } returns 0
+        val installer = mockk<ContainerInstaller>()
+        every { installer.aharouDir } returns temporaryFolder.newFolder("vision-store")
+        visionHistory = VisionSessionStore(installer)
+        mockkObject(AILogger)
+        every { AILogger.logRequest(any(), any(), any(), any(), any(), any()) } returns 0
+        every { AILogger.logResponse(any(), any(), any(), any()) } returns Unit
+        every { AILogger.logError(any(), any(), any(), any()) } returns Unit
+        val api = mockk<OpenAIApi>()
+        coEvery { api.createChatCompletion(any(), any(), any(), any()) } coAnswers {
+            visionRequests += arg<ChatCompletionRequest>(3)
+            visionUrls += firstArg<String>()
+            ChatCompletionResponse(
+                id = "vision-response", `object` = "chat.completion", created = 0, model = "actual-vision",
+                choices = listOf(Choice(0, OpenAIChatMessage("assistant", "answer"), null, "stop")), usage = null
+            )
+        }
+        tool = ViewImageTool(
+            fileAccess = access, providerRequestLimiter = ProviderRequestLimiter(), visionSessionStore = visionHistory,
+            aiProviderRepository = providers, defaultModelSettingsRepository = defaults,
+            generalSettingsRepository = generalSettings, visionModelSettingsRepository = visionSettings,
+            ocrEngine = mockk(), modelMetadataService = metadata, sessionUseCase = sessions,
+            llmCallRecordDao = mockk(relaxed = true), openAIApi = api, anthropicApi = mockk(), geminiApi = mockk()
+        )
+    }
+
+    private fun assertVisionRequest(request: ChatCompletionRequest) {
+        assertEquals("actual-vision", request.model)
+        assertEquals(0.2f, requireNotNull(request.temperature), 0.00001f)
+        assertEquals(17, request.max_tokens)
+        assertTrue(request.messages.none { it.role == "system" })
+        assertTrue(request.tools.isNullOrEmpty())
+        assertTrue(!request.stream)
+    }
+
+    private companion object {
+        const val VISION_MIDDLEWARE = """{"version":1,"enabled":true,"modelMap":{"friendly-vision":"actual-vision"},"paramOverrides":[{"path":"temperature","op":"SET","value":0.2,"whenModel":"actual-vision","whenProvider":"p"},{"path":"max_tokens","op":"SET","value":17,"whenModel":"actual-vision","whenProvider":"p"}],"sanitizeSystemPrompt":true,"stripAssistantThink":true}"""
     }
 
     private fun load(file: File, detail: String): ToolResult = runBlocking {

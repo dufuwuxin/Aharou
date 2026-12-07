@@ -217,6 +217,26 @@ class CiLayersTest(unittest.TestCase):
         self.assertIn('"com.android.tools/r8/9.1.57"', text)
         self.assertLess(text.index("Verify and restore combination dependency identity"), text.index("Verify built-in team evidence fixtures"))
 
+    def test_main_readonly_review_contract(self):
+        text = (ROOT / ".github/workflows/main.yml").read_text()
+        review = text[text.index("  git-whatelse:\n"):text.index("  aislop:\n")]
+        self.assertIn("cynkai/git-whatelse@192b6c95a03c753870f4677eac723be9adee851a", review)
+        self.assertIn("if: github.event_name == 'pull_request'", review)
+        self.assertIn("ref: ${{ github.event.pull_request.base.sha }}", review)
+        self.assertIn("fetch-depth: 0", review)
+        self.assertIn('run: git fetch --no-tags origin "$PR_HEAD_SHA"', review)
+        self.assertIn("head: ${{ github.event.pull_request.head.sha }}", review)
+        for setting in ('require-full-history: "true"', 'pr-comment: "false"', 'use-config: "false"'):
+            self.assertIn(setting, review)
+        self.assertIn("contents: read", review)
+        self.assertIn("persist-credentials: false", review)
+        self.assertIn("timeout-minutes: 10", review)
+        self.assertNotIn("continue-on-error", review)
+        self.assertNotIn("secrets.", review)
+        self.assertNotIn("write", review)
+        for ref in re.findall(r"uses: [^\s@]+@([^\s]+)", review):
+            self.assertRegex(ref, r"^[0-9a-f]{40}$")
+
     def test_workflow_dependencies_and_original_gates(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         for dependency in ("foundation", "feature-tests", "combination"):
