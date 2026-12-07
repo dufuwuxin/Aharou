@@ -3,6 +3,8 @@ package com.aharou.feature.agent.domain.middleware
 import com.aharou.core.privacy.SystemPromptSanitizer
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.domain.model.AgentMessage
+import com.aharou.feature.agent.domain.provider.AIProvider
+import com.aharou.feature.agent.domain.tool.AgentTool
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -24,6 +26,19 @@ fun applyProviderMiddleware(
     val config = parsed?.takeIf { it.enabled } ?: return MiddlewareApplication(requestedModel, systemPrompt)
     val mapped = config.modelMap[requestedModel]?.takeIf { it.isNotBlank() } ?: requestedModel
     return MiddlewareApplication(mapped, projectMiddlewareSystemPrompt(config, systemPrompt))
+}
+
+/** 每次发送只投影请求副本，原始响应和会话历史保持不变。 */
+fun projectMiddlewareTransport(rawConfig: String?, provider: AIProvider): AIProvider {
+    val config = RequestMiddleware.parseConfig(rawConfig)
+    if (config?.enabled != true || (!config.sanitizeSystemPrompt && !config.stripAssistantThink)) return provider
+    return object : AIProvider by provider {
+        override suspend fun complete(systemPrompt: String, messages: List<AgentMessage>, tools: List<AgentTool>, reasoningEffort: String?) =
+            provider.complete(projectMiddlewareSystemPrompt(config, systemPrompt), projectMiddlewareHistory(config, messages), tools, reasoningEffort)
+
+        override fun completeStream(systemPrompt: String, messages: List<AgentMessage>, tools: List<AgentTool>, reasoningEffort: String?) =
+            provider.completeStream(projectMiddlewareSystemPrompt(config, systemPrompt), projectMiddlewareHistory(config, messages), tools, reasoningEffort)
+    }
 }
 
 fun projectMiddlewareSystemPrompt(config: MiddlewareConfig?, systemPrompt: String): String =

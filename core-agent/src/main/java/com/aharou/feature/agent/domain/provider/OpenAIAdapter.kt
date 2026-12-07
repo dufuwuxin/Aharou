@@ -75,6 +75,7 @@ class OpenAIAdapter @Inject constructor(
     override var maxOutputTokens: Int? = null
     /** Explicit request limit; model metadata in [maxOutputTokens] never sets this field. */
     var maxOutputTokensOverride: Int? = null
+    var parallelToolCalls: Boolean? = null
 
     // null 时请求体不带 temperature（Gson 跳过 null 字段），交由服务端默认。
     override var temperature: Float? = null
@@ -168,6 +169,7 @@ class OpenAIAdapter @Inject constructor(
             service_tier = serviceTier,
             tools = toolDefs,
             tool_choice = if (toolDefs != null) "auto" else null,
+            parallel_tool_calls = parallelToolCalls.takeIf { toolDefs != null },
             stream = false,
             prompt_cache_key = promptCacheKey()
         ).withThinkingDisabled(reasoningEffort)
@@ -294,6 +296,7 @@ class OpenAIAdapter @Inject constructor(
         buildResponsesTools(tools)?.let {
             request["tools"] = it
             request["tool_choice"] = "auto"
+            parallelToolCalls?.let { parallel -> request["parallel_tool_calls"] = parallel }
         }
         serviceTier?.let { request["service_tier"] = it }
         maxOutputTokensOverride?.let { request["max_output_tokens"] = it }
@@ -463,6 +466,7 @@ class OpenAIAdapter @Inject constructor(
             service_tier = serviceTier,
             tools = toolDefs,
             tool_choice = if (toolDefs != null) "auto" else null,
+            parallel_tool_calls = parallelToolCalls.takeIf { toolDefs != null },
             stream = true,
             stream_options = StreamOptions(include_usage = true),
             prompt_cache_key = promptCacheKey()

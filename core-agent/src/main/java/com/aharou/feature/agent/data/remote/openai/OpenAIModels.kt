@@ -23,7 +23,8 @@ data class ChatCompletionRequest(
     /** Explicit speed/billing tier, independent of reasoning_effort; absent by default. */
     val service_tier: String? = null,
     /** Explicit request limit only; null preserves the server default. */
-    val max_tokens: Int? = null
+    val max_tokens: Int? = null,
+    val parallel_tool_calls: Boolean? = null
 )
 
 data class OpenAIChatMessage(

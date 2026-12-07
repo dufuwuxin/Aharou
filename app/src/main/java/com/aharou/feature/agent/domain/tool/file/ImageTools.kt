@@ -11,6 +11,9 @@ import com.aharou.feature.agent.data.remote.gemini.GeminiApi
 import com.aharou.feature.agent.data.remote.openai.OpenAIApi
 import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.model.AgentImage
+import com.aharou.feature.agent.domain.middleware.applyProviderMiddleware
+import com.aharou.feature.agent.domain.middleware.applyProviderParamOverrides
+import com.aharou.feature.agent.domain.middleware.projectMiddlewareTransport
 import com.aharou.feature.agent.domain.model.AgentMessage
 import com.aharou.feature.agent.domain.ocr.TesseractOcrEngine
 import com.aharou.feature.agent.domain.provider.AIProvider
@@ -355,7 +358,9 @@ class ViewImageTool @Inject constructor(
         }
         provider.apiKey = config.firstUsableApiKey
         provider.baseUrl = config.baseUrl
-        provider.model = config.effectiveModel
+        provider.model = applyProviderMiddleware(
+            config.requestMiddleware, config.id, config.type.name, config.effectiveModel, "",
+        ).actualModel
         provider.useFullUrl = config.useFullUrl
         provider.useResponseApi = config.useResponseApi
         provider.providerId = config.id
@@ -364,10 +369,15 @@ class ViewImageTool @Inject constructor(
         val metadata = modelMetadataService.resolve(config.id, config.type, config.effectiveModel)
         provider.maxOutputTokens = metadata.outputTokens
         provider.temperature = if (metadata.supportsCustomTemperature) fixedTemperature(config.effectiveModel) else null
+        applyProviderParamOverrides(
+            config.requestMiddleware, config.id, config.type.name, config.effectiveModel, provider, provider.model,
+        )
         provider.firstByteTimeoutMs = generalSettingsRepository.firstByteTimeoutMs()
         provider.streamIdleTimeoutMs = generalSettingsRepository.streamIdleTimeoutMs()
         provider.maxNetworkRetries = generalSettingsRepository.maxNetworkRetries()
-        return providerRequestLimiter.wrap(config.id, config.maxConcurrentRequests, provider)
+        return providerRequestLimiter.wrap(
+            config.id, config.maxConcurrentRequests, projectMiddlewareTransport(config.requestMiddleware, provider),
+        )
     }
 
     private fun encodeImage(access: FileAccessProvider, path: String, detail: String): EncodeOutcome {
