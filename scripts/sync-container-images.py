@@ -244,7 +244,7 @@ def asset_name(entry: dict, abi: str) -> str:
 
 # ---------------------------------------------------------------- 上游探测
 
-def discover(entry: dict, base: str) -> dict:
+def discover(entry: dict, base: str | None) -> dict:
     """在指定 base 上探测该条目当前上游版本，返回 {version, urls, extra}；探测不通抛异常。"""
     d = entry["distro"]
     arm_name = entry["abiNames"]["arm64"]
@@ -449,7 +449,7 @@ def fetch_checksums(entry: dict, info: dict) -> dict:
     """
     d = entry["distro"]
     base, ver = info["base"], info["version"]
-    out = {abi: None for abi in ABIS}
+    out: dict[str, str | None] = {abi: None for abi in ABIS}
     if d == "ubuntu":
         series = series_of(entry)
         table = {}
@@ -514,8 +514,8 @@ def write_backfills(backfills: list) -> None:
 
 # ---------------------------------------------------------------- cnb 侧
 
-def http_json(url: str, payload: dict = None, method: str = None,
-              headers: dict = None, timeout: int = 300, retries: int = 4):
+def http_json(url: str, payload: dict | None = None, method: str | None = None,
+              headers: dict | None = None, timeout: int = 300, retries: int = 4):
     hdrs = {"User-Agent": UA, "Accept": "application/json"}
     if headers:
         hdrs.update(headers)
@@ -540,6 +540,8 @@ def http_json(url: str, payload: dict = None, method: str = None,
             if attempt + 1 < retries:
                 print(f"    请求失败（第 {attempt + 1} 次）：{e}，重试中...")
                 time.sleep(2 * (attempt + 1))
+    if last is None:
+        raise TypeError("exceptions must derive from BaseException")
     raise last
 
 

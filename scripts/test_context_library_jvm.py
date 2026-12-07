@@ -28,8 +28,8 @@ files += [main / "feature/settings/presentation/ContextLibraryNavigation.kt",
 files += [test / "context/ContextLibraryPlannerTest.kt", test / "memory/MemoryParserTest.kt",
           test / "memory/MemoryStorageReliabilityTest.kt", test / "memory/MemoryStorageFolderBoundaryTest.kt",
           test / "memory/MemoryProposalStoreTest.kt"]
-with tempfile.TemporaryDirectory(prefix="aharou-context-jvm-") as tmp:
-    tmp = Path(tmp)
+with tempfile.TemporaryDirectory(prefix="aharou-context-jvm-") as directory:
+    tmp = Path(directory)
     stubs = {
         "FileLogger.kt": """package com.aharou.core.util
 object FileLogger {

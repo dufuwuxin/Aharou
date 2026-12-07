@@ -630,7 +630,9 @@ fun ProviderEditorScreen(
                     ProviderMiddlewareOptionsGroup(
                         raw = requestMiddleware,
                         onChange = { requestMiddleware = it },
-                        supported = true, providerId = providerId
+                        supported = true, providerId = providerId,
+                        shortcutProtocol = type.takeIf { accountKind == null && pluginProviderRef == null },
+                        anthropicCacheBreakpoints = anthropicCacheBreakpoints
                     )
                     ProviderEditorSection(
                         title = stringResource(R.string.provider_section_connection),

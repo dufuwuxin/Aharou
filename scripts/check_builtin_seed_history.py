@@ -16,11 +16,18 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path
+from typing import TypedDict
 
 BASE = "fe74e8b1f404becd3c33f646e7226a9372f7aa9a"
 ASSETS = "app/src/main/assets/"
 ROOTS = (ASSETS + "agents", ASSETS + "teams")
 OUTPUT = ASSETS + "builtin-seed-history.json"
+
+
+class SeedHistory(TypedDict):
+    version: int
+    sources: list[str]
+    files: dict[str, list[str]]
 
 
 def git(repo: Path, *args: str) -> bytes:
@@ -74,7 +81,7 @@ def validate_format(value: object) -> None:
             raise ValueError(f"invalid or unsorted SHA-256 values: {path}")
 
 
-def history(repo: Path) -> dict[str, object]:
+def history(repo: Path) -> SeedHistory:
     git(repo, "merge-base", "--is-ancestor", BASE, "HEAD")
     # A shallow marker can remain after all objects were obtained through another
     # branch. Traverse a read-only alternate object view without changing it.
@@ -89,7 +96,7 @@ def history(repo: Path) -> dict[str, object]:
         return collect_history(view)
 
 
-def collect_history(repo: Path) -> dict[str, object]:
+def collect_history(repo: Path) -> SeedHistory:
     sources = sorted(set(git(repo, "log", BASE, "--format=%H", "--", *ROOTS).decode().splitlines()))
     if not sources:
         raise ValueError("no builtin seed history found")
@@ -139,7 +146,7 @@ def collect_history(repo: Path) -> dict[str, object]:
                     files.setdefault(member.name[len(ASSETS):], set()).add(digest.hexdigest())
             if seen != set(entries):
                 raise ValueError(f"archive omitted historical assets in {source}")
-    result: dict[str, object] = {
+    result: SeedHistory = {
         "version": 1, "sources": sources,
         "files": {path: sorted(hashes) for path, hashes in sorted(files.items())},
     }
@@ -155,6 +162,7 @@ def main() -> int:
     args = parser.parse_args()
     repo = args.repo.resolve()
     output = args.output if args.output.is_absolute() else repo / args.output
+    actual = None
     try:
         if not args.generate:
             actual = json.loads(output.read_text(encoding="utf-8"), object_pairs_hook=unique_object)

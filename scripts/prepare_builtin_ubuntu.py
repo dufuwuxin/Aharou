@@ -145,7 +145,7 @@ def prepare(root: Path, archive: Path | None = None, checksums: Path | None = No
             pending = Path(stream.name)
             try:
                 with archive.open("rb") as source:
-                    shutil.copyfileobj(source, stream, length=1024 * 1024)
+                    shutil.copyfileobj(source, stream.file, length=1024 * 1024)
                 stream.flush()
                 if sha256_file(pending) != SHA256:
                     raise ValueError("archive changed while copying")

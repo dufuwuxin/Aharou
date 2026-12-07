@@ -17,8 +17,8 @@ def method(text, name):
     return text[start:end]
 
 
-with tempfile.TemporaryDirectory(prefix="terminal-keepalive-") as temporary:
-    temporary = Path(temporary)
+with tempfile.TemporaryDirectory(prefix="terminal-keepalive-") as directory:
+    temporary = Path(directory)
     for manager in ("TerminalSessionManager", "RemoteTerminalSessionManager"):
         text = (ROOT / f"app/src/main/java/com/aharou/feature/terminal/domain/{manager}.kt").read_text()
         methods = "\n".join(method(text, name) for name in

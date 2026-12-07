@@ -45,7 +45,8 @@ def read_object(path: Path) -> dict:
 
 
 def timestamp(value: object, label: str) -> datetime:
-    require(isinstance(value, str), f"{label}: missing ISO timestamp")
+    if not isinstance(value, str):
+        raise EvidenceError(f"{label}: missing ISO timestamp")
     try:
         result = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
@@ -89,7 +90,7 @@ def check_jobs(document: dict, run: dict, required_jobs: list[str]) -> int:
         end = timestamp(job.get("completed_at"), f"{label} completed_at")
         require(end >= start, f"{label}: completion precedes start")
         steps = job.get("steps")
-        require(isinstance(steps, list) and steps and all(isinstance(step, dict) for step in steps), f"{label}: missing execution steps")
+        require(isinstance(steps, list) and bool(steps) and all(isinstance(step, dict) for step in steps), f"{label}: missing execution steps")
         require(any(step.get("status") == "completed" and step.get("conclusion") == "success" for step in steps), f"{label}: no successful executed step")
         require(all(step.get("status") == "completed" and step.get("conclusion") in ("success", "skipped") for step in steps), f"{label}: failed/cancelled/incomplete step")
     return len(jobs)

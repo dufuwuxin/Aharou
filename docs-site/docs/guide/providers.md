@@ -52,6 +52,19 @@ Aharou 自己不提供模型，你需要接入至少一个模型服务才能开�
 
 设置会随供应商保存并供使用该供应商的主任务和子任务共用。也可以通过配置工具调整供应商的速度档位（默认 / fast / ultrafast）；已有自定义请求头中的旧 Priority 别名会按 Fast 发送，未知供应商自定义档位保留，不会静默变成收费档位。
 
+## 协议快捷设置
+
+展开供应商详情的「请求中间件」，原生 HTTP 连接按上游格式显示快捷项。兼容中转按所选协议处理，不按域名隐藏；Gemini、端侧模型、账号连接与插件供应商不显示这两项。
+
+- **Anthropic 一小时缓存偏好**：默认关闭。开启后请求使用一小时缓存偏好，可能增加费用，请以供应商计费说明为准。关闭「Anthropic 缓存断点」时仅保存偏好，不创建或发送断点。
+- **OpenAI 并行工具调用**：提供「跟随服务端／允许／禁用」，覆盖原生 Chat Completions 与 Responses。「跟随服务端」不发送 `parallel_tool_calls`；「允许」发送 `true`；「禁用」发送 `false`。供应商和模型仍须支持该参数。
+
+两项与原有 JSON 编辑框共用 `requestMiddleware`，修改快捷项会保留模型映射、条件参数规则与未知嵌套键。JSON、已知字段类型或版本无效时，快捷项禁用，请先修正原文；不会把错误原文重置成默认配置。
+
+快捷项作用于原生协议请求，不能令网站账号、插件或不支持该参数的服务获得此能力。原有 `paramOverrides` 规则在快捷项之后按配置顺序执行；后置规则可覆盖或移除快捷项写入的参数，最终请求以匹配的后置规则为准。缓存快捷项只调整已有缓存断点，不创建断点。
+
+配置通道使用 `providers.<id>.anthropic_cache_one_hour`（布尔）与 `providers.<id>.parallel_tool_calls`（字符串 `default`／`true`／`false`）。`default` 对应不指定参数，不等于 `false`。原始 JSON 中对应键为 `anthropicCacheOneHour`（仅布尔，缺省 `false`）与 `parallelToolCalls`（仅布尔或 `null`，缺省 `null`）；不得把字符串 `"false"` 当作布尔值。选回「跟随服务端」会移除 `parallelToolCalls`，单纯读取不改写已有 `false` 或 `null`。只提供匹配原生协议的字段，写入前重新核对连接类型；错误值与错误原文拒绝保存。原 `providers.<id>.request_middleware` JSON 入口保留。
+
 ## 管理供应商列表
 
 页面按供应商品牌分组，点击品牌展开已配置的连接。组内「添加 Base URL」会带入该品牌的地址和协议，再填写独立连接信息。现有账号连接仍可在详情管理。

@@ -144,12 +144,14 @@ def probe_lsp(command: list[str], timeout: float = 90, shutdown_result: bool | N
     messages = queue.Queue()
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
+        stdin, stdout = process.stdin, process.stdout
+        assert stdin is not None and stdout is not None
 
         def reader() -> None:
             try:
                 while True:
                     headers = {}
-                    while line := process.stdout.readline():
+                    while line := stdout.readline():
                         if line in (b"\r\n", b"\n"):
                             break
                         key, value = line.decode("ascii").split(":", 1)
@@ -159,15 +161,15 @@ def probe_lsp(command: list[str], timeout: float = 90, shutdown_result: bool | N
                     size = int(headers["content-length"])
                     if not 0 < size <= 16 * 1024 * 1024:
                         raise ValueError("invalid LSP frame size")
-                    body = process.stdout.read(size)
+                    body = stdout.read(size)
                     messages.put(json.loads(body))
             except (ValueError, KeyError, OSError) as exc:
                 messages.put(exc)
 
         def send(message: dict) -> None:
             body = json.dumps({"jsonrpc": "2.0", **message}).encode()
-            process.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
-            process.stdin.flush()
+            stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+            stdin.flush()
 
         def response(identifier: int) -> dict:
             import time
@@ -194,7 +196,7 @@ def probe_lsp(command: list[str], timeout: float = 90, shutdown_result: bool | N
             if response(2).get("result", "missing") is not shutdown_result:
                 raise ValueError("invalid LSP shutdown response")
             send({"method": "exit"})
-            process.stdin.close()
+            stdin.close()
             if process.wait(timeout=timeout) != 0:
                 raise ValueError("LSP did not exit successfully")
         except (ValueError, KeyError, OSError, queue.Empty, subprocess.TimeoutExpired) as exc:
@@ -205,9 +207,9 @@ def probe_lsp(command: list[str], timeout: float = 90, shutdown_result: bool | N
             if process.poll() is None:
                 process.kill()
                 process.wait()
-            process.stdout.close()
-            if not process.stdin.closed:
-                process.stdin.close()
+            stdout.close()
+            if not stdin.closed:
+                stdin.close()
 
 
 def pack(payload: Path, output: Path) -> None:

@@ -1,6 +1,19 @@
 package com.aharou.feature.settings.presentation.component
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
+import com.aharou.core.ui.AppSwitch
+import com.aharou.feature.agent.domain.middleware.RequestMiddleware
+import com.aharou.feature.settings.domain.model.ProviderType
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -80,9 +93,13 @@ internal fun ProviderMiddlewareOptionsGroup(
     raw: String,
     onChange: (String) -> Unit,
     supported: Boolean,
-    providerId: String = ""
+    providerId: String = "",
+    shortcutProtocol: ProviderType? = null,
+    anthropicCacheBreakpoints: Boolean = false
 ) {
     var expanded by rememberSaveable(providerId) { mutableStateOf(false) }
+    var parallelMenuOpen by rememberSaveable(providerId) { mutableStateOf(false) }
+    val root = remember(raw) { runCatching { RequestMiddleware.shortcutRoot(raw) }.getOrNull() }
     ProviderEditorOptionsGroup(
         expanded = expanded,
         onToggle = { expanded = !expanded },
@@ -92,6 +109,67 @@ internal fun ProviderMiddlewareOptionsGroup(
     ) {
         if (supported) {
             Column {
+                if (shortcutProtocol == ProviderType.ANTHROPIC) {
+                    val checked = (root?.get("anthropicCacheOneHour") as? JsonPrimitive)?.booleanOrNull ?: false
+                    SettingsRow(
+                        title = stringResource(R.string.provider_cache_one_hour_title),
+                        subtitle = stringResource(
+                            if (anthropicCacheBreakpoints) R.string.provider_cache_one_hour_description
+                            else R.string.provider_cache_one_hour_inactive_description
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                            .testTag("provider_anthropic_cache_one_hour")
+                            .toggleable(value = checked, enabled = root != null, role = Role.Switch) {
+                                onChange(RequestMiddleware.patchShortcut(raw, "anthropicCacheOneHour", it))
+                            },
+                        trailing = { AppSwitch(checked, onCheckedChange = null, enabled = root != null) }
+                    )
+                    SettingsDivider()
+                }
+                if (shortcutProtocol == ProviderType.OPENAI) {
+                    val selected = (root?.get("parallelToolCalls") as? JsonPrimitive)?.booleanOrNull
+                    val choices = listOf(
+                        null to stringResource(R.string.provider_parallel_tool_calls_default),
+                        true to stringResource(R.string.provider_parallel_tool_calls_allow),
+                        false to stringResource(R.string.provider_parallel_tool_calls_deny)
+                    )
+                    val selectedLabel = choices.first { it.first == selected }.second
+                    Box(Modifier.fillMaxWidth()) {
+                        SettingsRow(
+                            title = stringResource(R.string.provider_parallel_tool_calls_title),
+                            subtitle = selectedLabel,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                                .testTag("provider_parallel_tool_calls")
+                                .semantics { stateDescription = selectedLabel }
+                                .clickable(enabled = root != null, role = Role.Button) { parallelMenuOpen = true },
+                            trailing = { Icon(FeatherIcons.ChevronDown, contentDescription = null) }
+                        )
+                        DropdownMenu(expanded = parallelMenuOpen && root != null, onDismissRequest = { parallelMenuOpen = false }) {
+                            choices.forEach { (value, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        onChange(RequestMiddleware.patchShortcut(raw, "parallelToolCalls", value))
+                                        parallelMenuOpen = false
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.provider_parallel_tool_calls_description),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    SettingsDivider()
+                }
+                if (root == null && (shortcutProtocol == ProviderType.ANTHROPIC || shortcutProtocol == ProviderType.OPENAI)) {
+                    Text(
+                        stringResource(R.string.provider_middleware_shortcut_invalid),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
                 AppTextField(
                     value = raw,
                     onValueChange = onChange,

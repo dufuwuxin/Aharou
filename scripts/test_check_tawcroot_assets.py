@@ -13,9 +13,11 @@ from pathlib import Path
 SPEC = importlib.util.spec_from_file_location(
     "check_tawcroot_assets", Path(__file__).with_name("check_tawcroot_assets.py")
 )
-assert SPEC is not None and SPEC.loader is not None
+assert SPEC is not None
+LOADER = SPEC.loader
+assert LOADER is not None
 assets = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(assets)
+LOADER.exec_module(assets)
 
 
 def executable() -> bytes:

@@ -18,10 +18,12 @@ from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "app/src/main/assets/skills/security-audit/scripts/audit.py"
 SPEC = importlib.util.spec_from_file_location("offline_security_audit", SCRIPT)
-assert SPEC and SPEC.loader
+assert SPEC is not None
+LOADER = SPEC.loader
+assert LOADER is not None
 AUDIT = importlib.util.module_from_spec(SPEC)
 with patch.object(sys, "dont_write_bytecode", True):
-    SPEC.loader.exec_module(AUDIT)
+    LOADER.exec_module(AUDIT)
 
 
 class SecurityAuditTest(unittest.TestCase):

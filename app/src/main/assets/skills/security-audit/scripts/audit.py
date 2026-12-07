@@ -303,12 +303,14 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--root", required=True, help="Authorized local directory boundary")
     sub.add_parser("tools", help="Check PATH only; never run or install tools")
     args = parser.parse_args(argv)
+    result: dict[str, object]
     try:
         if args.mode == "tools":
-            result = {"mode": "tools", "tools": {name: shutil.which(name) is not None for name in TOOLS},
+            tools = {name: shutil.which(name) is not None for name in TOOLS}
+            result = {"mode": "tools", "tools": tools,
                       "executed": False, "installed": False}
             result["tool_matrix"] = {
-                domain: {name: {"status": "located_unverified" if result["tools"][name] else "missing",
+                domain: {name: {"status": "located_unverified" if tools[name] else "missing",
                                 "version": None} for name in names}
                 for domain, names in TOOL_DOMAINS.items()
             }

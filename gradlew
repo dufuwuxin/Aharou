@@ -18,6 +18,12 @@ _deny() {
 
 得到主人明确同意后写入上述内容，构建结束后删除该文件。
 MSG
+  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+    [ "${GITHUB_EVENT_NAME+x}" = "x" ] && printf '%s\n' "GITHUB_EVENT_NAME=$GITHUB_EVENT_NAME" >&2
+    [ "${GITHUB_WORKFLOW+x}" = "x" ] && printf '%s\n' "GITHUB_WORKFLOW=$GITHUB_WORKFLOW" >&2
+    [ "${GITHUB_JOB+x}" = "x" ] && printf '%s\n' "GITHUB_JOB=$GITHUB_JOB" >&2
+    [ "${GITHUB_WORKFLOW_REF+x}" = "x" ] && printf '%s\n' "GITHUB_WORKFLOW_REF=$GITHUB_WORKFLOW_REF" >&2
+  fi
   exit 1
 }
 # CI 放行：workflow 在 job 级声明 AHAROU_CI_BUILD=1。CI 只在 push/tag 时跑、不经过 AI 会话，

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline rootfs sync regressions; no real network or upload is allowed."""
 
+import ast
 import contextlib
 import copy
 import hashlib
@@ -15,8 +16,11 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("container_sync", ROOT / "scripts/sync-container-images.py")
+assert SPEC is not None
+LOADER = SPEC.loader
+assert LOADER is not None
 SYNC = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(SYNC)
+LOADER.exec_module(SYNC)
 
 
 class ContainerImageSyncTest(unittest.TestCase):
@@ -38,6 +42,39 @@ class ContainerImageSyncTest(unittest.TestCase):
             "urls": {"arm64": "https://repo-default.voidlinux.org/live/current/void-aarch64-ROOTFS-20250202.tar.xz"},
             "sizes": {"arm64": len(self.payload)}, "extra": "fixture",
         }
+
+    def test_http_json_preserves_retry_error_contract(self):
+        for filename in ("sync-container-images.py", "sync-cnb-releases.py"):
+            spec = importlib.util.spec_from_file_location("fixture_sync", ROOT / "scripts" / filename)
+            assert spec is not None
+            loader = spec.loader
+            assert loader is not None
+            module = importlib.util.module_from_spec(spec)
+            loader.exec_module(module)
+            with self.subTest(module=filename), self.assertRaisesRegex(
+                    TypeError, "exceptions must derive from BaseException"):
+                module.http_json("https://fixture.invalid", retries=0)
+            error = OSError("fixture transport failure")
+            with patch.object(module.urllib.request, "urlopen", side_effect=error) as request, \
+                    patch.object(module.time, "sleep"), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(OSError) as raised:
+                    module.http_json("https://fixture.invalid", retries=2)
+            self.assertIs(raised.exception, error)
+            self.assertEqual(request.call_count, 2)
+
+    def test_import_fixtures_reject_missing_spec_and_loader(self):
+        for name in ("test_check_tawcroot_assets.py", "test_container_image_sync.py",
+                     "test_plugin_preflight.py", "test_security_audit.py"):
+            path = ROOT / "scripts" / name
+            tree = ast.parse(path.read_text())
+            prefix = ast.Module(body=tree.body[:next(
+                index for index, node in enumerate(tree.body) if isinstance(node, ast.ClassDef)
+            )], type_ignores=[])
+            for spec in (None, importlib.machinery.ModuleSpec("fixture", None)):
+                with self.subTest(module=name, spec=spec), \
+                        patch.object(importlib.util, "spec_from_file_location", return_value=spec), \
+                        self.assertRaises(AssertionError):
+                    exec(compile(prefix, str(path), "exec"), {"__file__": str(path)})
 
     def test_retire_offline_removes_alpine_and_foreign_architectures(self):
         original = {"sources": {"official": {"distros": {"alpine": "old", "ubuntu": "keep"}}},

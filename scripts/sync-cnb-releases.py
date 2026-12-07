@@ -126,6 +126,8 @@ def http_json(url: str, payload: dict | None = None, method: str | None = None,
             if attempt + 1 < retries:
                 print(f"    请求失败（第 {attempt + 1} 次）：{e}，重试中...")
                 time.sleep(2 * (attempt + 1))
+    if last_error is None:
+        raise TypeError("exceptions must derive from BaseException")
     raise last_error
 
 

@@ -38,5 +38,50 @@ class BuildIntentTest(unittest.TestCase):
                     self.assertEqual(allowed, result.returncode == 0, result.stderr.decode())
 
 
+    def test_denial_reports_only_set_ci_context_without_shell_expansion(self):
+        source = Path(__file__).resolve().parents[1].joinpath('gradlew').read_text()
+        start = source.index('_deny() {')
+        guard = source[start:source.index('\n#\n# Copyright', start)]
+        refusal = source.split("<<'MSG'\n", 1)[1].split('\nMSG', 1)[0] + '\n'
+        context = {
+            'GITHUB_EVENT_NAME': "push event ' $(printf injected-event >&2)",
+            'GITHUB_WORKFLOW': "Other workflow ' $(printf injected-workflow >&2)",
+            'GITHUB_JOB': "unknown job ' $(printf injected-job >&2)",
+            'GITHUB_WORKFLOW_REF': "owner/repo/work flow ' $(printf injected-ref >&2)",
+        }
+        cases = [
+            ({'GITHUB_ACTIONS': 'true', **context}, context),
+            ({'GITHUB_ACTIONS': 'true', 'GITHUB_JOB': context['GITHUB_JOB']},
+             {'GITHUB_JOB': context['GITHUB_JOB']}),
+            ({'GITHUB_ACTIONS': 'true', 'GITHUB_WORKFLOW': ''},
+             {'GITHUB_WORKFLOW': ''}),
+            ({'GITHUB_ACTIONS': 'true'}, {}),
+            (context, {}),
+            ({'GITHUB_ACTIONS': 'false', **context}, {}),
+        ]
+        with tempfile.TemporaryDirectory() as home:
+            for variables, reported in cases:
+                with self.subTest(variables=variables):
+                    result = subprocess.run(
+                        ['sh', '-c', '_gate="$HOME/missing-build-allowed"; ' + guard],
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                        env={
+                            'PATH': '/usr/bin:/bin',
+                            'HOME': home,
+                            'PRIVATE_CONTEXT': 'private-context-must-not-appear',
+                            'GITHUB_EVENT_PATH': '/private/event.json',
+                            **variables,
+                        },
+                    )
+                    expected = refusal + ''.join(
+                        f'{name}={value}\n' for name, value in reported.items()
+                    )
+                    self.assertEqual(1, result.returncode, result.stderr)
+                    self.assertEqual('', result.stdout)
+                    self.assertEqual(expected, result.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

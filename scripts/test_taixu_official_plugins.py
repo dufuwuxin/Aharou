@@ -7,10 +7,20 @@ import subprocess
 import unittest
 import zipfile
 from pathlib import Path
+from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "app/src/main/assets/plugins"
-SOURCES = {
+
+
+class PluginSource(TypedDict):
+    directory: str
+    id: str
+    version: str
+    downloads: dict[str, dict[str, int | str]]
+
+
+SOURCES: dict[str, PluginSource] = {
     "android-cli": {
         "directory": "taixu-android-cli", "id": "taixu.android-cli", "version": "1.0.16625370",
         "downloads": {

@@ -3,6 +3,8 @@ package com.aharou.feature.settings.presentation
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -28,6 +30,7 @@ import com.aharou.core.translation.OfflineTranslation
 import com.aharou.core.translation.TranslationEntryPoint
 import com.aharou.core.translation.TranslationModelState
 import com.aharou.feature.plugin.presentation.PluginViewModel
+import com.aharou.feature.settings.data.account.AccountProviderKind
 import com.aharou.feature.settings.data.account.AccountProviderManager
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.FallbackTarget
@@ -47,6 +50,9 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.aharou.feature.agent.domain.middleware.RequestMiddleware
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -67,6 +73,7 @@ class ProviderEditorNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val saves = mutableListOf<AIProviderConfig>()
     private var exits = 0
+    private lateinit var reopen: (AIProviderConfig) -> Unit
 
     @Before fun isolateServices() {
         val translation = mockk<OfflineTranslation>(relaxed = true)
@@ -75,7 +82,9 @@ class ProviderEditorNavigationTest {
         val translationEntry = mockk<TranslationEntryPoint>()
         every { translationEntry.translation() } returns translation
         val accounts = mockk<AccountProviderManager>(relaxed = true)
-        every { accounts.kind(any()) } returns null
+        every { accounts.kind(any()) } answers {
+            if (firstArg<String>() == "https://account.invalid") AccountProviderKind.LOOMY else null
+        }
         every { accounts.normalizeConfig(any()) } answers { firstArg<AIProviderConfig>() }
         val accountEntry = mockk<AccountProviderEntryPoint>()
         every { accountEntry.accountProviderManager() } returns accounts
@@ -162,6 +171,9 @@ class ProviderEditorNavigationTest {
     }
 
     private fun open(initial: AIProviderConfig) {
+        val editing = mutableStateOf(initial)
+        val visible = mutableStateOf(true)
+        reopen = { next -> compose.runOnIdle { editing.value = next; visible.value = true } }
         val settings = mockk<SettingsViewModel>(relaxed = true)
         every { settings.fetchState } returns MutableStateFlow(FetchState.Idle)
         every { settings.autoRemoveStaleModels } returns MutableStateFlow(false)
@@ -182,7 +194,11 @@ class ProviderEditorNavigationTest {
         compose.setContent {
             CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                 AIEditorTheme {
-                    ProviderEditorScreen(settings, initial, { exits++ }, { saves += it })
+                    if (visible.value) {
+                        key(editing.value) {
+                            ProviderEditorScreen(settings, editing.value, { exits++; visible.value = false }, { saves += it })
+                        }
+                    }
                 }
             }
         }
@@ -191,6 +207,95 @@ class ProviderEditorNavigationTest {
     private fun back() = compose.onNodeWithContentDescription(
         compose.activity.getString(R.string.common_back)
     ).performClick()
+
+    @Test
+    fun openaiShortcutSavesFalseAndPreservesNestedRaw() {
+        val raw = """{"enabled":false,"modelMap":{"alias":"actual"},"future":{"keep":[false,null]}}"""
+        open(fixture().copy(type = ProviderType.OPENAI, requestMiddleware = raw))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_parallel_tool_calls").performScrollTo().performClick()
+        compose.onNodeWithText("禁用").performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.runOnIdle {
+            val saved = RequestMiddleware.shortcutRoot(saves.single().requestMiddleware)
+            assertEquals(JsonPrimitive(false), saved["parallelToolCalls"])
+            assertEquals(RequestMiddleware.shortcutRoot(raw), kotlinx.serialization.json.JsonObject(saved - "parallelToolCalls"))
+        }
+    }
+
+    @Test
+    fun openaiShortcutDefaultClearsExplicitFalse() {
+        open(fixture().copy(type = ProviderType.OPENAI, requestMiddleware = """{"parallelToolCalls":false}"""))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_parallel_tool_calls").performScrollTo().performClick()
+        compose.onNodeWithText("跟随服务端").performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.runOnIdle { assertEquals(null, RequestMiddleware.parseConfig(saves.single().requestMiddleware)?.parallelToolCalls) }
+    }
+
+    @Test
+    fun cacheHourPreferenceSavesWithoutEnablingBreakpoints() {
+        open(fixture().copy(type = ProviderType.ANTHROPIC, anthropicCacheBreakpoints = false, requestMiddleware = "{}"))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_anthropic_cache_one_hour").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.runOnIdle {
+            assertEquals(true, RequestMiddleware.parseConfig(saves.single().requestMiddleware)?.anthropicCacheOneHour)
+            assertEquals(false, saves.single().anthropicCacheBreakpoints)
+        }
+    }
+
+    @Test
+    fun malformedRawDisablesShortcutInsteadOfResettingIt() {
+        open(fixture().copy(type = ProviderType.OPENAI, requestMiddleware = "{"))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_parallel_tool_calls").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("请求中间件 JSON、字段类型或版本无效。请先修正原文，快捷设置不会覆盖原配置。").assertExists()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.runOnIdle { assertTrue(saves.all { it.requestMiddleware == "{" }) }
+    }
+
+    @Test fun geminiHidesNativeShortcuts() = assertNoShortcut(ProviderType.GEMINI)
+    @Test fun localHidesNativeShortcuts() = assertNoShortcut(ProviderType.LOCAL)
+
+    @Test
+    fun shortcutPreferencesSurviveReopenAndStayIsolatedAcrossRoutes() {
+        open(fixture().copy(type = ProviderType.ANTHROPIC, anthropicCacheBreakpoints = false, requestMiddleware = "{}"))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_cache_one_hour_inactive_description)).assertExists()
+        compose.onNodeWithTag("provider_anthropic_cache_one_hour").performScrollTo().performClick()
+        back()
+        val persisted = compose.runOnIdle {
+            assertEquals(1, saves.size)
+            assertEquals(false, saves.single().anthropicCacheBreakpoints)
+            saves.single()
+        }
+        reopen(persisted)
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_anthropic_cache_one_hour").performScrollTo().assertIsOn()
+        reopen(fixture().copy(id = "other-native", type = ProviderType.ANTHROPIC, requestMiddleware = "{}"))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_anthropic_cache_one_hour").performScrollTo().assertIsOff()
+        reopen(persisted.copy(id = "account-provider", baseUrl = "https://account.invalid"))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_anthropic_cache_one_hour").assertDoesNotExist()
+        compose.onNodeWithTag("provider_parallel_tool_calls").assertDoesNotExist()
+        reopen(persisted.copy(id = "plugin-provider", pluginProviderRef = "fixture-plugin:provider"))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_anthropic_cache_one_hour").assertDoesNotExist()
+        compose.onNodeWithTag("provider_parallel_tool_calls").assertDoesNotExist()
+        reopen(persisted)
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_anthropic_cache_one_hour").performScrollTo().assertIsOn()
+        compose.runOnIdle { assertEquals(1, saves.size) }
+    }
+
+    private fun assertNoShortcut(type: ProviderType) {
+        open(fixture().copy(type = type))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_parallel_tool_calls").assertDoesNotExist()
+        compose.onNodeWithTag("provider_anthropic_cache_one_hour").assertDoesNotExist()
+    }
 
     private fun fixture() = AIProviderConfig(
         id = "provider-navigation-fixture",

@@ -2,6 +2,8 @@ package com.aharou.feature.settings.data
 
 import android.content.Context
 import com.aharou.feature.agent.domain.provider.OpenAIServiceTier
+import com.aharou.feature.agent.domain.middleware.RequestMiddleware
+import kotlinx.serialization.json.booleanOrNull
 import com.aharou.core.config.ConfigCollection
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -278,6 +280,19 @@ class ConfigProviderFields @Inject constructor(
             )
 
             if (!exists) return emptyList()
+
+            fun shortcutRoot(p: AIProviderConfig) = try {
+                RequestMiddleware.shortcutRoot(p.requestMiddleware)
+            } catch (_: IllegalArgumentException) {
+                throw ConfigError.InvalidValue(context.getString(com.aharou.R.string.provider_middleware_shortcut_invalid))
+            }
+            fun patchShortcut(p: AIProviderConfig, type: ProviderType, field: String, value: Boolean?): AIProviderConfig {
+                if (p.type != type || p.pluginProviderRef != null || accounts.kind(p.baseUrl) != null) {
+                    throw ConfigError.InvalidValue(context.getString(com.aharou.R.string.provider_middleware_shortcut_unsupported))
+                }
+                shortcutRoot(p)
+                return p.copy(requestMiddleware = RequestMiddleware.patchShortcut(p.requestMiddleware, field, value))
+            }
 
             return listOf(
                 ClosureField(
@@ -614,6 +629,29 @@ class ConfigProviderFields @Inject constructor(
                     write = { p, i -> p.copy(dashboardRefreshInterval = i) },
                 ),
                 bool(
+                    field = "anthropic_cache_one_hour",
+                    name = context.getString(com.aharou.R.string.provider_cache_one_hour_title),
+                    desc = context.getString(com.aharou.R.string.provider_cache_one_hour_description),
+                    read = { (shortcutRoot(it)["anthropicCacheOneHour"] as? JsonPrimitive)?.booleanOrNull ?: false },
+                    write = { p, value -> patchShortcut(p, ProviderType.ANTHROPIC, "anthropicCacheOneHour", value) },
+                ),
+                enumField(
+                    field = "parallel_tool_calls",
+                    name = context.getString(com.aharou.R.string.provider_parallel_tool_calls_title),
+                    desc = context.getString(com.aharou.R.string.provider_parallel_tool_calls_description),
+                    cases = listOf("default", "true", "false"),
+                    read = { (shortcutRoot(it)["parallelToolCalls"] as? JsonPrimitive)?.booleanOrNull?.toString() ?: "default" },
+                    write = { p, value ->
+                        val selected = when (value) {
+                            "default" -> null
+                            "true" -> true
+                            "false" -> false
+                            else -> throw ConfigError.InvalidValue(context.getString(com.aharou.R.string.provider_middleware_shortcut_invalid))
+                        }
+                        patchShortcut(p, ProviderType.OPENAI, "parallelToolCalls", selected)
+                    },
+                ),
+                bool(
                     field = "anthropic_cache_breakpoints",
                     name = "Anthropic 缓存断点",
                     desc = "发送显式 cache_control 断点；仅 ANTHROPIC 类型生效。默认开启。",
@@ -637,8 +675,14 @@ class ConfigProviderFields @Inject constructor(
                     write = { p, value -> p.copy(maxConcurrentRequests = value) },
                 ),
             ).filter { field ->
-                val accountMode = snapshot(forId)?.let { accounts.kind(it.baseUrl) != null } == true
-                !accountMode || field.path.substringAfterLast('.') !in setOf("api_key", "api_keys", "multi_key_enabled", "key_rotation_strategy", "key_cooldown_minutes", "key_switch_status_codes", "type", "use_full_url", "use_response_api", "service_tier", "custom_headers", "openai_chat_cache_key", "anthropic_cache_breakpoints")
+                val current = snapshot(forId)
+                val accountMode = current?.let { accounts.kind(it.baseUrl) != null } == true
+                val nativeHttp = !accountMode && current?.pluginProviderRef == null
+                when (field.path.substringAfterLast('.')) {
+                    "anthropic_cache_one_hour" -> nativeHttp && current?.type == ProviderType.ANTHROPIC
+                    "parallel_tool_calls" -> nativeHttp && current?.type == ProviderType.OPENAI
+                    else -> !accountMode || field.path.substringAfterLast('.') !in setOf("api_key", "api_keys", "multi_key_enabled", "key_rotation_strategy", "key_cooldown_minutes", "key_switch_status_codes", "type", "use_full_url", "use_response_api", "service_tier", "custom_headers", "openai_chat_cache_key", "anthropic_cache_breakpoints")
+                }
             }
         }
 

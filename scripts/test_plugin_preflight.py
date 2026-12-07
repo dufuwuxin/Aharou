@@ -13,8 +13,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location("plugin_preflight", Path(__file__).with_name("plugin_preflight.py"))
+assert SPEC is not None
+LOADER = SPEC.loader
+assert LOADER is not None
 PATROL = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(PATROL)
+LOADER.exec_module(PATROL)
 
 
 class PluginPreflightReportTest(unittest.TestCase):

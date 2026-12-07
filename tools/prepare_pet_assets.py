@@ -31,6 +31,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL import Image
 
 WHITE_MIN = 240
@@ -46,7 +47,7 @@ def has_real_alpha(img: Image.Image) -> bool:
     return bool((alpha == 0).mean() > 0.01)
 
 
-def background_mask(rgb: np.ndarray) -> np.ndarray:
+def background_mask(rgb: NDArray[np.uint8]) -> NDArray[np.bool_]:
     """从四边向内洪水填充，返回 True 表示该像素是与外界连通的白色背景。"""
     white = (rgb >= WHITE_MIN).all(axis=2)
     reached = np.zeros_like(white)

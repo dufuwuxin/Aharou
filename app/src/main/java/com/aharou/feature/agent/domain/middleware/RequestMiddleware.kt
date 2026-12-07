@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 
 /**
  * 请求中间件的纯求值器：`(配置, 上下文, 请求体) -> 新请求体`，不碰网络、不碰 Android。
@@ -60,6 +62,36 @@ object RequestMiddleware {
             if (raw.isEmpty()) return null
         }
         return null
+    }
+
+    /** Validate before editing; keep unknown keys and nested rules in the original JSON tree. */
+    fun shortcutRoot(rawJson: String): JsonObject {
+        var element = if (rawJson.isBlank()) JsonObject(emptyMap()) else Json.parseToJsonElement(rawJson)
+        repeat(2) {
+            if (element is JsonPrimitive && (element as JsonPrimitive).isString) {
+                element = Json.parseToJsonElement((element as JsonPrimitive).content)
+            }
+        }
+        val root = element as? JsonObject ?: throw IllegalArgumentException("Expected middleware object")
+        root["version"]?.let {
+            require(it is JsonPrimitive && !it.isString && it.intOrNull == 1) { "Unsupported middleware version" }
+        }
+        for (field in listOf("enabled", "anthropicCacheOneHour", "parallelToolCalls")) {
+            val value = root[field] ?: continue
+            if (field == "parallelToolCalls" && value == JsonNull) continue
+            require(value is JsonPrimitive && !value.isString && value.booleanOrNull != null) { "Expected boolean" }
+        }
+        val config = Json { ignoreUnknownKeys = true }.decodeFromString(MiddlewareConfig.serializer(), root.toString())
+        require(config.version == 1) { "Unsupported middleware version" }
+        return root
+    }
+
+    fun patchShortcut(rawJson: String, field: String, value: Boolean?): String {
+        require(field == "anthropicCacheOneHour" || field == "parallelToolCalls") { "Unknown shortcut" }
+        require(field != "anthropicCacheOneHour" || value != null) { "Expected boolean" }
+        val updated = shortcutRoot(rawJson).toMutableMap()
+        if (value == null) updated.remove(field) else updated[field] = JsonPrimitive(value)
+        return JsonObject(updated).toString()
     }
 
     /**
