@@ -47,7 +47,7 @@ jobs:
 
       - name: Configure Pyre
         run: |
-          printf '{"source_directories":["."],"search_path":["scripts","scripts/push","app/src/main/assets/aharou/lib"]}\n' > .pyre_configuration
+          printf '{"source_directories": ["."], "search_path": ["scripts", "scripts/push", "app/src/main/assets/aharou/lib"], "site_package_search_strategy": "all"}\n' > .pyre_configuration
 
       - name: Run Pyre
         run: pyre --noninteractive --output=sarif check > pyre.sarif

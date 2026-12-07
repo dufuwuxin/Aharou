@@ -10,9 +10,10 @@ import argparse
 import os
 import re
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import _gh  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.push import _gh  # noqa: E402
 
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 

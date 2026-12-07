@@ -36,6 +36,11 @@ elif [ "${GITHUB_ACTIONS:-}" = "true" ] &&
      [ "${GITHUB_EVENT_NAME:-}" = "dynamic" ] &&
      [ "${GITHUB_WORKFLOW:-}" = "Automatic Dependency Submission (Gradle)" ]; then
   :
+elif [ "${GITHUB_ACTIONS:-}" = "true" ] &&
+     [ "${GITHUB_EVENT_NAME:-}" = "dynamic" ] &&
+     [ "${GITHUB_WORKFLOW:-}" = "dynamic/dependency-graph/auto-submission" ] &&
+     [ "${GITHUB_JOB:-}" = "submit-gradle" ]; then
+  :
 elif [ "${AHAROU_CI_BUILD:-0}" = "1" ]; then
   echo "[拒绝] 声明了 AHAROU_CI_BUILD=1 但不在 GitHub Actions 中（GITHUB_ACTIONS != true），闸门不放行。" >&2
   exit 1

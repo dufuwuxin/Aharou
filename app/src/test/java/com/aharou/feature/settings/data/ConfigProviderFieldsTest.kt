@@ -31,7 +31,7 @@ class ConfigProviderFieldsTest {
         every { kind(any()) } returns null
     }
     private val providers = mockk<AIProviderRepository>()
-    private var current = AIProviderConfig("provider", "Compatible HTTP", ProviderType.OPENAI, "", baseUrl = "https://compatible.invalid/v1")
+    private var current = AIProviderConfig("provider", "Compatible HTTP", ProviderType.OPENAI, "", baseUrl = "https://compatible.invalid/v1", defaultModel = "fixture-model")
     private var writes = 0
     private val registry = ConfigRegistry.isolated()
 

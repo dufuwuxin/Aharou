@@ -17,7 +17,28 @@ class BuildIntentTest(unittest.TestCase):
         start = source.index('_deny() {')
         end = source.index('\n#\n# Copyright', start)
         guard = source[start:end]
+        submission = {
+            'GITHUB_EVENT_NAME': 'dynamic',
+            'GITHUB_WORKFLOW': 'dynamic/dependency-graph/auto-submission',
+            'GITHUB_JOB': 'submit-gradle',
+            'GITHUB_WORKFLOW_REF': 'dufuwuxin/Aharou/dynamic/dependency-graph/auto-submission@refs/heads/main',
+        }
         cases = [
+            ({'GITHUB_ACTIONS': 'true', **submission}, True),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_EVENT_NAME': 'push'}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_EVENT_NAME': 'workflow_dispatch'}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_EVENT_NAME': ''}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_JOB': 'build'}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_JOB': ''}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_JOB': 'other-submit-gradle'}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_JOB': 'submit-gradle-other'}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_WORKFLOW': 'other/dynamic/dependency-graph/auto-submission'}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_WORKFLOW': 'dynamic/dependency-graph/auto-submission-other'}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_WORKFLOW': 'dependency-graph/auto-submission'}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_WORKFLOW': 'Other'}, False),
+            ({'GITHUB_ACTIONS': 'true', **submission, 'GITHUB_WORKFLOW': ''}, False),
+            ({'GITHUB_ACTIONS': 'false', **submission}, False),
+            (submission, False),
             ({'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_NAME': 'dynamic', 'GITHUB_WORKFLOW': 'Automatic Dependency Submission (Gradle)'}, True),
             ({'AHAROU_CI_BUILD': '1', 'GITHUB_ACTIONS': 'true'}, True),
             ({'AHAROU_CI_BUILD': '1'}, False),
