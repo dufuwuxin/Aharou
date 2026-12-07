@@ -25,6 +25,7 @@ import com.aharou.feature.agent.domain.tool.file.runFileOpWithTimeout
 import com.aharou.core.util.FileLogger
 import com.aharou.core.util.LineDiff
 import com.aharou.feature.workspace.domain.FileAccessProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -461,6 +462,8 @@ class EditFileTool @Inject constructor(
                     "hunks" to hunksJson
                 ))
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             FileLogger.e(TAG, "edit_file 异常", e)
             ToolResult.Error(e.message ?: "编辑文件失败", "EDIT_ERROR")

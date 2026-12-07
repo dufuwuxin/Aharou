@@ -72,7 +72,6 @@ import com.aharou.feature.agent.presentation.component.MarkdownContent
 import com.aharou.feature.agent.presentation.component.MarkdownRenderCache
 import com.aharou.feature.backup.presentation.BackupSection
 import com.aharou.feature.connectors.presentation.ConnectorsSection
-import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.presentation.SettingsViewModel
 import com.aharou.feature.settings.presentation.ShizukuViewModel
 import com.aharou.feature.settings.presentation.SkillExportState
@@ -276,7 +275,8 @@ fun SettingsScreen(
     val marketListState = rememberLazyListState()
     var logReturnSection by remember { mutableStateOf(SettingsSection.Menu) }
     var connectorsReturnSection by remember { mutableStateOf(SettingsSection.Menu) }
-    var editingProvider by remember { mutableStateOf<AIProviderConfig?>(null) }
+    var editingProviderId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingProvider = providers.firstOrNull { it.id == editingProviderId }
     var providerPresetPrefill by remember { mutableStateOf<ProviderPreset?>(null) }
     var mcpDialogRequest by remember { mutableStateOf<McpDialogRequest?>(null) }
     var createToolRequested by remember { mutableStateOf(false) }
@@ -298,7 +298,7 @@ fun SettingsScreen(
                 if (section != SettingsSection.ProviderEditor) {
                     val deepseek = providers.firstOrNull { it.name.contains("deepseek", ignoreCase = true) }
                         ?: providers.firstOrNull()
-                    editingProvider = deepseek
+                    editingProviderId = deepseek?.id
                     if (deepseek == null && providerPresetPrefill == null) {
                         providerPresetPrefill = ProviderPreset(
                             id = "deepseek",
@@ -317,7 +317,7 @@ fun SettingsScreen(
                 if (section != SettingsSection.ProviderEditor) {
                     val deepseek = providers.firstOrNull { it.name.contains("deepseek", ignoreCase = true) }
                         ?: providers.firstOrNull()
-                    editingProvider = deepseek
+                    editingProviderId = deepseek?.id
                     if (deepseek == null && providerPresetPrefill == null) {
                         providerPresetPrefill = ProviderPreset(
                             id = "deepseek",
@@ -552,6 +552,13 @@ fun SettingsScreen(
         ) { current ->
         when {
             // 这两页自带顶栏，不能嵌进下面的 Scaffold（会双层顶栏）：窄窗占整屏，大屏占右栏。
+            current == SettingsSection.ProviderEditor && editingProviderId != null && editingProvider == null -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                // 等仓库恢复原配置后再创建表单，避免 remember 把空模型和备用链固定下来。
+                CircularProgressIndicator()
+            }
             current == SettingsSection.ProviderEditor -> ProviderEditorScreen(
                 viewModel = viewModel,
                 initialProvider = editingProvider,
@@ -857,11 +864,11 @@ fun SettingsScreen(
                 SettingsSection.Providers -> ProvidersSection(
                     providers = providers,
                     onEdit = {
-                        editingProvider = it
+                        editingProviderId = it.id
                         section = SettingsSection.ProviderEditor
                     },
                     onDelete = { viewModel.deleteProvider(it.id) },
-                    onAdd = { preset -> editingProvider = null; providerPresetPrefill = preset; section = SettingsSection.ProviderEditor },
+                    onAdd = { preset -> editingProviderId = null; providerPresetPrefill = preset; section = SettingsSection.ProviderEditor },
                     onReorder = { fromIndex, toIndex ->
                         viewModel.reorderProviders(fromIndex, toIndex)
                     }

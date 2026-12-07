@@ -4,6 +4,8 @@ import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.data.remote.anthropic.AnthropicApi
 import com.aharou.feature.agent.data.remote.gemini.GeminiApi
 import com.aharou.feature.agent.data.remote.openai.OpenAIApi
+import com.aharou.feature.agent.domain.middleware.applyProviderMiddleware
+import com.aharou.feature.agent.domain.middleware.applyProviderParamOverrides
 import com.aharou.feature.agent.domain.model.AgentMessage
 import com.aharou.feature.agent.domain.privacy.maskIfNeeded
 import com.aharou.feature.agent.domain.privacy.outboundMaskerOrNull
@@ -146,7 +148,9 @@ class CrossCheckCoordinator @Inject constructor(
         // 免鉴权的本地网关没有 Key，此时 activeKey 为 null，退回空串照发（与主链路一致）。
         provider.apiKey = providerKeyRotator.activeKey(target, sessionId) ?: target.firstUsableApiKey
         provider.baseUrl = target.baseUrl
-        provider.model = target.effectiveModel
+        provider.model = applyProviderMiddleware(
+            target.requestMiddleware, target.id, target.type.name, target.effectiveModel, ""
+        ).actualModel
         provider.useFullUrl = target.useFullUrl
         provider.useResponseApi = target.useResponseApi
         provider.providerId = target.id
@@ -155,6 +159,9 @@ class CrossCheckCoordinator @Inject constructor(
         val metadata = modelMetadataService.resolve(target.id, target.type, target.effectiveModel)
         provider.maxOutputTokens = metadata.outputTokens
         provider.temperature = if (metadata.supportsCustomTemperature) fixedTemperature(target.effectiveModel) else null
+        applyProviderParamOverrides(
+            target.requestMiddleware, target.id, target.type.name, target.effectiveModel, provider, provider.model
+        )
         provider.firstByteTimeoutMs = generalSettingsRepository.firstByteTimeoutMs()
         provider.streamIdleTimeoutMs = generalSettingsRepository.streamIdleTimeoutMs()
         provider.maxNetworkRetries = generalSettingsRepository.maxNetworkRetries()

@@ -73,6 +73,8 @@ class OpenAIAdapter @Inject constructor(
 
     // OpenAI 系不发输出上限参数（用服务端默认），仅为接口完整性保留。
     override var maxOutputTokens: Int? = null
+    /** Explicit request limit; model metadata in [maxOutputTokens] never sets this field. */
+    var maxOutputTokensOverride: Int? = null
 
     // null 时请求体不带 temperature（Gson 跳过 null 字段），交由服务端默认。
     override var temperature: Float? = null
@@ -160,6 +162,7 @@ class OpenAIAdapter @Inject constructor(
             model = model,
             messages = openAIMessages,
             temperature = temperature,
+            max_tokens = maxOutputTokensOverride,
             top_p = topP.takeIf { reasoningEffort == null },
             reasoning_effort = normalizeReasoningEffort(reasoningEffort),
             service_tier = serviceTier,
@@ -293,6 +296,7 @@ class OpenAIAdapter @Inject constructor(
             request["tool_choice"] = "auto"
         }
         serviceTier?.let { request["service_tier"] = it }
+        maxOutputTokensOverride?.let { request["max_output_tokens"] = it }
         topP?.takeIf { reasoningEffort == null }?.let { request["top_p"] = it }
         if (stream) request["stream"] = true
         normalizeReasoningEffort(reasoningEffort)?.let { effort ->
@@ -453,6 +457,7 @@ class OpenAIAdapter @Inject constructor(
             model = model,
             messages = openAIMessages,
             temperature = temperature,
+            max_tokens = maxOutputTokensOverride,
             top_p = topP.takeIf { reasoningEffort == null },
             reasoning_effort = normalizeReasoningEffort(reasoningEffort),
             service_tier = serviceTier,
