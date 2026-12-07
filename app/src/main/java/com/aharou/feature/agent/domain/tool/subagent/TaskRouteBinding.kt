@@ -6,6 +6,7 @@ import com.aharou.feature.agent.domain.model.RouteModelBinding
 import com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository
 import com.aharou.feature.settings.data.repository.ModelRouteGroupRepository
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
+import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
@@ -26,7 +27,7 @@ class TaskRouteBinding @Inject constructor(
         if (id == null) return Selection(RouteModelBinding(provider, model), parent.id, null, false)
         val group = groups.get(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
         val ordered = provider == null && model == null
-        val binding = if (ordered) allocation.peek(parent.id, group) else {
+        val binding = if (ordered) allocation.peekOrdered(parent.id, group) else {
             val all = providers.getAllProviders().first()
             val chosenProvider = provider ?: group.models.firstOrNull { it.model == model }?.providerId
                 ?: all.firstOrNull { model in it.models && it.isEnabled && it.hasUsableApiKey }?.id
@@ -50,6 +51,9 @@ class TaskRouteBinding @Inject constructor(
     }
 
     fun committed(selection: Selection) {
-        if (selection.ordered) allocation.advance(selection.parentId, requireNotNull(selection.group))
+        if (selection.ordered) {
+            val group = requireNotNull(selection.group)
+            if (group.strategy != ModelRouteStrategy.DRAIN) allocation.advance(selection.parentId, group)
+        }
     }
 }

@@ -319,7 +319,7 @@ class StatefulAgentWorkflow @Inject constructor(
             val boundProviderId = session?.providerId
             val boundModel = session?.model
             if (!boundProviderId.isNullOrBlank()) {
-                if (boundProviderId.startsWith("route:")) return defaultModelSettingsRepository.resolveRoute(boundProviderId, aiProviderRepository)
+                if (boundProviderId.startsWith("route:")) return defaultModelSettingsRepository.resolveRoute(boundProviderId, session.id, aiProviderRepository)
                 val config = aiProviderRepository.getProviderById(boundProviderId)
                 if (config != null && config.isEnabled && config.hasUsableApiKey) {
                     // 绑定的模型可能已被移出该 provider 的模型列表，此时绑定失效、继续往下回退默认模型
@@ -332,7 +332,7 @@ class StatefulAgentWorkflow @Inject constructor(
         val defaultProviderId = defaultModelSettingsRepository.getDefaultProviderId()
         val defaultModel = defaultModelSettingsRepository.getDefaultModel()
         if (defaultProviderId.isNotBlank() && defaultModel.isNotBlank()) {
-            if (defaultProviderId.startsWith("route:")) return defaultModelSettingsRepository.resolveRoute(defaultProviderId, aiProviderRepository)
+            if (defaultProviderId.startsWith("route:")) return defaultModelSettingsRepository.resolveRoute(defaultProviderId, session?.id ?: "", aiProviderRepository)
             val config = aiProviderRepository.getProviderById(defaultProviderId)
             if (config != null && config.isEnabled && config.hasUsableApiKey && defaultModel in config.models) {
                 return config.copy(selectedModel = defaultModel)
@@ -875,7 +875,6 @@ class StatefulAgentWorkflow @Inject constructor(
                 if (budget.baselineUsage > 0) budget.baselineUsage else requestEstimate, inputBudget, budget.baselineUsage <= 0
             ))
             val responseWithReasoning = aiResponse.copy(reasoning = snapshot.reasoning)
-
             if (snapshot.hasSnapshotData()) publishSnapshot()
             actionQueue.addLast(
                 AgentAction.LlmResponse(
@@ -890,6 +889,7 @@ class StatefulAgentWorkflow @Inject constructor(
             flushMaskTail()
             if (finalResponse == null && !captureSnapshot().hasSnapshotData() &&
                 (workspaceModelChain.configured(currentContext.sessionId) || e.isKeySwitchFailure() || e.isQuotaExhausted())) {
+                defaultModelSettingsRepository.advanceRoute(currentContext.sessionId?.let { sessionUseCase.getSessionById(it) })
                 val target = if (workspaceModelChain.configured(currentContext.sessionId)) workspaceModelChain.next(currentContext.sessionId)
                     else failoverCoordinator.nextForProvider(currentContext.sessionId, providerInUse)
                 if (target != null) {

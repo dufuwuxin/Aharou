@@ -19,8 +19,19 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.aharou.R
+import com.aharou.core.translation.OfflineTranslation
+import com.aharou.core.translation.TranslationEntryPoint
+import com.aharou.core.translation.TranslationModelState
 import com.aharou.feature.settings.presentation.TranslationSettingsTestApplication
 import com.aharou.feature.settings.presentation.component.SettingsSection
+import dagger.hilt.android.EntryPointAccessors
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +45,25 @@ import org.robolectric.annotation.*
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class SidebarFeaturesNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun isolateTranslationEntryPoint() {
+        val translation = mockk<OfflineTranslation>(relaxed = true) {
+            every { enabled } returns MutableStateFlow(false)
+            every { modelState } returns MutableStateFlow(TranslationModelState.READY)
+            every { reverseModelState } returns MutableStateFlow(TranslationModelState.READY)
+        }
+        val entryPoint = mockk<TranslationEntryPoint> {
+            every { translation() } returns translation
+        }
+        mockkStatic(EntryPointAccessors::class)
+        every {
+            EntryPointAccessors.fromApplication(any(), TranslationEntryPoint::class.java)
+        } returns entryPoint
+    }
+
+    @After fun clearTranslationEntryPoint() {
+        unmockkStatic(EntryPointAccessors::class)
+    }
 
     @Test fun featureClicksGoStraightToSettingsAndBackKeepsFeaturesSelected() {
         compose.setContent {

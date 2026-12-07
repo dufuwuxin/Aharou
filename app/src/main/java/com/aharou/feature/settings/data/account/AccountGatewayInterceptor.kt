@@ -115,7 +115,7 @@ class AccountGatewayInterceptor internal constructor(
                 // A website WAF refusal must not trigger account cycling to evade the block.
                 if (kind in setOf(AccountProviderKind.DEEPSEEK, AccountProviderKind.CODEARTS) && error.httpStatus == 403) throw error
                 if (error.httpStatus !in setOf(401, 402, 403, 429)) throw error
-                cooldown.mark(id, kind.wireId, slot.accountId, error.httpStatus)
+                cooldown.mark(id, kind.wireId, slot.accountId, error.httpStatus, retryAfterMs = error.retryAfterMs)
                 failure = error
             } catch (error: IOException) {
                 // Retrying after a write/read timeout can duplicate a billable completion.
@@ -173,8 +173,9 @@ class AccountGatewayInterceptor internal constructor(
         val upstream = manager.authorized(id, kind, upstreamUrl, "POST", upstreamBody)
         if (!upstream.isSuccessful) {
             val status = upstream.code
+            val retryAfterMs = if (status == 429) AccountCooldown.retryAfterMillis(upstream.headers) else null
             upstream.close()
-            throw AccountProviderException("upstream_http", "Account provider returned HTTP $status", if (status in 400..499) status else 502)
+            throw AccountProviderException("upstream_http", "Account provider returned HTTP $status", if (status in 400..499) status else 502, retryAfterMs)
         }
         val rawBody = upstream.body ?: run { upstream.close(); throw AccountProviderException("empty_response", "Account provider returned no body") }
         try {

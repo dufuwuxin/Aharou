@@ -1,0 +1,84 @@
+name: Route regression
+on:
+  push:
+    branches: [integration/bda3-release-20261207]
+    paths:
+      - '.github/workflows/route-regression.yml'
+      - 'app/src/main/java/com/aharou/feature/agent/domain/model/**'
+      - 'app/src/main/java/com/aharou/feature/agent/domain/tool/subagent/TaskRouteBinding.kt'
+      - 'app/src/test/java/com/aharou/feature/agent/domain/model/**'
+      - 'app/src/test/java/com/aharou/feature/agent/domain/tool/subagent/TaskRouteBindingTest.kt'
+permissions:
+  contents: read
+concurrency:
+  group: route-regression-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  selected-test:
+    name: Selected route regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AHAROU_CI_BUILD: '1'
+      AHAROU_CI_CONTEXT: '1'
+      AHAROU_CI_FETCH_ROBOLECTRIC: '1'
+      JAVA_TOOL_OPTIONS: -Xmx4g
+      TEST_CASES: |
+        com.aharou.feature.agent.domain.tool.subagent.TaskRouteBindingTest.drainKeepsUsingCurrentMemberAfterSuccessfulCommit
+        com.aharou.feature.agent.domain.model.RouteGroupAllocationTest.strategy signal cancellation propagates to caller
+        com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest.price propagates provider lookup cancellation
+        com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest.context window propagates provider lookup cancellation
+        com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest.price propagates metadata lookup cancellation
+        com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest.context window propagates metadata lookup cancellation
+        com.aharou.feature.agent.domain.model.ModelRouteSignalProviderTest.ordinary lookup failures return empty signals
+        com.aharou.feature.agent.domain.model.RouteGroupAllocationTest.ordinary strategy signal failure falls back to list order
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-verification
+      - name: Compile test sources
+        id: compile
+        run: ./gradlew :app:compileArmsoloDebugUnitTestKotlin --console=plain
+      - name: Run selected regressions
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          command = ['./gradlew', ':app:testArmsoloDebugUnitTest']
+          for case in os.environ['TEST_CASES'].splitlines():
+              if case.strip():
+                  command.extend(['--tests', case.strip()])
+          command.extend(['--rerun', '--no-build-cache', '--console=plain'])
+          raise SystemExit(subprocess.call(command))
+          PY
+      - name: Verify exact testcases and expose results
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+          expected = [case.strip().rsplit('.', 1) for case in os.environ['TEST_CASES'].splitlines() if case.strip()]
+          assert len(expected) == 8 and len({tuple(case) for case in expected}) == 8, 'Expected eight distinct test filters'
+          cases = []
+          for path in Path('app/build/test-results/testArmsoloDebugUnitTest').glob('TEST-*.xml'):
+              cases.extend(ElementTree.parse(path).iter('testcase'))
+          failed = False
+          for classname, name in expected:
+              matches = [case for case in cases if case.get('classname') == classname and case.get('name') == name]
+              if len(matches) != 1 or matches[0].find('skipped') is not None:
+                  print('::error title=Selected testcase missing or skipped::' + name)
+                  failed = True
+                  continue
+              print('::notice title=Selected testcase::' + name)
+              failures = list(matches[0].iter('failure')) + list(matches[0].iter('error'))
+              for failure in failures:
+                  message = failure.get('message', failure.get('type', 'test failure'))
+                  message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print('::error title=Selected testcase failure::' + message[:1000])
+              failed |= bool(failures)
+          assert not failed, 'Selected testcases failed, were skipped, or were absent'
+          print('::notice title=Regression summary::8/8 selected testcases passed')
+          PY

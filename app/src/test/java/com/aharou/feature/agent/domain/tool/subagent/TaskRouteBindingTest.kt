@@ -25,7 +25,7 @@ class TaskRouteBindingTest {
     private val groups = mockk<ModelRouteGroupRepository>()
     private val defaults = mockk<DefaultModelSettingsRepository>()
     private val providers = mockk<AIProviderRepository>()
-    private val allocation = RouteGroupAllocation()
+    private val allocation = RouteGroupAllocation(null)
     private val resolver = TaskRouteBinding(groups, defaults, providers, allocation)
     private fun parent(id: String = "main", provider: String? = "route:g") = ChatSessionEntity(id = id, title = "main", workspacePath = "/project", createdAt = 1, updatedAt = 1, providerId = provider, model = "g")
     private fun prepare() {
@@ -61,6 +61,14 @@ class TaskRouteBindingTest {
     @Test fun parentFollowingTheDefaultGroupUsesItsOwnAllocation() = runTest {
         prepare()
         assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent(provider = null), null, null).binding)
+    }
+
+    @Test fun drainKeepsUsingCurrentMemberAfterSuccessfulCommit() = runTest {
+        prepare()
+        coEvery { groups.get("g") } returns group.copy(strategy = com.aharou.feature.settings.domain.model.ModelRouteStrategy.DRAIN)
+        val first = resolver.prepare(parent(), null, null)
+        resolver.committed(first)
+        assertEquals(first.binding, resolver.prepare(parent(), null, null).binding)
     }
 
     @Test fun failedSessionWriteRemovesItsPersistentRouteMarkerAndDoesNotAdvance() = runTest {

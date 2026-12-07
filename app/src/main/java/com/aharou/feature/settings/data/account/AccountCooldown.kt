@@ -1,5 +1,6 @@
 package com.aharou.feature.settings.data.account
 
+import okhttp3.Headers
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -23,9 +24,9 @@ internal class AccountCooldown {
         return true
     }
 
-    fun mark(providerId: String, kind: String, accountId: String, status: Int, now: Long = System.currentTimeMillis()) {
+    fun mark(providerId: String, kind: String, accountId: String, status: Int, now: Long = System.currentTimeMillis(), retryAfterMs: Long? = null) {
         val durationMs = when (status) {
-            429 -> RATE_LIMIT_MS
+            429 -> retryAfterMs?.takeIf { it >= 0L && it <= Long.MAX_VALUE - now } ?: RATE_LIMIT_MS
             401, 402, 403 -> QUOTA_MS
             else -> return
         }
@@ -58,8 +59,18 @@ internal class AccountCooldown {
         return if (cooling.isEmpty()) slots else ready + cooling
     }
 
-    private companion object {
-        const val RATE_LIMIT_MS = 60_000L
-        const val QUOTA_MS = 10 * 60_000L
+    companion object {
+        private const val RATE_LIMIT_MS = 60_000L
+        private const val QUOTA_MS = 10 * 60_000L
+
+        fun retryAfterMillis(headers: Headers, now: Long = System.currentTimeMillis()): Long? {
+            val value = headers["Retry-After"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            if (value.all { it in '0'..'9' }) {
+                val seconds = value.toLongOrNull()?.takeIf { it <= Long.MAX_VALUE / 1_000L } ?: return null
+                return seconds * 1_000L
+            }
+            val date = headers.getDate("Retry-After") ?: return null
+            return (date.time - now).coerceAtLeast(0L)
+        }
     }
 }
