@@ -790,33 +790,39 @@ setup_apt_mirror() {
 
 setup_dnf_mirror() {
     # Fedora：备份原 repo，写华为云 baseurl（国内 metalink 不可用，直接覆写 repo 文件）
-    backup_dir=/etc/yum.repos.d/mirror-backup
-    rm -rf "$backup_dir" && mkdir -p "$backup_dir"
-    cp -a /etc/yum.repos.d/ "$backup_dir/" 2>/dev/null
-    rm -f /etc/yum.repos.d/*.repo
-    cat > /etc/yum.repos.d/fedora.repo <<EOF
+    backup_dir=$(mktemp -d /etc/.dnf-mirror.XXXXXX) || return 1
+    if ! mkdir -p /etc/yum.repos.d ||
+        ! cp -a /etc/yum.repos.d/. "$backup_dir/" 2>/dev/null; then
+        rm -rf "$backup_dir"
+        return 1
+    fi
+    if rm -f /etc/yum.repos.d/*.repo &&
+        cat > /etc/yum.repos.d/fedora.repo <<EOF &&
 [fedora]
 name=Fedora \$releasever - \$basearch
 baseurl=https://$MIRROR/fedora/releases/\$releasever/Everything/\$basearch/os/
 enabled=1
 gpgcheck=1
 EOF
-    cat > /etc/yum.repos.d/fedora-updates.repo <<EOF
+        cat > /etc/yum.repos.d/fedora-updates.repo <<EOF &&
 [updates]
 name=Fedora \$releasever - \$basearch - Updates
 baseurl=https://$MIRROR/fedora/updates/\$releasever/\$basearch/
 enabled=1
 gpgcheck=1
 EOF
-    if ! dnf makecache -y >/dev/null 2>&1; then
-        echo "换源后 dnf makecache 失败，已恢复原 repo 配置" >&2
-        rm -f /etc/yum.repos.d/fedora.repo /etc/yum.repos.d/fedora-updates.repo
-        cp -a "$backup_dir/." /etc/yum.repos.d/ 2>/dev/null
-        rm -rf "$backup_dir"
+        dnf makecache -y >/dev/null 2>&1; then
+        rm -rf "$backup_dir" || return 1
+        return 0
+    fi
+    if ! rm -f /etc/yum.repos.d/fedora.repo /etc/yum.repos.d/fedora-updates.repo ||
+        ! cp -a "$backup_dir/." /etc/yum.repos.d/ 2>/dev/null; then
+        echo "换源与恢复均失败，备份保留在 $backup_dir" >&2
         return 1
     fi
+    echo "换源失败，已恢复原 repo 配置" >&2
     rm -rf "$backup_dir"
-    return 0
+    return 1
 }
 
 setup_pacman_mirror() {
