@@ -26,6 +26,7 @@ import http.client
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -309,28 +310,29 @@ def main():
         "coordinates": entries,
     }
     payload = gzip.compress(json.dumps(index, ensure_ascii=False, separators=(",", ":")).encode(), 9)
-    tmp = os.path.join("/tmp", ASSET_NAME)
-    with open(tmp, "wb") as f:
-        f.write(payload)
-    print(f"索引：{len(entries)} 条坐标，gzip 后 {len(payload) / 1024:.1f} KB -> {tmp}")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = os.path.join(tmpdir, ASSET_NAME)
+        with open(tmp, "wb") as f:
+            f.write(payload)
+        print(f"索引：{len(entries)} 条坐标，gzip 后 {len(payload) / 1024:.1f} KB -> {tmp}")
 
-    if dry_run:
-        print("[dry-run] 不执行上传")
+        if dry_run:
+            print("[dry-run] 不执行上传")
+            return 0
+
+        rel = ensure_release(TAG)
+        if not rel:
+            print(f"错误：无法创建/获取 {TAG} Release")
+            return 1
+        print(f"上传到 Release {TAG}（id={rel.get('id')}）...")
+        if not upload_asset(str(rel.get("id")), tmp):
+            print("错误：上传失败")
+            return 1
+        print(
+            "完成。直链：\n"
+            f"  https://cnb.cool/{CNB_OWNER}/{CNB_REPO}/-/releases/download/{TAG}/{ASSET_NAME}"
+        )
         return 0
-
-    rel = ensure_release(TAG)
-    if not rel:
-        print(f"错误：无法创建/获取 {TAG} Release")
-        return 1
-    print(f"上传到 Release {TAG}（id={rel.get('id')}）...")
-    if not upload_asset(str(rel.get("id")), tmp):
-        print("错误：上传失败")
-        return 1
-    print(
-        "完成。直链：\n"
-        f"  https://cnb.cool/{CNB_OWNER}/{CNB_REPO}/-/releases/download/{TAG}/{ASSET_NAME}"
-    )
-    return 0
 
 
 if __name__ == "__main__":
