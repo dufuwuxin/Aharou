@@ -253,6 +253,17 @@ class ContainerImageSyncTest(unittest.TestCase):
             self.assertTrue(safe_hardlink.islnk())
             self.assertEqual(safe_hardlink.linkname, "etc/os-release")
 
+    def test_cnb_release_asset_names_cannot_escape_download_directory(self):
+        path = ROOT / "scripts" / "sync-cnb-releases.py"
+        spec = importlib.util.spec_from_file_location("cnb_release_sync", path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.validate_asset_name("voice-model.tar.gz"), "voice-model.tar.gz")
+        for name in ("../outside", "nested/file.tar", "nested\\file.tar", "..", ""):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                module.validate_asset_name(name)
+
     def test_http_json_preserves_retry_error_contract(self):
         for filename in ("sync-container-images.py", "sync-cnb-releases.py"):
             spec = importlib.util.spec_from_file_location("fixture_sync", ROOT / "scripts" / filename)

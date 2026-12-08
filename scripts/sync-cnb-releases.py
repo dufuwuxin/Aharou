@@ -146,6 +146,12 @@ def gh_get(path: str):
     return http_json(f"{GH_API}{path}")
 
 
+def validate_asset_name(name: str) -> str:
+    if not isinstance(name, str) or not name or name in {".", ".."} or any(c in name for c in ("/", chr(92), chr(0))):
+        raise ValueError(f"unsafe release asset name: {name!r}")
+    return name
+
+
 def download(url: str, dest: str) -> bool:
     for attempt in range(3):
         try:
@@ -396,7 +402,12 @@ def main() -> int:
                     continue
 
             for asset in rel.get("assets", []):
-                name = asset["name"]
+                try:
+                    name = validate_asset_name(asset.get("name"))
+                except ValueError as e:
+                    print(f"  [失败] 非法 Release 附件名：{e}")
+                    failed += 1
+                    continue
                 if ASSET_FILTER and not re.search(ASSET_FILTER, name):
                     continue
                 size = asset.get("size") or 0
