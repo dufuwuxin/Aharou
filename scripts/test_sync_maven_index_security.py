@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location("sync_maven_index", Path(__file__).with_name("sync-maven-index.py"))
+assert SPEC is not None and SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 ORIGINAL_TEMPFILE = tempfile
