@@ -15,8 +15,8 @@ private const val MAX_BLOB_NAME_CHARS = 120
 /**
  * 把网页传来的文件名归一到「安全 basename」：去目录部分、只留白名单字符、限长。
  *
- * 桥接方法 `__aharou__.saveBlobDownload` 能被任意页面调用，文件名是页面自己传的，
- * 所以这里不能信任任何输入——`../../.aharou/scripts/x.sh` 这种名字必须被削成 `x.sh`。
+ * 桥接方法 `__aharou__.saveBlobDownload` 暴露给所有页面；只有 native 签发的单次令牌可写入。
+ * 文件名仍来自页面，因此必须归一；`../../.aharou/scripts/x.sh` 必须被削成 `x.sh`。
  */
 internal fun sanitizeBlobName(raw: String): String {
     val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()

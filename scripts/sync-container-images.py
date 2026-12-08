@@ -32,12 +32,15 @@ EOL 标注：版本之外还同步每个分支的支持周期（endoflife.date �
 """
 
 import argparse
+import copy
 import hashlib
 import http.client
 import json
 import os
+import posixpath
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -74,8 +77,11 @@ DISCOVERY_BASES = {
 
 # Arch/Manjaro 是滚动发行版，官方只出 aarch64 的 rootfs，且没有稳定版本号：
 #  - Arch：文件名固定 latest，内容随时间变，用体积/更新时间判断是否要重同步；
-#  - Manjaro：GitHub 上每天一个 release（tag 即日期），查 latest 拿版本。
+#  - Manjaro：GitHub 上每天一个 release（tag 即日期），查 latest 拿版本并校验 API digest。
+# Arch server's HTTPS certificate is mismatched; verify its detached signature against the pinned build key.
 ARCH_ARM_URL = "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
+ARCH_ARM_BUILD_KEYRING = os.path.join(os.path.dirname(__file__), "archlinuxarm-build.gpg")
+ARCH_ARM_BUILD_KEY_FINGERPRINT = "68B3537F39A313B3E574D06777193F152BDBE6A6"
 MANJARO_ARM_API = "https://api.github.com/repos/manjaro-arm/rootfs/releases/latest"
 
 # Manjaro ARM 默认 mirrorlist 全是国外源（nchc.org.tw / up.pt / dotsrc.org），国内常直接
@@ -152,6 +158,43 @@ def sha256_file(path: str) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def rootfs_data_filter(member: tarfile.TarInfo, destination: str):
+    if not hasattr(tarfile, "data_filter"):
+        raise RuntimeError("安全 rootfs 解压要求 Python 3.11.4 或更新版本")
+    if (member.issym() or member.islnk()) and member.linkname.startswith("/"):
+        target = posixpath.normpath(member.linkname.lstrip("/"))
+        if target == ".." or target.startswith("../"):
+            raise tarfile.FilterError(f"absolute link escapes rootfs: {member.name}")
+        member = copy.copy(member)
+        if member.islnk():
+            member.linkname = target
+        else:
+            relative_name = posixpath.normpath(member.name).lstrip("/")
+            member.linkname = posixpath.relpath(target, posixpath.dirname(relative_name) or ".")
+    return tarfile.data_filter(member, destination)
+
+
+def verify_arch_signature(archive: str, signature: str) -> bool:
+    try:
+        result = subprocess.run(
+            ["gpgv", "--status-fd=1", "--keyring", ARCH_ARM_BUILD_KEYRING, signature, archive],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"  [失败] Arch 签名验证工具不可用：{e}")
+        return False
+    if result.returncode != 0:
+        print(f"  [失败] Arch rootfs GPG 签名无效：{result.stderr.strip()[:200]}")
+        return False
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 3 and fields[:2] == ["[GNUPG:]", "VALIDSIG"]:
+            if fields[2].upper() == ARCH_ARM_BUILD_KEY_FINGERPRINT or fields[-1].upper() == ARCH_ARM_BUILD_KEY_FINGERPRINT:
+                return True
+    print("  [失败] Arch rootfs 签名者不是官方 build key")
+    return False
 
 
 def download(url: str, dest: str) -> bool:
@@ -308,8 +351,12 @@ def discover(entry: dict, base: str | None) -> dict:
         ver = str(rel.get("tag_name") or "").strip()
         if not re.match(r"^\d{8}$", ver):
             raise RuntimeError(f"Manjaro release tag 格式异常：{ver!r}")
+        digest = str(asset.get("digest") or "")
+        if not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+            raise RuntimeError("Manjaro GitHub asset 缺少有效 SHA256 digest")
         urls = {"arm64": asset.get("browser_download_url")}
-        return {"version": ver, "urls": urls, "extra": f"GitHub release {ver}"}
+        return {"version": ver, "urls": urls, "checksums": {"arm64": digest.split(":", 1)[1].lower()},
+                "extra": f"GitHub release {ver}"}
 
     raise RuntimeError(f"未知发行版：{d}")
 
@@ -881,9 +928,9 @@ def slim_rootfs(src_tar: str, dest_tar: str, distro: str = "") -> None:
     """
     work = tempfile.mkdtemp(prefix="slim-rootfs-")
     try:
-        # 3.11 兼容：extractall 不传 filter（3.12+ 才有）；循环符号链接（.l2s）在解压后统一清掉。
+        # Python 3.11.4+ includes the data filter; never trust archive paths from downloaded rootfs packages.
         with tarfile.open(src_tar, "r:gz") as tf:
-            tf.extractall(work)
+            tf.extractall(work, filter=rootfs_data_filter)
         for rel in (
             "boot",
             "usr/lib/firmware",
@@ -947,7 +994,19 @@ def apply_changes(changes: list) -> tuple:
                         print(f"  [失败] {name} 官方包下载失败")
                         ok = False
                         break
-                    print(f"  官方包下载完成（{time.time() - started:.0f}s），开始精简...")
+                    print(f"  官方包下载完成（{time.time() - started:.0f}s），开始校验...")
+                    if entry["distro"] == "arch":
+                        signature = dest + ".sig"
+                        if not download(url + ".sig", signature) or not verify_arch_signature(dest, signature):
+                            ok = False
+                            break
+                    elif entry["distro"] == "manjaro":
+                        expected = (info.get("checksums") or {}).get(abi)
+                        if not expected or sha256_file(dest) != expected:
+                            print(f"  [失败] {name} 上游 SHA256 缺失或不匹配")
+                            ok = False
+                            break
+                    print("  来源校验通过，开始精简...")
                     slim = os.path.join(tmpdir, "slim-" + name)
                     slim_rootfs(dest, slim, entry["distro"])
                     got = sha256_file(slim)

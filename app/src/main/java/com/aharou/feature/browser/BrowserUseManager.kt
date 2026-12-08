@@ -216,6 +216,7 @@ class BrowserUseManager(
     }
 
     private val asyncJsResults = BrowserAsyncResult()
+    private val blobDownloadAuthorization = BrowserBlobDownloadAuthorization()
 
     /** JavaScript interface for async script result callbacks. */
     private val jsBridge = object {
@@ -235,35 +236,46 @@ class BrowserUseManager(
          * I/O downstream is fine, but don't touch the WebView from here.
          */
         @JavascriptInterface
-        fun saveBlobDownload(dataUrl: String, filename: String) {
-            val comma = dataUrl.indexOf(',')
-            if (comma < 0 || !dataUrl.startsWith("data:")) {
-                Log.w(TAG, "blob download: malformed data URL (len=${dataUrl.length})")
+        fun saveBlobDownload(token: String, dataUrl: String, filename: String) {
+            if (!blobDownloadAuthorization.consume(token)) {
+                Log.w(TAG, "blob download rejected: invalid or expired token")
                 return
             }
-            val header = dataUrl.substring(5, comma)
-            val mime = header.substringBefore(';').ifEmpty { null }
-            val bytes = try {
-                if (header.endsWith(";base64")) {
-                    android.util.Base64.decode(dataUrl.substring(comma + 1), android.util.Base64.DEFAULT)
-                } else {
-                    // Non-base64 data: URL — payload is percent-encoded text.
-                    java.net.URLDecoder.decode(dataUrl.substring(comma + 1), "UTF-8")
-                        .toByteArray(Charsets.UTF_8)
-                }
-            } catch (t: Throwable) {
-                Log.w(TAG, "blob download: payload decode failed: ${t.message}")
-                return
-            }
-            Log.i(TAG, "blob download decoded: $filename (${bytes.size} bytes, mime=$mime)")
-            onBlobDownloadData?.invoke(bytes, filename, mime)
+            saveBlobDownloadData(dataUrl, filename)
         }
 
         @JavascriptInterface
-        fun blobDownloadError(error: String) {
-            Log.w(TAG, "blob download failed in page JS: $error")
+        fun blobDownloadError(token: String, error: String) {
+            if (blobDownloadAuthorization.consume(token)) {
+                Log.w(TAG, "blob download failed in page JS: $error")
+            }
         }
     }
+
+    private fun saveBlobDownloadData(dataUrl: String, filename: String) {
+        val comma = dataUrl.indexOf(',')
+        if (comma < 0 || !dataUrl.startsWith("data:")) {
+            Log.w(TAG, "blob download: malformed data URL (len=${dataUrl.length})")
+            return
+        }
+        val header = dataUrl.substring(5, comma)
+        val mime = header.substringBefore(';').ifEmpty { null }
+        val bytes = try {
+            if (header.endsWith(";base64")) {
+                android.util.Base64.decode(dataUrl.substring(comma + 1), android.util.Base64.DEFAULT)
+            } else {
+                // Non-base64 data: URL — payload is percent-encoded text.
+                java.net.URLDecoder.decode(dataUrl.substring(comma + 1), "UTF-8")
+                    .toByteArray(Charsets.UTF_8)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "blob download: payload decode failed: ${t.message}")
+            return
+        }
+        Log.i(TAG, "blob download decoded: $filename (${bytes.size} bytes, mime=$mime)")
+        onBlobDownloadData?.invoke(bytes, filename, mime)
+    }
+
 
     init {
         configureWebView(webView, profile)
@@ -282,7 +294,7 @@ class BrowserUseManager(
                 // (java.net.URL can't fetch them in the pool's downloader).
                 url.startsWith("data:") -> {
                     val name = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimetype)
-                    jsBridge.saveBlobDownload(url, name)
+                    saveBlobDownloadData(url, name)
                 }
                 else -> onDownloadStart?.invoke(url, userAgent, contentDisposition, mimetype, contentLength)
             }
@@ -314,6 +326,7 @@ class BrowserUseManager(
      */
     private fun fetchBlobDownload(blobUrl: String, contentDisposition: String?, mimeType: String?) {
         val guessedName = android.webkit.URLUtil.guessFileName(blobUrl, contentDisposition, mimeType)
+        val token = blobDownloadAuthorization.issue()
         val js = """
             (function() {
                 fetch(${JSONObject.quote(blobUrl)})
@@ -321,12 +334,14 @@ class BrowserUseManager(
                     .then(function(blob) {
                         var reader = new FileReader();
                         reader.onloadend = function() {
-                            __aharou__.saveBlobDownload(reader.result, ${JSONObject.quote(guessedName)});
+                            __aharou__.saveBlobDownload(${JSONObject.quote(token)}, reader.result, ${JSONObject.quote(guessedName)});
                         };
-                        reader.onerror = function() { __aharou__.blobDownloadError('FileReader error'); };
+                        reader.onerror = function() { __aharou__.blobDownloadError(${JSONObject.quote(token)}, 'FileReader error'); };
                         reader.readAsDataURL(blob);
                     })
-                    .catch(function(e) { __aharou__.blobDownloadError(String(e)); });
+                    .catch(function(e) {
+                        __aharou__.blobDownloadError(${JSONObject.quote(token)}, String(e));
+                    });
             })();
         """.trimIndent()
         webView.post { webView.evaluateJavascript(js, null) }
@@ -410,6 +425,11 @@ class BrowserUseManager(
                         com.aharou.feature.browser.presentation.BrowserExternalSchemeHandler
                             .Origin.AGENT_BACKGROUND,
                     )
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                blobDownloadAuthorization.clear()
+                super.onPageStarted(view, url, favicon)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {

@@ -8,6 +8,8 @@ import hashlib
 import importlib.util
 import io
 import json
+import posixpath
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,6 +44,206 @@ class ContainerImageSyncTest(unittest.TestCase):
             "urls": {"arm64": "https://repo-default.voidlinux.org/live/current/void-aarch64-ROOTFS-20250202.tar.xz"},
             "sizes": {"arm64": len(self.payload)}, "extra": "fixture",
         }
+
+    def test_arch_signature_requires_official_build_fingerprint(self):
+        with patch.object(SYNC.subprocess, "run", return_value=SimpleNamespace(
+                returncode=0,
+                stdout="[GNUPG:] VALIDSIG 0000000000000000000000000000000000000000 20261208 0 0 4 0 1 10 00 "
+                       "68B3537F39A313B3E574D06777193F152BDBE6A6\n",
+                stderr="")):
+            self.assertTrue(SYNC.verify_arch_signature("rootfs.tar.gz", "rootfs.tar.gz.sig"))
+
+        with patch.object(SYNC.subprocess, "run", return_value=SimpleNamespace(
+                returncode=0,
+                stdout="[GNUPG:] VALIDSIG 0000000000000000000000000000000000000000 20261208 0 0 4 0 1 10 00\n",
+                stderr="")):
+            self.assertFalse(SYNC.verify_arch_signature("rootfs.tar.gz", "rootfs.tar.gz.sig"))
+
+    def test_arch_signature_is_verified_before_extraction(self):
+        entry = copy.deepcopy(self.entry)
+        entry.update({"id": "arch-aarch64", "name": "Arch Linux ARM", "distro": "arch"})
+        entry["paths"]["aharou"] = "arch-{abi}.tar.gz"
+        url = "http://os.archlinuxarm.org/rootfs.tar.gz"
+        info = {"version": "20261208", "urls": {"arm64": url}}
+        events = []
+
+        def download(source, dest):
+            events.append(("download", source))
+            return True
+
+        def verify(archive, signature):
+            events.append(("verify", archive, signature))
+            return True
+
+        def slim(archive, output, distro):
+            events.append(("slim", archive, output, distro))
+            Path(output).write_bytes(b"slim")
+
+        with patch.object(SYNC, "ensure_release", return_value={"id": "fixture", "assets": []}), \
+                patch.object(SYNC, "download", side_effect=download), \
+                patch.object(SYNC, "verify_arch_signature", side_effect=verify), \
+                patch.object(SYNC, "slim_rootfs", side_effect=slim), \
+                patch.object(SYNC, "sha256_file", return_value="a" * 64), \
+                patch.object(SYNC, "upload", return_value=True), \
+                contextlib.redirect_stdout(io.StringIO()):
+            applied, failed = SYNC.apply_changes([{"entry": entry, "info": info}])
+        self.assertEqual(len(applied), 1)
+        self.assertEqual(failed, [])
+        self.assertEqual([event[0] for event in events], ["download", "download", "verify", "slim"])
+        self.assertEqual(events[1][1], url + ".sig")
+
+    def test_manjaro_digest_mismatch_stops_before_extraction(self):
+        entry = copy.deepcopy(self.entry)
+        entry.update({"id": "manjaro", "name": "Manjaro ARM", "distro": "manjaro"})
+        entry["paths"]["aharou"] = "manjaro-{abi}.tar.gz"
+        info = {"version": "20261208", "urls": {"arm64": "https://github.com/manjaro-arm/rootfs/rootfs.tar.gz"},
+                "checksums": {"arm64": "0" * 64}}
+
+        def download(source, dest):
+            Path(dest).write_bytes(self.payload)
+            return True
+
+        with patch.object(SYNC, "ensure_release", return_value={"id": "fixture", "assets": []}), \
+                patch.object(SYNC, "download", side_effect=download), \
+                patch.object(SYNC, "slim_rootfs") as slim, patch.object(SYNC, "upload") as upload, \
+                contextlib.redirect_stdout(io.StringIO()):
+            applied, failed = SYNC.apply_changes([{"entry": entry, "info": info}])
+        self.assertEqual(applied, [])
+        self.assertTrue(failed)
+        slim.assert_not_called()
+        upload.assert_not_called()
+
+    def test_failed_arch_signature_stops_before_extraction_and_upload(self):
+        entry = copy.deepcopy(self.entry)
+        entry.update({"id": "arch-aarch64", "name": "Arch Linux ARM", "distro": "arch"})
+        entry["paths"]["aharou"] = "arch-{abi}.tar.gz"
+        info = {"version": "20261208", "urls": {"arm64": "http://os.archlinuxarm.org/rootfs.tar.gz"}}
+        change = {"entry": entry, "info": info}
+        with patch.object(SYNC, "ensure_release", return_value={"id": "fixture", "assets": []}), \
+                patch.object(SYNC, "download", return_value=True), \
+                patch.object(SYNC, "verify_arch_signature", return_value=False), \
+                patch.object(SYNC, "slim_rootfs") as slim, patch.object(SYNC, "upload") as upload, \
+                contextlib.redirect_stdout(io.StringIO()):
+            applied, failed = SYNC.apply_changes([change])
+        self.assertEqual(applied, [])
+        self.assertTrue(failed)
+        slim.assert_not_called()
+        upload.assert_not_called()
+
+    def test_manjaro_discovery_requires_github_asset_digest(self):
+        entry = copy.deepcopy(self.entry)
+        entry.update({"id": "manjaro", "name": "Manjaro ARM", "distro": "manjaro"})
+        response = {"tag_name": "20261208", "assets": [{
+            "name": "Manjaro-ARM-aarch64-latest.tar.gz",
+            "browser_download_url": "https://github.com/manjaro-arm/rootfs/releases/download/20261208/Manjaro-ARM-aarch64-latest.tar.gz",
+            "digest": "sha256:" + "a" * 64,
+        }]}
+        with patch.object(SYNC, "http_text", return_value=json.dumps(response)):
+            info = SYNC.discover(entry, None)
+        self.assertEqual(info["checksums"], {"arm64": "a" * 64})
+        response["assets"][0].pop("digest")
+        with patch.object(SYNC, "http_text", return_value=json.dumps(response)):
+            with self.assertRaisesRegex(RuntimeError, "SHA256"):
+                SYNC.discover(entry, None)
+
+    def test_slim_rootfs_rejects_path_traversal_members(self):
+        with tempfile.TemporaryDirectory(prefix="slim-rootfs-test-") as temp:
+            root = Path(temp)
+            source = root / "hostile.tar.gz"
+            outside = root / "outside.txt"
+            payload = b"must not escape"
+            with tarfile.open(source, "w:gz") as archive:
+                member = tarfile.TarInfo("../outside.txt")
+                member.size = len(payload)
+                archive.addfile(member, io.BytesIO(payload))
+
+            with self.assertRaises(tarfile.OutsideDestinationError):
+                SYNC.slim_rootfs(str(source), str(root / "slim.tar.gz"))
+            self.assertFalse(outside.exists())
+
+    def test_slim_rootfs_rejects_external_symlink_members(self):
+        with tempfile.TemporaryDirectory(prefix="slim-rootfs-test-") as temp:
+            root = Path(temp)
+            source = root / "hostile-link.tar.gz"
+            work = root / "work"
+            outside = root / "outside.txt"
+            payload = b"must not escape"
+            with tarfile.open(source, "w:gz") as archive:
+                link = tarfile.TarInfo("escape")
+                link.type = tarfile.SYMTYPE
+                link.linkname = "../outside.txt"
+                archive.addfile(link)
+                member = tarfile.TarInfo("escape/outside.txt")
+                member.size = len(payload)
+                archive.addfile(member, io.BytesIO(payload))
+
+            with patch.object(SYNC.tempfile, "mkdtemp", return_value=str(work)):
+                with self.assertRaises(tarfile.FilterError):
+                    SYNC.slim_rootfs(str(source), str(root / "slim.tar.gz"))
+            self.assertFalse(outside.exists())
+
+    def test_slim_rootfs_preserves_in_root_files(self):
+        with tempfile.TemporaryDirectory(prefix="slim-rootfs-test-") as temp:
+            root = Path(temp)
+            source = root / "rootfs.tar.gz"
+            payload = b"rootfs"
+            with tarfile.open(source, "w:gz") as archive:
+                member = tarfile.TarInfo("etc/os-release")
+                member.size = len(payload)
+                archive.addfile(member, io.BytesIO(payload))
+
+            output = root / "slim.tar.gz"
+            SYNC.slim_rootfs(str(source), str(output))
+            with tarfile.open(output, "r:gz") as archive:
+                self.assertEqual(archive.extractfile("etc/os-release").read(), payload)
+
+    def test_rootfs_filter_rewrites_safe_absolute_symlink_inside_root(self):
+        member = tarfile.TarInfo("bin")
+        member.type = tarfile.SYMTYPE
+        member.linkname = "/usr/bin"
+        safe = SYNC.rootfs_data_filter(member, "/tmp/rootfs")
+        self.assertEqual(safe.linkname, "usr/bin")
+        self.assertEqual(posixpath.normpath(posixpath.join(posixpath.dirname(safe.name), safe.linkname)), "usr/bin")
+
+    def test_rootfs_filter_rejects_absolute_symlink_outside_root(self):
+        member = tarfile.TarInfo("etc/escape")
+        member.type = tarfile.SYMTYPE
+        member.linkname = "/../../outside"
+        with self.assertRaises(tarfile.FilterError):
+            SYNC.rootfs_data_filter(member, "/tmp/rootfs")
+
+    def test_rootfs_filter_keeps_absolute_hardlink_inside_root(self):
+        member = tarfile.TarInfo("etc/os-release.hard")
+        member.type = tarfile.LNKTYPE
+        member.linkname = "/etc/os-release"
+        safe = SYNC.rootfs_data_filter(member, "/tmp/rootfs")
+        self.assertEqual(safe.linkname, "etc/os-release")
+
+    def test_safe_data_filter_preserves_in_root_links(self):
+        with tempfile.TemporaryDirectory(prefix="slim-rootfs-test-") as temp:
+            root = Path(temp)
+            source = root / "rootfs.tar.gz"
+            extracted = root / "extracted"
+            payload = b"rootfs"
+            with tarfile.open(source, "w:gz") as archive:
+                member = tarfile.TarInfo("etc/os-release")
+                member.size = len(payload)
+                archive.addfile(member, io.BytesIO(payload))
+                symlink = tarfile.TarInfo("etc/os-release.link")
+                symlink.type = tarfile.SYMTYPE
+                symlink.linkname = "os-release"
+                archive.addfile(symlink)
+                hardlink = tarfile.TarInfo("etc/os-release.hard")
+                hardlink.type = tarfile.LNKTYPE
+                hardlink.linkname = "etc/os-release"
+                archive.addfile(hardlink)
+
+            with tarfile.open(source, "r:gz") as archive:
+                safe_symlink = tarfile.data_filter(archive.getmember("etc/os-release.link"), str(extracted))
+                safe_hardlink = tarfile.data_filter(archive.getmember("etc/os-release.hard"), str(extracted))
+            self.assertTrue(safe_symlink.issym())
+            self.assertTrue(safe_hardlink.islnk())
+            self.assertEqual(safe_hardlink.linkname, "etc/os-release")
 
     def test_http_json_preserves_retry_error_contract(self):
         for filename in ("sync-container-images.py", "sync-cnb-releases.py"):

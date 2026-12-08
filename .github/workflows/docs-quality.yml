@@ -45,6 +45,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test safe Markdown routes
+        run: node scripts/test-safe-markdown-path.mjs
+
       - name: Build site
         env:
           VITEPRESS_BASE: /Aharou/

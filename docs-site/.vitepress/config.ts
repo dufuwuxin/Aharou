@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { safeMarkdownPath } from '../scripts/safe-markdown-path.mjs'
 import { defineConfig } from 'vitepress'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -270,13 +271,16 @@ export default defineConfig({
           server.middlewares.use((req, res, next) => {
             if (req.url && req.url.startsWith('/md/')) {
               const rel = req.url.slice(4).split('?')[0].split('#')[0]
-              const filePath = resolve(__dirname, '../docs', decodeURIComponent(rel))
-              if (existsSync(filePath) && statSync(filePath).isFile()) {
-                res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-                res.setHeader('Access-Control-Allow-Origin', '*')
-                res.end(readFileSync(filePath, 'utf-8'))
+              const filePath = safeMarkdownPath(resolve(__dirname, '../docs'), rel)
+              if (!filePath || !existsSync(filePath) || !statSync(filePath).isFile()) {
+                res.statusCode = 404
+                res.end()
                 return
               }
+              res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+              res.setHeader('Access-Control-Allow-Origin', '*')
+              res.end(readFileSync(filePath, 'utf-8'))
+              return
             }
             next()
           })
@@ -285,13 +289,16 @@ export default defineConfig({
           server.middlewares.use((req, res, next) => {
             if (req.url && req.url.startsWith('/md/')) {
               const rel = req.url.slice(4).split('?')[0].split('#')[0]
-              const filePath = resolve(__dirname, 'dist/md', decodeURIComponent(rel))
-              if (existsSync(filePath) && statSync(filePath).isFile()) {
-                res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-                res.setHeader('Access-Control-Allow-Origin', '*')
-                res.end(readFileSync(filePath, 'utf-8'))
+              const filePath = safeMarkdownPath(resolve(__dirname, 'dist/md'), rel)
+              if (!filePath || !existsSync(filePath) || !statSync(filePath).isFile()) {
+                res.statusCode = 404
+                res.end()
                 return
               }
+              res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+              res.setHeader('Access-Control-Allow-Origin', '*')
+              res.end(readFileSync(filePath, 'utf-8'))
+              return
             }
             next()
           })
