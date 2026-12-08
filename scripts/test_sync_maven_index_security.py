@@ -16,7 +16,6 @@ loader = spec.loader
 assert loader is not None
 MODULE = importlib.util.module_from_spec(spec)
 loader.exec_module(MODULE)
-original_tempfile = tempfile
 
 
 class PathProxy:
@@ -45,7 +44,7 @@ class SyncMavenIndexTest(unittest.TestCase):
 
             def tempdir(*args, **kwargs):
                 kwargs.setdefault("dir", root)
-                item = original_tempfile.TemporaryDirectory(*args, **kwargs)
+                item = tempfile.TemporaryDirectory(*args, **kwargs)
                 created.append(item.name)
                 return item
 
