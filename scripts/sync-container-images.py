@@ -677,6 +677,7 @@ def ensure_release():
             return created
     except Exception as e:  # noqa: BLE001
         print(f"  错误：创建 Release 失败：{e}")
+        return get_release()
     return get_release()
 
 

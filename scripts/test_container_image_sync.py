@@ -45,6 +45,14 @@ class ContainerImageSyncTest(unittest.TestCase):
             "sizes": {"arm64": len(self.payload)}, "extra": "fixture",
         }
 
+    def test_ensure_release_error_falls_back_to_existing_release(self):
+        existing = {"id": "fixture", "tag_name": "container-images"}
+        with patch.object(SYNC, "get_release", side_effect=[None, existing]) as get_release, \
+                patch.object(SYNC, "cnb_post", side_effect=RuntimeError("network unavailable")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(SYNC.ensure_release(), existing)
+        self.assertEqual(get_release.call_count, 2)
+
     def test_arch_signature_requires_official_build_fingerprint(self):
         with patch.object(SYNC.subprocess, "run", return_value=SimpleNamespace(
                 returncode=0,
