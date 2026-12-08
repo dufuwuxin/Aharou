@@ -12,8 +12,8 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.push import _gh  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from push import _gh  # noqa: E402
 
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
