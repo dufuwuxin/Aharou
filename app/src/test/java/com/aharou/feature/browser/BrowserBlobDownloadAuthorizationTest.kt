@@ -1,6 +1,8 @@
 package com.aharou.feature.browser
 
-import org.junit.Assert.*
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserBlobDownloadAuthorizationTest {
