@@ -92,7 +92,7 @@ def fit_max(img: Image.Image, max_size: int) -> Image.Image:
         return img
     scale = max_size / longest
     size = (max(1, round(img.width * scale)), max(1, round(img.height * scale)))
-    return img.resize(size, Image.LANCZOS)
+    return img.resize(size, Image.Resampling.LANCZOS)
 
 
 def process(path: Path, args: argparse.Namespace) -> Image.Image | None:
@@ -150,7 +150,7 @@ def main() -> int:
         sheet = Image.new("RGBA", (cols * cell, rows * cell), (255, 0, 255, 255))
         for i, img in enumerate(done):
             thumb = img.copy()
-            thumb.thumbnail((cell - 8, cell - 8), Image.LANCZOS)
+            thumb.thumbnail((cell - 8, cell - 8), Image.Resampling.LANCZOS)
             x = (i % cols) * cell + (cell - thumb.width) // 2
             y = (i // cols) * cell + (cell - thumb.height) // 2
             sheet.alpha_composite(thumb, (x, y))
