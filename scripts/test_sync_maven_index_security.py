@@ -10,11 +10,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-SPEC = importlib.util.spec_from_file_location("sync_maven_index", Path(__file__).with_name("sync-maven-index.py"))
-assert SPEC is not None and SPEC.loader is not None
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
-ORIGINAL_TEMPFILE = tempfile
+spec = importlib.util.spec_from_file_location("sync_maven_index", Path(__file__).with_name("sync-maven-index.py"))
+assert spec is not None
+loader = spec.loader
+assert loader is not None
+MODULE = importlib.util.module_from_spec(spec)
+loader.exec_module(MODULE)
+original_tempfile = tempfile
 
 
 class PathProxy:
@@ -43,7 +45,7 @@ class SyncMavenIndexTest(unittest.TestCase):
 
             def tempdir(*args, **kwargs):
                 kwargs.setdefault("dir", root)
-                item = ORIGINAL_TEMPFILE.TemporaryDirectory(*args, **kwargs)
+                item = original_tempfile.TemporaryDirectory(*args, **kwargs)
                 created.append(item.name)
                 return item
 
