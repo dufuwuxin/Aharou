@@ -66,7 +66,10 @@ class TaskRouteBindingTest {
             val replace = arg<Boolean>(5)
             val key = route.id to recipient
             val existing = assignments[key]?.takeIf { it in available && !replace && it != excluded }
-            val selected = existing ?: preferred?.takeIf { it in available && it != excluded } ?: available.firstOrNull { it != excluded } ?: available.first()
+            val choices = if (excluded != null && available.any { it != excluded }) available.filterNot { it == excluded } else available
+            val selected = existing ?: preferred?.takeIf { it in choices } ?: choices.minByOrNull { candidate ->
+                assignments.values.count { it == candidate }
+            } ?: available.first()
             assignments[key] = selected
             selected
         }
@@ -102,7 +105,7 @@ class TaskRouteBindingTest {
         val fixed = resolver.prepare(parent(), null, "C", recipientId = "recipient:fixed")
         assertEquals(RouteModelBinding("c", "C"), fixed.binding)
         val next = resolver.prepare(parent(), null, null, recipientId = "recipient:next")
-        assertEquals(RouteModelBinding("a", "A"), next.binding)
+        assertEquals(RouteModelBinding("c", "C"), next.binding)
     }
 
     @Test fun failedSessionWriteReleasesOnlyItsRecipientReservation() = runTest {

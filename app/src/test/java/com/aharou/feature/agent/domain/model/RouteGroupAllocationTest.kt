@@ -22,10 +22,10 @@ class RouteGroupAllocationTest {
     @Test fun `strategy signal cancellation propagates to caller`() = runTest {
         val cancellation = CancellationException("cancelled")
         val signals = object : RouteStrategySignals {
-            override suspend fun recentTokens(): Map<ModelRouteMember, Long> = throw cancellation
-            override suspend fun recentDurationMillis() = emptyMap<ModelRouteMember, Double>()
-            override suspend fun pricePerMillion() = emptyMap<ModelRouteMember, Double>()
-            override suspend fun contextWindowTokens() = emptyMap<ModelRouteMember, Int>()
+            override suspend fun recentTokens(group: ModelRouteGroup): Map<ModelRouteMember, Long> = throw cancellation
+            override suspend fun recentDurationMillis(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Double>()
+            override suspend fun pricePerMillion(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Double>()
+            override suspend fun contextWindowTokens(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Int>()
         }
         val allocation = RouteGroupAllocation(signals)
         val measured = group.copy(strategy = com.aharou.feature.settings.domain.model.ModelRouteStrategy.LEAST_USED)
@@ -40,11 +40,11 @@ class RouteGroupAllocationTest {
 
     @Test fun `ordinary strategy signal failure falls back to list order`() = runTest {
         val signals = object : RouteStrategySignals {
-            override suspend fun recentTokens(): Map<ModelRouteMember, Long> =
+            override suspend fun recentTokens(group: ModelRouteGroup): Map<ModelRouteMember, Long> =
                 throw IllegalStateException("usage lookup failed")
-            override suspend fun recentDurationMillis() = emptyMap<ModelRouteMember, Double>()
-            override suspend fun pricePerMillion() = emptyMap<ModelRouteMember, Double>()
-            override suspend fun contextWindowTokens() = emptyMap<ModelRouteMember, Int>()
+            override suspend fun recentDurationMillis(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Double>()
+            override suspend fun pricePerMillion(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Double>()
+            override suspend fun contextWindowTokens(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Int>()
         }
         val allocation = RouteGroupAllocation(signals)
         val measured = group.copy(strategy = com.aharou.feature.settings.domain.model.ModelRouteStrategy.LEAST_USED)

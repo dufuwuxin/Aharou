@@ -21,38 +21,27 @@ class ModelRouteSignalProvider @Inject constructor(
     private val modelMetadataService: ModelMetadataService,
     private val providers: AIProviderRepository,
 ) : RouteStrategySignals {
-    @Volatile
-    private var group: ModelRouteGroup? = null
-
-    /** 分配器在每次 peek/advance 前绑定当前组；组切换时信号随之切换。 */
-    fun bind(group: ModelRouteGroup) {
-        this.group = group
-    }
-
     private suspend fun modelStats() = llmCallRecordDao.getModelStats(
         start = System.currentTimeMillis() - 7L * 24L * 3600L * 1000L,
     ).first()
 
-    override suspend fun recentTokens(): Map<ModelRouteMember, Long> {
-        val current = group ?: return emptyMap()
+    override suspend fun recentTokens(group: ModelRouteGroup): Map<ModelRouteMember, Long> {
         val stats = modelStats().associateBy { it.model }
-        return current.models.mapNotNull { member ->
+        return group.models.mapNotNull { member ->
             stats[member.model]?.let { member to (it.inputTokens + it.outputTokens) }
         }.toMap()
     }
 
-    override suspend fun recentDurationMillis(): Map<ModelRouteMember, Double> {
-        val current = group ?: return emptyMap()
+    override suspend fun recentDurationMillis(group: ModelRouteGroup): Map<ModelRouteMember, Double> {
         val stats = modelStats().associateBy { it.model }
-        return current.models.mapNotNull { member ->
+        return group.models.mapNotNull { member ->
             stats[member.model]?.avgDurationMillis?.let { member to it }
         }.toMap()
     }
 
-    override suspend fun pricePerMillion(): Map<ModelRouteMember, Double> {
-        val current = group ?: return emptyMap()
+    override suspend fun pricePerMillion(group: ModelRouteGroup): Map<ModelRouteMember, Double> {
         val result = mutableMapOf<ModelRouteMember, Double>()
-        for (member in current.models) {
+        for (member in group.models) {
             val provider = runCatching { providers.getProviderById(member.providerId) }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull() ?: continue
@@ -68,10 +57,9 @@ class ModelRouteSignalProvider @Inject constructor(
         return result
     }
 
-    override suspend fun contextWindowTokens(): Map<ModelRouteMember, Int> {
-        val current = group ?: return emptyMap()
+    override suspend fun contextWindowTokens(group: ModelRouteGroup): Map<ModelRouteMember, Int> {
         val result = mutableMapOf<ModelRouteMember, Int>()
-        for (member in current.models) {
+        for (member in group.models) {
             val provider = runCatching { providers.getProviderById(member.providerId) }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull() ?: continue

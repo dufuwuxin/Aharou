@@ -37,10 +37,29 @@ class RouteGroupStrategyTest {
         prices: Map<ModelRouteMember, Double> = emptyMap(),
         windows: Map<ModelRouteMember, Int> = emptyMap(),
     ) = object : RouteStrategySignals {
-        override suspend fun recentTokens() = tokens
-        override suspend fun recentDurationMillis() = durations
-        override suspend fun pricePerMillion() = prices
-        override suspend fun contextWindowTokens() = windows
+        override suspend fun recentTokens(group: ModelRouteGroup) = tokens
+        override suspend fun recentDurationMillis(group: ModelRouteGroup) = durations
+        override suspend fun pricePerMillion(group: ModelRouteGroup) = prices
+        override suspend fun contextWindowTokens(group: ModelRouteGroup) = windows
+    }
+
+    @Test
+    fun `concurrent ranked groups use their own strategy signals`() = runTest {
+        val allocation = RouteGroupAllocation(object : RouteStrategySignals {
+            override suspend fun recentTokens(group: ModelRouteGroup) =
+                if (group.id == "first") mapOf(a to 100L, b to 1L) else mapOf(a to 1L, b to 100L)
+            override suspend fun recentDurationMillis(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Double>()
+            override suspend fun pricePerMillion(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Double>()
+            override suspend fun contextWindowTokens(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Int>()
+        })
+        val first = group(ModelRouteStrategy.LEAST_USED).copy(id = "first", models = listOf(a, b))
+        val second = group(ModelRouteStrategy.LEAST_USED).copy(id = "second", models = listOf(a, b))
+        val selected = listOf(
+            async { allocation.rankedOrder(first)?.first() },
+            async { allocation.rankedOrder(second)?.first() },
+        ).awaitAll()
+
+        assertEquals(listOf(b, a), selected)
     }
 
     @Test
@@ -268,10 +287,10 @@ class RouteGroupStrategyTest {
     @Test
     fun `throwing signals degrade to list order instead of failing the allocation`() = runTest {
         val broken = object : RouteStrategySignals {
-            override suspend fun recentTokens(): Map<ModelRouteMember, Long> = error("db down")
-            override suspend fun recentDurationMillis(): Map<ModelRouteMember, Double> = error("db down")
-            override suspend fun pricePerMillion(): Map<ModelRouteMember, Double> = error("db down")
-            override suspend fun contextWindowTokens(): Map<ModelRouteMember, Int> = error("db down")
+            override suspend fun recentTokens(group: ModelRouteGroup): Map<ModelRouteMember, Long> = error("db down")
+            override suspend fun recentDurationMillis(group: ModelRouteGroup): Map<ModelRouteMember, Double> = error("db down")
+            override suspend fun pricePerMillion(group: ModelRouteGroup): Map<ModelRouteMember, Double> = error("db down")
+            override suspend fun contextWindowTokens(group: ModelRouteGroup): Map<ModelRouteMember, Int> = error("db down")
         }
         val allocation = RouteGroupAllocation(broken)
         assertEquals(a.providerId, allocation.peekOrdered("s", group(ModelRouteStrategy.CHEAPEST)).providerId)

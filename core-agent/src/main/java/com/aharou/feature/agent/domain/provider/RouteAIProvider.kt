@@ -21,8 +21,8 @@ class RouteAIProvider(
     private val alternatives: List<AIProvider>,
     private val raceAll: Boolean,
     private val retryAlternativesOnRetry: Boolean,
-    private val onWinner: suspend (AIProvider) -> Unit = {},
     private val onSuccess: suspend (AIProvider) -> Unit = {},
+    private val onWinner: suspend (AIProvider) -> Unit = {},
 ) : AIProvider by primary {
     private val winner = AtomicReference<AIProvider?>(null)
 

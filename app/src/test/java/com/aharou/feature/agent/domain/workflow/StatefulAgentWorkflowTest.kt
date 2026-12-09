@@ -94,6 +94,7 @@ class StatefulAgentWorkflowTest {
     private val workspaceModels = WorkspaceModelChain(chainSettings, providers)
     private val defaultModelSettingsRepository = mockk<com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository> {
         coEvery { resolveRouting(any(), any()) } returns null
+        coEvery { isRouteSelection(any()) } returns false
         coEvery { routeForSession(any()) } returns null
         coEvery { getRouteGroup(any()) } returns null
         coEvery { advanceRoute(any(), any()) } returns false

@@ -17,16 +17,16 @@ data class RouteModelBinding(val providerId: String?, val model: String?)
  */
 interface RouteStrategySignals {
     /** 每个成员近 7 天的输入+输出 token 总量；无记录的成员不在 map 里。 */
-    suspend fun recentTokens(): Map<ModelRouteMember, Long>
+    suspend fun recentTokens(group: ModelRouteGroup): Map<ModelRouteMember, Long>
 
     /** 每个成员的平均耗时毫秒；无记录的成员不在 map 里。 */
-    suspend fun recentDurationMillis(): Map<ModelRouteMember, Double>
+    suspend fun recentDurationMillis(group: ModelRouteGroup): Map<ModelRouteMember, Double>
 
     /** 每个成员的每百万 token 总价（输入+输出，美元）；未知价格不在 map 里。 */
-    suspend fun pricePerMillion(): Map<ModelRouteMember, Double>
+    suspend fun pricePerMillion(group: ModelRouteGroup): Map<ModelRouteMember, Double>
 
     /** 每个成员的上下文窗口 token 数；未知不在 map 里。 */
-    suspend fun contextWindowTokens(): Map<ModelRouteMember, Int>
+    suspend fun contextWindowTokens(group: ModelRouteGroup): Map<ModelRouteMember, Int>
 }
 
 @Singleton
@@ -65,14 +65,8 @@ class RouteGroupAllocation @Inject constructor(
         }
     }
 
-    /** 策略信号源；默认空实现保持旧调用点兼容，宿主可用 [attachSignals] 注入真实数据。 */
-    /**
-     * 带信号绑定的挂起版 peek：先绑定当前组让信号源取对数据，再排序取首位。
-     * 供 suspend 环境（主对话模型解析）使用；子代理分配走同步 [peek]。
-     */
-    /** 带信号绑定的挂起版 peek：先绑定当前组让信号源取对数据，再排序取首位。 */
+
     suspend fun peekOrdered(parent: String, group: ModelRouteGroup): RouteModelBinding {
-        (signals as? ModelRouteSignalProvider)?.bind(group)
         require(group.models.isNotEmpty())
         val key = parent to group.id
         val index = when (group.strategy) {
@@ -120,7 +114,6 @@ class RouteGroupAllocation @Inject constructor(
         preferred: ModelRouteMember? = null,
     ): AIProviderConfig {
         require(group.models.isNotEmpty())
-        (signals as? ModelRouteSignalProvider)?.bind(group)
         val key = parent to group.id
         val start = when (group.strategy) {
             ModelRouteStrategy.ROUND_ROBIN -> (requestSlot[key]
@@ -158,11 +151,11 @@ class RouteGroupAllocation @Inject constructor(
                 ModelRouteStrategy.ROTATE, ModelRouteStrategy.ROUND_ROBIN, ModelRouteStrategy.WEIGHTED,
                 ModelRouteStrategy.DRAIN,
                 -> group.models
-                ModelRouteStrategy.LEAST_USED -> sortByMap(group, impl.recentTokens()) { it }
-                ModelRouteStrategy.CHEAPEST -> sortByMap(group, impl.pricePerMillion()) { it }
-                ModelRouteStrategy.FASTEST -> sortByMap(group, impl.recentDurationMillis()) { it }
-                ModelRouteStrategy.SMALL_FIRST -> sortByMap(group, impl.contextWindowTokens()) { it }
-                ModelRouteStrategy.FREE_FIRST -> sortByMap(group, impl.pricePerMillion()) { price -> if (price <= 0.0) 0.0 else 1.0 }
+                ModelRouteStrategy.LEAST_USED -> sortByMap(group, impl.recentTokens(group)) { it }
+                ModelRouteStrategy.CHEAPEST -> sortByMap(group, impl.pricePerMillion(group)) { it }
+                ModelRouteStrategy.FASTEST -> sortByMap(group, impl.recentDurationMillis(group)) { it }
+                ModelRouteStrategy.SMALL_FIRST -> sortByMap(group, impl.contextWindowTokens(group)) { it }
+                ModelRouteStrategy.FREE_FIRST -> sortByMap(group, impl.pricePerMillion(group)) { price -> if (price <= 0.0) 0.0 else 1.0 }
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -258,7 +251,6 @@ class RouteGroupAllocation @Inject constructor(
         findProvider: suspend (String) -> AIProviderConfig?,
     ): AIProviderConfig {
         require(group.models.isNotEmpty())
-        (signals as? ModelRouteSignalProvider)?.bind(group)
         if (group.strategy == ModelRouteStrategy.ROUND_ROBIN ||
             group.strategy == ModelRouteStrategy.ROTATE ||
             group.strategy == ModelRouteStrategy.DRAIN ||
