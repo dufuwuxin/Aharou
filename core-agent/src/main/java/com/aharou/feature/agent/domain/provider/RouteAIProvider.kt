@@ -123,6 +123,7 @@ class RouteAIProvider(
                     is CandidateEvent.Ended -> {
                         finished += event.index
                         event.failure?.let { failures[event.index] = it }
+                        if (selectedIndex == null && retryAlternativesOnRetry) startNextAlternative()
                         if (selectedIndex == event.index) {
                             event.failure?.let { throw it }
                             if (event.index in completed) onSuccess(candidates[event.index])

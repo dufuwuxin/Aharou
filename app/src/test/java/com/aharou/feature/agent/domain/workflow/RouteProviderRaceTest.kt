@@ -185,6 +185,22 @@ class RouteProviderRaceTest {
         assertEquals("good", routed.providerId)
     }
 
+    @Test fun `retry fallback starts next candidate when primary ends without usable output`() = runTest {
+        val primary = provider("primary", flow { throw IllegalStateException("primary failed before output") })
+        val backup = provider("backup", flow { emit(AIStreamChunk.Final(AIResponse("backup"))) })
+        var committed = ""
+        val routed = RouteAIProvider(
+            primary,
+            listOf(backup),
+            raceAll = false,
+            retryAlternativesOnRetry = true,
+            onSuccess = { committed = it.providerId },
+        )
+
+        assertEquals("backup", routed.complete("", emptyList()).content)
+        assertEquals("backup", committed)
+    }
+
     @Test fun `retry fallback starts alternatives only after primary retries`() = runTest {
         val primary = provider("primary", flow {
             emit(AIStreamChunk.Retrying(1, 2, RetryErrorInfo(RetryErrorKind.NETWORK)))
