@@ -318,9 +318,9 @@ class RouteGroupStrategyTest {
     fun `round robin request preview advances only after commit`() = runTest {
         val allocation = RouteGroupAllocation(signals())
         val g = ModelRouteGroup("g", "g", listOf(a, b), ModelRouteStrategy.ROUND_ROBIN)
-        suspend fun selected() = allocation.peekAvailableOrdered("main", g) { id ->
+        suspend fun selected() = allocation.peekAvailableOrdered("main", g, findProvider = { id ->
             provider(id, modelFor(id), apiKey = "k")
-        }
+        })
         val first = selected()
         assertEquals(first.id, selected().id)
         assertEquals("p1", first.id)
