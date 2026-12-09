@@ -7,6 +7,7 @@ import com.aharou.feature.settings.domain.model.ModelRouteMember
 import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
