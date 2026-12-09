@@ -170,7 +170,9 @@ class TaskRouteBindingTest {
         coEvery { groups.get("g") } returns null
         assertTrue(runCatching { resolver.prepare(parent(), null, null) }.isFailure)
         coEvery { groups.get("g") } returns group
+        coEvery { providers.getProviderById("a") } returns null
         coEvery { providers.getProviderById("b") } returns null
+        coEvery { providers.getProviderById("c") } returns null
         assertTrue(runCatching { resolver.prepare(parent(), null, null) }.isFailure)
     }
 
