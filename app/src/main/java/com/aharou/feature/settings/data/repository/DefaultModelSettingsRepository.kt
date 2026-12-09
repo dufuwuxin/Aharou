@@ -134,15 +134,16 @@ class DefaultModelSettingsRepository @Inject constructor(
             ?: session?.providerId?.takeIf { it.isNotBlank() }
             ?: getDefaultProviderId()
         val id = ModelRouteGroup.idFromSelection(selection) ?: return false
-        getRouteGroup(id) ?: return false
+        val group = getRouteGroup(id) ?: return false
         val sessionId = session?.id ?: return false
         val selectedProvider = providerId ?: session.providerId.orEmpty()
         val selectedModel = model ?: session.model.orEmpty()
         if (selectedProvider.isBlank() || selectedModel.isBlank()) return false
+        val weight = group.models.firstOrNull { it.providerId == selectedProvider && it.model == selectedModel }?.weight ?: 1
         routeGroupRepository.commitRecipientRoute(
             recipientId = sessionId,
             groupId = id,
-            member = ModelRouteMember(selectedProvider, selectedModel),
+            member = ModelRouteMember(selectedProvider, selectedModel, weight),
         )
         return true
     }
@@ -158,6 +159,7 @@ class DefaultModelSettingsRepository @Inject constructor(
             ?: getDefaultProviderId()
         val id = ModelRouteGroup.idFromSelection(providerId) ?: return false
         val sessionId = session?.id ?: return false
+        val group = getRouteGroup(id) ?: return false
         val selected = routeGroupRepository.recipientAllocation(sessionId, id)
             ?: ModelRouteMember(session.providerId.orEmpty(), session.model.orEmpty())
         if (selected.providerId.isBlank() || selected.model.isBlank()) return false
@@ -171,7 +173,11 @@ class DefaultModelSettingsRepository @Inject constructor(
         routeGroupRepository.bindRecipientAllocation(
             recipientId = sessionId,
             groupId = id,
-            member = ModelRouteMember(replacement.id, replacement.effectiveModel),
+            member = ModelRouteMember(
+                replacement.id,
+                replacement.effectiveModel,
+                group.models.firstOrNull { it.providerId == replacement.id && it.model == replacement.effectiveModel }?.weight ?: 1,
+            ),
         )
         return true
     }

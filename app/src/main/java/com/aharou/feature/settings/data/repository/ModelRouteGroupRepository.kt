@@ -21,6 +21,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.security.MessageDigest
@@ -222,6 +223,7 @@ class ModelRouteGroupRepository internal constructor(
     private fun encodeMember(member: ModelRouteMember): String = buildJsonObject {
         put("providerId", JsonPrimitive(member.providerId))
         put("model", JsonPrimitive(member.model))
+        put("weight", JsonPrimitive(member.weight))
     }.toString()
 
     private fun decodeMember(raw: String): ModelRouteMember? = runCatching {
@@ -229,6 +231,7 @@ class ModelRouteGroupRepository internal constructor(
         ModelRouteMember(
             providerId = requireNotNull(value["providerId"]?.jsonPrimitive?.contentOrNull),
             model = requireNotNull(value["model"]?.jsonPrimitive?.contentOrNull),
+            weight = value["weight"]?.jsonPrimitive?.intOrNull ?: 1,
         )
     }.getOrNull()
 

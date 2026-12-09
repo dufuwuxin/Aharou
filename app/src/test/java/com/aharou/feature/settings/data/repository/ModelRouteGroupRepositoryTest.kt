@@ -81,6 +81,16 @@ class ModelRouteGroupRepositoryTest {
         assertEquals(first, reopened)
     }
 
+    @Test fun recipientBindingRoundTripsWeightedMember() = runTest {
+        val weighted = existing.copy(models = listOf(ModelRouteMember("provider", "model", weight = 5)))
+        val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(weighted))))
+        val repository = ModelRouteGroupRepository(store)
+        val selected = repository.allocateRecipient("recipient", weighted, weighted.models)
+
+        assertEquals(weighted.models.single(), selected)
+        assertEquals(selected, repository.recipientAllocation("recipient", weighted.id))
+    }
+
     @Test fun concurrentRecipientReservationsUseDistinctMembers() = runTest {
         val route = existing.copy(models = listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")))
         val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(route))))
