@@ -9,6 +9,7 @@ import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import com.aharou.feature.agent.domain.model.RouteGroupAllocation
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
+import com.aharou.feature.settings.domain.model.ModelRouteMember
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -55,15 +56,41 @@ class DefaultModelSettingsRepository @Inject constructor(
 
     suspend fun routeForSession(sessionId: String): String? = routeGroupRepository.routeForSession(sessionId)
 
+    internal suspend fun <T> withRequestLock(session: ChatSessionEntity?, block: suspend () -> T): T {
+        val sessionId = session?.id.orEmpty()
+        val selection = session?.providerId?.takeIf(String::isNotBlank) ?: getDefaultProviderId()
+        val routeId = routeGroupRepository.routeForSession(sessionId)
+            ?: ModelRouteGroup.idFromSelection(selection)
+            ?: return block()
+        return allocation.withRequestLock(sessionId, routeId, block)
+    }
+
     suspend fun bindSessionRoute(sessionId: String, routeId: String?) =
         routeGroupRepository.bindSessionRoute(sessionId, routeId)
 
     suspend fun isRouteSelection(session: com.aharou.feature.agent.data.local.entity.ChatSessionEntity?): Boolean =
-        (session?.providerId?.takeIf(String::isNotBlank) ?: getDefaultProviderId()).startsWith("route:")
+        (session?.let { routeForSession(it.id) } != null) ||
+            (session?.providerId?.takeIf(String::isNotBlank) ?: getDefaultProviderId()).startsWith("route:")
 
-    suspend fun resolveRouting(session: com.aharou.feature.agent.data.local.entity.ChatSessionEntity?, providers: com.aharou.feature.settings.domain.repository.AIProviderRepository): com.aharou.feature.settings.domain.model.AIProviderConfig? {
+    suspend fun resolveRouting(
+        session: com.aharou.feature.agent.data.local.entity.ChatSessionEntity?,
+        providers: AIProviderRepository,
+    ): AIProviderConfig? {
+        session?.let { current ->
+            routeForSession(current.id)?.let { id ->
+                val preferred = if (current.parentId != null && routeGroupRepository.isAllocatedMember(current.id)) {
+                    val providerId = current.providerId
+                    val model = current.model
+                    if (providerId != null && model != null) ModelRouteMember(providerId, model) else null
+                } else null
+                return resolveRoute("route:$id", current.id, providers, preferred)
+            }
+        }
         val selection = session?.providerId?.takeIf(String::isNotBlank) ?: getDefaultProviderId()
-        if (selection.startsWith("route:")) return resolveRoute(selection, session?.id ?: "", providers)
+        if (selection.startsWith("route:")) {
+            val recipientId = session?.id ?: "recipient:global"
+            return resolveRoute(selection, recipientId, providers)
+        }
         if (session?.parentId != null && routeGroupRepository.isAllocatedMember(session.id)) {
             val provider = session.providerId?.let { providers.getProviderById(it) } ?: error("MODEL_ROUTE_ASSIGNED_PROVIDER_REMOVED")
             check(provider.isEnabled && provider.hasUsableApiKey && session.model in provider.models) { "MODEL_ROUTE_ASSIGNED_MODEL_UNAVAILABLE" }
@@ -72,21 +99,80 @@ class DefaultModelSettingsRepository @Inject constructor(
         return null
     }
 
-    suspend fun resolveRoute(selection: String, parent: String, providers: AIProviderRepository): AIProviderConfig {
+    suspend fun resolveRoute(
+        selection: String,
+        recipientId: String,
+        providers: AIProviderRepository,
+        preferred: ModelRouteMember? = null,
+        excluded: ModelRouteMember? = null,
+        replaceExisting: Boolean = false,
+    ): AIProviderConfig {
         val id = requireNotNull(ModelRouteGroup.idFromSelection(selection))
         val group = getRouteGroup(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
-        return allocation.resolveOrdered(parent, group) { providers.getProviderById(it) }
+        val ordered = allocation.rankedOrder(group) ?: group.models
+        val available = ordered.mapNotNull { member ->
+            val provider = providers.getProviderById(member.providerId) ?: return@mapNotNull null
+            if (!provider.isEnabled || !provider.hasUsableApiKey || member.model !in provider.models) return@mapNotNull null
+            member
+        }
+        val assigned = routeGroupRepository.allocateRecipient(
+            recipientId = recipientId,
+            group = group,
+            orderedAvailable = available,
+            preferred = preferred,
+            excluded = excluded,
+            replaceExisting = replaceExisting,
+        )
+        val provider = providers.getProviderById(assigned.providerId) ?: error("MODEL_ROUTE_PROVIDER_REMOVED")
+        check(provider.isEnabled && provider.hasUsableApiKey && assigned.model in provider.models) { "MODEL_ROUTE_MODEL_UNAVAILABLE" }
+        return provider.copy(selectedModel = assigned.model)
+    }
+
+    suspend fun commitRoute(session: ChatSessionEntity?, providerId: String? = null, model: String? = null): Boolean {
+        val selection = routeGroupRepository.routeForSession(session?.id.orEmpty())
+            ?.let { "route:$it" }
+            ?: session?.providerId?.takeIf { it.isNotBlank() }
+            ?: getDefaultProviderId()
+        val id = ModelRouteGroup.idFromSelection(selection) ?: return false
+        getRouteGroup(id) ?: return false
+        val sessionId = session?.id ?: return false
+        val selectedProvider = providerId ?: session.providerId.orEmpty()
+        val selectedModel = model ?: session.model.orEmpty()
+        if (selectedProvider.isBlank() || selectedModel.isBlank()) return false
+        routeGroupRepository.commitRecipientRoute(
+            recipientId = sessionId,
+            groupId = id,
+            member = ModelRouteMember(selectedProvider, selectedModel),
+        )
+        return true
     }
 
     /**
      * 路由组分配失败后推进到下一候选；仅当该会话绑定的是路由组时生效。
      * 返回是否推进了候选（非路由组返回 false，调用方按原失败处理）。
      */
-    suspend fun advanceRoute(session: ChatSessionEntity?): Boolean {
-        val providerId = session?.providerId?.takeIf { it.isNotBlank() } ?: return false
+    suspend fun advanceRoute(session: ChatSessionEntity?, providers: AIProviderRepository): Boolean {
+        val providerId = routeGroupRepository.routeForSession(session?.id.orEmpty())
+            ?.let { "route:$it" }
+            ?: session?.providerId?.takeIf { it.isNotBlank() }
+            ?: getDefaultProviderId()
         val id = ModelRouteGroup.idFromSelection(providerId) ?: return false
-        val group = getRouteGroup(id) ?: return false
-        allocation.advance(session.id, group)
+        val sessionId = session?.id ?: return false
+        val selected = routeGroupRepository.recipientAllocation(sessionId, id)
+            ?: ModelRouteMember(session.providerId.orEmpty(), session.model.orEmpty())
+        if (selected.providerId.isBlank() || selected.model.isBlank()) return false
+        val replacement = resolveRoute(
+            selection = "route:$id",
+            recipientId = sessionId,
+            providers = providers,
+            excluded = selected,
+            replaceExisting = true,
+        )
+        routeGroupRepository.bindRecipientAllocation(
+            recipientId = sessionId,
+            groupId = id,
+            member = ModelRouteMember(replacement.id, replacement.effectiveModel),
+        )
         return true
     }
 

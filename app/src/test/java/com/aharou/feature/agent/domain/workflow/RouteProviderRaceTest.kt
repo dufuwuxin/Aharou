@@ -1,10 +1,13 @@
 package com.aharou.feature.agent.domain.workflow
 
 import com.aharou.feature.agent.domain.model.AgentImage
+import com.aharou.feature.agent.domain.model.RouteGroupAllocation
 import com.aharou.feature.agent.domain.provider.AIProvider
 import com.aharou.feature.agent.domain.provider.AIResponse
 import com.aharou.feature.agent.domain.provider.AIStreamChunk
 import com.aharou.feature.agent.domain.provider.RouteAIProvider
+import com.aharou.feature.agent.domain.provider.RequestRoute
+import com.aharou.feature.agent.domain.provider.RequestRoutingAIProvider
 import com.aharou.feature.agent.domain.provider.RetryErrorInfo
 import com.aharou.feature.agent.domain.provider.RetryErrorKind
 import com.aharou.feature.agent.domain.tool.ToolCall
@@ -26,6 +29,119 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RouteProviderRaceTest {
+    @Test fun `independent route is selected over workspace chain provider`() = runTest {
+        var workspaceCalls = 0
+        var routeCalls = 0
+        val workspace = provider("workspace", flow {
+            workspaceCalls++
+            emit(AIStreamChunk.Final(AIResponse("workspace")))
+        })
+        val route = provider("route", flow {
+            routeCalls++
+            emit(AIStreamChunk.Final(AIResponse("route")))
+        })
+        var commits = 0
+        val routed = RequestRoutingAIProvider(workspace) { RequestRoute(route) { commits++ } }
+
+        routed.prepareRequest()
+        val response = routed.complete("", emptyList())
+
+        assertEquals("route", response.content)
+        assertEquals(0, workspaceCalls)
+        assertEquals(1, routeCalls)
+        assertEquals(1, commits)
+    }
+
+    @Test fun `failed request does not commit and same slot requests serialize`() = runTest {
+        var calls = 0
+        var active = 0
+        var maxActive = 0
+        var commits = 0
+        var cursor = 0
+        val requested = mutableListOf<String>()
+        val provider = provider("route", flow {
+            active++
+            maxActive = maxOf(maxActive, active)
+            try {
+                if (++calls == 1) throw IllegalStateException("request failed")
+                delay(10)
+                emit(AIStreamChunk.Final(AIResponse("ok")))
+            } finally {
+                active--
+            }
+        })
+        val routed = RequestRoutingAIProvider(provider) {
+            requested += cursor.toString()
+            RequestRoute(provider) { commits++; cursor++ }
+        }
+        val allocation = RouteGroupAllocation(null)
+        val outcomes = (1..2).map {
+            async {
+                allocation.withRequestLock("session", "route") {
+                    routed.prepareRequest()
+                    runCatching { routed.complete("", emptyList()) }.getOrNull()?.content
+                }
+            }
+        }.map { it.await() }
+
+        assertEquals(listOf(null, "ok"), outcomes)
+        assertEquals(1, maxActive)
+        assertEquals(listOf("0", "0"), requested)
+        assertEquals(1, commits)
+        assertEquals(1, cursor)
+    }
+    @Test fun `request routing preserves retry fallback and commits winner only on final`() = runTest {
+        var backupStarted = false
+        val backup = provider("backup", flow {})
+        every { backup.completeStream(any(), any(), any(), any()) } answers {
+            backupStarted = true
+            throw IllegalStateException("backup unavailable")
+        }
+        val primary = provider("primary", flow {
+            emit(AIStreamChunk.Retrying(1, 2, RetryErrorInfo(RetryErrorKind.NETWORK)))
+            delay(10)
+            emit(AIStreamChunk.Final(AIResponse("primary recovered")))
+        })
+        var committed = ""
+        val routed = RequestRoutingAIProvider(primary) {
+            RequestRoute(RouteAIProvider(primary, listOf(backup), raceAll = false, retryAlternativesOnRetry = true)) {
+                committed = it.providerId
+            }
+        }
+        val chunks = routed.completeStream("", emptyList()).toList()
+        assertTrue(backupStarted)
+        assertEquals("primary recovered", chunks.filterIsInstance<AIStreamChunk.Final>().single().response.content)
+        assertEquals("primary", committed)
+    }
+
+    @Test fun `route race failure after winner output does not commit recipient binding`() = runTest {
+        val winner = provider("winner", flow {
+            emit(AIStreamChunk.TextDelta("partial"))
+            throw IllegalStateException("stream failed after first output")
+        })
+        val alternative = provider("alternative", flow {
+            emit(AIStreamChunk.TextDelta("other"))
+        })
+        var persisted = false
+        var winnerObserved = false
+        val routed = RequestRoutingAIProvider(winner) {
+            RequestRoute(
+                RouteAIProvider(
+                    winner,
+                    listOf(alternative),
+                    raceAll = true,
+                    retryAlternativesOnRetry = false,
+                    onWinner = { winnerObserved = true },
+                    onSuccess = { persisted = true },
+                )
+            )
+        }
+
+        assertTrue(runCatching { routed.completeStream("", emptyList()).toList() }.isFailure)
+        assertTrue(winnerObserved)
+        assertFalse(persisted)
+    }
+
     @Test fun `first useful output wins and cancels the losing stream`() = runTest {
         var loserCancelled = false
         val slow = provider("slow", flow {
@@ -299,13 +415,15 @@ class RouteProviderRaceTest {
         assertEquals("refusal", routed.providerId)
     }
 
-    @Test fun `truncated final with content remains a valid winner`() = runTest {
+    @Test fun `truncated final with content remains a winner but does not commit success`() = runTest {
         val response = AIResponse("partial answer", stopReason = "length")
         val primary = provider("primary", flow { emit(AIStreamChunk.Final(response)) })
         val backup = provider("backup", flow { delay(10); emit(AIStreamChunk.Final(AIResponse("late"))) })
-        val routed = RouteAIProvider(primary, listOf(backup), true, false)
+        var committed = false
+        val routed = RouteAIProvider(primary, listOf(backup), true, false, onSuccess = { committed = true })
         assertEquals(response, routed.complete("", emptyList()))
         assertEquals("primary", routed.providerId)
+        assertFalse(committed)
     }
 
     @Test fun `aborted final after winner selection is forwarded unchanged`() = runTest {

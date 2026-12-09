@@ -22,6 +22,7 @@ class RouteAIProvider(
     private val raceAll: Boolean,
     private val retryAlternativesOnRetry: Boolean,
     private val onWinner: suspend (AIProvider) -> Unit = {},
+    private val onSuccess: suspend (AIProvider) -> Unit = {},
 ) : AIProvider by primary {
     private val winner = AtomicReference<AIProvider?>(null)
 
@@ -58,6 +59,7 @@ class RouteAIProvider(
         val finished = mutableSetOf<Int>()
         val failures = mutableMapOf<Int, Throwable>()
         val controlFinals = mutableMapOf<Int, AIStreamChunk.Final>()
+        val completed = mutableSetOf<Int>()
         var selectedIndex: Int? = null
 
         fun start(index: Int) {
@@ -99,6 +101,9 @@ class RouteAIProvider(
                         val selected = selectedIndex
                         if (selected == event.index) {
                             send(event.chunk)
+                            if (event.chunk is AIStreamChunk.Final && !event.chunk.response.isAborted && !event.chunk.response.isTruncated) {
+                                completed += event.index
+                            }
                         } else if (selected == null && event.chunk is AIStreamChunk.Final && event.chunk.response.isAborted) {
                             controlFinals[event.index] = event.chunk
                         } else if (selected == null && event.chunk.isUsableRouteOutput()) {
@@ -108,6 +113,9 @@ class RouteAIProvider(
                             jobs.filterKeys { it != event.index }.values.forEach(Job::cancel)
                             onWinner(selectedProvider)
                             send(event.chunk)
+                            if (event.chunk is AIStreamChunk.Final && !event.chunk.response.isAborted && !event.chunk.response.isTruncated) {
+                                completed += event.index
+                            }
                         } else if (selected == null && event.chunk is AIStreamChunk.Final && event.chunk.response.isTruncated) {
                             controlFinals[event.index] = event.chunk
                         }
@@ -117,6 +125,7 @@ class RouteAIProvider(
                         event.failure?.let { failures[event.index] = it }
                         if (selectedIndex == event.index) {
                             event.failure?.let { throw it }
+                            if (event.index in completed) onSuccess(candidates[event.index])
                             return@channelFlow
                         }
                         if (selectedIndex == null && started.all { it in finished }) {
@@ -125,6 +134,7 @@ class RouteAIProvider(
                                 winner.set(selectedProvider)
                                 onWinner(selectedProvider)
                                 send(final)
+                                if (!final.response.isAborted && !final.response.isTruncated) onSuccess(selectedProvider)
                                 return@channelFlow
                             }
                             if (failures.isNotEmpty()) {
@@ -161,6 +171,79 @@ private fun AIStreamChunk.isUsableRouteOutput(): Boolean = when (this) {
     is AIStreamChunk.ToolCallDeclared,
     is AIStreamChunk.Retrying,
     is AIStreamChunk.KeySwitched -> false
+}
+
+data class RequestRoute(
+    val provider: AIProvider,
+    val onSuccess: suspend (AIProvider) -> Unit = {},
+)
+
+/** Select a provider per request; commit route state only after a complete response. */
+class RequestRoutingAIProvider(
+    private val primary: AIProvider,
+    private val resolve: suspend () -> RequestRoute,
+) : AIProvider by primary {
+    private val prepared = AtomicReference<RequestRoute?>(null)
+    private val active = AtomicReference(primary)
+
+    override var model: String
+        get() = active.get().model
+        set(value) { active.get().model = value }
+
+    override var providerId: String
+        get() = active.get().providerId
+        set(value) { active.get().providerId = value }
+
+    override var maxOutputTokens: Int?
+        get() = active.get().maxOutputTokens
+        set(value) { active.get().maxOutputTokens = value }
+
+    override var temperature: Float?
+        get() = active.get().temperature
+        set(value) { active.get().temperature = value }
+
+    override var topP: Float?
+        get() = active.get().topP
+        set(value) { active.get().topP = value }
+
+    override var firstByteTimeoutMs: Long
+        get() = active.get().firstByteTimeoutMs
+        set(value) { active.get().firstByteTimeoutMs = value }
+
+    override var streamIdleTimeoutMs: Long
+        get() = active.get().streamIdleTimeoutMs
+        set(value) { active.get().streamIdleTimeoutMs = value }
+
+    override var maxNetworkRetries: Int
+        get() = active.get().maxNetworkRetries
+        set(value) { active.get().maxNetworkRetries = value }
+
+    suspend fun prepareRequest() {
+        resolve().also { prepared.set(it); active.set(it.provider) }
+    }
+
+    override suspend fun complete(
+        systemPrompt: String,
+        messages: List<AgentMessage>,
+        tools: List<AgentTool>,
+        reasoningEffort: String?,
+    ): AIResponse = completeStream(systemPrompt, messages, tools, reasoningEffort).collectFinalResponse()
+
+    override fun completeStream(
+        systemPrompt: String,
+        messages: List<AgentMessage>,
+        tools: List<AgentTool>,
+        reasoningEffort: String?,
+    ): Flow<AIStreamChunk> = channelFlow {
+        val route = prepared.getAndSet(null) ?: resolve()
+        active.set(route.provider)
+        var completed = false
+        route.provider.completeStream(systemPrompt, messages, tools, reasoningEffort).collect { chunk ->
+            send(chunk)
+            if (chunk is AIStreamChunk.Final && !chunk.response.isAborted && !chunk.response.isTruncated) completed = true
+        }
+        if (completed) route.onSuccess(route.provider)
+    }
 }
 
 private suspend fun Flow<AIStreamChunk>.collectFinalResponse(): AIResponse {

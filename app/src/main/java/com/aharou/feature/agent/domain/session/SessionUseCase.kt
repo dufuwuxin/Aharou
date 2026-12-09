@@ -283,8 +283,13 @@ class SessionUseCase @Inject constructor(
         chatSessionDao.upsert(s.copy(mode = newMode.name, modeBeforePlan = modeBeforePlan))
     }
 
-    suspend fun updateProviderModel(sessionId: String, providerId: String?, model: String?) {
-        if (::modelRoutes.isInitialized) modelRoutes.bindSessionRoute(sessionId, null)
+    suspend fun updateProviderModel(
+        sessionId: String,
+        providerId: String?,
+        model: String?,
+        preserveRoute: Boolean = false,
+    ) {
+        if (!preserveRoute && ::modelRoutes.isInitialized) modelRoutes.clearSessionRouteAllocations(sessionId)
         chatSessionDao.updateProviderModel(sessionId, providerId, model)
     }
 

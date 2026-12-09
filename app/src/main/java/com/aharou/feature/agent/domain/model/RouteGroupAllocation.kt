@@ -5,6 +5,7 @@ import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
 import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,8 +39,31 @@ class RouteGroupAllocation @Inject constructor(
     )
 
     private val nextSlot = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
+    private val requestSlot = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
     private val weightedState = mutableMapOf<Pair<String, String>, WeightedState>()
     private val rotateBase = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
+    private data class RequestLockEntry(val mutex: Mutex, var users: Int = 0)
+    private val requestLocks = mutableMapOf<Pair<String, String>, RequestLockEntry>()
+
+    /** Serialize one session's route selection and commit without blocking other sessions. */
+    internal suspend fun <T> withRequestLock(parent: String, groupId: String, block: suspend () -> T): T {
+        val key = parent to groupId
+        val entry = synchronized(requestLocks) {
+            requestLocks.getOrPut(key) { RequestLockEntry(Mutex()) }.also { it.users++ }
+        }
+        try {
+            entry.mutex.lock()
+            try {
+                return block()
+            } finally {
+                entry.mutex.unlock()
+            }
+        } finally {
+            synchronized(requestLocks) {
+                if (--entry.users == 0) requestLocks.remove(key)
+            }
+        }
+    }
 
     /** 策略信号源；默认空实现保持旧调用点兼容，宿主可用 [attachSignals] 注入真实数据。 */
     /**
@@ -87,6 +111,34 @@ class RouteGroupAllocation @Inject constructor(
             ModelRouteStrategy.WEIGHTED -> weightedAdvance(key, group)
             else -> Unit
         }
+    }
+
+    suspend fun peekAvailableOrdered(
+        parent: String,
+        group: ModelRouteGroup,
+        findProvider: suspend (String) -> AIProviderConfig?,
+        preferred: ModelRouteMember? = null,
+    ): AIProviderConfig {
+        require(group.models.isNotEmpty())
+        (signals as? ModelRouteSignalProvider)?.bind(group)
+        val key = parent to group.id
+        val start = when (group.strategy) {
+            ModelRouteStrategy.ROUND_ROBIN -> (requestSlot[key]
+                ?: preferred?.let(group.models::indexOf)?.takeIf { it >= 0 }?.toLong()
+                ?: 0L).mod(group.models.size.toLong()).toInt()
+            ModelRouteStrategy.WEIGHTED -> weightedPeek(key, group)
+            ModelRouteStrategy.ROTATE -> (requestSlot[key] ?: 0L).mod(group.models.size.toLong()).toInt()
+            ModelRouteStrategy.DRAIN -> (nextSlot[key] ?: 0L).mod(group.models.size.toLong()).toInt()
+            else -> 0
+        }
+        val ordered = when (group.strategy) {
+            ModelRouteStrategy.ORDERED, ModelRouteStrategy.LEAST_USED, ModelRouteStrategy.CHEAPEST,
+            ModelRouteStrategy.FASTEST, ModelRouteStrategy.SMALL_FIRST, ModelRouteStrategy.FREE_FIRST ->
+                rankedOrder(group) ?: group.models
+            else -> group.models.drop(start) + group.models.take(start)
+        }
+        return ordered.firstNotNullOfOrNull { resolveMember(it, findProvider) }
+            ?: error("MODEL_ROUTE_MODEL_UNAVAILABLE")
     }
 
     private suspend fun rankedIndex(key: Pair<String, String>, group: ModelRouteGroup): Int {
@@ -172,6 +224,18 @@ class RouteGroupAllocation @Inject constructor(
         current[selectedIndex] = (current[selectedIndex] ?: 0L) - total
     }
 
+    fun advanceRequest(parent: String, group: ModelRouteGroup, providerId: String? = null, model: String? = null) {
+        val key = parent to group.id
+        when (group.strategy) {
+            ModelRouteStrategy.ROUND_ROBIN -> {
+                val selected = group.models.indexOfLast { it.providerId == providerId && it.model == model }
+                requestSlot[key] = if (selected >= 0) selected.toLong() + 1L else (requestSlot[key] ?: 0L) + 1L
+            }
+            ModelRouteStrategy.ROTATE -> requestSlot[key] = (requestSlot[key] ?: 0L) + 1L
+            else -> advance(parent, group)
+        }
+    }
+
     @Synchronized
     fun assign(parentSessionId: String, group: ModelRouteGroup?, providerId: String? = null, model: String? = null): RouteModelBinding? {
         if (providerId != null || model != null) {
@@ -186,7 +250,7 @@ class RouteGroupAllocation @Inject constructor(
      * 按策略排序后取第一个可用成员；轮转类从当前起点沿组内顺序回绕扫描，
      * 排序类用 [rankedOrder] 的完整候选序列。全部不可用时抛
      * MODEL_ROUTE_MODEL_UNAVAILABLE（与 resolveModelRoute 同口径）。
-     * 主对话模型解析走这里；子代理分配仍走同步 [peek] + [advance]。
+     * 该方法返回时立即推进；主对话请求需用 [peekAvailableOrdered]，成功后再提交。
      */
     suspend fun resolveOrdered(
         parent: String,

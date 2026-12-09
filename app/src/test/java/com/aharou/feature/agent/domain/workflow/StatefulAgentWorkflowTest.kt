@@ -92,6 +92,12 @@ class StatefulAgentWorkflowTest {
         every { revision(any()) } returns 0L
     }
     private val workspaceModels = WorkspaceModelChain(chainSettings, providers)
+    private val defaultModelSettingsRepository = mockk<com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository> {
+        coEvery { resolveRouting(any(), any()) } returns null
+        coEvery { routeForSession(any()) } returns null
+        coEvery { getRouteGroup(any()) } returns null
+        coEvery { advanceRoute(any(), any()) } returns false
+    }
     private val config = AIProviderConfig("provider", "Provider", ProviderType.OPENAI, "test-key",
         baseUrl = "https://example.invalid", defaultModel = "model", models = listOf("model"))
     private val context = AgentContext(null, null, "/workspace", null, sessionId = "session")
@@ -129,11 +135,7 @@ class StatefulAgentWorkflowTest {
         modelMetadataService = metadata,
         compactionModelSettingsRepository = compactionSettings,
         titleModelSettingsRepository = mockk(),
-        defaultModelSettingsRepository = mockk {
-            coEvery { resolveRouting(any(), any()) } returns null
-            coEvery { routeForSession(any()) } returns null
-            coEvery { advanceRoute(any()) } returns false
-        },
+        defaultModelSettingsRepository = defaultModelSettingsRepository,
         generalSettingsRepository = generalSettings,
         sessionUseCase = sessions,
         messagePersistenceUseCase = persistence,
@@ -529,6 +531,39 @@ class StatefulAgentWorkflowTest {
         assertEquals(ContextTokenEstimator.forCompactionTrigger(estimate, 0, 0), trigger.captured)
         assertEquals(preferences, compactionSettings.captured)
         coVerify(exactly = 1) { generalSettings.contextPreferences() }
+    }
+
+    @Test
+    fun explicitRouteTakesPriorityOverConfiguredWorkspaceChain() = runTest {
+        prepare(flow { emit(AIStreamChunk.Final(AIResponse("route response"))) })
+        val chainConfig = config.copy(id = "workspace", selectedModel = "workspace-model", models = listOf("workspace-model"))
+        val chainProvider = mockk<AIProvider>(relaxed = true)
+        every { chainProvider.providerId } returns "workspace"
+        every { chainProvider.model } returns "workspace-model"
+        coEvery { chainSettings.get("/workspace") } returns listOf(
+            com.aharou.feature.settings.domain.model.FallbackTarget("workspace", "workspace-model"))
+        coEvery { providers.getProviderById("workspace") } returns chainConfig
+        coEvery { workflow["createStandaloneProvider"](chainConfig, "session") } returns chainProvider
+        coEvery { sessions.getSessionById("session") } returns ChatSessionEntity("session", "Session", 0, 0,
+            workspacePath = "/workspace", providerId = "route:bound", model = "")
+        coEvery { defaultModelSettingsRepository.resolveRouting(any(), any()) } returns config
+        coEvery { defaultModelSettingsRepository.withRequestLock<Any?>(any(), any()) } coAnswers {
+            secondArg<suspend () -> Any?>().invoke()
+        }
+        coEvery { defaultModelSettingsRepository.commitRoute(any(), "provider", "model") } returns true
+        var routeCalls = 0
+        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+            routeCalls++
+            emit(AIStreamChunk.Final(AIResponse("route response")))
+        }
+
+        workflow.executeEvents("request", context, emptyList()).collect {
+            if (it is AgentEvent.AssistantText) it.persisted?.complete(Unit)
+        }
+
+        assertEquals(1, routeCalls)
+        verify(exactly = 0) { chainProvider.completeStream(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { defaultModelSettingsRepository.commitRoute(any(), "provider", "model") }
     }
 
     @Test

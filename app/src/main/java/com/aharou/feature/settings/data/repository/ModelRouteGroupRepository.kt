@@ -17,6 +17,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.security.MessageDigest
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -38,6 +45,8 @@ class ModelRouteGroupRepository internal constructor(
     private companion object {
         val GROUPS_KEY = stringPreferencesKey("groups_json")
         val MEMBERS_KEY = androidx.datastore.preferences.core.stringSetPreferencesKey("allocated_member_sessions")
+        const val RECIPIENT_PREFIX = "recipient_route_"
+        const val SESSION_ROUTE_PREFIX = "route_session_"
     }
     val readState: Flow<Result<List<ModelRouteGroup>>> = dataStore.data.map { preferences ->
         try {
@@ -58,8 +67,21 @@ class ModelRouteGroupRepository internal constructor(
     suspend fun bindSessionRoute(session: String, routeId: String?) {
         require(session.isNotBlank())
         dataStore.edit { preferences ->
-            val key = stringPreferencesKey("route_session_$session")
+            val key = stringPreferencesKey(SESSION_ROUTE_PREFIX + session)
             if (routeId.isNullOrBlank()) preferences.remove(key) else preferences[key] = routeId
+        }
+    }
+
+    suspend fun clearSessionRouteAllocations(session: String) {
+        require(session.isNotBlank())
+        val routeKey = stringPreferencesKey(SESSION_ROUTE_PREFIX + session)
+        val suffix = "_${digest(session)}"
+        dataStore.edit { preferences ->
+            preferences.remove(routeKey)
+            preferences.asMap().keys.filter { it.name.startsWith(RECIPIENT_PREFIX) && it.name.endsWith(suffix) }
+                .forEach { preferences.remove(it) }
+            val allocated = preferences[MEMBERS_KEY].orEmpty() - session
+            if (allocated.isEmpty()) preferences.remove(MEMBERS_KEY) else preferences[MEMBERS_KEY] = allocated
         }
     }
 
@@ -67,6 +89,73 @@ class ModelRouteGroupRepository internal constructor(
         dataStore.edit {
             val current = it[MEMBERS_KEY].orEmpty()
             it[MEMBERS_KEY] = if (allocated) current + session else current - session
+        }
+    }
+
+    suspend fun allocateRecipient(
+        recipientId: String,
+        group: ModelRouteGroup,
+        orderedAvailable: List<ModelRouteMember>,
+        preferred: ModelRouteMember? = null,
+        excluded: ModelRouteMember? = null,
+        replaceExisting: Boolean = false,
+    ): ModelRouteMember {
+        require(recipientId.isNotBlank())
+        require(orderedAvailable.isNotEmpty()) { "MODEL_ROUTE_MODEL_UNAVAILABLE" }
+        val prefix = recipientPrefix(group.id)
+        val assignmentKey = stringPreferencesKey(prefix + digest(recipientId))
+        var selected: ModelRouteMember? = null
+        dataStore.edit { preferences ->
+            val candidates = orderedAvailable.distinctBy { it.providerId to it.model }
+            val existing = preferences[assignmentKey]?.let(::decodeMember)?.takeIf { it in candidates }
+            val chosen = existing?.takeIf { !replaceExisting && it != excluded }
+                ?: preferred?.takeIf { it in candidates && it != excluded } ?: run {
+                val choices = if (excluded != null && candidates.any { it != excluded }) candidates.filterNot { it == excluded } else candidates
+                val counts = mutableMapOf<ModelRouteMember, Int>()
+                preferences.asMap().forEach { (key, value) ->
+                    if (key.name.startsWith(prefix) && value is String) {
+                        decodeMember(value)?.takeIf { it in candidates }?.let { counts[it] = (counts[it] ?: 0) + 1 }
+                    }
+                }
+                choices.minWithOrNull(
+                    compareBy<ModelRouteMember> { member ->
+                        val weight = if (group.strategy == ModelRouteStrategy.WEIGHTED) member.weight.coerceAtLeast(1) else 1
+                        (counts[member] ?: 0).toDouble() / weight
+                    }.thenBy { candidates.indexOf(it) }
+                ) ?: error("MODEL_ROUTE_MODEL_UNAVAILABLE")
+            }
+            preferences[assignmentKey] = encodeMember(chosen)
+            selected = chosen
+        }
+        return requireNotNull(selected)
+    }
+
+    suspend fun recipientAllocation(recipientId: String, groupId: String): ModelRouteMember? {
+        if (recipientId.isBlank()) return null
+        val key = stringPreferencesKey(recipientPrefix(groupId) + digest(recipientId))
+        return dataStore.data.first()[key]?.let(::decodeMember)
+    }
+
+    suspend fun clearRecipientAllocation(recipientId: String, groupId: String) {
+        if (recipientId.isBlank()) return
+        val prefix = recipientPrefix(groupId)
+        val key = stringPreferencesKey(prefix + digest(recipientId))
+        dataStore.edit { it.remove(key) }
+    }
+
+    suspend fun bindRecipientAllocation(recipientId: String, groupId: String, member: ModelRouteMember) {
+        require(recipientId.isNotBlank())
+        val key = stringPreferencesKey(recipientPrefix(groupId) + digest(recipientId))
+        dataStore.edit { it[key] = encodeMember(member) }
+    }
+
+    suspend fun commitRecipientRoute(recipientId: String, groupId: String, member: ModelRouteMember) {
+        require(recipientId.isNotBlank())
+        val allocationKey = stringPreferencesKey(recipientPrefix(groupId) + digest(recipientId))
+        val routeKey = stringPreferencesKey(SESSION_ROUTE_PREFIX + recipientId)
+        dataStore.edit {
+            it[allocationKey] = encodeMember(member)
+            it[routeKey] = groupId
         }
     }
 
@@ -114,11 +203,34 @@ class ModelRouteGroupRepository internal constructor(
             val current = preferences.readGroups()
             if (current.any { it.id == id }) {
                 preferences[GROUPS_KEY] = ModelRouteGroupCodec.encode(current.filterNot { it.id == id })
+                preferences.asMap().keys.filter { key ->
+                    (key.name.startsWith(RECIPIENT_PREFIX) && key.name.startsWith("$RECIPIENT_PREFIX${digest(id)}_")) ||
+                        (key.name.startsWith(SESSION_ROUTE_PREFIX) && preferences[key] == id)
+                }.forEach { preferences.remove(it) }
                 removed = true
             }
         }
         return removed
     }
+
+    private fun recipientPrefix(groupId: String): String = "$RECIPIENT_PREFIX${digest(groupId)}_"
+
+    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+
+    private fun encodeMember(member: ModelRouteMember): String = buildJsonObject {
+        put("providerId", JsonPrimitive(member.providerId))
+        put("model", JsonPrimitive(member.model))
+    }.toString()
+
+    private fun decodeMember(raw: String): ModelRouteMember? = runCatching {
+        val value = Json.parseToJsonElement(raw).jsonObject
+        ModelRouteMember(
+            providerId = requireNotNull(value["providerId"]?.jsonPrimitive?.contentOrNull),
+            model = requireNotNull(value["model"]?.jsonPrimitive?.contentOrNull),
+        )
+    }.getOrNull()
 
     private fun Preferences.readGroups(): List<ModelRouteGroup> {
         val raw = this[GROUPS_KEY] ?: return emptyList()

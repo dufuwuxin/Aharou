@@ -38,6 +38,7 @@ import com.aharou.feature.agent.domain.provider.AIResponse
 import com.aharou.feature.agent.domain.provider.AIStreamChunk
 import com.aharou.feature.agent.domain.provider.ProviderFailoverCoordinator
 import com.aharou.feature.agent.domain.provider.ProviderRequestLimiter
+import com.aharou.feature.agent.domain.provider.RequestRoutingAIProvider
 import com.aharou.feature.localmodel.runtime.LocalLlmEngine
 import com.aharou.feature.localmodel.runtime.LocalProvider
 import com.aharou.feature.agent.domain.tool.AgentTool
@@ -267,47 +268,9 @@ class StatefulAgentWorkflow @Inject constructor(
         if (!config.hasUsableApiKey) throw IllegalStateException("「${config.name}」未填写 API Key")
         if (config.effectiveModel.isBlank()) throw IllegalStateException("「${config.name}」未选择模型")
         val provider = createStandaloneProvider(config, sessionId)
-        return routeProviderIfConfigured(config, sessionId, provider)
-    }
-
-    private suspend fun routeProviderIfConfigured(
-        selected: AIProviderConfig, sessionId: String?, primary: AIProvider
-    ): AIProvider {
         val session = sessionId?.let { sessionUseCase.getSessionById(it) }
-        val selection = session?.providerId?.takeIf(String::isNotBlank)
-            ?: defaultModelSettingsRepository.getDefaultProviderId()
-        val routeId = sessionId?.let { defaultModelSettingsRepository.routeForSession(it) }
-            ?: com.aharou.feature.settings.domain.model.ModelRouteGroup.idFromSelection(selection)
-            ?: return primary
-        val group = defaultModelSettingsRepository.getRouteGroup(routeId) ?: return primary
-        val candidates = group.models.mapNotNull { member ->
-            val config = aiProviderRepository.getProviderById(member.providerId) ?: return@mapNotNull null
-            if (!config.isEnabled || !config.hasUsableApiKey || member.model !in config.models) return@mapNotNull null
-            config.copy(selectedModel = member.model)
-        }
-        val shouldRace = group.raceEnabledOn(routeNetworkState.isWifiConnected())
-        if (!shouldRace && !group.retryOtherOnFailure) return primary
-        if (candidates.size < 2 && !group.retryOtherOnFailure) return primary
-        val routedCandidates = candidates.map { member ->
-            val provider = if (member.id == selected.id && member.effectiveModel == selected.effectiveModel) primary
-                else RouteMemberProvider(primary, member.id, member.effectiveModel) { createStandaloneProvider(member, sessionId) }
-            member to provider
-        }
-        val routePrimaryIndex = routedCandidates.indexOfFirst {
-            it.first.id == selected.id && it.first.effectiveModel == selected.effectiveModel
-        }
-        val routePrimary = routedCandidates.getOrNull(routePrimaryIndex) ?: (selected to primary)
-        val alternatives = routedCandidates.filterIndexed { index, _ -> index != routePrimaryIndex }.map { it.second }
-        return com.aharou.feature.agent.domain.provider.RouteAIProvider(
-            routePrimary.second, alternatives, raceAll = shouldRace, retryAlternativesOnRetry = group.retryOtherOnFailure,
-            onWinner = { winner ->
-                val member = routedCandidates.firstOrNull { it.second === winner }?.first
-                if (member != null) sessionId?.let { sid ->
-                    sessionUseCase.updateProviderModel(sid, member.id, member.effectiveModel)
-                    defaultModelSettingsRepository.bindSessionRoute(sid, routeId)
-                }
-            }
-        )
+        return routeConfiguredProvider(config, sessionId, session, provider, defaultModelSettingsRepository,
+            aiProviderRepository, routeNetworkState) { createStandaloneProvider(it, sessionId) }
     }
 
     override fun resetModelOverride(sessionId: String) = failoverCoordinator.deactivate(sessionId)
@@ -319,7 +282,7 @@ class StatefulAgentWorkflow @Inject constructor(
             val boundProviderId = session?.providerId
             val boundModel = session?.model
             if (!boundProviderId.isNullOrBlank()) {
-                if (boundProviderId.startsWith("route:")) return defaultModelSettingsRepository.resolveRoute(boundProviderId, session.id, aiProviderRepository)
+                if (boundProviderId.startsWith("route:")) return defaultModelSettingsRepository.resolveRouting(session, aiProviderRepository) ?: error("MODEL_ROUTE_GROUP_REMOVED")
                 val config = aiProviderRepository.getProviderById(boundProviderId)
                 if (config != null && config.isEnabled && config.hasUsableApiKey) {
                     // 绑定的模型可能已被移出该 provider 的模型列表，此时绑定失效、继续往下回退默认模型
@@ -332,7 +295,7 @@ class StatefulAgentWorkflow @Inject constructor(
         val defaultProviderId = defaultModelSettingsRepository.getDefaultProviderId()
         val defaultModel = defaultModelSettingsRepository.getDefaultModel()
         if (defaultProviderId.isNotBlank() && defaultModel.isNotBlank()) {
-            if (defaultProviderId.startsWith("route:")) return defaultModelSettingsRepository.resolveRoute(defaultProviderId, session?.id ?: "", aiProviderRepository)
+            if (defaultProviderId.startsWith("route:")) return defaultModelSettingsRepository.resolveRouting(session, aiProviderRepository) ?: error("MODEL_ROUTE_GROUP_REMOVED")
             val config = aiProviderRepository.getProviderById(defaultProviderId)
             if (config != null && config.isEnabled && config.hasUsableApiKey && defaultModel in config.models) {
                 return config.copy(selectedModel = defaultModel)
@@ -509,7 +472,14 @@ class StatefulAgentWorkflow @Inject constructor(
             details = "operation=$promptStartedNs promptChars=${listOf(systemPrompt.system, systemPrompt.transientContext).filter { it.isNotBlank() }.joinToString("\n\n").length}")
         val chainConfig = workspaceModelChain.begin(currentContext.projectRoot, currentContext.sessionId,
             currentContext.agentDefinition == null && currentContext.sessionId?.let { sessionUseCase.getSessionById(it)?.parentId } == null)
-        val aiProvider = chainConfig?.let { createStandaloneProvider(it, currentContext.sessionId) } ?: getEffectiveProvider(currentContext.sessionId)
+        val resolvedProvider = chainConfig?.let { createStandaloneProvider(it, currentContext.sessionId) }
+            ?: getEffectiveProvider(currentContext.sessionId)
+        val aiProvider = routeRequestsPerRecipient(
+            resolvedProvider,
+            currentContext.sessionId?.let { sessionUseCase.getSessionById(it) },
+            defaultModelSettingsRepository,
+            sessionUseCase,
+        ) { getEffectiveProvider(currentContext.sessionId) }
         val metadata = modelMetadataService.configureChatModel(
             aiProvider, aiProviderRepository.getProviderById(aiProvider.providerId)?.type
         )
@@ -559,6 +529,12 @@ class StatefulAgentWorkflow @Inject constructor(
                             state = state.stopAtCallBudget()
                             actionQueue.clear()
                             FileLogger.w(TAG, "模型调用预算耗尽：${state.iterations} 次，结束当前轮次")
+                        } else if (aiProvider is RequestRoutingAIProvider) {
+                            val session = currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }
+                            state = defaultModelSettingsRepository.withRequestLock(session) {
+                                executeLlmEffect(state, currentContext, currentTools, bootstrapTask, systemPrompt,
+                                    aiProvider, llmBudget, actionQueue, emit, telemetry)
+                            }
                         } else state = executeLlmEffect(state, currentContext, currentTools, bootstrapTask, systemPrompt,
                             aiProvider, llmBudget, actionQueue, emit, telemetry)
                     }
@@ -642,8 +618,10 @@ class StatefulAgentWorkflow @Inject constructor(
         emit: suspend (AgentEvent) -> Unit,
         telemetry: AgentTurnTelemetry
     ): AgentSessionState {
+        (aiProvider as? RequestRoutingAIProvider)?.prepareRequest()
         var state = initialState.copy(messages = initialState.messages + drainInsertedUserMessages(currentContext.sessionId))
-        val providerInUse = workspaceModelChain.current(currentContext.sessionId)?.let { createStandaloneProvider(it, currentContext.sessionId) } ?: aiProvider
+        val providerInUse = if (aiProvider is RequestRoutingAIProvider) aiProvider
+            else workspaceModelChain.current(currentContext.sessionId)?.let { createStandaloneProvider(it, currentContext.sessionId) } ?: aiProvider
         budget.selectProvider("${providerInUse.providerId.length}:${providerInUse.providerId}:${providerInUse.model}")
         val callMetadata = modelMetadataService.configureChatModel(
             providerInUse, aiProviderRepository.getProviderById(providerInUse.providerId)?.type
@@ -889,7 +867,7 @@ class StatefulAgentWorkflow @Inject constructor(
             flushMaskTail()
             if (finalResponse == null && !captureSnapshot().hasSnapshotData() &&
                 (workspaceModelChain.configured(currentContext.sessionId) || e.isKeySwitchFailure() || e.isQuotaExhausted())) {
-                defaultModelSettingsRepository.advanceRoute(currentContext.sessionId?.let { sessionUseCase.getSessionById(it) })
+                defaultModelSettingsRepository.advanceRoute(currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }, aiProviderRepository)
                 val target = if (workspaceModelChain.configured(currentContext.sessionId)) workspaceModelChain.next(currentContext.sessionId)
                     else failoverCoordinator.nextForProvider(currentContext.sessionId, providerInUse)
                 if (target != null) {
