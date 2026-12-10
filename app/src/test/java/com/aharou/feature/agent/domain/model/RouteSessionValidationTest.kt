@@ -32,6 +32,12 @@ class RouteSessionValidationTest {
         every { groups } returns kotlinx.coroutines.flow.flowOf(emptyList())
         every { readState } returns kotlinx.coroutines.flow.flowOf(Result.success(emptyList()))
         coEvery { routeForSession(any()) } returns null
+        coEvery { allocateRecipient(any(), any(), any(), any(), any(), any()) } coAnswers {
+            val available = thirdArg<List<ModelRouteMember>>()
+            requireNotNull(secondArg<ModelRouteGroup>().models.firstOrNull { it in available }) {
+                "MODEL_ROUTE_MODEL_UNAVAILABLE"
+            }
+        }
     }
     private val providers = mockk<AIProviderRepository>()
     private val defaults = DefaultModelSettingsRepository(ApplicationProvider.getApplicationContext<Context>(), groups, RouteGroupAllocation(null))
@@ -72,7 +78,7 @@ class RouteSessionValidationTest {
         coEvery { providers.getProviderById("b") } returns null
 
         val failure = runCatching { defaults.resolveRoute(group.selectionId, "main", providers) }.exceptionOrNull()
-        assertTrue(failure is IllegalStateException)
+        assertTrue(failure is IllegalArgumentException)
         assertEquals("MODEL_ROUTE_MODEL_UNAVAILABLE", failure?.message)
     }
 

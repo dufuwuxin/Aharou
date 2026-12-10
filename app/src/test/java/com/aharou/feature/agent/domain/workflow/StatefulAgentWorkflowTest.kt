@@ -548,6 +548,7 @@ class StatefulAgentWorkflowTest {
         coEvery { sessions.getSessionById("session") } returns ChatSessionEntity("session", "Session", 0, 0,
             workspacePath = "/workspace", providerId = "route:bound", model = "")
         coEvery { defaultModelSettingsRepository.resolveRouting(any(), any()) } returns config
+        coEvery { defaultModelSettingsRepository.isRouteSelection(any()) } returns true
         coEvery { defaultModelSettingsRepository.withRequestLock<Any?>(any(), any()) } coAnswers {
             secondArg<suspend () -> Any?>().invoke()
         }
