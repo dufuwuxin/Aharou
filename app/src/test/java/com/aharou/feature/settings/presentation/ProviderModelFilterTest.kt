@@ -52,6 +52,14 @@ class ProviderEditorOptionsGroupTest {
 
     @After fun clearTranslationEntryPoint() = unmockkStatic(EntryPointAccessors::class)
 
+    @Test fun staleFetchResultsBelongOnlyToTheirProvider() {
+        assertEquals(true, FetchOwner("openai", 2).belongsTo("openai"))
+        assertEquals(false, FetchOwner("openai", 2).belongsTo("anthropic"))
+        assertEquals(false, (null as FetchOwner?).belongsTo("openai"))
+        assertEquals(FetchState.Idle, FetchState.Success(listOf("old"), owner = FetchOwner("openai", 1)).forProvider("anthropic"))
+        assertEquals(FetchState.Idle, FetchState.Error("old", owner = FetchOwner("openai", 1)).forProvider("anthropic"))
+    }
+
     @Test fun candidateSearchMatchesWithoutCaseAndEmptyQueryRestoresAll() {
         val candidates = listOf("Claude-3.7-Sonnet", "gpt-4.1", "Gemini-2.5-Pro")
 

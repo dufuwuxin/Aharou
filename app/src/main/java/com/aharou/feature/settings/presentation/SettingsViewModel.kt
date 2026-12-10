@@ -103,6 +103,7 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -110,8 +111,26 @@ import javax.inject.Inject
 sealed class FetchState {
     object Idle : FetchState()
     object Loading : FetchState()
-    data class Success(val models: List<String>, val debugInfo: ModelTestResult? = null) : FetchState()
-    data class Error(val message: String, val debugInfo: ModelTestResult? = null) : FetchState()
+    data class Success(
+        val models: List<String>,
+        val debugInfo: ModelTestResult? = null,
+        val owner: FetchOwner? = null
+    ) : FetchState()
+    data class Error(
+        val message: String,
+        val debugInfo: ModelTestResult? = null,
+        val owner: FetchOwner? = null
+    ) : FetchState()
+}
+
+data class FetchOwner(val providerId: String, val generation: Long)
+
+fun FetchOwner?.belongsTo(providerId: String): Boolean = this?.providerId == providerId
+
+fun FetchState.forProvider(providerId: String): FetchState = when (this) {
+    is FetchState.Success -> if (owner.belongsTo(providerId)) this else FetchState.Idle
+    is FetchState.Error -> if (owner.belongsTo(providerId)) this else FetchState.Idle
+    else -> this
 }
 
 /** 重置容器的进行状态：重置中才有值，[deleted] 为已删除的文件与目录数。 */
@@ -495,6 +514,8 @@ class SettingsViewModel @Inject constructor(
 
     private val _fetchState = MutableStateFlow<FetchState>(FetchState.Idle)
     val fetchState: StateFlow<FetchState> = _fetchState.asStateFlow()
+    private var fetchGeneration = 0L
+    private var fetchJob: Job? = null
 
     private val _testResults = MutableStateFlow<Map<String, ModelTestResult>>(emptyMap())
     val testResults: StateFlow<Map<String, ModelTestResult>> = _testResults.asStateFlow()
@@ -1545,18 +1566,25 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun fetchModels(provider: AIProviderConfig) {
-        viewModelScope.launch {
-            _fetchState.value = FetchState.Loading
+        val owner = FetchOwner(provider.id, ++fetchGeneration)
+        fetchJob?.cancel()
+        _fetchState.value = FetchState.Loading
+        fetchJob = viewModelScope.launch {
             modelApiService.fetchModels(provider)
                 .onSuccess { result ->
-                    _fetchState.value = FetchState.Success(result.models, result.debugInfo)
-                    resolveModelMetadata(provider.id, provider.type, result.models)
+                    if (!isActive || owner.generation != fetchGeneration) return@onSuccess
+                    _fetchState.value = FetchState.Success(result.models, result.debugInfo, owner)
+                    if (owner.generation == fetchGeneration) {
+                        resolveModelMetadata(provider.id, provider.type, result.models)
+                    }
                 }
                 .onFailure { error ->
+                    if (!isActive || owner.generation != fetchGeneration) return@onFailure
                     val debug = (error as? com.aharou.feature.settings.data.remote.FetchModelsException)?.debugInfo
                     _fetchState.value = FetchState.Error(
                         error.message ?: context.getString(R.string.settings_models_fetch_failed),
-                        debug
+                        debug,
+                        owner
                     )
                 }
         }
@@ -1604,6 +1632,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun resetFetchState() {
+        ++fetchGeneration
+        fetchJob?.cancel()
+        fetchJob = null
         _fetchState.value = FetchState.Idle
     }
 

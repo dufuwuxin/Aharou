@@ -290,7 +290,8 @@ fun ProviderEditorScreen(
             configScrollState.isScrollInProgress || modelsListState.isScrollInProgress
         }
     }
-    val fetchState by viewModel.fetchState.collectAsStateWithLifecycle()
+    val rawFetchState by viewModel.fetchState.collectAsStateWithLifecycle()
+    val fetchState = remember(rawFetchState, providerId) { rawFetchState.forProvider(providerId) }
     val autoRemoveStaleModels by viewModel.autoRemoveStaleModels.collectAsStateWithLifecycle()
     val testResults by viewModel.testResults.collectAsStateWithLifecycle()
     val allProviders by viewModel.providers.collectAsStateWithLifecycle()
@@ -302,7 +303,7 @@ fun ProviderEditorScreen(
     val modelIdSet by remember {
         derivedStateOf { models.toSet() }
     }
-    DisposableEffect(Unit) {
+    DisposableEffect(providerId) {
         viewModel.resetFetchState()
         viewModel.clearTestResults()
         viewModel.clearDashboardTestState()
@@ -409,7 +410,7 @@ fun ProviderEditorScreen(
     LaunchedEffect(fetchState, showFetchDialog, autoRemoveStaleModels) {
         if (!autoRemoveStaleModels) return@LaunchedEffect
         val state = fetchState
-        if (!showFetchDialog || state !is FetchState.Success) return@LaunchedEffect
+        if (!showFetchDialog || state !is FetchState.Success || !state.owner.belongsTo(providerId)) return@LaunchedEffect
         val remote = state.models.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         if (remote.isEmpty()) return@LaunchedEffect
         val stale = models.filterNot { it in remote }
