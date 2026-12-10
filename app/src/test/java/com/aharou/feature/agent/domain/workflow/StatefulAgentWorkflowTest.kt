@@ -536,18 +536,21 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun explicitRouteTakesPriorityOverConfiguredWorkspaceChain() = runTest {
+        val testConfig = config.copy(id = "route:bound", name = "Bound route", models = listOf("model"))
         prepare(flow { emit(AIStreamChunk.Final(AIResponse("route response"))) })
         val chainConfig = config.copy(id = "workspace", selectedModel = "workspace-model", models = listOf("workspace-model"))
         val chainProvider = mockk<AIProvider>(relaxed = true)
+        every { provider.providerId } returns "provider"
+        every { provider.model } returns "model"
         every { chainProvider.providerId } returns "workspace"
         every { chainProvider.model } returns "workspace-model"
         coEvery { chainSettings.get("/workspace") } returns listOf(
             com.aharou.feature.settings.domain.model.FallbackTarget("workspace", "workspace-model"))
         coEvery { providers.getProviderById("workspace") } returns chainConfig
-        coEvery { workflow["createStandaloneProvider"](chainConfig, "session") } returns chainProvider
+        coEvery { workflow["createStandaloneProvider"](testConfig, "session") } returns provider
         coEvery { sessions.getSessionById("session") } returns ChatSessionEntity("session", "Session", 0, 0,
             workspacePath = "/workspace", providerId = "route:bound", model = "")
-        coEvery { defaultModelSettingsRepository.resolveRouting(any(), any()) } returns config
+        coEvery { defaultModelSettingsRepository.resolveRouting(any(), any()) } returns testConfig
         coEvery { defaultModelSettingsRepository.isRouteSelection(any()) } returns true
         coEvery { defaultModelSettingsRepository.withRequestLock<Any?>(any(), any()) } coAnswers {
             secondArg<suspend () -> Any?>().invoke()

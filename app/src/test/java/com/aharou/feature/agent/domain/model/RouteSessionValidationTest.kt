@@ -32,7 +32,7 @@ class RouteSessionValidationTest {
         every { groups } returns kotlinx.coroutines.flow.flowOf(emptyList())
         every { readState } returns kotlinx.coroutines.flow.flowOf(Result.success(emptyList()))
         coEvery { routeForSession(any()) } returns null
-        coEvery { allocateRecipient(any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { allocateRecipient(any(), any(), any(), isNull(), isNull(), eq(false)) } coAnswers {
             val available = thirdArg<List<ModelRouteMember>>()
             requireNotNull(secondArg<ModelRouteGroup>().models.firstOrNull { it in available }) {
                 "MODEL_ROUTE_MODEL_UNAVAILABLE"
