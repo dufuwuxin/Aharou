@@ -47,7 +47,10 @@ import java.util.concurrent.atomic.AtomicInteger
 class RevericMarketPanelTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun clickingCatalogCardOpensDisplayOnlyVersionDetailsAndCloseReturnsToTheList() {
+        val scheduler = TestCoroutineScheduler()
+        val dispatcher = StandardTestDispatcher(scheduler)
         val calls = AtomicInteger()
         val client = pluginTestHttpClient().newBuilder().addInterceptor { chain ->
             calls.incrementAndGet()
@@ -56,10 +59,16 @@ class RevericMarketPanelTest {
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
                 .body(catalog.toResponseBody()).build()
         }.build()
-        val owner = RevericMarketViewModel(RevericMarketRepository(compose.activity, client), SavedStateHandle())
+        val repository = RevericMarketRepository(compose.activity, client, catalogDispatcher = dispatcher)
+        val owner = RevericMarketViewModel(repository, SavedStateHandle())
         fun label(id: Int, vararg args: Any) = compose.activity.getString(id, *args)
         compose.setContent { MaterialTheme { RevericMarketPanel(owner) } }
-        compose.waitUntil(timeoutMillis = 5_000) { owner.state.value.loaded }
+        compose.waitUntil(timeoutMillis = 5_000) {
+            // Compose advances its own clock, not the catalog dispatcher.
+            scheduler.runCurrent()
+            owner.state.value.let { it.loadAttempted && !it.loading }
+        }
+        assertTrue("Reveric ZIP load failed: requests=${calls.get()}, notice=${owner.state.value.notice}", owner.state.value.loaded)
         val card = compose.onNode(hasText("Fixture plugin") and hasClickAction())
         val id = compose.onNodeWithText(label(R.string.reveric_plugin_id, "fixture"))
         compose.onNodeWithText(label(R.string.reveric_catalog_count, 1, 1)).assertExists()
