@@ -1,0 +1,35 @@
+{
+  "source": {
+    "repo": "taixu-lab/taixu",
+    "commit": "3f2896d1b60076f9d21f4e58d6e514925f2c97cd",
+    "path": "docs/mcp-catalog.json"
+  },
+  "mcpServers": {
+    "taixu_websearch": {
+      "command": "npx",
+      "args": ["-y", "open-websearch@2.2.0"],
+      "env": {"MODE": "stdio", "DEFAULT_SEARCH_ENGINE": "baidu"},
+      "enabled": false
+    },
+    "taixu_codegraph": {
+      "command": "npx",
+      "args": ["-y", "@colbymchenry/codegraph@1.6.2", "serve", "--mcp"],
+      "enabled": false
+    },
+    "taixu_memory": {
+      "command": "sh",
+      "args": ["-c", "mkdir -p \"$HOME/.aharou/mcp-memory\" && export MEMORY_FILE_PATH=\"$HOME/.aharou/mcp-memory/memory.json\" && exec npx -y @modelcontextprotocol/server-memory@1.0.0"],
+      "enabled": false
+    },
+    "taixu_sequential_thinking": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-sequential-thinking@1.0.0"],
+      "enabled": false
+    },
+    "taixu_context7": {
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp@4.3.0"],
+      "enabled": false
+    }
+  }
+}

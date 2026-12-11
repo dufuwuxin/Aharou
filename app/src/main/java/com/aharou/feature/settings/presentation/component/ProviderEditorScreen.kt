@@ -30,8 +30,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -108,8 +106,6 @@ import com.aharou.core.theme.Spacing
 import com.aharou.core.theme.semanticColors
 import com.aharou.core.ui.AppTextField
 import com.aharou.core.util.ProviderIconStore
-import com.aharou.core.ui.FloatingTabBar
-import com.aharou.core.ui.FloatingTabItem
 import com.aharou.feature.settings.data.local.CustomModelMetadataStore
 import com.aharou.feature.settings.data.local.ProviderPreset
 import com.aharou.feature.settings.domain.model.AIProviderConfig
@@ -230,12 +226,6 @@ fun ProviderEditorScreen(
     val scope = rememberCoroutineScope()
     var customMetadata by remember { mutableStateOf<Map<String, ModelMetadata>>(emptyMap()) }
     var editingModel by remember { mutableStateOf<String?>(null) }
-    val pagerState = rememberPagerState(initialPage = initialTab) { 2 }
-    LaunchedEffect(initialTab) {
-        if (pagerState.currentPage != initialTab) {
-            pagerState.animateScrollToPage(initialTab)
-        }
-    }
     var showTypeSheet by remember { mutableStateOf(false) }
     var showPluginProviderSheet by remember { mutableStateOf(false) }
     var showAddModelSheet by remember { mutableStateOf(false) }
@@ -277,21 +267,16 @@ fun ProviderEditorScreen(
             }
         }
     }
-    var showProxyPage by remember { mutableStateOf(false) }
-    var showKeysPage by remember { mutableStateOf(false) }
+    var showKeySettings by rememberSaveable(providerId) { mutableStateOf(false) }
     var providerOptionsExpanded by androidx.compose.runtime.saveable.rememberSaveable(providerId) { mutableStateOf(false) }
     var showHeadersSheet by remember { mutableStateOf(false) }
     var showScriptParamsSheet by remember { mutableStateOf(false) }
     var fetchDialogKey by remember { mutableIntStateOf(0) }
-    // 两个 tab 的滚动状态提升到页面层，聚合出「是否正在滚动」供底部 tab栏滚动弱化（同 Git 页面）。
-    val configScrollState = rememberScrollState()
     val modelsListState = rememberLazyListState()
-    var modelsOrderDirty by remember { mutableStateOf(false) }
-    val tabsScrolling by remember {
-        derivedStateOf {
-            configScrollState.isScrollInProgress || modelsListState.isScrollInProgress
-        }
+    LaunchedEffect(initialTab) {
+        if (initialTab == 1) modelsListState.animateScrollToItem(1)
     }
+    var modelsOrderDirty by remember { mutableStateOf(false) }
     val rawFetchState by viewModel.fetchState.collectAsStateWithLifecycle()
     val fetchState = remember(rawFetchState, providerId) { rawFetchState.forProvider(providerId) }
     val autoRemoveStaleModels by viewModel.autoRemoveStaleModels.collectAsStateWithLifecycle()
@@ -427,8 +412,12 @@ fun ProviderEditorScreen(
         }
     }
     val modelsReorderableState = rememberReorderableLazyListState(modelsListState) { from, to ->
-        if (from.index !in models.indices || to.index !in models.indices || from.index == to.index) return@rememberReorderableLazyListState
-        models.add(to.index, models.removeAt(from.index))
+        val fromModelIndex = from.index - 2
+        val toModelIndex = to.index - 2
+        if (fromModelIndex !in models.indices || toModelIndex !in models.indices || fromModelIndex == toModelIndex) {
+            return@rememberReorderableLazyListState
+        }
+        models.add(toModelIndex, models.removeAt(fromModelIndex))
         modelsOrderDirty = true
     }
     val hapticFeedback = LocalHapticFeedback.current
@@ -437,14 +426,8 @@ fun ProviderEditorScreen(
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     // 拉取/自动对齐会整体换列表，丢掉已不存在的模型，否则「已选 N 项」与可见行数对不上
     LaunchedEffect(models.toList()) { modelSelection.retain(models) }
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage == 0 && modelSelection.selectionMode) modelSelection.exit()
-    }
-    if (showProxyPage || showKeysPage) {
-        BackHandler {
-            showProxyPage = false
-            showKeysPage = false
-        }
+    if (showKeySettings) {
+        BackHandler { showKeySettings = false }
     } else if (modelSelection.selectionMode) {
         BackHandler { modelSelection.exit() }
     } else {
@@ -469,7 +452,7 @@ fun ProviderEditorScreen(
                     }
                 },
                 actions = {
-                    if (pagerState.currentPage == 1 && models.isNotEmpty()) {
+                    if (models.isNotEmpty()) {
                         IconButton(onClick = {
                             if (modelSelection.selectionMode) modelSelection.exit() else modelSelection.enterSelectionMode()
                         }) {
@@ -481,7 +464,7 @@ fun ProviderEditorScreen(
                         }
                     }
                     IconButton(onClick = {
-                        scope.launch { pagerState.animateScrollToPage(1) }
+                        scope.launch { modelsListState.animateScrollToItem(1) }
                         showAddModelSheet = true
                     }) {
                         Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.provider_add_model))
@@ -495,22 +478,17 @@ fun ProviderEditorScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize()
-            ) { tab ->
-                if (tab == 0) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = 70.dp)
-                            .verticalScroll(configScrollState)
-                            .padding(horizontal = Spacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
+            LazyColumn(
+                state = modelsListState,
+                modifier = Modifier.fillMaxSize().imePadding(),
+                contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     ProviderDetailOverview(
                         config = currentConfig(), accountManaged = accountKind != null,
-                        onOpenModels = { scope.launch { pagerState.animateScrollToPage(1) } },
+                        onOpenModels = { scope.launch { modelsListState.animateScrollToItem(1) } },
                         onEnabledChange = { isEnabled = it }
                     )
                     if (accountKind == null) ProviderBasicGroup(
@@ -531,10 +509,41 @@ fun ProviderEditorScreen(
                         onOpenPluginProvider = { showPluginProviderSheet = true },
                         accountMode = accountKind != null,
                     )
-                    accountKind?.let { kind -> SettingsGroup { ProviderTextFieldRow(label = stringResource(R.string.account_provider_display_name), value = name, onValueChange = { name = it }) }
+                    accountKind?.let { kind ->
+                        SettingsGroup {
+                            ProviderTextFieldRow(
+                                label = stringResource(R.string.account_provider_display_name),
+                                value = name,
+                                onValueChange = { name = it }
+                            )
+                        }
                         ProviderAccountGroup(accountManager, currentConfig(), kind) { remoteModels ->
                             models.clear()
                             models.addAll(remoteModels)
+                        }
+                    }
+                    if (accountKind == null) {
+                        ProviderKeyPoolCard(
+                            enabled = multiKeyEnabled,
+                            keys = apiKeys,
+                            strategy = keyRotationStrategy,
+                            onEnabledChange = { enabled ->
+                                multiKeyEnabled = enabled
+                                if (enabled && apiKeys.isEmpty() && apiKey.isNotBlank()) apiKeys.add(ProviderKey(apiKey))
+                                if (!enabled) showKeySettings = false
+                            },
+                            onManage = { showKeySettings = !showKeySettings }
+                        )
+                        if (multiKeyEnabled && showKeySettings) {
+                            ProviderKeysSettingsSection(
+                                keys = apiKeys,
+                                strategy = keyRotationStrategy,
+                                cooldownMinutes = keyCooldownMinutes,
+                                switchStatusCodes = keySwitchStatusCodes,
+                                onSetStrategy = { keyRotationStrategy = it },
+                                onSetCooldownMinutes = { keyCooldownMinutes = it },
+                                onSetSwitchStatusCodes = { keySwitchStatusCodes = it }
+                            )
                         }
                     }
                     ProviderEditorOptionsGroup(
@@ -651,52 +660,40 @@ fun ProviderEditorScreen(
                                 else -> R.string.provider_auth_scope_api
                             })
                         )
-                        if (accountKind == null) { SettingsDivider()
-                        ProviderSwitchRow(
-                            title = stringResource(R.string.provider_multi_key_title),
-                            subtitle = stringResource(R.string.provider_multi_key_subtitle),
-                            checked = multiKeyEnabled,
-                            onCheckedChange = { enabled ->
-                                multiKeyEnabled = enabled
-                                // 开启时把已填的单 Key 带进列表，避免输入框隐藏后看起来「刚填的 Key 丢了」。
-                                if (enabled && apiKeys.isEmpty() && apiKey.isNotBlank()) apiKeys.add(ProviderKey(apiKey))
-                            }
-                        )
-                        if (multiKeyEnabled) {
-                            SettingsDivider()
-                            SettingsRow(
-                                icon = null,
-                                title = stringResource(R.string.provider_multi_key_manage),
-                                onClick = { showKeysPage = true },
-                                trailing = {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.provider_multi_key_summary,
-                                            apiKeys.count { it.value.isNotBlank() },
-                                            keyRotationStrategyLabel(keyRotationStrategy)
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                        }
-                        }; SettingsDivider()
-                        SettingsRow(
-                            icon = null,
-                            title = stringResource(R.string.proxy_title),
-                            onClick = { showProxyPage = true },
-                            trailing = {
-                                Text(
-                                    text = if (proxyEnabled) {
-                                        "${proxyTypeLabel(proxyType)} ${proxyHost}:${proxyPort}"
-                                    } else {
-                                        stringResource(R.string.provider_proxy_off)
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                        SettingsDivider()
+                        SettingsGroupHeader(text = stringResource(R.string.proxy_title))
+                        ProxySection(
+                            config = ProxyConfig(
+                                enabled = proxyEnabled,
+                                type = proxyType,
+                                host = proxyHost,
+                                port = proxyPort,
+                                username = proxyUsername,
+                                password = proxyPassword
+                            ),
+                            onTestProxy = { url ->
+                                viewModel.testProxy(
+                                    ProxyConfig(
+                                        enabled = true,
+                                        type = proxyType,
+                                        host = proxyHost,
+                                        port = proxyPort,
+                                        username = proxyUsername,
+                                        password = proxyPassword
+                                    ),
+                                    url
                                 )
-                            }
+                            },
+                            testState = proxyTestState,
+                            onSetEnabled = { proxyEnabled = it },
+                            onSetType = { proxyType = it },
+                            onSetHost = { proxyHost = it },
+                            onSetPort = { proxyPort = it },
+                            onSetUsername = { proxyUsername = it },
+                            onSetPassword = { proxyPassword = it },
+                            onSetNoProxy = {},
+                            showNoProxy = false,
+                            scrollable = false
                         )
                     }
                     ProviderEditorSection(
@@ -723,12 +720,8 @@ fun ProviderEditorScreen(
                     )
                     }
                 }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = Spacing.lg)
-                ) {
+                }
+                item {
                     if (modelSelection.selectionMode) {
                         SelectionActionBar(
                             selectedCount = modelSelection.selectedCount,
@@ -774,10 +767,11 @@ fun ProviderEditorScreen(
                             )
                         }
                     }
-                    if (models.isEmpty()) {
+                }
+                if (models.isEmpty()) {
+                    item {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
                                 .fillMaxWidth()
                                 .padding(vertical = Spacing.xl),
                             contentAlignment = Alignment.Center
@@ -798,13 +792,9 @@ fun ProviderEditorScreen(
                                 )
                             }
                         }
-                    } else {
-                        LazyColumn(
-                            state = modelsListState,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(bottom = 70.dp)
-                        ) {
-                            itemsIndexed(
+                    }
+                } else {
+                    itemsIndexed(
                                 items = models,
                                 key = { _, model -> model }
                             ) { index, model ->
@@ -871,7 +861,7 @@ fun ProviderEditorScreen(
                                                 }
                                                 saveCurrent()
                                             },
-                                            showDivider = !isLast && !isDragging,
+                            showDivider = !isLast && !isDragging,
                                             selectionMode = modelSelection.selectionMode,
                                             selected = modelSelection.isSelected(model),
                                             onToggleSelect = { modelSelection.toggle(model) },
@@ -895,19 +885,6 @@ fun ProviderEditorScreen(
                     }
                 }
             }
-            }
-            FloatingTabBar(
-                pagerState = pagerState,
-                items = listOf(
-                    FloatingTabItem(FeatherIcons.Sliders, stringResource(R.string.provider_config)),
-                    FloatingTabItem(FeatherIcons.Cpu, stringResource(R.string.common_model))
-                ),
-                maskColor = settingsPageBackground(),
-                isScrolling = tabsScrolling,
-                modifier = Modifier.align(Alignment.BottomCenter).testTag("provider_detail_tabs")
-            )
-        }
-    }
     if (showPluginProviderSheet) PluginProviderSelectionDialog(
         providers = pluginProviders,
         onDismiss = { showPluginProviderSheet = false },
@@ -930,51 +907,6 @@ fun ProviderEditorScreen(
             selected = type,
             onSelected = { type = it },
             onDismiss = { showTypeSheet = false }
-        )
-    }
-    if (showProxyPage) {
-        ProviderProxyPage(
-            config = ProxyConfig(
-                enabled = proxyEnabled,
-                type = proxyType,
-                host = proxyHost,
-                port = proxyPort,
-                username = proxyUsername,
-                password = proxyPassword
-            ),
-            testState = proxyTestState,
-            onBack = { showProxyPage = false },
-            onSetEnabled = { proxyEnabled = it },
-            onSetType = { proxyType = it },
-            onSetHost = { proxyHost = it },
-            onSetPort = { proxyPort = it },
-            onSetUsername = { proxyUsername = it },
-            onSetPassword = { proxyPassword = it },
-            onTestProxy = { url ->
-                viewModel.testProxy(
-                    ProxyConfig(
-                        enabled = true,
-                        type = proxyType,
-                        host = proxyHost,
-                        port = proxyPort,
-                        username = proxyUsername,
-                        password = proxyPassword
-                    ),
-                    url
-                )
-            }
-        )
-    }
-    if (showKeysPage) {
-        ProviderKeysPage(
-            keys = apiKeys,
-            strategy = keyRotationStrategy,
-            cooldownMinutes = keyCooldownMinutes,
-            switchStatusCodes = keySwitchStatusCodes,
-            onBack = { showKeysPage = false },
-            onSetStrategy = { keyRotationStrategy = it },
-            onSetCooldownMinutes = { keyCooldownMinutes = it },
-            onSetSwitchStatusCodes = { keySwitchStatusCodes = it }
         )
     }
     if (showScriptPickerSheet) {

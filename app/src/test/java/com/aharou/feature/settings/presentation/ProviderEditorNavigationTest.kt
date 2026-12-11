@@ -98,18 +98,17 @@ class ProviderEditorNavigationTest {
 
     @After fun clearServices() = unmockkStatic(EntryPointAccessors::class)
 
-    @Test fun modelShortcutAndConfigTabKeepDraftAndSaveAllExistingFields() {
+    @Test fun modelShortcutScrollsToInlineSectionAndKeepsDraftUntilSave() {
         val initial = fixture()
         open(initial)
+        compose.onNodeWithTag("provider_detail_tabs").assertDoesNotExist()
         compose.onNodeWithTag("provider_detail_enabled").assertIsOn().performClick().assertIsOff()
             .performClick().assertIsOn()
         compose.runOnIdle { assertEquals(emptyList<AIProviderConfig>(), saves) }
         compose.onNode(hasSetTextAction() and hasText(initial.name))
             .performScrollTo().performTextReplacement("Renamed fixture")
         compose.onNodeWithTag("provider_detail_models").performScrollTo().performClick()
-        compose.onNodeWithText(compose.activity.getString(R.string.provider_models_count, initial.models.size))
-            .assertIsDisplayed()
-        compose.onNodeWithText(compose.activity.getString(R.string.provider_config)).performClick()
+        compose.onNodeWithTag("provider_models_header").assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("Renamed fixture")).performScrollTo().assertIsDisplayed()
         back()
         compose.runOnIdle {
@@ -118,19 +117,48 @@ class ProviderEditorNavigationTest {
         }
     }
 
+    @Test fun manyModelsAndKeyManagementRemainReachableOnSinglePage() {
+        val models = (1..12).map { "fixture-model-$it" }
+        open(fixture().copy(models = models, defaultModel = models.first(), selectedModel = models.first()))
+        compose.onNodeWithTag("provider_detail_tabs").assertDoesNotExist()
+        compose.onNodeWithTag("provider_model_row_${models.last()}").performScrollTo().assertIsDisplayed()
+        val connection = compose.onNodeWithTag("provider_detail_section_connection").performScrollTo()
+        if (connection.fetchSemanticsNode().config[SemanticsProperties.StateDescription] ==
+            compose.activity.getString(R.string.provider_detail_state_collapsed)
+        ) connection.performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_multi_key_manage))
+            .performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.provider_multi_key_add))
+            .performClick()
+        val thirdKeyLabel = compose.activity.getString(R.string.provider_multi_key_item, 3)
+        assertTrue(compose.onAllNodesWithText(thirdKeyLabel).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test fun proxyFieldsAndConnectivityTestStayInsideConnectionSection() {
+        open(fixture())
+        val connection = compose.onNodeWithTag("provider_detail_section_connection").performScrollTo()
+        if (connection.fetchSemanticsNode().config[SemanticsProperties.StateDescription] ==
+            compose.activity.getString(R.string.provider_detail_state_collapsed)
+        ) connection.performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.proxy_title))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.proxy_enable))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.proxy_username))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.proxy_test_title))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("provider_detail_tabs").assertDoesNotExist()
+    }
+
     @Test fun expandingEditingAndCollapsingMiddlewareKeepsDraftUntilBackSave() {
         val initial = fixture()
         open(initial)
         val section = compose.onNodeWithTag("provider_detail_section_middleware")
+        compose.onNodeWithTag("provider_detail_tabs").assertDoesNotExist()
         section.performScrollTo().assert(SemanticsMatcher.expectValue(
             SemanticsProperties.StateDescription, compose.activity.getString(R.string.provider_detail_state_collapsed)
         ))
-        println("middleware bounds=${section.fetchSemanticsNode().boundsInRoot}; " +
-            "viewport=${compose.activity.window.decorView.width}x${compose.activity.window.decorView.height}")
-        val headerBounds = section.fetchSemanticsNode().boundsInRoot
-        val tabBounds = compose.onNodeWithTag("provider_detail_tabs").fetchSemanticsNode().boundsInRoot
-        assertTrue("Middleware header must stay above floating tabs: header=$headerBounds; tabs=$tabBounds",
-            headerBounds.bottom <= tabBounds.top)
         compose.onNode(hasSetTextAction() and hasText(initial.requestMiddleware)).assertDoesNotExist()
         section.assertIsDisplayed().performClick()
         section.assert(SemanticsMatcher.expectValue(

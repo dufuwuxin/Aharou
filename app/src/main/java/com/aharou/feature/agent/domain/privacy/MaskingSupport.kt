@@ -18,7 +18,7 @@ fun List<AgentMessage>.maskIfNeeded(masker: OutboundMasker?): List<AgentMessage>
 
 /** 掩码单段文本；[masker] 为空时原样返回。 */
 fun String.maskIfNeeded(masker: OutboundMasker?): String =
-    masker?.mask(this) ?: this
+    if (masker == null) this else maskJsonText(this, masker)
 
 /** 回填单段文本；[masker] 为空时原样返回。 */
 fun String.restoreIfNeeded(masker: OutboundMasker?): String =

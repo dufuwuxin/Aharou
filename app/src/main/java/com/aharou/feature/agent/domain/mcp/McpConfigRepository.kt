@@ -1,5 +1,7 @@
 package com.aharou.feature.agent.domain.mcp
 
+import android.system.Os
+import android.system.OsConstants
 import com.aharou.core.security.KeystoreCipher
 import com.aharou.core.util.FileLogger
 import com.aharou.core.util.writeTextSafely
@@ -43,9 +45,69 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal const val MCP_SEED_RECEIPT_PENDING = "pending\n"
+internal const val MCP_SEED_RECEIPT_COMPLETE = "seeded\n"
+
+internal fun replaceSeedFileAndSyncDirectory(
+    replace: () -> Unit,
+    syncDirectory: () -> Unit,
+    onDirectorySyncFailure: (Exception) -> Unit
+): Boolean {
+    replace()
+    return try {
+        syncDirectory()
+        true
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        onDirectorySyncFailure(e)
+        true
+    }
+}
+
+/** 回执先锁住重试；只有配置落盘后，才记为完成。 */
+internal fun seedBuiltinMcpServers(
+    builtinRaw: String,
+    receiptStatus: String?,
+    readConfig: () -> String,
+    writePendingReceipt: () -> Boolean,
+    writeConfig: (String) -> Boolean,
+    markSeeded: () -> Boolean,
+    onConfigWritten: (String) -> Unit = {}
+): Boolean {
+    if (receiptStatus == MCP_SEED_RECEIPT_COMPLETE) return true
+    if (receiptStatus != null) return false
+
+    val merged = mergeBuiltinMcpServers(readConfig(), builtinRaw)
+    if (!writePendingReceipt()) return false
+    if (!writeConfig(merged)) return false
+    onConfigWritten(merged)
+    return markSeeded()
+}
+
+/** 只补缺失的内置项；已有同名项及未知根字段原样保留，新增项始终禁用。 */
+internal fun mergeBuiltinMcpServers(currentRaw: String, builtinRaw: String): String {
+    val current = Json.parseToJsonElement(currentRaw).jsonObject
+    val servers = current["mcpServers"]?.jsonObject ?: JsonObject(emptyMap())
+    val defaults = Json.parseToJsonElement(builtinRaw).jsonObject.getValue("mcpServers").jsonObject
+    val disabled = defaults.mapValues { (name, element) ->
+        require(McpServerConfig.isValidName(name)) { "内置 MCP 名称无效" }
+        val server = element.jsonObject
+        require(!(server["command"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) { "内置 MCP 命令缺失" }
+        JsonObject(server + ("enabled" to JsonPrimitive(false)))
+    }
+    return Json { prettyPrint = true }.encodeToString(
+        JsonObject.serializer(),
+        JsonObject(current + ("mcpServers" to JsonObject(disabled + servers)))
+    )
+}
 
 /** MCP server 的配置作用域：全局（跨项目共享）或项目级（仅当前工作区生效）。 */
 enum class McpScope { GLOBAL, PROJECT }
@@ -204,6 +266,96 @@ class McpConfigRepository @Inject constructor(
                 merge(parse(g ?: DEFAULT_JSON), parse(p ?: DEFAULT_JSON))
             }
         }
+
+    /** 首次启动补入禁用的内置项；独立回执确保用户删掉的项不会在重启后复活。 */
+    suspend fun seedBuiltinServers(builtinRaw: String): Boolean = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val receipt = File(globalFile.parentFile, "mcp-taixu-v1.seeded")
+            try {
+                val receiptStatus = if (receipt.isFile) receipt.readText() else null
+                if (receiptStatus != null && receiptStatus != MCP_SEED_RECEIPT_COMPLETE) {
+                    FileLogger.w(TAG, "内置 MCP 初始化回执未完成，跳过重试以保留用户删除")
+                }
+                seedBuiltinMcpServers(
+                    builtinRaw = builtinRaw,
+                    receiptStatus = receiptStatus,
+                    readConfig = { if (globalFile.exists()) globalFile.readText() else DEFAULT_JSON },
+                    writePendingReceipt = { writePendingSeedReceipt(receipt) },
+                    writeConfig = { writeSeedFileAtomically(globalFile, it) },
+                    markSeeded = { writeSeedFileAtomically(receipt, MCP_SEED_RECEIPT_COMPLETE) },
+                    onConfigWritten = {
+                        globalState.value = it
+                        selfChanges.tryEmit(Unit)
+                    }
+                )
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                FileLogger.w(TAG, "内置 MCP 初始化中断: ${e.javaClass.simpleName}")
+                false
+            }
+        }
+    }
+
+    private fun writePendingSeedReceipt(receipt: File): Boolean = try {
+        receipt.parentFile?.let { parent ->
+            if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+                throw java.io.IOException("回执目录不可写")
+            }
+        }
+        if (!receipt.createNewFile()) {
+            FileLogger.w(TAG, "内置 MCP 初始化回执创建失败，配置未改动")
+            false
+        } else {
+            FileOutputStream(receipt).use { output ->
+                output.write(MCP_SEED_RECEIPT_PENDING.toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+            }
+            syncSeedDirectory(receipt.parentFile ?: File("."))
+            true
+        }
+    } catch (e: Exception) {
+        FileLogger.w(TAG, "内置 MCP 初始化回执写入失败，配置未改动: ${e.javaClass.simpleName}")
+        false
+    }
+
+    /** 原子替换失败时保留原文件；先同步临时文件，再提交目录项。 */
+    private fun writeSeedFileAtomically(file: File, content: String): Boolean {
+        var temporary: File? = null
+        return try {
+            val parent = file.parentFile ?: File(".")
+            if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+                throw java.io.IOException("目标目录不可写")
+            }
+            val tempFile = File.createTempFile("${file.name}.", ".tmp", parent)
+            temporary = tempFile
+            FileOutputStream(tempFile).use { output ->
+                output.write(content.toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+            }
+            replaceSeedFileAndSyncDirectory(
+                replace = { Files.move(tempFile.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING) },
+                syncDirectory = { syncSeedDirectory(parent) },
+                onDirectorySyncFailure = {
+                    FileLogger.w(TAG, "内置 MCP 文件已可见但耐久性未确认 ${file.name}: ${it.javaClass.simpleName}")
+                }
+            ).also { temporary = null }
+        } catch (e: Exception) {
+            FileLogger.w(TAG, "内置 MCP 文件写入或落盘失败 ${file.name}: ${e.javaClass.simpleName}")
+            false
+        } finally {
+            temporary?.let { if (!it.delete() && it.exists()) FileLogger.w(TAG, "临时文件清理失败: ${it.name}") }
+        }
+    }
+
+    private fun syncSeedDirectory(directory: File) {
+        if (!directory.isDirectory) throw java.io.IOException("目录不存在或不是目录")
+        val descriptor = Os.open(directory.absolutePath, OsConstants.O_RDONLY, 0)
+        try {
+            Os.fsync(descriptor)
+        } finally {
+            Os.close(descriptor)
+        }
+    }
 
     suspend fun getGlobalServers(): List<McpServerConfig> {
         ensureGlobalLoaded()

@@ -115,20 +115,16 @@ import com.aharou.feature.settings.domain.model.ModelMetadata
 import com.aharou.feature.settings.domain.model.MAX_KEY_WEIGHT
 import com.aharou.feature.settings.domain.model.ProviderKey
 import com.aharou.feature.settings.domain.model.ProviderType
-import com.aharou.feature.settings.data.repository.ProxyConfig
-import com.aharou.feature.settings.domain.model.ProxyType
 import com.aharou.feature.settings.domain.model.mergeModelMetadata
 import com.aharou.feature.settings.domain.model.modelMetadataKey
 import com.aharou.feature.settings.domain.model.sanitized
 import com.aharou.feature.settings.presentation.FetchState
-import com.aharou.feature.settings.presentation.SettingsViewModel
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.aharou.core.ui.ExpandableChevronIcon
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.AlertCircle
-import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.CheckSquare
 import compose.icons.feathericons.ChevronDown
@@ -158,54 +154,6 @@ import androidx.compose.ui.res.stringResource
 import com.aharou.R
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun ProviderProxyPage(
-    config: ProxyConfig,
-    testState: SettingsViewModel.ProxyTestUiState,
-    onBack: () -> Unit,
-    onSetEnabled: (Boolean) -> Unit,
-    onSetType: (ProxyType) -> Unit,
-    onSetHost: (String) -> Unit,
-    onSetPort: (Int) -> Unit,
-    onSetUsername: (String) -> Unit,
-    onSetPassword: (String) -> Unit,
-    onTestProxy: (String) -> Unit
-) {
-    Scaffold(
-        containerColor = settingsPageBackground(),
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.proxy_title)) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = settingsPageBackground(),
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
-                ),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        ProxySection(
-            config = config,
-            testState = testState,
-            onTestProxy = onTestProxy,
-            onSetEnabled = onSetEnabled,
-            onSetType = onSetType,
-            onSetHost = onSetHost,
-            onSetPort = onSetPort,
-            onSetUsername = onSetUsername,
-            onSetPassword = onSetPassword,
-            onSetNoProxy = {},
-            showNoProxy = false,
-            modifier = Modifier.padding(padding)
-        )
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

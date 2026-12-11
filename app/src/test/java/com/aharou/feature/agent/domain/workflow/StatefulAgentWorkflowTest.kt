@@ -539,6 +539,9 @@ class StatefulAgentWorkflowTest {
     fun explicitRouteTakesPriorityOverConfiguredWorkspaceChain() = runTest {
         val testConfig = config.copy(id = "route:bound", name = "Bound route", models = listOf("model"))
         prepare(flow { emit(AIStreamChunk.Final(AIResponse("route response"))) })
+        val routeGroup = com.aharou.feature.settings.domain.model.ModelRouteGroup("bound", "Bound", listOf(
+            com.aharou.feature.settings.domain.model.ModelRouteMember("provider", "model")
+        ))
         val chainConfig = config.copy(id = "workspace", selectedModel = "workspace-model", models = listOf("workspace-model"))
         val chainProvider = mockk<AIProvider>(relaxed = true)
         every { provider.providerId } returns "provider"
@@ -570,7 +573,7 @@ class StatefulAgentWorkflowTest {
 
         assertEquals(1, routeCalls)
         verify(exactly = 0) { chainProvider.completeStream(any(), any(), any(), any()) }
-        coVerify(exactly = 1) { defaultModelSettingsRepository.commitRoute(any(), "provider", "model") }
+        coVerify(exactly = 1) { defaultModelSettingsRepository.commitRoute(any(), "provider", "model", null) }
     }
 
     @Test

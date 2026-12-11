@@ -331,6 +331,7 @@ class TaskTool @Inject constructor(
     }
 
     private suspend fun resolveProviderId(raw: String): String? {
+        if (::modelRoutes.isInitialized && modelRoutes.isRouteGroupSelection(raw)) return raw
         aiProviderRepository.getProviderById(raw)?.let { return it.id }
         val all = aiProviderRepository.getAllProviders().first()
         return all.firstOrNull { it.name.equals(raw, ignoreCase = true) }?.id

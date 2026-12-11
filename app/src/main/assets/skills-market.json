@@ -39,6 +39,17 @@
       "licenseFile": "LICENSE.txt",
       "licenseSha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
     },
+    "taixu_android": {
+      "name": { "zh": "Taixu Android 技能", "en": "Taixu Android Skills" },
+      "kind": "directory",
+      "host": "github",
+      "repo": "taixu-lab/taixu",
+      "branch": "3f2896d1b60076f9d21f4e58d6e514925f2c97cd",
+      "path": "assets/plugins/android-skills/payload/skills",
+      "license": "Apache-2.0",
+      "licenseFile": "assets/plugins/android-skills/payload/licenses/android-skills-LICENSE.txt",
+      "licenseSha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+    },
     "skills_sh": {
       "name": { "zh": "skills.sh 搜索", "en": "skills.sh Search" },
       "kind": "search",

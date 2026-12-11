@@ -337,6 +337,10 @@ WeChat, Feishu, QQ and Telegram bot settings, services, startup restoration, con
 
 ## Historical branch integration: custom tools and session supervision
 
+- 「自建工具」页签改称「工具」，合并展示 `CUSTOM`、`BUILTIN`，移除独立内置页签；旧 `builtin` 页签状态仍可进入同一合并列表。脚本工具在脚本页管理，不重复显示。内置实现仍由 DI 注册，不搬入用户工具目录。工具权限、注册表及持久化契约不变。
+- 自动任务继续使用同页 `tasks` 页签及 `ScheduledTasksSection` 内嵌编辑器；触发类型、间隔、会话/工作区、通知包、电量/充电和网络条件沿用现有字段及调度器。
+- 导航「成员与团队」改称「角色」，旧搜索词仍可定位原入口；内部 `Teams` API、配置 key 与角色/团队文件格式不变。
+
 - 设置的工具入口保留 MCP 服务器与脚本工具，并增加自定义命令工具页签；参数表生成 schema，命令模板中的值单引号转义。命令仍经 ToolRegistry、ToolCallGuard 与运行期权限链执行。
 - 自定义工具与覆盖项仍是文件资产：全局 `~/.aharou/tools/`、项目 `.aharou/tools/`；在每轮工具构建前刷新。应用启动通过 `ConfigAgentControlFields` 注册工具覆盖集合，`tool.overrides.<name>.schema_json` 读写使用 store 快照和 registry 原始 schema 校验；空字符串重置 schema 覆盖，保留注入策略。
 - 内置与 MCP 编辑器区分原始 schema 与当前 schema，支持重置；只允许兼容的 `description`、`title`、`examples`、`$comment` 元数据覆盖。保存和运行都校验，原始结构变化后不兼容的覆盖回退为原始 schema；实际模型请求使用校验后的工具定义。参数名、类型、required、enum 等结构不能靠覆盖改写，要变更执行能力应自建工具。

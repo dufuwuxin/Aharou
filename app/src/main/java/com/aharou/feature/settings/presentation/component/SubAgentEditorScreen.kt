@@ -43,6 +43,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aharou.R
 import com.aharou.core.theme.Spacing
 import com.aharou.core.ui.AppSwitch
@@ -56,6 +58,7 @@ import com.aharou.feature.agent.domain.subagent.AgentSaveError
 import com.aharou.feature.agent.domain.subagent.InjectPart
 import com.aharou.feature.agent.domain.subagent.KeywordInjection
 import com.aharou.feature.agent.presentation.component.reasoningEffortLabel
+import com.aharou.feature.settings.presentation.ModelRouteGroupViewModel
 import com.aharou.feature.settings.presentation.SubAgentSaveState
 import com.aharou.feature.settings.presentation.SubAgentUiEntry
 import com.aharou.feature.settings.domain.model.AIProviderConfig
@@ -115,6 +118,8 @@ internal fun SubAgentEditorScreen(
     } ?: "") }
 
     var showModelSheet by remember { mutableStateOf(false) }
+    val routeGroupViewModel: ModelRouteGroupViewModel = hiltViewModel()
+    val routeGroups by routeGroupViewModel.groups.collectAsStateWithLifecycle()
     var showEffortSheet by remember { mutableStateOf(false) }
     var showModeSheet by remember { mutableStateOf(false) }
     var showAllowSheet by remember { mutableStateOf(false) }
@@ -277,7 +282,10 @@ internal fun SubAgentEditorScreen(
                 SettingsRow(
                     title = stringResource(R.string.subagent_model),
                     onClick = { showModelSheet = true },
-                    trailing = { ValueText(model.ifBlank { stringResource(R.string.subagent_inherit_parent) }) }
+                    trailing = {
+                        val routeName = routeGroups.firstOrNull { it.selectionId == providerId }?.name
+                        ValueText(routeName ?: model.ifBlank { stringResource(R.string.subagent_inherit_parent) })
+                    }
                 )
                 SettingsDivider()
                 SettingsRow(
@@ -453,7 +461,19 @@ internal fun SubAgentEditorScreen(
                 model = ""
                 showModelSheet = false
             },
-            onDismiss = { showModelSheet = false }
+            onDismiss = { showModelSheet = false },
+            footer = {
+                if (routeGroups.isNotEmpty()) {
+                    Text(stringResource(R.string.route_groups_title), style = MaterialTheme.typography.titleSmall)
+                    routeGroups.forEach { group ->
+                        TextButton(onClick = {
+                            providerId = group.selectionId
+                            model = ""
+                            showModelSheet = false
+                        }) { Text(group.name) }
+                    }
+                }
+            }
         )
     }
 

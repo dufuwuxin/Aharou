@@ -55,9 +55,9 @@ internal fun UnifiedToolsSection(
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             listOf("custom" to R.string.tools_tab_custom, "scripts" to R.string.tools_tab_scripts,
-                "builtin" to R.string.tools_tab_builtin, "mcp" to R.string.settings_mcp,
+                "mcp" to R.string.settings_mcp,
                 "tasks" to R.string.settings_scheduled_tasks, "manage" to R.string.tools_management_actions).forEach { (key, label) ->
-                FilterChip(selected = tab == key, onClick = { tab = key },
+                FilterChip(selected = tab == key || (key == "custom" && tab == "builtin"), onClick = { tab = key },
                     label = { Text(stringResource(label)) }, modifier = Modifier.testTag("tools_tab_$key"))
             }
         }
@@ -65,8 +65,8 @@ internal fun UnifiedToolsSection(
             when (tab) {
                 "custom", "builtin", "mcp" -> ToolsSection(
                     state = state, viewModel = viewModel, embedded = true,
-                    sources = setOf(when (tab) { "builtin" -> ToolSource.BUILTIN; "mcp" -> ToolSource.MCP; else -> ToolSource.CUSTOM }),
-                    excludedNames = if (tab == "custom") emptySet() else excludedNames,
+                    sources = if (tab == "mcp") setOf(ToolSource.MCP) else setOf(ToolSource.CUSTOM, ToolSource.BUILTIN),
+                    excludedNames = excludedNames,
                     onRun = onRun, onRunDraft = onRunDraft,
                 )
                 "scripts" -> ScriptToolsSection(

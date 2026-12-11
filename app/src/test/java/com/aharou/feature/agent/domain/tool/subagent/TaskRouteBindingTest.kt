@@ -191,6 +191,21 @@ class TaskRouteBindingTest {
         assertEquals(RouteModelBinding(null, null), resolver.prepare(parent("other", "a"), null, null).binding)
     }
 
+    @Test fun cancelledAllocationAfterPersistenceReleasesItsRecipientSlot() = runTest {
+        prepare()
+        val recipient = "recipient:allocation-cancelled"
+        coEvery { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) } coAnswers {
+            assignments[group.id to recipient] = group.models.first()
+            throw CancellationException("allocation cancelled after persistence")
+        }
+
+        val result = runCatching { resolver.prepare(parent(), null, null, recipientId = recipient) }
+
+        assertTrue(result.exceptionOrNull() is CancellationException)
+        assertNull(assignments[group.id to recipient])
+        coVerify(exactly = 1) { groups.clearRecipientAllocation(recipient, group.id) }
+    }
+
     @Test fun inheritedMemberPersistsItsRouteBeforeSavingTheConcreteSession() = runTest {
         prepare()
         val selected = resolver.prepare(parent(), null, null)

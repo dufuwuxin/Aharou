@@ -157,8 +157,6 @@ internal fun ProvidersSection(
                                 Text(stringResource(R.string.providers_hide_type))
                             }
                         }
-                        Text(stringResource(R.string.providers_login_next_version), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
