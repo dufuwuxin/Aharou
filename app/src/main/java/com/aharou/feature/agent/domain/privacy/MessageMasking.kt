@@ -1,5 +1,8 @@
 package com.aharou.feature.agent.domain.privacy
 
+import java.util.Collections
+import java.util.UUID
+import java.util.WeakHashMap
 import com.aharou.core.privacy.OutboundMasker
 import com.aharou.feature.agent.domain.model.AgentMessage
 import com.aharou.feature.agent.domain.provider.AIResponse
@@ -17,6 +20,43 @@ import kotlinx.serialization.json.JsonPrimitive
  * 图片/附件不动——脱敏规则是文本正则，碰到 base64 只会白跑一遍。
  */
 data class MaskedOutboundRequest(val systemPrompt: String, val messages: List<AgentMessage>)
+
+private enum class JsonPrimitiveType { NUMBER, BOOLEAN }
+
+private data class TypedJsonPrimitiveEvidence(
+    val type: JsonPrimitiveType,
+    val witness: String,
+    val jsonValue: String,
+)
+
+private data class MaskerTypeEvidence(
+    val nonce: String = UUID.randomUUID().toString(),
+    val byPlaceholder: MutableMap<String, TypedJsonPrimitiveEvidence> = mutableMapOf(),
+)
+
+private object TypedJsonPrimitiveEvidenceStore {
+    private val byMasker = Collections.synchronizedMap(WeakHashMap<OutboundMasker, MaskerTypeEvidence>())
+
+    fun witness(masker: OutboundMasker, type: JsonPrimitiveType, primitive: JsonPrimitive): TypedJsonPrimitiveEvidence =
+        synchronized(byMasker) {
+            val scope = byMasker.getOrPut(masker) { MaskerTypeEvidence() }
+            TypedJsonPrimitiveEvidence(
+                type = type,
+                witness = "AHAROU_TYPED_JSON_${type.name}_${scope.nonce}:${primitive}",
+                jsonValue = primitive.toString(),
+            )
+        }
+
+    fun register(masker: OutboundMasker, placeholder: String, evidence: TypedJsonPrimitiveEvidence) {
+        synchronized(byMasker) {
+            byMasker.getOrPut(masker) { MaskerTypeEvidence() }.byPlaceholder[placeholder] = evidence
+        }
+    }
+
+    fun get(masker: OutboundMasker, placeholder: String): TypedJsonPrimitiveEvidence? = synchronized(byMasker) {
+        byMasker[masker]?.byPlaceholder?.get(placeholder)
+    }
+}
 
 fun maskedOutboundRequest(systemPrompt: String, messages: List<AgentMessage>, masker: OutboundMasker?): MaskedOutboundRequest {
     if (masker == null) return MaskedOutboundRequest(systemPrompt, messages)
@@ -42,7 +82,7 @@ private fun AgentMessage.maskedForOutbound(masker: OutboundMasker): AgentMessage
             content = maskJsonText(msg.content, masker),
             reasoning = if (msg.signature.isNotBlank() || msg.thinkingBlocksJson.isNotBlank()) msg.reasoning else masker.mask(msg.reasoning),
             toolCalls = msg.toolCalls.map {
-                it.copy(arguments = transformArguments(it.arguments, masker::maskJsonValue, preservePrimitiveTypes = true))
+                it.copy(arguments = transformArguments(it.arguments, masker, preservePrimitiveTypes = true))
             }
         )
     }
@@ -54,8 +94,16 @@ private fun AgentMessage.maskedForOutbound(masker: OutboundMasker): AgentMessage
  * 必须作用在**完整文本**上（流式收流结束后的 Final），不能逐 chunk 处理——
  * 占位符可能被切在两个 chunk 之间，逐片替换永远匹配不上。
  */
+private fun OutboundMasker.restoreJsonContent(content: String): String {
+    if (!content.contains(TYPED_NUMBER_PREFIX) && !content.contains(TYPED_BOOLEAN_PREFIX)) {
+        return restoreComplete(content)
+    }
+    val element = runCatching { Json.parseToJsonElement(content) }.getOrNull() ?: return restoreComplete(content)
+    return restoreElement(element, this).toString()
+}
+
 fun AIResponse.restoredFromOutbound(masker: OutboundMasker): AIResponse = copy(
-    content = masker.restoreComplete(content),
+    content = masker.restoreJsonContent(content),
     toolCalls = toolCalls.map { it.copy(arguments = restoreArguments(it.arguments, masker)) }
 )
 
@@ -71,37 +119,43 @@ private fun OutboundMasker.maskJsonValue(key: String, value: String): String {
 
 private fun transformArguments(
     args: Map<String, JsonElement>,
-    f: (String, String) -> String,
+    masker: OutboundMasker,
     preservePrimitiveTypes: Boolean = false,
 ): Map<String, JsonElement> = args.mapValues { (key, value) ->
-    transformElement(value, key, f, preservePrimitiveTypes)
+    transformElement(value, key, masker, preservePrimitiveTypes)
 }
 
 private fun transformElement(
     element: JsonElement,
     key: String,
-    f: (String, String) -> String,
+    masker: OutboundMasker,
     preservePrimitiveTypes: Boolean = false,
 ): JsonElement = when (element) {
     is JsonObject -> JsonObject(element.mapValues { (childKey, value) ->
-        transformElement(value, childKey, f, preservePrimitiveTypes)
+        transformElement(value, childKey, masker, preservePrimitiveTypes)
     })
-    is JsonArray -> JsonArray(element.map { transformElement(it, key, f, preservePrimitiveTypes) })
+    is JsonArray -> JsonArray(element.map { transformElement(it, key, masker, preservePrimitiveTypes) })
     is JsonNull -> element
     is JsonPrimitive -> {
-        val masked = f(key, element.content)
+        val masked = masker.maskJsonValue(key, element.content)
         if (masked == element.content) element
-        else if (preservePrimitiveTypes && !element.isString) {
-            val prefix = if (element.content == "true" || element.content == "false") {
-                TYPED_BOOLEAN_PREFIX
-            } else {
-                TYPED_NUMBER_PREFIX
-            }
-            JsonPrimitive("$prefix$masked}}")
-        } else {
-            JsonPrimitive(masked)
-        }
+        else if (preservePrimitiveTypes) typedJsonPrimitive(element, masked, masker)
+        else JsonPrimitive(masked)
     }
+}
+
+private fun typedJsonPrimitive(primitive: JsonPrimitive, masked: String, masker: OutboundMasker): JsonPrimitive {
+    if (primitive.isString) return JsonPrimitive(masked)
+    val type = if (primitive.content == "true" || primitive.content == "false") {
+        JsonPrimitiveType.BOOLEAN
+    } else {
+        JsonPrimitiveType.NUMBER
+    }
+    val evidence = TypedJsonPrimitiveEvidenceStore.witness(masker, type, primitive)
+    val placeholder = masker.maskField("password", evidence.witness)
+    TypedJsonPrimitiveEvidenceStore.register(masker, placeholder, evidence)
+    val prefix = if (type == JsonPrimitiveType.NUMBER) TYPED_NUMBER_PREFIX else TYPED_BOOLEAN_PREFIX
+    return JsonPrimitive("$prefix$placeholder}}")
 }
 
 private fun restoreArguments(args: Map<String, JsonElement>, masker: OutboundMasker): Map<String, JsonElement> =
@@ -128,20 +182,18 @@ private fun restoreTypedPrimitive(value: String, masker: OutboundMasker): JsonPr
     val masked = value.substring(prefix.length, value.length - 2)
     val restored = masker.restoreComplete(masked)
     if (restored == masked) return null
-    return when (prefix) {
-        TYPED_NUMBER_PREFIX -> {
-            val primitive = runCatching { Json.parseToJsonElement(restored) as? JsonPrimitive }.getOrNull()
-            primitive?.takeIf {
-                !it.isString && it !is JsonNull && it.content != "true" && it.content != "false"
-            }
-        }
-        TYPED_BOOLEAN_PREFIX -> when (restored) {
-            "true" -> JsonPrimitive(true)
-            "false" -> JsonPrimitive(false)
-            else -> null
-        }
-        else -> null
+    val evidence = TypedJsonPrimitiveEvidenceStore.get(masker, masked) ?: return JsonPrimitive(restored)
+    val original = runCatching { Json.parseToJsonElement(evidence.jsonValue) as? JsonPrimitive }.getOrNull()
+        ?: return JsonPrimitive(restored)
+    val markerType = if (prefix == TYPED_NUMBER_PREFIX) JsonPrimitiveType.NUMBER else JsonPrimitiveType.BOOLEAN
+    val originalTypeMatches = when (markerType) {
+        JsonPrimitiveType.NUMBER -> !original.isString && original.content != "true" && original.content != "false"
+        JsonPrimitiveType.BOOLEAN -> original.content == "true" || original.content == "false"
     }
+    if (evidence.witness != restored || evidence.type != markerType || !originalTypeMatches) {
+        return JsonPrimitive(original.content)
+    }
+    return original
 }
 
 private class JsonTextMasker(private val text: String, private val masker: OutboundMasker) {
@@ -240,7 +292,14 @@ private class JsonTextMasker(private val text: String, private val masker: Outbo
 
     private fun replaceValue(key: String, value: String, start: Int, end: Int) {
         val masked = masker.maskJsonValue(key, value)
-        if (masked != value) replacements += SourceReplacement(start, end, JsonPrimitive(masked).toString())
+        if (masked != value) {
+            val primitive = Json.parseToJsonElement(text.substring(start, end)) as? JsonPrimitive
+            val replacement = when {
+                primitive == null || primitive.isString -> JsonPrimitive(masked)
+                else -> typedJsonPrimitive(primitive, masked, masker)
+            }.toString()
+            replacements += SourceReplacement(start, end, replacement)
+        }
     }
 
     private fun skipWhitespace() {

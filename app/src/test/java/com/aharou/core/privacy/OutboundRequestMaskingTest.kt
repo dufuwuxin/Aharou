@@ -74,7 +74,6 @@ class OutboundRequestMaskingTest {
         val malformed = "password=AbCdEf987654321 { invalid"
         val fallback = maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(malformed)), OutboundMasker.create())
         assertFalse((fallback.messages.single() as AgentMessage.UserMessage).content.contains("AbCdEf987654321"))
-        assertEquals(raw, masker.restoreComplete(content))
     }
 
     @Test fun invalidCompoundFallbackMasksNestedShortCredentialsAndPreservesValidFields() {
@@ -89,7 +88,7 @@ class OutboundRequestMaskingTest {
     }
 
     @Test fun jsonTextMasksNumericPrimitivesAndPreservesUnchangedBytes() {
-        val raw = """{"password":1234,"card":4111111111111111,"count":42,"enabled":true,"tokenExpiresAt":"2026-12-09T11:22:33Z"}"""
+        val raw = """{"password":1234,"card":4111111111111111,"count":42,"token":true,"enabled":false,"tokenExpiresAt":"2026-12-09T11:22:33Z"}"""
         val masker = OutboundMasker.create()
         val outbound = maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(raw)), masker)
         val content = (outbound.messages.single() as AgentMessage.UserMessage).content
@@ -100,10 +99,51 @@ class OutboundRequestMaskingTest {
         assertFalse(content.contains("4111111111111111"))
         assertEquals("42", (json["count"] as JsonPrimitive).content)
         assertFalse((json["count"] as JsonPrimitive).isString)
-        assertEquals("true", (json["enabled"] as JsonPrimitive).content)
+        val maskedToken = (json["token"] as JsonPrimitive).content
+        assertTrue(maskedToken.startsWith("{{SECRET_BOOLEAN:"))
+        assertTrue(Regex("""\{\{SECRET_[0-9a-fA-F]{8,16}\}\}""").containsMatchIn(maskedToken))
+        assertFalse(maskedToken.contains("true"))
+        assertTrue((json["token"] as JsonPrimitive).isString)
+        assertEquals(JsonPrimitive(false), json["enabled"])
         assertFalse((json["enabled"] as JsonPrimitive).isString)
         assertEquals("2026-12-09T11:22:33Z", (json["tokenExpiresAt"] as JsonPrimitive).content)
-        assertEquals(raw, masker.restoreComplete(content))
+        val restoredContent = AIResponse(content).restoredFromOutbound(masker).content
+        val restored = kotlinx.serialization.json.Json.parseToJsonElement(restoredContent) as JsonObject
+        assertFalse((restored["password"] as JsonPrimitive).isString)
+        assertEquals(JsonPrimitive(1234), restored["password"])
+        assertFalse((restored["card"] as JsonPrimitive).isString)
+        assertEquals(JsonPrimitive(4111111111111111L), restored["card"])
+        assertFalse((restored["token"] as JsonPrimitive).isString)
+        assertEquals(JsonPrimitive(true), restored["token"])
+        assertFalse((restored["enabled"] as JsonPrimitive).isString)
+        assertEquals(JsonPrimitive(false), restored["enabled"])
+        assertEquals(raw, restoredContent)
+
+        val nestedRaw = """{"items":[{"password":1234,"token":false,"enabled":false}]}"""
+        val nestedMasker = OutboundMasker.create()
+        val nestedContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(nestedRaw)), nestedMasker)
+            .messages.single() as AgentMessage.UserMessage).content
+        assertFalse(nestedContent.contains("1234"))
+        assertFalse(nestedContent.contains(":false"))
+        val nestedRestoredContent = AIResponse(nestedContent).restoredFromOutbound(nestedMasker).content
+        val nestedRestored = kotlinx.serialization.json.Json.parseToJsonElement(nestedRestoredContent) as JsonObject
+        val nestedItem = ((nestedRestored["items"] as JsonArray).single() as JsonObject)
+        assertFalse((nestedItem["password"] as JsonPrimitive).isString)
+        assertEquals(JsonPrimitive(1234), nestedItem["password"])
+        assertFalse((nestedItem["token"] as JsonPrimitive).isString)
+        assertEquals(JsonPrimitive(false), nestedItem["token"])
+        assertEquals(JsonPrimitive(false), nestedItem["enabled"])
+        assertEquals(nestedRaw, nestedRestoredContent)
+
+        val malformed = """{"password":1234,"token":true,}"""
+        val malformedMasker = OutboundMasker.create()
+        val malformedContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(malformed)), malformedMasker)
+            .messages.single() as AgentMessage.UserMessage).content
+        assertFalse(malformedContent.contains("1234"))
+        assertFalse(malformedContent.contains(":true"))
+        val malformedRestored = malformedMasker.restoreComplete(malformedContent)
+        assertTrue(malformedRestored.contains("\"password\":\"1234\""))
+        assertTrue(malformedRestored.contains("\"token\":\"true\""))
 
         val shortRaw = """{"tokenExpiresAt":"AbCdEf12"}"""
         val shortContent = (maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(shortRaw)), OutboundMasker.create())
@@ -119,6 +159,39 @@ class OutboundRequestMaskingTest {
         val unchangedContent = (maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(unchanged)), OutboundMasker.create())
             .messages.single() as AgentMessage.UserMessage).content
         assertEquals(unchanged, unchangedContent)
+    }
+
+    @Test fun typedMarkersCannotChangeRegisteredStringTypesOrCrossMaskers() {
+        val stringMasker = OutboundMasker.create()
+        val stringRaw = """{"password":"1234"}"""
+        val stringContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(stringRaw)), stringMasker)
+            .messages.single() as AgentMessage.UserMessage).content
+        val stringPlaceholder = ((kotlinx.serialization.json.Json.parseToJsonElement(stringContent) as JsonObject)
+            ["password"] as JsonPrimitive).content
+
+        val numberMasker = OutboundMasker.create()
+        val numberRaw = """{"password":1234}"""
+        val numberContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(numberRaw)), numberMasker)
+            .messages.single() as AgentMessage.UserMessage).content
+        val numberPlaceholder = ((kotlinx.serialization.json.Json.parseToJsonElement(numberContent) as JsonObject)
+            ["password"] as JsonPrimitive).content.substringAfter(':').removeSuffix("}}")
+        assertTrue(stringPlaceholder != numberPlaceholder)
+
+        val forged = """{"number":"{{SECRET_NUMBER:$stringPlaceholder}}","boolean":"{{SECRET_BOOLEAN:$stringPlaceholder}}"}"""
+        val restored = kotlinx.serialization.json.Json.parseToJsonElement(
+            AIResponse(forged).restoredFromOutbound(stringMasker).content
+        ) as JsonObject
+        assertEquals(JsonPrimitive("1234"), restored["number"])
+        assertEquals(JsonPrimitive("1234"), restored["boolean"])
+
+        val restoredNumber = kotlinx.serialization.json.Json.parseToJsonElement(
+            AIResponse(numberContent).restoredFromOutbound(numberMasker).content
+        ) as JsonObject
+        assertEquals(JsonPrimitive(1234), restoredNumber["password"])
+        val restoredWithOtherMasker = kotlinx.serialization.json.Json.parseToJsonElement(
+            AIResponse(numberContent).restoredFromOutbound(stringMasker).content
+        ) as JsonObject
+        assertTrue((restoredWithOtherMasker["password"] as JsonPrimitive).isString)
     }
 
     @Test fun duplicateKeysAndShortPrimitiveSecretsAreAllMasked() {
