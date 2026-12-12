@@ -1,0 +1,190 @@
+name: CI Failure Report
+
+# Runs after the CI workflow completes. On failure it downloads test artifacts,
+# extracts a structured JSON failure report, and opens/updates a GitHub issue
+# so AI tools and maintainers get a machine-readable signal without wading
+# through thousands of lines of log.
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Analyze and report failure
+    # Only for push-to-main failures — PR failures are visible in the check run.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+      actions: read
+    steps:
+      - name: Download test result artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          pattern: '*result*'
+          path: ci-artifacts
+          merge-multiple: false
+        continue-on-error: true  # artifacts may not exist if failure was before upload
+      - name: Download foundation test artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          pattern: 'foundation-*'
+          path: ci-artifacts
+          merge-multiple: false
+        continue-on-error: true
+
+      - name: Extract failures and build structured report
+        id: report
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+
+          artifacts = Path("ci-artifacts")
+          failures = []
+
+          if artifacts.exists():
+              for xf in sorted(artifacts.rglob("TEST-*.xml")):
+                  try:
+                      root = ET.parse(xf).getroot()
+                  except ET.ParseError:
+                      continue
+                  for tc in root.iter("testcase"):
+                      el = tc.find("failure") or tc.find("error")
+                      if el is not None:
+                          failures.append({
+                              "class": tc.get("classname", ""),
+                              "test": tc.get("name", ""),
+                              "message": (el.get("message") or "")[:500],
+                              "type": el.get("type", ""),
+                              "stacktrace": (el.text or "")[:2000],
+                          })
+
+          run_url = os.environ["RUN_URL"]
+          sha      = os.environ["COMMIT_SHA"]
+          repo     = os.environ["REPO"]
+          branch   = os.environ["BRANCH"]
+
+          report = {
+              "schema": "ci-failure-report/v1",
+              "repository": repo,
+              "run_id": int(os.environ["RUN_ID"]),
+              "run_url": run_url,
+              "commit_sha": sha,
+              "branch": branch,
+              "total_failures": len(failures),
+              "failures": failures,
+          }
+
+          Path("failure-report.json").write_text(
+              json.dumps(report, indent=2, ensure_ascii=False))
+
+          # ---- Build Markdown for issue body and step summary ----
+          md = []
+          md.append(f"CI on `{branch}` failed at commit "
+                    f"[`{sha[:8]}`](https://github.com/{repo}/commit/{sha}).")
+          md.append(f"**Run:** {run_url}\n")
+
+          if failures:
+              md.append(f"## {len(failures)} Test Failure(s)\n")
+              for i, fl in enumerate(failures, 1):
+                  fqn = f"{fl['class']}.{fl['test']}" if fl["class"] else fl["test"]
+                  md.append(f"### {i}. `{fqn}`\n")
+                  if fl["type"]:
+                      md.append(f"**Type:** `{fl['type']}`")
+                  if fl["message"]:
+                      md.append(f"**Message:**\n```\n{fl['message']}\n```\n")
+                  if fl["stacktrace"]:
+                      lines = fl["stacktrace"].strip().splitlines()
+                      short = "\n".join(lines[:40])
+                      md.append(f"<details><summary>Stack trace "
+                                f"({len(lines)} lines)</summary>\n")
+                      md.append(f"```java\n{short}\n```\n</details>\n")
+          else:
+              md.append("No JUnit test failures found in artifacts.")
+              md.append("The failure may be in a build step, script check, or compilation.")
+              md.append(f"Check the [run log]({run_url}) for details.\n")
+
+          md.append("<details><summary>Machine-readable report (JSON)</summary>\n")
+          md.append(f"```json\n{json.dumps(report, indent=2, ensure_ascii=False)}\n```\n")
+          md.append("</details>")
+
+          body = "\n".join(md)
+          Path("issue-body.md").write_text(body, encoding="utf-8")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"issue_title=CI failure: {sha[:8]}\n")
+              out.write(f"failure_count={len(failures)}\n")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          if summary_path:
+              with open(summary_path, "w") as sf:
+                  sf.write(body)
+
+          print(f"Extracted {len(failures)} test failure(s) from JUnit XML")
+          PYEOF
+
+      - name: Upload failure report artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ci-failure-report
+          path: |
+            failure-report.json
+            issue-body.md
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Ensure ci-failure label exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create "ci-failure" \
+            --description "Auto-created on CI pipeline failure" \
+            --color "d73a4a" \
+            --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+
+      - name: Create or update failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_TITLE: ${{ steps.report.outputs.issue_title }}
+        run: |
+          existing=$(gh issue list \
+            --repo "$GITHUB_REPOSITORY" \
+            --label "ci-failure" \
+            --state open \
+            --json number \
+            --jq '.[0].number // empty')
+
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" \
+              --repo "$GITHUB_REPOSITORY" \
+              --body-file issue-body.md
+            echo "Updated existing issue #$existing"
+          else
+            gh issue create \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$ISSUE_TITLE" \
+              --label "ci-failure" \
+              --body-file issue-body.md
+            echo "Created new failure issue"
+          fi

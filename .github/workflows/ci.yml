@@ -75,6 +75,45 @@ jobs:
           path: ${{ matrix.report }}/**
           retention-days: 7
           if-no-files-found: error
+      - name: Extract test failures for AI
+        if: always() && matrix.report != ''
+        env:
+          REPORT_DIR: ${{ matrix.report }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          rdir = Path(os.environ["REPORT_DIR"])
+          if not rdir.exists():
+              raise SystemExit(0)
+          failures = []
+          for xf in sorted(rdir.rglob("TEST-*.xml")):
+              try: root = ET.parse(xf).getroot()
+              except ET.ParseError: continue
+              for tc in root.iter("testcase"):
+                  el = tc.find("failure") or tc.find("error")
+                  if el is not None:
+                      failures.append({"class": tc.get("classname",""), "test": tc.get("name",""),
+                          "message": (el.get("message") or "")[:500], "type": el.get("type",""),
+                          "stacktrace": (el.text or "")[:2000]})
+          if not failures:
+              raise SystemExit(0)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(f"\n## {len(failures)} Test Failure(s) — Structured for AI\n\n")
+              for i, fl in enumerate(failures, 1):
+                  fqn = f"{fl['class']}.{fl['test']}" if fl['class'] else fl['test']
+                  f.write(f"**{i}. `{fqn}`**\n")
+                  if fl['message']:
+                      f.write(f"```\n{fl['message']}\n```\n")
+                  if fl['stacktrace']:
+                      f.write(f"<details><summary>Stack trace</summary>\n\n```\n{fl['stacktrace']}\n```\n</details>\n\n")
+              f.write(f"\n```json\n{json.dumps(failures, indent=2, ensure_ascii=False)}\n```\n")
+          for fl in failures:
+              fqn = f"{fl['class']}.{fl['test']}" if fl['class'] else fl['test']
+              msg = fl['message'][:200].replace('\n',' ').replace('\r','')
+              print(f"::error title=Test failed: {fqn}::{msg}")
+          PYEOF
       - name: Summarize foundation tests
         if: ${{ !cancelled() && matrix.report != '' }}
         uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
@@ -261,6 +300,57 @@ jobs:
           path: /tmp/unit.log
           retention-days: 7
           if-no-files-found: warn
+      # Parse JUnit XML for failures and write them to GITHUB_STEP_SUMMARY *before*
+      # dorny/test-reporter runs, so the failure signal is the first thing humans
+      # and AI tools see, not buried under thousands of passing-test lines.
+      - name: Extract test failures for AI
+        if: always()
+        run: |
+          python3 - <<'PYEOF'
+          import json, os
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          failures = []
+          for base in [Path("app/build/test-results"), Path("core-agent/build/test-results")]:
+              if not base.exists():
+                  continue
+              for xf in sorted(base.rglob("TEST-*.xml")):
+                  try: root = ET.parse(xf).getroot()
+                  except ET.ParseError: continue
+                  for tc in root.iter("testcase"):
+                      el = tc.find("failure") or tc.find("error")
+                      if el is not None:
+                          failures.append({"class": tc.get("classname",""), "test": tc.get("name",""),
+                              "message": (el.get("message") or "")[:500], "type": el.get("type",""),
+                              "stacktrace": (el.text or "")[:2000]})
+          Path("failure-report.json").write_text(json.dumps(
+              {"total_failures": len(failures), "failures": failures}, indent=2, ensure_ascii=False))
+          if not failures:
+              print("No test failures in JUnit XML")
+              raise SystemExit(0)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(f"\n## {len(failures)} Test Failure(s) — Structured for AI\n\n")
+              for i, fl in enumerate(failures, 1):
+                  fqn = f"{fl['class']}.{fl['test']}" if fl['class'] else fl['test']
+                  f.write(f"**{i}. `{fqn}`**\n")
+                  if fl['message']:
+                      f.write(f"```\n{fl['message']}\n```\n")
+                  if fl['stacktrace']:
+                      f.write(f"<details><summary>Stack trace</summary>\n\n```\n{fl['stacktrace']}\n```\n</details>\n\n")
+              f.write(f"\n```json\n{json.dumps(failures, indent=2, ensure_ascii=False)}\n```\n")
+          for fl in failures:
+              fqn = f"{fl['class']}.{fl['test']}" if fl['class'] else fl['test']
+              msg = fl['message'][:200].replace('\n',' ').replace('\r','')
+              print(f"::error title=Test failed: {fqn}::{msg}")
+          PYEOF
+      - name: Upload failure report
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: failure-report
+          path: failure-report.json
+          retention-days: 30
+          if-no-files-found: ignore
       - name: Summarize disjoint feature tests
         if: ${{ !cancelled() }}
         uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
