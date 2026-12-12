@@ -16,6 +16,15 @@ on:
       - 'data/**'
       - 'LICENSE'
       - '.gitignore'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/doto-bot.yml'
+      - '.github/workflows/bikeshed-bot.yml'
+      - '.github/workflows/codebase-summary.yml'
+      - '.github/workflows/astdiff-bot.yml'
+      - '.github/workflows/source-security.yml'
+      - '.github/workflows/nuclei-docs.yml'
+      - 'scripts/validate_doto_resolution.py'
+      - 'scripts/test_validate_doto_resolution.py'
   pull_request:
     branches: [ main ]
     paths-ignore:
@@ -25,7 +34,17 @@ on:
       - 'data/**'
       - 'LICENSE'
       - '.gitignore'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/doto-bot.yml'
+      - '.github/workflows/bikeshed-bot.yml'
+      - '.github/workflows/codebase-summary.yml'
+      - '.github/workflows/astdiff-bot.yml'
+      - '.github/workflows/source-security.yml'
+      - '.github/workflows/nuclei-docs.yml'
+      - 'scripts/validate_doto_resolution.py'
+      - 'scripts/test_validate_doto_resolution.py'
 
+# Bot-only workflow and guard changes do not need an Android build.
 # 同分支新提交到来时取消正在跑的旧 run，省 CI 额度。
 concurrency:
   group: ci-${{ github.ref }}
@@ -146,7 +165,6 @@ jobs:
         run: |
           python3 scripts/test_ci_layers.py
           python3 scripts/test_ci_reporting.py
-          python3 scripts/test_validate_doto_resolution.py
       # All domains use :app:testArmsoloDebugUnitTest, NOT independently compiled features.
       # Gradle reuses the app compilation between steps; each domain archives its own XML.
       - name: Test agent domain

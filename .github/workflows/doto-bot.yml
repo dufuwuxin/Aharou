@@ -4,12 +4,31 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/doto-bot.yml'
+      - 'scripts/validate_doto_resolution.py'
+      - 'scripts/test_validate_doto_resolution.py'
   issues:
     types: [closed]
 
 permissions: {}
 
 jobs:
+  guard-tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test Doto resolution guard
+        run: python3 scripts/test_validate_doto_resolution.py
+
   scan:
     concurrency:
       group: doto-bot-scan-${{ github.repository }}
@@ -42,8 +61,8 @@ jobs:
           git -C "$source_dir" remote add origin https://github.com/fayaz07/doto-bot.git
           git -C "$source_dir" fetch --depth=1 origin "$DOTO_SHA"
           git -C "$source_dir" checkout --detach "$DOTO_SHA"
-          npm --prefix "$source_dir" install --ignore-scripts --no-audit --no-fund
-          npm --prefix "$source_dir" run build
+          npm --prefix "$source_dir" install --omit=dev --ignore-scripts --no-audit --no-fund --no-package-lock
+          npm --prefix "$source_dir" exec --yes --package=esbuild@0.27.7 -- esbuild "$source_dir/src/index.ts" --bundle --platform=node --target=node24 --format=esm --packages=external --outfile="$source_dir/dist/index.js"
       - name: Scan TODO annotations and synchronize issues
         working-directory: ${{ runner.temp }}/doto-bot
         run: node dist/index.js
@@ -65,38 +84,16 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-      actions: write
     steps:
       - name: Checkout current default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
+      - name: Test Doto resolution guard
+        run: python3 scripts/test_validate_doto_resolution.py
       - name: Validate snapshot and open TODO removal PR
         id: guard
         run: python3 scripts/validate_doto_resolution.py
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # GITHUB_TOKEN-created PRs do not trigger pull_request workflows.
-      - name: Dispatch CI for the unique removal PR
-        if: steps.guard.outputs.allowed == 'true'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const { owner, repo } = context.repo;
-            const branch = `doto-bot/resolve-issue-${context.issue.number}`;
-            const prs = await github.paginate(github.rest.pulls.list, {
-              owner, repo, state: 'open', head: `${owner}:${branch}`, per_page: 100
-            });
-            const matching = prs.filter(pr =>
-              pr.head.ref === branch && pr.head.repo?.full_name === `${owner}/${repo}` &&
-              pr.base.ref === context.payload.repository.default_branch
-            );
-            if (prs.length !== 1 || matching.length !== 1) {
-              throw new Error('Expected exactly one open Doto removal PR');
-            }
-            await github.rest.actions.createWorkflowDispatch({
-              owner, repo, workflow_id: 'ci.yml', ref: branch
-            });
-            core.info(`CI dispatched for PR #${matching[0].number}`);
