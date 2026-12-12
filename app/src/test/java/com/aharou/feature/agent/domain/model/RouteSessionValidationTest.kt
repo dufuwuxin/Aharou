@@ -131,19 +131,28 @@ class RouteSessionValidationTest {
         val settings = mockk<WorkspaceModelChainRepository>()
         val selections = mockk<DefaultModelSettingsRepository>()
         val sessions = mockk<SessionUseCase>()
-        val main = child.copy(id = "main", parentId = null, providerId = "route:g", model = "g")
-        coEvery { groups.routeForSession("main") } returns null
-        coEvery { groups.get("g") } returns group
-        coEvery { providers.getProviderById("a") } returns provider.copy(id = "a", models = listOf("A"))
-        coEvery { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) } coAnswers {
-            thirdArg<List<ModelRouteMember>>().first()
+        val mainPlain = child.copy(id = "main", parentId = null, workspacePath = "/project")
+        val mainRoute = mainPlain.copy(providerId = "route:g", model = "g")
+        var mainSession = mainPlain
+        val other = child.copy(id = "other", parentId = null, workspacePath = "/other")
+        coEvery { sessions.getSessionById("main") } answers { mainSession }
+        coEvery { sessions.getSessionById("other") } returns other
+        coEvery { selections.isRouteSelection(any()) } answers {
+            firstArg<ChatSessionEntity>().providerId?.startsWith("route:") == true
         }
-        coEvery { sessions.getSessionById("main") } returns main
-        coEvery { selections.isRouteSelection(main) } returns true
+        coEvery { settings.get(any()) } returns listOf(FallbackTarget("b", "B"))
+        every { settings.revision(any()) } returns 1L
+        coEvery { providers.getProviderById("b") } returns provider
         val chain = WorkspaceModelChain(settings, providers).apply { defaultModels = selections; this.sessions = sessions }
-        val error = runCatching { chain.begin("/project", "main", true) }.exceptionOrNull()
-        assertEquals("MODEL_ROUTE_PROVIDER_REMOVED", error?.message)
+        assertEquals("B", chain.begin("/project", "main", true)?.effectiveModel)
+        assertEquals("B", chain.begin("/other", "other", true)?.effectiveModel)
+
+        mainSession = mainRoute
+        assertNull(chain.begin("/project", "main", true))
         assertNull(chain.current("main"))
-        coVerify(exactly = 0) { settings.get(any()) }
+        assertTrue(chain.configured("other"))
+        assertEquals("B", chain.current("other")?.effectiveModel)
+        coVerify(exactly = 2) { settings.get(any()) }
+        coVerify(exactly = 0) { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) }
     }
 }

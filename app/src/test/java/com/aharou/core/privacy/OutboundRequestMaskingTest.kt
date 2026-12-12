@@ -72,14 +72,14 @@ class OutboundRequestMaskingTest {
         assertEquals("2026-12-09T11:22:33Z", (json["expires_at"] as JsonPrimitive).content)
         assertEquals("token_count=12345678", OutboundMasker.create().mask("token_count=12345678"))
         val malformed = "password=AbCdEf987654321 { invalid"
-        val fallback = maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(malformed)), OutboundMasker.create())
+        val fallback = maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(content = malformed)), OutboundMasker.create())
         assertFalse((fallback.messages.single() as AgentMessage.UserMessage).content.contains("AbCdEf987654321"))
     }
 
     @Test fun invalidCompoundFallbackMasksNestedShortCredentialsAndPreservesValidFields() {
         val raw = """{"outer":{"items":[{"password":"short"}],"password":"short",},"ok":1}"""
         val masker = OutboundMasker.create()
-        val outbound = maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(raw)), masker)
+        val outbound = maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(content = raw)), masker)
         val content = (outbound.messages.single() as AgentMessage.UserMessage).content
 
         assertFalse(content.contains("short"))
@@ -90,7 +90,7 @@ class OutboundRequestMaskingTest {
     @Test fun jsonTextMasksNumericPrimitivesAndPreservesUnchangedBytes() {
         val raw = """{"password":1234,"card":4111111111111111,"count":42,"token":true,"enabled":false,"tokenExpiresAt":"2026-12-09T11:22:33Z"}"""
         val masker = OutboundMasker.create()
-        val outbound = maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(raw)), masker)
+        val outbound = maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(content = raw)), masker)
         val content = (outbound.messages.single() as AgentMessage.UserMessage).content
         val json = kotlinx.serialization.json.Json.parseToJsonElement(content) as JsonObject
         assertTrue((json["password"] as JsonPrimitive).isString)
@@ -121,7 +121,7 @@ class OutboundRequestMaskingTest {
 
         val nestedRaw = """{"items":[{"password":1234,"token":false,"enabled":false}]}"""
         val nestedMasker = OutboundMasker.create()
-        val nestedContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(nestedRaw)), nestedMasker)
+        val nestedContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(content = nestedRaw)), nestedMasker)
             .messages.single() as AgentMessage.UserMessage).content
         assertFalse(nestedContent.contains("1234"))
         assertFalse(nestedContent.contains(":false"))
@@ -137,7 +137,7 @@ class OutboundRequestMaskingTest {
 
         val malformed = """{"password":1234,"token":true,}"""
         val malformedMasker = OutboundMasker.create()
-        val malformedContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(malformed)), malformedMasker)
+        val malformedContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(content = malformed)), malformedMasker)
             .messages.single() as AgentMessage.UserMessage).content
         assertFalse(malformedContent.contains("1234"))
         assertFalse(malformedContent.contains(":true"))
@@ -146,17 +146,17 @@ class OutboundRequestMaskingTest {
         assertTrue(malformedRestored.contains("\"token\":\"true\""))
 
         val shortRaw = """{"tokenExpiresAt":"AbCdEf12"}"""
-        val shortContent = (maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(shortRaw)), OutboundMasker.create())
+        val shortContent = (maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(content = shortRaw)), OutboundMasker.create())
             .messages.single() as AgentMessage.UserMessage).content
         assertFalse(shortContent.contains("AbCdEf12"))
 
         val invalidDate = """{"tokenExpiresAt":"2026-02-31T11:22:33Z"}"""
-        val invalidDateContent = (maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(invalidDate)), OutboundMasker.create())
+        val invalidDateContent = (maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(content = invalidDate)), OutboundMasker.create())
             .messages.single() as AgentMessage.UserMessage).content
         assertFalse(invalidDateContent.contains("2026-02-31T11:22:33Z"))
 
         val unchanged = "  { \"count\" : 42, \"enabled\" : true }  "
-        val unchangedContent = (maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(unchanged)), OutboundMasker.create())
+        val unchangedContent = (maskedOutboundRequest("system", listOf(AgentMessage.UserMessage(content = unchanged)), OutboundMasker.create())
             .messages.single() as AgentMessage.UserMessage).content
         assertEquals(unchanged, unchangedContent)
     }
@@ -164,14 +164,14 @@ class OutboundRequestMaskingTest {
     @Test fun typedMarkersCannotChangeRegisteredStringTypesOrCrossMaskers() {
         val stringMasker = OutboundMasker.create()
         val stringRaw = """{"password":"1234"}"""
-        val stringContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(stringRaw)), stringMasker)
+        val stringContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(content = stringRaw)), stringMasker)
             .messages.single() as AgentMessage.UserMessage).content
         val stringPlaceholder = ((kotlinx.serialization.json.Json.parseToJsonElement(stringContent) as JsonObject)
             ["password"] as JsonPrimitive).content
 
         val numberMasker = OutboundMasker.create()
         val numberRaw = """{"password":1234}"""
-        val numberContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(numberRaw)), numberMasker)
+        val numberContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(content = numberRaw)), numberMasker)
             .messages.single() as AgentMessage.UserMessage).content
         val numberPlaceholder = ((kotlinx.serialization.json.Json.parseToJsonElement(numberContent) as JsonObject)
             ["password"] as JsonPrimitive).content.substringAfter(':').removeSuffix("}}")
@@ -200,7 +200,7 @@ class OutboundRequestMaskingTest {
         val shortBoolean = """{"token":true}"""
         val system = """{"credential":"AbCdEf12"}"""
         val masker = OutboundMasker.create()
-        val request = maskedOutboundRequest(system, listOf(AgentMessage.UserMessage(raw)), masker)
+        val request = maskedOutboundRequest(system, listOf(AgentMessage.UserMessage(content = raw)), masker)
         val content = (request.messages.single() as AgentMessage.UserMessage).content
 
         assertEquals(2, Regex("\\\"password\\\"").findAll(content).count())
@@ -208,13 +208,13 @@ class OutboundRequestMaskingTest {
         assertFalse(content.contains("safe"))
         assertFalse(request.systemPrompt.contains("AbCdEf12"))
 
-        val numberContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(shortNumber)), OutboundMasker.create())
+        val numberContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(content = shortNumber)), OutboundMasker.create())
             .messages.single() as AgentMessage.UserMessage).content
         val number = (kotlinx.serialization.json.Json.parseToJsonElement(numberContent) as JsonObject)["password"] as JsonPrimitive
         assertTrue(number.isString)
         assertFalse(number.content == "7")
 
-        val booleanContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(shortBoolean)), OutboundMasker.create())
+        val booleanContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(content = shortBoolean)), OutboundMasker.create())
             .messages.single() as AgentMessage.UserMessage).content
         val boolean = (kotlinx.serialization.json.Json.parseToJsonElement(booleanContent) as JsonObject)["token"] as JsonPrimitive
         assertTrue(boolean.isString)
@@ -243,7 +243,7 @@ class OutboundRequestMaskingTest {
     @Test fun nestedArraysMaskEscapedKeysAndPreserveNullValues() {
         val slash = '\\'
         val raw = """{"items":[{"pass${slash}u0077ord":[7,null,{"token":false}]}]}"""
-        val content = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(raw)), OutboundMasker.create())
+        val content = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(content = raw)), OutboundMasker.create())
             .messages.single() as AgentMessage.UserMessage).content
         assertFalse(content.contains(":7"))
         assertFalse(content.contains(":false"))
@@ -255,7 +255,7 @@ class OutboundRequestMaskingTest {
         assertTrue(((credentials[2] as JsonObject)["token"] as JsonPrimitive).isString)
 
         val malformed = """{"password":[7,null,{"token":false}],"""
-        val fallback = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(malformed)), OutboundMasker.create())
+        val fallback = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(content = malformed)), OutboundMasker.create())
             .messages.single() as AgentMessage.UserMessage).content
         assertFalse(fallback.contains(":7"))
         assertFalse(fallback.contains(":false"))
@@ -268,7 +268,7 @@ class OutboundRequestMaskingTest {
             "count" to JsonPrimitive(42),
         ))
         val masker = OutboundMasker.create()
-        val outbound = maskedOutboundRequest("", listOf(AgentMessage.AssistantMessage(toolCalls = listOf(call))), masker)
+        val outbound = maskedOutboundRequest("", listOf(AgentMessage.AssistantMessage(content = "", toolCalls = listOf(call))), masker)
         val maskedCall = (outbound.messages.single() as AgentMessage.AssistantMessage).toolCalls.single()
         assertTrue((maskedCall.arguments["passwordNumber"] as JsonPrimitive).isString)
         assertTrue((maskedCall.arguments["tokenBoolean"] as JsonPrimitive).isString)
