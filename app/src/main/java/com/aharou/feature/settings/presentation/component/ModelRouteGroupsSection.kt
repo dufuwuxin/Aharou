@@ -205,7 +205,11 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
                 trailing = { AppSwitch(raceWifiOnly, { raceWifiOnly = it }, enabled = !saving) })
         }
         if (error) Text(stringResource(R.string.route_group_failed), color = MaterialTheme.colorScheme.error)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(Spacing.sm), contentPadding = PaddingValues(vertical = Spacing.md)) {
+        LazyColumn(
+            modifier = Modifier.testTag("route_group_editor_models"),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            contentPadding = PaddingValues(vertical = Spacing.md)
+        ) {
             selected.forEachIndexed { index, encoded -> item(key = "selected:$index:$encoded") {
                 val values = Json.decodeFromString<List<String>>(encoded)
                 SettingsGroup {

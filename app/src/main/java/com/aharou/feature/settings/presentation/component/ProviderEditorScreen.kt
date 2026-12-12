@@ -481,7 +481,7 @@ fun ProviderEditorScreen(
         ) {
             LazyColumn(
                 state = modelsListState,
-                modifier = Modifier.fillMaxSize().imePadding(),
+                modifier = Modifier.fillMaxSize().imePadding().testTag("provider_editor_content"),
                 contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {

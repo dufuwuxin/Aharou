@@ -133,9 +133,15 @@ class ProviderEditorNavigationTest {
         if (connection.fetchSemanticsNode().config[SemanticsProperties.StateDescription] ==
             compose.activity.getString(R.string.provider_detail_state_collapsed)
         ) connection.performClick()
+        compose.onNodeWithTag("provider_editor_content").performScrollToNode(
+            hasText(compose.activity.getString(R.string.provider_multi_key_manage))
+        )
         compose.onNodeWithText(compose.activity.getString(R.string.provider_multi_key_manage))
-            .performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription(compose.activity.getString(R.string.provider_multi_key_add))
+            .assertIsDisplayed().performClick()
+        compose.onNodeWithTag("provider_editor_content").performScrollToNode(
+            hasText(compose.activity.getString(R.string.provider_multi_key_add))
+        )
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_multi_key_add))
             .performClick()
         val thirdKeyLabel = compose.activity.getString(R.string.provider_multi_key_item, 3)
         assertTrue(compose.onAllNodesWithText(thirdKeyLabel).fetchSemanticsNodes().isNotEmpty())

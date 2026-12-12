@@ -70,19 +70,20 @@ class RouteProviderExpansionTest {
 
         compose.onNodeWithTag("route_model_p_second").assertDoesNotExist()
         compose.onNodeWithTag("route_model_q_third").assertDoesNotExist()
-        compose.onNodeWithText("主代理模型 · first").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("route_group_editor_models").performScrollToNode(hasText("模型 1 · first"))
+        compose.onNodeWithText("模型 1 · first").assertIsDisplayed()
         compose.onNodeWithText("2. first").assertIsDisplayed()
 
         val modelList = compose.onNode(hasScrollToIndexAction())
         modelList.performScrollToNode(hasText(beta.name) and hasClickAction())
         compose.onNode(hasText(beta.name) and hasClickAction()).performClick()
         compose.waitForIdle()
-        modelList.performScrollToNode(hasTestTag("route_model_q_third"))
+        compose.onNodeWithTag("route_group_editor_models").performScrollToNode(hasTestTag("route_model_q_third"))
         compose.onNodeWithTag("route_model_q_third").performClick()
         modelList.performScrollToNode(hasText(alpha.name) and hasClickAction())
         compose.onNode(hasText(alpha.name) and hasClickAction()).performClick()
         compose.waitForIdle()
-        modelList.performScrollToNode(hasTestTag("route_model_p_second"))
+        compose.onNodeWithTag("route_group_editor_models").performScrollToNode(hasTestTag("route_model_p_second"))
         compose.onNodeWithTag("route_model_p_second").performClick()
 
         compose.onNodeWithTag("route_group_save").performClick()
