@@ -269,8 +269,16 @@ class StatefulAgentWorkflow @Inject constructor(
         if (config.effectiveModel.isBlank()) throw IllegalStateException("「${config.name}」未选择模型")
         val provider = createStandaloneProvider(config, sessionId)
         val session = sessionId?.let { sessionUseCase.getSessionById(it) }
-        return routeConfiguredProvider(config, sessionId, session, provider, defaultModelSettingsRepository,
-            aiProviderRepository, routeNetworkState) { createStandaloneProvider(it, sessionId) }
+        return routeConfiguredProvider(
+            config,
+            sessionId,
+            session,
+            provider,
+            defaultModelSettingsRepository,
+            aiProviderRepository,
+            routeNetworkState,
+            createProvider = { createStandaloneProvider(it, sessionId) }
+        )
     }
 
     override fun resetModelOverride(sessionId: String) = failoverCoordinator.deactivate(sessionId)
