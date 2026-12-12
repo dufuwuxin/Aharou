@@ -76,7 +76,7 @@ class NextSettingsPagesTest {
         compose.onNodeWithTag("route_model_p_second").performScrollTo().performClick()
         compose.onNodeWithTag("route_model_p_first").performScrollTo().performClick()
         compose.onNodeWithTag("route_group_weight_up_0").performScrollTo().performClick()
-        compose.onNodeWithText("主代理模型 · second").assertIsDisplayed()
+        compose.onNodeWithText("主代理模型 · second").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("route_group_move_up_0").assertIsNotEnabled()
         compose.onNodeWithTag("route_group_move_up_1").performScrollTo().assertIsEnabled()
         compose.onNodeWithTag("route_group_save").performClick()
@@ -105,7 +105,7 @@ class NextSettingsPagesTest {
         }
         compose.setContent { AIEditorTheme { ModelRouteGroupsSection(listOf(provider), {}, model) } }
         compose.onNodeWithText("weighted").performClick()
-        compose.onNodeWithText("主代理模型 · first").assertIsDisplayed()
+        compose.onNodeWithText("主代理模型 · first").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("3. first").assertIsDisplayed()
         compose.onNodeWithTag("route_group_remove_2").performScrollTo().performClick()
         compose.onNodeWithTag("route_group_save").performClick()

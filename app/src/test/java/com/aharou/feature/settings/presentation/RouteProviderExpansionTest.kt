@@ -70,7 +70,7 @@ class RouteProviderExpansionTest {
 
         compose.onNodeWithTag("route_model_p_second").assertDoesNotExist()
         compose.onNodeWithTag("route_model_q_third").assertDoesNotExist()
-        compose.onNodeWithText("主代理模型 · first").assertIsDisplayed()
+        compose.onNodeWithText("主代理模型 · first").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("2. first").assertIsDisplayed()
 
         val modelList = compose.onNode(hasScrollToIndexAction())

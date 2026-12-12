@@ -78,7 +78,7 @@ class RouteSessionValidationTest {
         coEvery { providers.getProviderById("b") } returns null
 
         val failure = runCatching { defaults.resolveRoute(group.selectionId, "main", providers) }.exceptionOrNull()
-        assertTrue(failure is IllegalArgumentException)
+        assertTrue(failure is IllegalStateException)
         assertEquals("MODEL_ROUTE_MODEL_UNAVAILABLE", failure?.message)
         coVerify(exactly = 0) { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) }
     }

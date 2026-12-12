@@ -8,6 +8,7 @@ import com.aharou.feature.agent.domain.privacy.maskIfNeeded
 import com.aharou.feature.agent.domain.provider.AIResponse
 import com.aharou.feature.agent.domain.tool.ToolCall
 import com.aharou.feature.agent.domain.workflow.ContextTokenEstimator
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -124,7 +125,9 @@ class OutboundRequestMaskingTest {
         val nestedContent = (maskedOutboundRequest("", listOf(AgentMessage.UserMessage(content = nestedRaw)), nestedMasker)
             .messages.single() as AgentMessage.UserMessage).content
         assertFalse(nestedContent.contains("1234"))
-        assertFalse(nestedContent.contains(":false"))
+        val nestedOutboundItem = (((Json.parseToJsonElement(nestedContent) as JsonObject)["items"] as JsonArray).single() as JsonObject)
+        assertTrue((nestedOutboundItem["token"] as JsonPrimitive).isString)
+        assertEquals(JsonPrimitive(false), nestedOutboundItem["enabled"])
         val nestedRestoredContent = AIResponse(nestedContent).restoredFromOutbound(nestedMasker).content
         val nestedRestored = kotlinx.serialization.json.Json.parseToJsonElement(nestedRestoredContent) as JsonObject
         val nestedItem = ((nestedRestored["items"] as JsonArray).single() as JsonObject)

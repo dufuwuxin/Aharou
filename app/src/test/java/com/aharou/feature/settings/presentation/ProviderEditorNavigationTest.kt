@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -109,7 +111,10 @@ class ProviderEditorNavigationTest {
         compose.onNode(hasSetTextAction() and hasText(initial.name))
             .performScrollTo().performTextReplacement("Renamed fixture")
         compose.onNodeWithTag("provider_detail_models").performScrollTo().performClick()
-        compose.onNodeWithTag("provider_models_header").assertIsDisplayed()
+        compose.waitForIdle()
+        compose.onNodeWithText(
+            compose.activity.getString(R.string.provider_models_count, initial.models.size)
+        ).assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("Renamed fixture")).performScrollTo().assertIsDisplayed()
         back()
         compose.runOnIdle {
@@ -122,7 +127,8 @@ class ProviderEditorNavigationTest {
         val models = (1..12).map { "fixture-model-$it" }
         open(fixture().copy(models = models, defaultModel = models.first(), selectedModel = models.first()))
         compose.onNodeWithTag("provider_detail_tabs").assertDoesNotExist()
-        compose.onNodeWithTag("provider_model_row_${models.last()}").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(models.last()))
+        compose.onNodeWithText(models.last()).assertIsDisplayed()
         val connection = compose.onNodeWithTag("provider_detail_section_connection").performScrollTo()
         if (connection.fetchSemanticsNode().config[SemanticsProperties.StateDescription] ==
             compose.activity.getString(R.string.provider_detail_state_collapsed)
