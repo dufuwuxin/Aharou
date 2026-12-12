@@ -32,3 +32,31 @@ keytool -genkeypair -v -keystore app\aicode.jks -alias aicode -keyalg RSA -keysi
 ```
 
 > `aicode.jks` 与 `keystore.properties` 都在 `.gitignore` 里，不会入仓库，本地签名不受影响。
+
+## Repository bots and source analysis
+
+These are repository workflows, not installed GitHub Apps or MCP servers. Their
+files must reach the repository's default branch before default-branch events can
+run them. No personal token or new service secret is required.
+
+| Workflow | Trigger and result | Scope and limits |
+| --- | --- | --- |
+| `doto-bot.yml` | Main push or manual TODO synchronization; closing a completed, bot-managed issue opens a removal PR and dispatches CI | Resolution is limited to unchanged standalone TODO comments in a validated commit. Stale locations, edited issues and mismatched or closed resolution PRs are rejected. An exact matching branch and unique open PR can be reused after an interrupted run. Enable issue writes and `Allow GitHub Actions to create and approve pull requests` in repository Actions settings. |
+| Existing `semgrep.yml` | Push, PR and scheduled source scans | Semgrep officially supports Kotlin and Rust, but this repo fetches Semgrep.dev-managed rules and has no checked-in rule configuration; actual Rust rule coverage is unverified. No `.rs` or `Cargo.toml` files are tracked in this source snapshot. See [Semgrep supported languages](https://semgrep.dev/docs/supported-languages). |
+| `bikeshed-bot.yml` | A newly opened or ready same-repository PR receives random discussion comments | The displayed bot name identifies random discussion, not a real review. Calendar invitations and severity labels are disabled. Fork PRs are not given write tokens. |
+| `codebase-summary.yml` | Relevant pushes, PRs or a manual run upload `codebase-summary` | The pinned summarizer runs under Node 20 against `docs-site` JS/TS. It does not summarize Kotlin or Rust. |
+| `astdiff-bot.yml` | Relevant PRs upload an AST diff | RefactoringMiner is built from a fixed official Git commit, without Docker. This is not the Marketplace wrapper that logs its OAuth token. Rust AST support is not asserted. |
+| `source-security.yml` | Relevant pushes, PRs or a manual run produce Bearer and Precaution SARIF reports | Bearer OSS scans Java/Python/JS/TS. Precaution covers supported source languages, not Kotlin/Rust. Fork PRs skip Precaution because SARIF upload needs `security-events: write`. Findings and scan failures remain failed jobs. |
+| `nuclei-docs.yml` | Relevant pushes, PRs or a manual run scan the built documentation preview | Only this repository's loopback preview and one pinned header-check template are used. No public host is scanned. Preview headers do not represent production or CDN headers. |
+
+Action entry points and tool Git sources are pinned. Some upstream actions still
+fetch installation scripts or Python packages dynamically; a pinned Action alone
+does not make those downloads immutable. Reports do not establish complete
+Kotlin/Rust coverage. The Rust toolchain remains part of language-extension CI;
+this source snapshot contains no tracked `.rs` or `Cargo.toml` files.
+
+`actions/github-script` dispatches CI for bot-created PRs, because the default
+`GITHUB_TOKEN` does not automatically trigger another `pull_request` workflow.
+`json-to-file` adds no required behavior beyond the existing JSON writers.
+Assignmenty sends coursework PDFs by email and is not an issue-assignment bot;
+it is not enabled for this application repository.

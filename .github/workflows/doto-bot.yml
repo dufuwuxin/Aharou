@@ -1,0 +1,102 @@
+name: Doto Bot
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  issues:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  scan:
+    concurrency:
+      group: doto-bot-scan-${{ github.repository }}
+      cancel-in-progress: false
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Set up Node 24
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - name: Build pinned Doto source outside workspace
+        env:
+          DOTO_SHA: 763c8bdd61aefb57529b82dcb963ca796a9140a6
+        run: |
+          set -euo pipefail
+          source_dir="${RUNNER_TEMP}/doto-bot"
+          git init --quiet "$source_dir"
+          git -C "$source_dir" remote add origin https://github.com/fayaz07/doto-bot.git
+          git -C "$source_dir" fetch --depth=1 origin "$DOTO_SHA"
+          git -C "$source_dir" checkout --detach "$DOTO_SHA"
+          npm --prefix "$source_dir" install --ignore-scripts --no-audit --no-fund
+          npm --prefix "$source_dir" run build
+      - name: Scan TODO annotations and synchronize issues
+        working-directory: ${{ runner.temp }}/doto-bot
+        run: node dist/index.js
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_MODE: scan
+
+  resolve:
+    concurrency:
+      group: doto-bot-resolve-${{ github.repository }}-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    if: >-
+      github.event_name == 'issues' && github.event.action == 'closed' &&
+      github.event.issue.state_reason != 'not_planned' &&
+      contains(github.event.issue.body, '<!-- doto-bot-managed -->')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Checkout current default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Validate snapshot and open TODO removal PR
+        id: guard
+        run: python3 scripts/validate_doto_resolution.py
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # GITHUB_TOKEN-created PRs do not trigger pull_request workflows.
+      - name: Dispatch CI for the unique removal PR
+        if: steps.guard.outputs.allowed == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const { owner, repo } = context.repo;
+            const branch = `doto-bot/resolve-issue-${context.issue.number}`;
+            const prs = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: 'open', head: `${owner}:${branch}`, per_page: 100
+            });
+            const matching = prs.filter(pr =>
+              pr.head.ref === branch && pr.head.repo?.full_name === `${owner}/${repo}` &&
+              pr.base.ref === context.payload.repository.default_branch
+            );
+            if (prs.length !== 1 || matching.length !== 1) {
+              throw new Error('Expected exactly one open Doto removal PR');
+            }
+            await github.rest.actions.createWorkflowDispatch({
+              owner, repo, workflow_id: 'ci.yml', ref: branch
+            });
+            core.info(`CI dispatched for PR #${matching[0].number}`);

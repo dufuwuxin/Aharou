@@ -1,0 +1,46 @@
+name: Bikeshed bot
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: bikeshed-bot-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  random-discussion:
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      # Upstream runs src/index.js without bundling its Node dependencies.
+      - name: Checkout pinned Bikeshed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sam-silv/bikeshed-action
+          ref: a02aaf683956725a373fa49f9703888415eb4dd6 # v1.0.0
+          path: bikeshed-tool
+          persist-credentials: false
+      - name: Install locked runtime dependencies
+        working-directory: bikeshed-tool
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - uses: ./bikeshed-tool
+        with:
+          github-token: ${{ github.token }}
+          enable-calendar: "false"
+          add-labels: "false"
+          bot-name: Bikeshed Bot (random discussion, not review)
+          use-emojis: "false"
+          comment-style: formal
+          min-concerns: "1"
+          max-meetings-per-pr: "1"

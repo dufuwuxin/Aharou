@@ -1,0 +1,87 @@
+name: Codebase Summary
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs-site/**'
+      - '.github/workflows/codebase-summary.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'docs-site/**'
+      - '.github/workflows/codebase-summary.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  summarize:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Aharou
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: source
+          persist-credentials: false
+
+      - name: Checkout codebase summarizer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: libinvbabu/codebase-summarizer
+          ref: 2281b99b394f63266d01d0c44b96937b00c72d69
+          path: summary-tool
+          persist-credentials: false
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '20'
+          package-manager-cache: false
+
+      - name: Install summarizer dependencies
+        working-directory: summary-tool
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Generate codebase summary
+        working-directory: source/docs-site
+        run: node "$GITHUB_WORKSPACE/summary-tool/index.js" --output=codebase-summary.json --limit=100
+
+      - name: Validate summary output
+        working-directory: source/docs-site
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const summary = JSON.parse(fs.readFileSync('codebase-summary.json', 'utf8'));
+          if (summary === null || typeof summary !== 'object' ||
+              Array.isArray(summary) || Object.keys(summary).length === 0) {
+            throw new Error('Expected a non-empty summary object');
+          }
+          console.log(`Validated summary object with ${Object.keys(summary).length} field(s)`);
+          NODE
+
+      - name: Record scope
+        if: always()
+        run: |
+          {
+            echo '## Codebase Summary'
+            echo
+            echo 'Scope: JS/TS-only (JavaScript/TypeScript) files under `docs-site`.'
+            echo
+            echo 'This workflow does not summarize the full Aharou repository, including Kotlin or Rust.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload summary artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codebase-summary
+          path: source/docs-site/codebase-summary.json
+          retention-days: 7
+          if-no-files-found: error
