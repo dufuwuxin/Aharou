@@ -33,7 +33,7 @@ class OutboundRequestMaskingTest {
         assertEquals(accessKey, OutboundMasker.create().mask(accessKey))
         val timestamp = "2026-12-09T11:22:33Z"
         val variable = "${'$'}{API_KEY}"
-        val message = AgentMessage.AssistantMessage(toolCalls = listOf(ToolCall("call", "configure", mapOf(
+        val message = AgentMessage.AssistantMessage(content = "", toolCalls = listOf(ToolCall("call", "configure", mapOf(
             "settings" to JsonObject(mapOf(
                 "credential" to JsonPrimitive(secret),
                 "access_key_id" to JsonPrimitive(accessKey),
