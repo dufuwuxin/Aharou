@@ -485,6 +485,22 @@ jobs:
       # 单 flavor 冒烟：只构 armsolo debug（CLAUDE.md 规范：AI 改完编译型代码默认跑这个），
       # 不构全量三 flavor，省三倍 Kotlin 编译。编译闸门在 CI 由 AHAROU_CI_BUILD=1 放行，
       # 不再写本地 build-allowed 令牌（闸门双条件：用户弹窗确认或 CI 环境变量）。
+      - name: Record Android release runtime dependencies
+        run: |
+          ./gradlew :app:dependencies --configuration armsoloReleaseRuntimeClasspath --console=plain > release-runtime-dependencies.txt
+          if grep -q ' FAILED' release-runtime-dependencies.txt; then
+            cat release-runtime-dependencies.txt
+            exit 1
+          fi
+
+      - name: Upload Android release runtime dependencies
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-runtime-dependencies
+          path: release-runtime-dependencies.txt
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Build armsolo debug (smoke)
         run: ./gradlew :app:assembleArmsoloDebug --stacktrace
 

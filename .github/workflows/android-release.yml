@@ -194,13 +194,6 @@ jobs:
 
       # 只构建 ARM64 安装包：
       # --stacktrace：构建失败时输出完整调用栈，便于在 CI 定位 OOM/内存类根因。
-      - name: Restore build JDK 17
-        run: |
-          test -n "$JAVA_HOME_17_X64"
-          test -x "$JAVA_HOME_17_X64/bin/java"
-          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
-
       - name: Build ARM64 Release APK
         run: ./gradlew :app:assembleArmsoloRelease --stacktrace
 

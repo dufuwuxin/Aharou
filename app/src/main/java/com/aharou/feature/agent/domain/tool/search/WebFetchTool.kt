@@ -30,7 +30,7 @@ class WebFetchTool @Inject constructor(private val contentParser: ContentProcess
 
         /** 手动跟随重定向的上限：每跳都要重做主机校验，防止用跳转绕过内网拦截。 */
         const val MAX_REDIRECTS = 5
-        // Match Jsoup 1.18's automatic parser selection from Response.parse().
+        // 保留既有 XML MIME 判别，显式选择隔离解析器。
         val XML_CONTENT_TYPE = Regex("""\w+/\w*\+?xml.*""")
 
         /** [URI] 解析不出 host 时的兜底提取（含端口/方括号）。 */
