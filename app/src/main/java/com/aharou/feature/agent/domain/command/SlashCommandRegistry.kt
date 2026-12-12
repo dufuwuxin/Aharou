@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -41,11 +43,16 @@ class SlashCommandRegistry @Inject constructor(
     private var skills: List<Skill> = emptyList()
 
     private val _commands = MutableStateFlow<List<SlashCommand>>(emptyList())
+    private val commandUpdateMutex = Mutex()
     private val pluginCommandsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         pluginCommandsScope.launch {
-            hostPlugins.commands.collect { commands -> _commands.value = buildCommands(commands) }
+            hostPlugins.commands.collect {
+                commandUpdateMutex.withLock {
+                    _commands.value = buildCommands(hostPlugins.commands.value)
+                }
+            }
         }
     }
 
@@ -54,8 +61,10 @@ class SlashCommandRegistry @Inject constructor(
 
     /** 重新扫描技能并重建菜单。涉及文件 IO，调用方应在 IO 上下文调用。 */
     suspend fun refresh() = withContext(Dispatchers.IO) {
-        skills = skillRepository.listCommandSkills()
-        _commands.value = buildCommands(hostPlugins.commands.value)
+        commandUpdateMutex.withLock {
+            skills = skillRepository.listCommandSkills()
+            _commands.value = buildCommands(hostPlugins.commands.value)
+        }
     }
 
     private fun buildCommands(pluginCommands: List<HostPluginRuntime.PluginCommand>): List<SlashCommand> = buildList {

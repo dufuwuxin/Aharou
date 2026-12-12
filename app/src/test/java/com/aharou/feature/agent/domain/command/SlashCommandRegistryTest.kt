@@ -7,11 +7,17 @@ import com.aharou.feature.agent.domain.skill.SkillRepository
 import com.aharou.feature.plugin.runtime.HostPluginRuntime
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -114,6 +120,57 @@ class SlashCommandRegistryTest {
             listOf("compress", "init", "usage", "aaa", "pdf-report"),
             registry.commands.value.map { it.name }
         )
+    }
+
+    @Test
+    fun refreshCannotBeOverwrittenByPluginCollectorBuiltFromOlderSkillSnapshot() = runBlocking {
+        val pluginCommands = MutableStateFlow(emptyList<HostPluginRuntime.PluginCommand>())
+        every { hostPlugins.commands } returns pluginCommands
+        val registry = registry(usage)
+        var skillRead = 0
+        val refreshRead = CountDownLatch(1)
+        every { skillRepository.listCommandSkills() } answers {
+            if (skillRead++ == 0) listOf(skill("initial", "Initial")) else {
+                refreshRead.countDown()
+                listOf(skill("refreshed", "Refreshed"))
+            }
+        }
+        registry.refresh()
+
+        val collectorEntered = CountDownLatch(1)
+        val releaseCollector = CountDownLatch(1)
+        val blockNextIteration = AtomicBoolean(true)
+        pluginCommands.value = object : List<HostPluginRuntime.PluginCommand> by listOf(
+            HostPluginRuntime.PluginCommand("fixture", "late", "late", "Late plugin command")
+        ) {
+            override fun iterator(): Iterator<HostPluginRuntime.PluginCommand> {
+                if (blockNextIteration.compareAndSet(true, false)) {
+                    collectorEntered.countDown()
+                    check(releaseCollector.await(5, TimeUnit.SECONDS))
+                }
+                return listOf(HostPluginRuntime.PluginCommand("fixture", "late", "late", "Late plugin command")).iterator()
+            }
+        }
+        assertTrue(collectorEntered.await(5, TimeUnit.SECONDS))
+
+        val refreshStarted = CountDownLatch(1)
+        val refresh = async(Dispatchers.Default) {
+            refreshStarted.countDown()
+            registry.refresh()
+        }
+        assertTrue(refreshStarted.await(5, TimeUnit.SECONDS))
+        val refreshedBeforeRelease = try {
+            refreshRead.await(200, TimeUnit.MILLISECONDS)
+        } finally {
+            if (refreshRead.count == 0L) refresh.await()
+            releaseCollector.countDown()
+        }
+        assertFalse(refreshedBeforeRelease)
+        assertTrue(refreshRead.await(5, TimeUnit.SECONDS))
+        refresh.await()
+
+        assertTrue(registry.commands.value.any { it.name == "refreshed" })
+        assertTrue(registry.commands.value.any { it.name == "late" })
     }
 
     @Test
