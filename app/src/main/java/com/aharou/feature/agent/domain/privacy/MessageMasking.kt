@@ -183,6 +183,14 @@ private fun restoreTypedPrimitive(value: String, masker: OutboundMasker): JsonPr
     val restored = masker.restoreComplete(masked)
     if (restored == masked) return null
     val evidence = TypedJsonPrimitiveEvidenceStore.get(masker, masked) ?: return JsonPrimitive(restored)
+    return restoreTypedPrimitiveEvidence(prefix, evidence, restored)
+}
+
+private fun restoreTypedPrimitiveEvidence(
+    prefix: String,
+    evidence: TypedJsonPrimitiveEvidence,
+    restored: String,
+): JsonPrimitive {
     val original = runCatching { Json.parseToJsonElement(evidence.jsonValue) as? JsonPrimitive }.getOrNull()
         ?: return JsonPrimitive(restored)
     val markerType = if (prefix == TYPED_NUMBER_PREFIX) JsonPrimitiveType.NUMBER else JsonPrimitiveType.BOOLEAN
@@ -277,6 +285,11 @@ private class JsonTextMasker(private val text: String, private val masker: Outbo
             cursor++
             while (cursor < text.length && isJsonDigit(text[cursor])) cursor++
         }
+        parseNumberSuffix()
+        replaceValue(key, text.substring(start, cursor), start, cursor)
+    }
+
+    private fun parseNumberSuffix() {
         if (take('.')) {
             require(cursor < text.length && isJsonDigit(text[cursor]))
             while (cursor < text.length && isJsonDigit(text[cursor])) cursor++
@@ -287,7 +300,6 @@ private class JsonTextMasker(private val text: String, private val masker: Outbo
             require(cursor < text.length && isJsonDigit(text[cursor]))
             while (cursor < text.length && isJsonDigit(text[cursor])) cursor++
         }
-        replaceValue(key, text.substring(start, cursor), start, cursor)
     }
 
     private fun replaceValue(key: String, value: String, start: Int, end: Int) {
@@ -330,30 +342,13 @@ private fun maskInvalidJsonText(text: String, masker: OutboundMasker): String {
             cursor++
             continue
         }
-        var valueStart = key.second
-        while (valueStart < text.length && text[valueStart] in JSON_WHITESPACE) valueStart++
-        if (valueStart >= text.length || text[valueStart] != ':') {
+        val valueStart = readInvalidJsonValueStart(text, key.second)
+        if (valueStart == null) {
             cursor = key.second
             continue
         }
-        valueStart++
-        while (valueStart < text.length && text[valueStart] in JSON_WHITESPACE) valueStart++
         if (text.getOrNull(valueStart) == '[' || text.getOrNull(valueStart) == '{') {
-            val compoundEnd = readJsonCompoundEnd(text, valueStart)
-            if (compoundEnd != null) {
-                val original = text.substring(valueStart, compoundEnd)
-                val masked = runCatching { JsonTextMasker(original, masker).mask(key.first) }.getOrNull()
-                if (masked == null) {
-                    cursor = valueStart + 1
-                } else {
-                    if (masked != original) {
-                        replacements += SourceReplacement(valueStart, compoundEnd, masked)
-                    }
-                    cursor = compoundEnd
-                }
-                continue
-            }
-            cursor = valueStart + 1
+            cursor = maskInvalidJsonCompound(text, valueStart, key.first, masker, replacements)
             continue
         }
         val value = runCatching { readJsonScalar(text, valueStart) }.getOrNull()
@@ -368,6 +363,29 @@ private fun maskInvalidJsonText(text: String, masker: OutboundMasker): String {
         cursor = value.end
     }
     return masker.mask(applyReplacements(text, replacements))
+}
+
+private fun readInvalidJsonValueStart(text: String, keyEnd: Int): Int? {
+    var valueStart = keyEnd
+    while (valueStart < text.length && text[valueStart] in JSON_WHITESPACE) valueStart++
+    if (valueStart >= text.length || text[valueStart] != ':') return null
+    valueStart++
+    while (valueStart < text.length && text[valueStart] in JSON_WHITESPACE) valueStart++
+    return valueStart
+}
+
+private fun maskInvalidJsonCompound(
+    text: String,
+    valueStart: Int,
+    key: String,
+    masker: OutboundMasker,
+    replacements: MutableList<SourceReplacement>,
+): Int {
+    val compoundEnd = readJsonCompoundEnd(text, valueStart) ?: return valueStart + 1
+    val original = text.substring(valueStart, compoundEnd)
+    val masked = runCatching { JsonTextMasker(original, masker).mask(key) }.getOrNull() ?: return valueStart + 1
+    if (masked != original) replacements += SourceReplacement(valueStart, compoundEnd, masked)
+    return compoundEnd
 }
 
 private fun readJsonCompoundEnd(text: String, start: Int): Int? {

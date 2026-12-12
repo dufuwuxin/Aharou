@@ -17,7 +17,7 @@ class RequestRoutingAIProviderTest {
         var selections = 0
         val routed = RequestRoutingAIProvider(first) {
             selections++
-            if (selections == 1) first else second
+            if (selections == 1) RequestRoute(first) else RequestRoute(second)
         }
 
         routed.prepareRequest()
@@ -45,7 +45,7 @@ class RequestRoutingAIProviderTest {
         var selections = 0
         val routed = RequestRoutingAIProvider(first) {
             selections++
-            if (selections == 1) first else second
+            if (selections == 1) RequestRoute(first) else RequestRoute(second)
         }
 
         routed.prepareRequest()

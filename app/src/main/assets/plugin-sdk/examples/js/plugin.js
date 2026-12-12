@@ -22,5 +22,5 @@ globalThis.plugin = {
     },
     onModelRequest: function (requestJson) { return requestJson; },
     onModelEvent: function (eventJson) { return eventJson; },
-    onUnload: function () {}
+    onUnload: function () { /* No unload cleanup needed in this example. */ }
 };
