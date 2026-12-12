@@ -133,7 +133,8 @@ class SettingsSearchTest {
             filterSettingsDestinations("terminal", featureDestinations, title = { it.name }))
         for ((query, target) in listOf(
             "api" to SettingsSection.Providers,
-            "成员与团队" to SettingsSection.Teams,
+            "成员与团队" to SettingsSection.SubAgents,
+            "团队" to SettingsSection.Teams,
             "工具与MCP" to SettingsSection.Tools,
         )) {
             assertEquals(listOf(target), filterSettingsDestinations(

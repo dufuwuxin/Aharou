@@ -56,8 +56,8 @@ private fun SettingsSection.searchAliases(): List<String> = when (this) {
     SettingsSection.Vault -> listOf("secrets", "密钥")
     SettingsSection.Memory -> listOf("memory", "上下文", "context")
     SettingsSection.Skills -> listOf("skill")
-    SettingsSection.SubAgents -> listOf("subagents", "子代理")
-    SettingsSection.Teams -> listOf("team", "成员与团队", "团队")
+    SettingsSection.SubAgents -> listOf("subagents", "子代理", "成员与团队")
+    SettingsSection.Teams -> listOf("team", "团队")
     SettingsSection.Tools -> listOf("tools", "工具与 mcp", "工具与MCP")
     SettingsSection.SpecialPermissions -> listOf("special permissions", "授权")
     SettingsSection.General -> listOf("preferences", "偏好", "上下文分层管理", "压缩")
@@ -90,10 +90,14 @@ internal fun filterSettingsDestinations(
 ): List<SettingsSection> {
     val needle = query.trim().lowercase()
     if (needle.isEmpty()) return emptyList()
-    return destinations.distinct().filter { section ->
-        sequenceOf(title(section), *aliases(section).toTypedArray())
-            .any { it.lowercase().contains(needle) }
+    val sections = destinations.distinct()
+    fun matches(section: SettingsSection, predicate: (String) -> Boolean): Boolean =
+        sequenceOf(title(section), *aliases(section).toTypedArray()).any(predicate)
+    val exactMatches = sections.filter { section ->
+        matches(section) { it.trim().equals(needle, ignoreCase = true) }
     }
+    if (exactMatches.isNotEmpty()) return exactMatches
+    return sections.filter { section -> matches(section) { it.contains(needle, ignoreCase = true) } }
 }
 
 internal fun openVisibleSettingsDestination(
