@@ -31,6 +31,10 @@ jobs:
           ref: a02aaf683956725a373fa49f9703888415eb4dd6 # v1.0.0
           path: bikeshed-tool
           persist-credentials: false
+      - name: Set up Node 26.15.0 for dependency installation
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
       - name: Install locked runtime dependencies
         working-directory: bikeshed-tool
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund

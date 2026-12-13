@@ -151,7 +151,7 @@ class IntegrationContracts(unittest.TestCase):
         self.assertIn('exec "$here/bin/node"', builder)
         self.assertNotIn('runtime.append("node >=24")', builder)
         self.assertIn('entry.get("cleanUbuntuVerified") is not True', builder)
-        self.assertIn("node-version: '24.22.2'", workflow)
+        self.assertIn("node-version: '26.15.0'", workflow)
         self.assertIn("ubuntu:24.04", workflow)
         self.assertIn("--verify-clean", workflow)
         self.assertIn("python3.12 libstdc++6 libatomic1 ca-certificates", workflow)

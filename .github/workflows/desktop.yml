@@ -11,11 +11,9 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up JDK 27.0.1.1+4 and Gradle
+        uses: ./.github/actions/setup-jdk-gradle
       - name: Build MSI
         shell: bash
         env:
@@ -29,7 +27,7 @@ jobs:
             echo "=== $f ==="
             cat "$f"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AharouDesktop-windows
           path: desktop/build/compose/binaries/main/msi/*.msi
@@ -38,17 +36,15 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up JDK 27.0.1.1+4 and Gradle
+        uses: ./.github/actions/setup-jdk-gradle
       - name: Build DMG
         shell: bash
         env:
           AHAROU_CI_BUILD: 1
         run: ./gradlew :desktop:packageDmg --console=plain
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AharouDesktop-macos
           path: desktop/build/compose/binaries/main/dmg/*.dmg

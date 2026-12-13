@@ -27,12 +27,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node 22
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - name: Set up Node 26.15.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '26.15.0'
           package-manager-cache: false
 
+      - name: Set up Python 3.15 for preview server
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
       - name: Prepare scan artifacts
         shell: bash
         run: |
@@ -51,7 +55,7 @@ jobs:
       - name: Install Nuclei
         uses: projectdiscovery/nuclei-action@cc153d0541e1adf8a42bbe31c0a4fb2376147538 # v3.8.0
         with:
-          version: v3.8.0
+          version: v3.11.1
           install-only: true
 
       - name: Checkout pinned Nuclei templates
@@ -73,7 +77,8 @@ jobs:
           scan_rc=""
 
           cleanup() {
-            local exit_code=$?
+            local exit_code=${1:-$?}
+            trap - EXIT
             if [[ -n "$server_pid" ]] && kill -0 "$server_pid" 2>/dev/null; then
               kill "$server_pid" || true
               wait "$server_pid" || true
@@ -123,17 +128,17 @@ jobs:
           set -e
           echo "nuclei_exit=$scan_rc" | tee -a "$log_file"
           echo "result_lines=$(wc -l < nuclei-results.jsonl)" | tee -a "$log_file"
-          exit "$scan_rc"
+          cleanup "$scan_rc"
 
       - name: Record scan scope
         if: always()
         shell: bash
         run: |
-          {
-            printf '%s\n' '## Nuclei local preview scan'
-            printf '%s\n' 'Scope: `docs-site/.vitepress/dist` served on this GitHub runner at `http://127.0.0.1:4173` only.'
-            printf '%s\n' 'This does not represent CDN or production deployment security headers.'
-          } >> "$GITHUB_STEP_SUMMARY"
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## Nuclei local preview scan
+          Scope: `docs-site/.vitepress/dist` served on this GitHub runner at `http://127.0.0.1:4173` only.
+          This does not represent CDN or production deployment security headers.
+          EOF
 
       - name: Upload Nuclei results and logs
         if: always()

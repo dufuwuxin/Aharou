@@ -72,13 +72,13 @@ jobs:
           - module: terminal-emulator
             task: ':terminal-emulator:compileDebugJavaWithJavac :terminal-emulator:testDebugUnitTest'
             report: terminal-emulator/build/test-results/testDebugUnitTest
-          # terminal-view applies only com.android.library, not the Kotlin plugin.
+          # terminal-view is Java-only. AGP provides built-in Kotlin.
           - module: terminal-view
             task: ':terminal-view:compileDebugJavaWithJavac'
             report: ''
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -88,7 +88,7 @@ jobs:
         run: ./gradlew ${{ matrix.task }} --stacktrace --console=plain
       - name: Upload foundation results
         if: always() && matrix.report != ''
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: foundation-${{ matrix.module }}
           path: ${{ matrix.report }}/**
@@ -155,7 +155,7 @@ jobs:
       AHAROU_CI_BUILD: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -253,7 +253,7 @@ jobs:
         run: python3 scripts/ci_test_groups.py --verify-all
       - name: Collect core-agent results
         if: always()
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: foundation-core-agent
           path: core-agent/build/test-results/test
@@ -271,7 +271,17 @@ jobs:
           import hashlib, json, shutil
           cache = Path.home() / ".gradle/caches/modules-2/files-2.1"
           output = Path("combination-dependencies")
-          required = ["org.jetbrains.kotlin/kotlin-compiler-embeddable/2.3.21", "org.jetbrains.kotlin/kotlin-stdlib/2.3.21", "org.jetbrains.kotlin/kotlin-script-runtime/2.3.21", "org.jetbrains.kotlin/kotlin-reflect/1.6.10", "org.jetbrains.kotlin/kotlin-daemon-embeddable/2.3.21", "org.jetbrains/annotations/13.0", "org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.10.2", "org.yaml/snakeyaml/2.2", "com.android.tools/r8/9.1.57"]
+          required = [
+              "org.jetbrains.kotlin/kotlin-compiler-embeddable/2.5.0",
+              "org.jetbrains.kotlin/kotlin-build-tools-api/2.5.0",
+              "org.jetbrains.kotlin/kotlin-stdlib/2.5.0",
+              "org.jetbrains.kotlin/kotlin-reflect/1.6.10",
+              "org.jetbrains.kotlin/kotlin-daemon-embeddable/2.5.0",
+              "org.jetbrains/annotations/13.0",
+              "org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.10.2",
+              "org.yaml/snakeyaml/2.2",
+              "com.android.tools/r8/9.6.1",
+          ]
           manifest = {}
           for dependency in required:
               jars = list((cache / dependency).glob("*/*.jar"))
@@ -287,7 +297,7 @@ jobs:
           PYDEPS
       - name: Upload combination dependencies
         if: always() && steps.group_manifest.outcome == 'success' && steps.combined_regression.outcome == 'success'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: combination-jvm-dependencies
           path: combination-dependencies/**
@@ -295,7 +305,7 @@ jobs:
           if-no-files-found: error
       - name: Upload disjoint feature reports
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: feature-group-results
           path: app/build/test-results/ciGroups/**
@@ -303,7 +313,7 @@ jobs:
           if-no-files-found: error
       - name: Upload test report
         if: always() && steps.group_manifest.outcome == 'success' && steps.combined_regression.outcome == 'success'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unit-test-results
           path: |
@@ -313,7 +323,7 @@ jobs:
           if-no-files-found: error
       - name: Upload unit test log
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unit-test-log
           path: /tmp/unit.log
@@ -364,7 +374,7 @@ jobs:
           PYEOF
       - name: Upload failure report
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: failure-report
           path: failure-report.json
@@ -392,19 +402,19 @@ jobs:
       AHAROU_CI_BUILD: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Set up verification
         uses: ./.github/actions/setup-verification
       - name: Download complete regression reports
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: feature-group-results
           path: app/build/test-results/ciGroups
       - name: Download exact combination dependencies
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: combination-jvm-dependencies
           path: combination-dependencies
@@ -495,7 +505,7 @@ jobs:
       AHAROU_CI_BUILD: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -513,7 +523,7 @@ jobs:
           fi
 
       - name: Upload Android release runtime dependencies
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-runtime-dependencies
           path: release-runtime-dependencies.txt
@@ -531,19 +541,18 @@ jobs:
           python3 scripts/test_translation_app_download.py
           python3 scripts/test_translation_quality.py --bridge-test
           python3 - <<'PY'
-          from pathlib import Path
           import os
           import subprocess
           import tempfile
           import zipfile
+          from pathlib import Path
 
           sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ["ANDROID_HOME"])
-          tools = [p for p in (sdk / "build-tools").glob("*/d8") if all(v.isdigit() for v in p.parent.name.split("."))]
-          platforms = [p for p in (sdk / "platforms").glob("android-*/android.jar") if p.parent.name.removeprefix("android-").isdigit()]
-          if not tools or not platforms:
-              raise SystemExit("Android SDK has no installed D8 or android.jar")
-          d8 = max(tools, key=lambda p: tuple(int(v) for v in p.parent.name.split(".")))
-          android = max(platforms, key=lambda p: int(p.parent.name.removeprefix("android-")))
+          d8 = sdk / "build-tools/37.0.0/d8"
+          android = sdk / "platforms/android-37.2/android.jar"
+          for dependency in (d8, android):
+              if not dependency.is_file():
+                  raise SystemExit(f"Missing Android SDK dependency: {dependency}")
           javac = Path(os.environ["JAVA_HOME"]) / "bin" / "javac"
           cli = "app/src/main/assets/plugin-sdk/build_plugin.py"
           examples = Path("app/src/main/assets/plugin-sdk/examples")
@@ -557,7 +566,7 @@ jobs:
 
       - name: Upload plugin patrol evidence
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plugin-patrol-evidence
           path: |
@@ -576,11 +585,15 @@ jobs:
           test -x "$analyzer"
           [[ "$("$analyzer" manifest application-id "$apk")" == com.aharou.agent.fork.debug ]]
           [[ "$("$analyzer" manifest debuggable "$apk")" == true ]]
-          sha256sum "$apk" | tee SHA256SUMS.txt
-          printf '### ARM64 debug APK\n\nCommit `%s`\n\n`%s`\n' "$GITHUB_SHA" "$(cat SHA256SUMS.txt)" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$apk" > SHA256SUMS.txt
+          {
+            printf '### ARM64 debug APK\n\n'
+            printf 'Commit %s\n\n' "$GITHUB_SHA"
+            cat SHA256SUMS.txt
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload verified APK
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-debug-apk
           path: |

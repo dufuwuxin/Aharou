@@ -2,9 +2,19 @@
 
 [`ci.yml`](ci.yml) builds the ARM64 debug APK. [`android-release.yml`](android-release.yml) builds, signs and publishes releases. See [release signing](../../docs/release-signing.md) for artifact verification.
 
-## Existing repository secrets
+## Shared build toolchain
 
-Only the signing job references the four `AICODE_*` repository secrets. No new GitHub environment is required.
+| Tool | CI version | Scope |
+| --- | --- | --- |
+| Android SDK | [Platform API 37.2](https://developer.android.com/studio/releases/platforms), [Build Tools 37.0.0](https://developer.android.com/tools/releases/build-tools) | All five Android modules use API 37.2; `targetSdk` remains 35. The local plugin SDK helper retains Build Tools 35.0.0 for its documented D8 compatibility path. |
+| Java | Temurin 27.0.1.1+4 (`setup-java` selector `27.0.1+1.4`) | JDK 27 runs CI Gradle jobs. ASTDiff is limited to JDK 24.0.2 by its third-party Gradle 8.14.2 wrapper; Xanitizer scanner remains on JDK 11. Application bytecode stays JVM 17. |
+| Gradle | [Wrapper 9.9.4](https://gradle.org/releases/), SHA-256 verified | Latest stable distribution. Kotlin 2.5.0 has fully tested compatibility through 9.8.1; the cloud build is the acceptance gate for 9.9.4. |
+| Android build plugins | AGP 9.5.3, Kotlin 2.5.0, Baseline Profile 1.5.0, Hilt 2.61, KSP 2.3.15, R8 9.6.1 | Current stable toolchain. Kotlin's full compatibility matrix ends at AGP 9.4.1/Gradle 9.8.1; the main CI build is the gate for the selected newer versions. |
+| Other CI runners | Node 26.15.0, Python 3.15.3, Go 1.27.5, Ruby 4.0.10, Rust 1.100.1 | Pyre and MobSF use Python 3.14.11, their latest supported minor. Extension artifacts retain embedded Node 24.22.2, Rust 1.98.0 and Python 3.12.16 as a versioned release contract. |
+
+Kotlin 2.5.0's official compatibility ceiling is AGP 9.4.1/Gradle 9.8.1. This update selects the requested latest stable AGP 9.5.3 and Gradle 9.9.4; only the exact SHA's cloud Android build can prove this combination.
+
+## Existing repository secrets
 
 | Secret 名称 | 取值 |
 |---|---|
@@ -42,11 +52,13 @@ These are repository workflows, not installed GitHub Apps or MCP servers. The li
 | --- | --- | --- |
 | `ci.yml` | Main pushes, PRs and manual runs execute layered tests and upload the ARM64 debug APK with SHA-256 | Full Android build gates remain here; bot-only workflow changes use `workflow-lint.yml`. |
 | `android-release.yml` | `v*` tags or a manual run from `main` build an unsigned ARM64 APK, then sign, verify and publish it | Only the publish job gets `contents: write`; CNB mirroring is best effort. |
-| `workflow-lint.yml` | Checks the CI, release and integrated tool workflows plus changed workflow YAML files on main pushes and pull requests | Runs Actionlint and offline contracts without Gradle. Select `all_workflows` on manual runs to include legacy templates. Both NowSecure templates still contain invalid `group_id` placeholders. |
+| `language-extensions.yml` | Manual ARM64 extension build and offline artifact verification | The app catalog is verified against `extensions/language-servers/release-recipe.json`. All seven artifacts must match the current build recipe before CI writes their manifest. Update the app catalog and saved recipe together with `--render` only for a matching release. |
+| `workflow-lint.yml` | Checks the CI, release and integrated tool workflows plus changed workflow and composite-action YAML files on main pushes and pull requests | Runs Actionlint with ShellCheck, Ruby 4.0 parses every composite-action manifest, and offline contracts run without Gradle. `all_workflows` adds legacy templates on manual runs. NowSecure requires `NS_TOKEN` and `NOWSECURE_GROUP_ID`. |
 | `doto-bot.yml` | Main push or manual TODO synchronization; closing a completed, bot-managed issue opens a removal PR. GitHub Issues must be enabled to sync TODO items; the workflow reports a skip while Issues are disabled. Doto-created removal PRs do not start CI automatically because GitHub's default token does not trigger workflows. PRs that change guard files run the offline regression tests | Resolution is limited to unchanged standalone TODO comments in a validated commit. Stale locations, edited issues and mismatched or closed resolution PRs are rejected. An exact matching branch and unique open PR can be reused after an interrupted run. Enable issue writes and `Allow GitHub Actions to create and approve pull requests` in repository Actions settings. |
 | Existing `semgrep.yml` | Push, PR and scheduled source scans | Semgrep officially supports Kotlin and Rust, but this repo fetches Semgrep.dev-managed rules and has no checked-in rule configuration; actual Rust rule coverage is unverified. No `.rs` or `Cargo.toml` files are tracked in this source snapshot. See [Semgrep supported languages](https://semgrep.dev/docs/supported-languages). |
 | `bikeshed-bot.yml` | A newly opened or ready same-repository PR receives random discussion comments | The displayed bot name identifies random discussion, not a real review. Calendar invitations and severity labels are disabled. Fork PRs are not given write tokens. |
-| `codebase-summary.yml` | Relevant pushes, PRs or a manual run upload `codebase-summary` | The pinned summarizer runs under Node 20 against `docs-site` JS/TS. It does not summarize Kotlin or Rust. |
+| `codebase-summary.yml` | Relevant pushes, PRs or a manual run upload `codebase-summary` | The pinned summarizer runs under Node 26 against `docs-site` JS/TS. It does not summarize Kotlin or Rust. |
+| `eslint.yml` | Main push, PR and scheduled JS/TS code scan | ESLint 10 uses the shared flat config; generated minified third-party bundles are excluded. |
 | `astdiff-bot.yml` | Relevant PRs upload an AST diff | RefactoringMiner is built from a fixed official Git commit, without Docker. This is not the Marketplace wrapper that logs its OAuth token. Rust AST support is not asserted. |
 | `source-security.yml` | Relevant pushes, PRs or a manual run produce Bearer and Precaution SARIF reports | Bearer OSS scans Java/Python/JS/TS. Precaution covers supported source languages, not Kotlin/Rust. Fork PRs skip Precaution because SARIF upload needs `security-events: write`. Findings and scan failures remain failed jobs. It runs independently; do not treat it as a verified release gate until findings receive severity triage. |
 | `nuclei-docs.yml` | Relevant pushes, PRs or a manual run scan the built documentation preview | Only this repository's loopback preview and one pinned header-check template are used. No public host is scanned. Preview headers do not represent production or CDN headers. |

@@ -35,7 +35,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # versionCode 由 build.gradle.kts 的 gitCommitCount() 取 git rev-list --count HEAD，
@@ -57,28 +57,15 @@ jobs:
           fi
           echo "✓ $GITHUB_REF 位于 main 历史中"
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
-        with:
-          # 复用 Gradle 构建缓存，加速后续构建。
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-
       # Robolectric 的 android-all-instrumented 运行时（约 190MB）由它自己的 Maven 拉取器下载到
       # ~/.m2/repository，不在 setup-gradle 的缓存范围内。发版包必须过单测，不缓存则每次发版
       # 都要重下一遍，网络抖动会让 MigrationTest 在类初始化就挂、整个 Release 失败。
-      - name: Cache Robolectric runtime
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # 复用 Gradle 构建缓存，加速后续构建。
+      - name: Set up Android build and verification toolchain
+        uses: ./.github/actions/setup-verification
         with:
-          path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
-          restore-keys: |
-            robolectric-${{ runner.os }}-
+          cache-read-only: 'true'
+
 
       # 打印当前 Tag，Tag 驱动直接生成 versionName。
       # 仅打 tag 触发时校验；workflow_dispatch（手动，无 tag）跳过。
@@ -119,13 +106,6 @@ jobs:
           fi
           echo "✓ versionCode 单调递增: $prev_vc -> $cur_vc"
 
-      - name: Grant execute permission for gradlew
-        run: |
-          chmod +x ./gradlew
-          # API 推送会丢文件执行位；不关掉 fileMode，chmod 会让 git 判定工作区脏，
-          # 版本号被挂上 -dirty，装上去之后会一直提示有新版。
-          git config core.fileMode false
-
       # 迁移版本号对账（发版前最后一道闸）：编号连续、SCHEMA_VERSION 一致、
       # 已发布迁移未被篡改/复用。tag 是迁移版本号的分界线，发版前必须通过。
       - name: Check migration versions
@@ -151,13 +131,6 @@ jobs:
 
       # 发版质量门禁：跑单元测试，失败即中止，避免发出回归包。
       # 只跑 ARM64 debug 变体：单测逻辑与 flavor 无关，跑全 flavor 6 变体是重复编译。
-      - name: Use preinstalled JDK 21 for unit tests
-        run: |
-          test -n "$JAVA_HOME_21_X64"
-          test -x "$JAVA_HOME_21_X64/bin/java"
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          "$JAVA_HOME_21_X64/bin/java" -version
 
       - name: Run unit tests
         run: |
@@ -190,7 +163,7 @@ jobs:
 
       - name: Upload plugin patrol evidence
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plugin-patrol-evidence
           path: |
@@ -321,30 +294,34 @@ jobs:
           fi
           # 转义为 GitHub Actions 输出（多行用 EOF 分隔符）
           delimiter="EOF_$(date +%s)"
-          echo "body<<${delimiter}" >> "$GITHUB_OUTPUT"
-          echo "## What's Changed" >> "$GITHUB_OUTPUT"
-          echo "" >> "$GITHUB_OUTPUT"
-          if [[ -z "$log" ]]; then
-            echo "- 无新增提交（与上次发布同一提交）" >> "$GITHUB_OUTPUT"
-          else
-            echo "$log" | while IFS= read -r line; do
-              # 提取 commit hash 和 message，格式化为列表项
-              sha=$(echo "$line" | cut -d' ' -f1)
-              msg=$(echo "$line" | cut -d' ' -f2-)
-              echo "- ${msg} (${sha})" >> "$GITHUB_OUTPUT"
-            done
-          fi
-          echo "" >> "$GITHUB_OUTPUT"
-          echo "**Full Changelog**: https://github.com/${{ github.repository }}/compare/${prev_tag}...${cur_tag}" >> "$GITHUB_OUTPUT"
-          echo "${delimiter}" >> "$GITHUB_OUTPUT"
+          {
+            echo "body<<${delimiter}"
+            echo "## What's Changed"
+            echo ""
+            if [[ -z "$log" ]]; then
+              echo "- 无新增提交（与上次发布同一提交）"
+            else
+              echo "$log" | while IFS= read -r line; do
+                # 提取 commit hash 和 message，格式化为列表项
+                sha=$(echo "$line" | cut -d' ' -f1)
+                msg=$(echo "$line" | cut -d' ' -f2-)
+                echo "- ${msg} (${sha})"
+              done
+            fi
+            echo ""
+            echo "**Full Changelog**: https://github.com/${{ github.repository }}/compare/${prev_tag}...${cur_tag}"
+            echo "${delimiter}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create build artifact checksums
         run: |
           set -euo pipefail
-          (cd dist && find . -maxdepth 1 -type f ! -name BUILD-SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > BUILD-SHA256SUMS.txt)
+          checksum_tmp=$(mktemp "$RUNNER_TEMP/BUILD-SHA256SUMS.XXXXXX")
+          (cd dist && find . -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum) > "$checksum_tmp"
+          mv "$checksum_tmp" dist/BUILD-SHA256SUMS.txt
 
       - name: Upload unsigned release bundle
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-release-assets
           path: dist/*
@@ -360,19 +337,25 @@ jobs:
       actions: read
       contents: read
     steps:
-      - name: Set up JDK 21 for apksigner
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+      - name: Set up JDK 27.0.1.1+4 for apksigner
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '27.0.1+1.4'
 
-      - name: Set up Android SDK 36 and Build Tools 35
+      - name: Set up Python 3.15 for signing checks
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15.3'
+
+      - name: Set up latest Android command-line tools, Platform API 37.2 and Build Tools 37.0.0
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+          cmdline-tools-version: '17093898'
+          packages: 'platform-tools platforms;android-37.2 build-tools;37.0.0'
 
       - name: Download unsigned release bundle
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-release-assets
           path: dist
@@ -442,7 +425,7 @@ jobs:
           set -euo pipefail
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           test -n "$sdk"
-          build_tools="$sdk/build-tools/35.0.0"
+          build_tools="$sdk/build-tools/37.0.0"
           test -x "$build_tools/apksigner"
           analyzer=$(find "$sdk/cmdline-tools" -type f -name apkanalyzer -print -quit)
           test -x "$analyzer"
@@ -480,14 +463,16 @@ jobs:
             "$(sed -n 's/^commit=//p' dist/BUILD-INFO.txt)" "$RELEASE_TAG" "$app_id" "$version_name" "$version_code" "$signer_sha256" \
             > "dist/Aharou-arm64-${ver}-release-info.txt"
           rm "$unsigned_apk" dist/BUILD-SHA256SUMS.txt
-          (cd dist && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+          checksum_tmp=$(mktemp "$RUNNER_TEMP/SHA256SUMS.XXXXXX")
+          (cd dist && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum) > "$checksum_tmp"
+          mv "$checksum_tmp" dist/SHA256SUMS.txt
 
       - name: Remove signing keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/aicode.jks"
 
       - name: Upload signed release bundle
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-release-assets
           path: dist/*
@@ -503,7 +488,7 @@ jobs:
       contents: write
     steps:
       - name: Download signed release bundle
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed-release-assets
           path: dist
@@ -518,7 +503,7 @@ jobs:
           test -s dist/Aharou-arm64-*-signature.txt
 
       - name: Create GitHub Release and upload assets
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ needs.build.outputs.release_tag }}
           target_commitish: ${{ github.sha }}

@@ -14,7 +14,7 @@ CLASSES = (
 class ReleaseYamlTest(unittest.TestCase):
     def test_yaml_package_reflection_survives_release_obfuscation(self):
         cache = Path.home() / ".gradle/caches/modules-2/files-2.1"
-        r8 = next((cache / "com.android.tools/r8/9.1.57").glob("*/*.jar"))
+        r8 = next((cache / "com.android.tools/r8/9.6.1").glob("*/*.jar"))
         yaml = next((cache / "org.yaml/snakeyaml/2.2").glob("*/*.jar"))
         java = Path(os.path.realpath(subprocess.check_output(["which", "java"], text=True).strip())).parents[1]
         with tempfile.TemporaryDirectory(prefix="release-yaml-") as directory:

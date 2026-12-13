@@ -38,7 +38,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -60,7 +60,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout trusted base history
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
@@ -70,7 +70,7 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: git fetch --no-tags origin "$PR_HEAD_SHA"
       - name: Suggest companion files from Git history
-        uses: cynkai/git-whatelse@192b6c95a03c753870f4677eac723be9adee851a
+        uses: cynkai/git-whatelse@2ceb45b5837e5c47f70a4e4609dde688e145a5cd # v0.74.0
         with:
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}
@@ -87,17 +87,17 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - name: Set up Node.js 26.15.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: '26.15.0'
 
       - name: Run aislop quality gate
-        run: npx --yes aislop@0.24.0 ci
+        run: npx --yes aislop@0.24.1 ci
 
   fixmyslop:
     name: Kotlin AI-slop linter
@@ -112,13 +112,13 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Scan changed Kotlin and Java files
-        uses: MrSpideyNihal/FixMySlop@d2b8ab2960f9cbcab54e4d3df12073fe8d4444b8 # v0.3.3
+        uses: MrSpideyNihal/FixMySlop@e16bee18b9f27ae882e69e105e4f8b21e1e04b6f # v0.6.8
         with:
           path: ${{ matrix.path }}
           fail-on: high
@@ -134,7 +134,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -153,7 +153,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -173,7 +173,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -192,12 +192,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Scan with Skylos
-        uses: duriantaco/skylos@754355dec981b0b6520753dbf6842fb258814242 # v5.9.0
+        uses: duriantaco/skylos@448e521504af333b544cd44241b93599745ef027 # v5.12.0
         with:
           mode: gate
 
@@ -260,7 +260,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Check dependency changes for known vulnerabilities
-        uses: actions/dependency-review-action@789feb0d345fabae66e2f42aa6c3e49ff814c35a # pinned action source
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
 
@@ -272,7 +272,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -280,7 +280,7 @@ jobs:
         if: >-
           hashFiles('**/*.c', '**/*.cc', '**/*.cpp', '**/*.cxx', '**/*.h',
                     '**/*.hh', '**/*.hpp', '**/*.hxx') != ''
-        uses: cpp-linter/cpp-linter-action@f00129419240baeb5d34e89d087f5f013514b309 # v2
+        uses: cpp-linter/cpp-linter-action@c32c6e4d985df825782c47932a09537e8b3dce34 # v2.24.3
         with:
           files-changed-only: true
 
@@ -313,13 +313,13 @@ jobs:
           fi
 
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Scan with SonarQube
         if: steps.sonar-token.outputs.configured == 'true'
-        uses: kitabisa/sonarqube-action@513476d3b8845ec1776adaf7e1314019e5151e00 # v1.2.0
+        uses: kitabisa/sonarqube-action@72254bbe1edac07d7ccfa52eff5ca15fc28bf607 # v1.2.1
         with:
           host: ${{ vars.SONARQUBE_HOST }}
           projectKey: ${{ vars.SONARQUBE_PROJECT_KEY }}
@@ -352,7 +352,7 @@ jobs:
 
       - name: Checkout PR history for rebase
         if: steps.rebase-command.outputs.matched == 'true'
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -398,7 +398,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -419,12 +419,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Run Bernstein without committing changes
-        uses: sipyourdrink-ltd/bernstein@9dfe6eaab1a9a28c2db521e206b097b9064ca88f # v4.0.3
+        uses: sipyourdrink-ltd/bernstein@714ed20d59edaf3814cebe5c287110df05c4f5e3 # v4.0.4
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           BERNSTEIN_SKIP_AUTO_COMMIT: "true"

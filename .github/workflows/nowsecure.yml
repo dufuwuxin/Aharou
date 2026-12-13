@@ -31,22 +31,51 @@ on:
 jobs:
   nowsecure:
     name: NowSecure
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Build your application
-        run: ./gradlew assembleDebug              # Update this to build your Android or iOS application
+      - name: Set up verification
+        uses: ./.github/actions/setup-verification
 
-      - name: Run NowSecure
-        uses: nowsecure/nowsecure-action@3b439db31b6dce857b09f5222fd13ffc3159ad26
+      - name: Build ARM64 debug APK
+        env:
+          AHAROU_CI_BUILD: '1'
+        run: ./gradlew :app:assembleArmsoloDebug --stacktrace
+
+      - name: Upload ARM64 app to NowSecure
+        id: nowsecure_upload
+        uses: nowsecure/nowsecure-action/upload-app@fec1f764b02ba8d9766324923e739bf2c1271de7 # v5
         with:
-          token: ${{ secrets.NS_TOKEN }}
-          app_file: app-debug.apk                 # Update this to a path to your .ipa or .apk
-          group_id: {{ groupId }}                 # Update this to your desired Platform group ID
+          platform_token: ${{ secrets.NS_TOKEN }}
+          app_file: app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
+          group_id: ${{ vars.NOWSECURE_GROUP_ID }}
+        continue-on-error: true
+
+      - name: Convert NowSecure report to SARIF
+        id: nowsecure_report
+        if: always() && steps.nowsecure_upload.outcome == 'success'
+        uses: nowsecure/nowsecure-action/convert-sarif@fec1f764b02ba8d9766324923e739bf2c1271de7 # v5
+        with:
+          platform_token: ${{ secrets.NS_TOKEN }}
+          report_id: ${{ steps.nowsecure_upload.outputs.report_id }}
+          group_id: ${{ vars.NOWSECURE_GROUP_ID }}
+        timeout-minutes: 60
+        continue-on-error: true
 
       - name: Upload SARIF file
-        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('NowSecure.sarif') != ''
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: NowSecure.sarif
+
+      - name: Enforce NowSecure scan result
+        if: always() && (steps.nowsecure_upload.outcome != 'success' || steps.nowsecure_report.outcome != 'success')
+        run: exit 1

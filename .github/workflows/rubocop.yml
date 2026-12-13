@@ -27,14 +27,14 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     # If running on a self-hosted runner, check it meets the requirements
     # listed at https://github.com/ruby/setup-ruby#using-self-hosted-runners
     - name: Set up Ruby
-      uses: ruby/setup-ruby@dded702b094698505298fa97dd589e6cd7f0db38 # v1.347.0
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
       with:
-        ruby-version: '3.3'
+        ruby-version: '4.0.10'
 
     # This step is not necessary if you add the gem to your Gemfile
     - name: Initialize scanning Gemfile
@@ -44,8 +44,8 @@ jobs:
 
         source 'https://rubygems.org'
 
-        gem 'code-scanning-rubocop', '0.3.0'
-        gem 'rubocop'
+        gem 'code-scanning-rubocop', '0.6.1'
+        gem 'rubocop', '1.93.0'
         GEMFILE
 
     - name: Install dependencies
@@ -56,6 +56,6 @@ jobs:
 
     - name: Upload Sarif output
       if: always() && hashFiles('rubocop.sarif') != ''
-      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
       with:
         sarif_file: rubocop.sarif

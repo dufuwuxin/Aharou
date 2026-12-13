@@ -2,7 +2,7 @@ plugins {
     // 不带版本：Kotlin Gradle Plugin 已由 :app 的 kotlin("android") 带进根 classpath，
     // 这里再写 version 会报「already on the classpath」。
     kotlin("jvm")
-    kotlin("plugin.serialization") version "2.3.21"
+    kotlin("plugin.serialization")
 }
 
 java {

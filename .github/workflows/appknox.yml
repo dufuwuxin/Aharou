@@ -28,6 +28,7 @@ on:
     branches: [ "main" ]
 jobs:
   appknox:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       security-events: write
@@ -35,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Validate Appknox token
         env:
@@ -55,7 +56,7 @@ jobs:
         run: ./gradlew :app:assembleArmsoloDebug --stacktrace
 
       - name: Appknox GitHub action
-        uses: appknox/appknox-github-action@b7d2bfb2321d5544e97bffcba48557234ab953a4
+        uses: appknox/appknox-github-action@13f49a986fc0f12e103650ab36a35334f02969af # 1.2.1
         with:
           appknox_access_token: ${{ secrets.APPKNOX_ACCESS_TOKEN }}
           file_path: app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
@@ -64,6 +65,6 @@ jobs:
 
       - name: Upload SARIF to GHAS
         if: always() && hashFiles('report.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: report.sarif

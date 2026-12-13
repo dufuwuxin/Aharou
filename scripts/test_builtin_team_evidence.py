@@ -83,11 +83,11 @@ def run_real_parser() -> None:
     """Compile real parser/model/flow sources; stub only Android-facing I/O/logging/scope."""
     cache = Path.home() / ".gradle/caches/modules-2/files-2.1"
     dependencies = [
-        "org.jetbrains.kotlin/kotlin-compiler-embeddable/2.3.21",
-        "org.jetbrains.kotlin/kotlin-stdlib/2.3.21",
-        "org.jetbrains.kotlin/kotlin-script-runtime/2.3.21",
+        "org.jetbrains.kotlin/kotlin-compiler-embeddable/2.5.0",
+        "org.jetbrains.kotlin/kotlin-build-tools-api/2.5.0",
+        "org.jetbrains.kotlin/kotlin-stdlib/2.5.0",
         "org.jetbrains.kotlin/kotlin-reflect/1.6.10",
-        "org.jetbrains.kotlin/kotlin-daemon-embeddable/2.3.21",
+        "org.jetbrains.kotlin/kotlin-daemon-embeddable/2.5.0",
         "org.jetbrains/annotations/13.0",
         "org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.10.2",
         "org.yaml/snakeyaml/2.2",

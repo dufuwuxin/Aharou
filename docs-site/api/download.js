@@ -46,7 +46,7 @@ async function resolveApkUrl() {
 }
 
 export default async function handler(req, res) {
-  let url = null
+  let url
   try {
     url = await resolveApkUrl()
   } catch {
