@@ -18,7 +18,7 @@ COORDS = {
                               "kotlinx-serialization-core-jvm": "1.8.1", "kotlinx-serialization-json-jvm": "1.8.1"},
     "junit": {"junit": "4.13.2"}, "org.hamcrest": {"hamcrest-core": "1.3"},
     "javax.inject": {"javax.inject": "1"}, "org.jetbrains": {"annotations": "13.0"},
-    "com.google.code.gson": {"gson": "2.10.1"},
+    "com.google.code.gson": {"gson": "2.15.0"},
 }
 jars = []
 for group, artifacts in COORDS.items():

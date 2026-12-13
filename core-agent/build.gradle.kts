@@ -35,7 +35,7 @@ dependencies {
     api("com.squareup.retrofit2:retrofit:2.11.0")
     api("com.squareup.retrofit2:converter-gson:2.11.0")
     api("com.squareup.okhttp3:okhttp:4.12.0")
-    api("com.google.code.gson:gson:2.10.1")
+    api("com.google.code.gson:gson:2.15.0")
     api("javax.inject:javax.inject:1")
 
     testImplementation("junit:junit:4.13.2")
