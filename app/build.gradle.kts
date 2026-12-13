@@ -91,8 +91,9 @@ val syncAiDocs = tasks.register<Sync>("syncAiDocs") {
         include("**/*.md")
         // index.md 是文档站首页（hero 布局的 frontmatter），对 AI 没有意义
         exclude("index.md")
+        into("docs")
     }
-    into(layout.buildDirectory.dir("generated/aiDocs/docs"))
+    into(aiDocsGeneratedDir)
 }
 
 android {
@@ -153,8 +154,6 @@ android {
     sourceSets {
         getByName("armsolo") { assets.srcDir("src/_armAssets") }
         getByName("armsolo") { jniLibs.srcDir("src/_armJniLibs") }
-        // 文档不放在 app/src/main/assets 下，改由 syncAiDocs 从 docs-site/docs 生成后并入
-        getByName("main") { assets.srcDir(aiDocsGeneratedDir) }
     }
 
     buildTypes {
@@ -525,7 +524,12 @@ val syncPluginSdk = tasks.register<Sync>("syncPluginSdk") {
     }
     into(pluginSdkAssets)
 }
-android.sourceSets.getByName("main").assets.srcDir(pluginSdkAssets)
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(syncAiDocs) { it.destinationDirectory }
+        variant.sources.assets?.addGeneratedSourceDirectory(syncPluginSdk) { it.destinationDirectory }
+    }
+}
 tasks.named("preBuild") { dependsOn(syncPluginSdk) }
 
 afterEvaluate {

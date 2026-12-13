@@ -226,7 +226,7 @@ def build(name: str, output: Path) -> None:
     if os_release.get("ID") != "ubuntu" or os_release.get("VERSION_ID") != "24.04":
         raise ValueError("build requires Ubuntu 24.04")
     entries = vendor.verify()
-    fingerprint = vendor.source_set(entries)
+    fingerprint = vendor.source_set(entries, json.loads((vendor.BUNDLES / "release-recipe.json").read_text()))
     entry = next(item for item in entries if item["id"] == name)
     bundle = vendor.BUNDLES / name / "bundle"
     output.mkdir(parents=True, exist_ok=True)
@@ -307,7 +307,7 @@ def manifest(output: Path) -> None:
     destination = output / "manifest.json"
     destination.unlink(missing_ok=True)
     sources = vendor.verify()
-    fingerprint = vendor.source_set(sources)
+    fingerprint = vendor.source_set(sources, json.loads((vendor.BUNDLES / "release-recipe.json").read_text()))
     entries = []
     for source in sources:
         name = source["id"]

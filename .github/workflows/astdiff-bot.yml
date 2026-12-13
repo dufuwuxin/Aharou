@@ -35,13 +35,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Set up JDK 24.0.2+12 (pinned Gradle 8.14.2 wrapper)
+      - name: Set up JDK 27.0.1.1+4 and Gradle 9.9.4
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '24.0.2+12'
+          java-version: '27.0.1+1.4'
 
-      - name: Set up external Gradle 8.14.2 on compatible JDK 24.0.2+12
+      - name: Set up external Gradle 9.9.4
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: '9.9.4'

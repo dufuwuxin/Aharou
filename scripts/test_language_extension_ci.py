@@ -233,11 +233,36 @@ class BuildTests(unittest.TestCase):
             self.assertFalse(stale.exists())
             self.assertFalse((root / "python-linux-arm64.tar.gz").exists())
 
+    def test_build_metadata_uses_frozen_app_catalog_recipe(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+
+            def assemble_python(_name, _release, payload, _bundle):
+                payload.mkdir()
+                (payload / "launch.sh").write_text("#!/bin/sh\\n")
+
+            with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), \
+                 patch.object(build.platform, "machine", return_value="aarch64"), \
+                 patch.object(build.platform, "freedesktop_os_release", return_value={"ID": "ubuntu", "VERSION_ID": "24.04"}), \
+                 patch.object(build, "extract_source"), \
+                 patch.object(build.subprocess, "run"), \
+                 patch.object(build, "assemble", side_effect=assemble_python), \
+                 patch.object(build, "audit_payload", return_value=[]), \
+                 patch.object(build, "probe_lsp"), \
+                 patch.object(build, "pack", side_effect=lambda _payload, temporary: temporary.write_bytes(b"artifact")):
+                build.build("python", output)
+
+            catalog = json.loads((vendor.ASSETS / "catalog.json").read_text())
+            metadata = json.loads((output / "python.json").read_text())
+            self.assertEqual(catalog["sourceSetSha256"], metadata["sourceSetSha256"])
+
     def test_manifest_requires_all_seven_and_matching_hashes(self):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder)
             catalog = json.loads((vendor.ASSETS / "catalog.json").read_text())
-            fingerprint = vendor.source_set(catalog["extensions"])
+            recipe = json.loads((vendor.BUNDLES / "release-recipe.json").read_text())
+            fingerprint = vendor.source_set(catalog["extensions"], recipe)
+            self.assertEqual(catalog["sourceSetSha256"], fingerprint)
             for source in catalog["extensions"]:
                 artifact = output / f"{source['id']}-linux-arm64.tar.gz"
                 artifact.write_bytes(b"isolated-test-fixture")

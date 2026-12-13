@@ -7,12 +7,12 @@
 | Tool | CI version | Scope |
 | --- | --- | --- |
 | Android SDK | [Platform API 37.2](https://developer.android.com/studio/releases/platforms), [Build Tools 37.0.0](https://developer.android.com/tools/releases/build-tools) | All five Android modules use API 37.2; `targetSdk` remains 35. The local plugin SDK helper retains Build Tools 35.0.0 for its documented D8 compatibility path. |
-| Java | Temurin 27.0.1.1+4 (`setup-java` selector `27.0.1+1.4`) | JDK 27 runs CI Gradle jobs. ASTDiff is limited to JDK 24.0.2 by its third-party Gradle 8.14.2 wrapper; Xanitizer scanner remains on JDK 11. Application bytecode stays JVM 17. |
+| Java | Temurin 27.0.1.1+4 (`setup-java` selector `27.0.1+1.4`) | JDK 27 runs Gradle jobs, including ASTDiff's external Gradle 9.9.4. Xanitizer scanner remains on JDK 11. Application bytecode stays JVM 17. |
 | Gradle | [Wrapper 9.9.4](https://gradle.org/releases/), SHA-256 verified | Latest stable distribution. Kotlin 2.5.0 has fully tested compatibility through 9.8.1; the cloud build is the acceptance gate for 9.9.4. |
 | Android build plugins | AGP 9.5.3, Kotlin 2.5.0, Baseline Profile 1.5.0, Hilt 2.61, KSP 2.3.15, R8 9.6.1 | Current stable toolchain. Kotlin's full compatibility matrix ends at AGP 9.4.1/Gradle 9.8.1; the main CI build is the gate for the selected newer versions. |
 | Other CI runners | Node 26.15.0, Python 3.15.3, Go 1.27.5, Ruby 4.0.10, Rust 1.100.1 | Pyre and MobSF use Python 3.14.11, their latest supported minor. Extension artifacts retain embedded Node 24.22.2, Rust 1.98.0 and Python 3.12.16 as a versioned release contract. |
 
-Kotlin 2.5.0's official compatibility ceiling is AGP 9.4.1/Gradle 9.8.1. This update selects the requested latest stable AGP 9.5.3 and Gradle 9.9.4; only the exact SHA's cloud Android build can prove this combination.
+The current stable AGP is 9.5.3. The fully-tested Kotlin 2.5.0 compatibility table tops out at AGP 9.4.1 and Gradle 9.8.1. Gradle 9.9.4 supports running on JDK 27. GitHub CI on the exact commit is the acceptance gate for this newer stable AGP pairing.
 
 ## Existing repository secrets
 
