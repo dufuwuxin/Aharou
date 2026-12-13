@@ -10,17 +10,28 @@ on:
   # 允许在 Actions 页面手动触发，便于验证构建链路。
   workflow_dispatch:
 
+permissions: {}
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
-    name: Build & Release
+    name: Build unsigned ARM64 APK
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.release.outputs.tag }}
+      prerelease: ${{ steps.prerelease.outputs.is_prerelease }}
+      changelog: ${{ steps.changelog.outputs.body }}
     env:
       # 编译闸门的 CI 放行开关：一个 job 里会多次调 gradlew（构建 + 单测 + 打包）。
       # gradlew 同时要求 GITHUB_ACTIONS=true，只在本地 export 不会放行。
       AHAROU_CI_BUILD: "1"
     timeout-minutes: 60
     permissions:
-      contents: write   # 创建 Release 与上传资产需要写权限
+      contents: read
 
     steps:
       - name: Checkout
@@ -36,8 +47,7 @@ jobs:
       - name: Verify release is from main
         run: |
           set -e
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          if [[ "$GITHUB_REF" == refs/heads/* && "$GITHUB_REF" != refs/heads/main ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" != refs/heads/main ]]; then
             echo "::error::手动触发只允许 main 分支（当前 $GITHUB_REF）"
             exit 1
           fi
@@ -76,6 +86,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           set -e
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(rc|dev|beta|alpha)([.]?[0-9]+([.][0-9]+)*)?)?$ ]]; then
+            echo "::error::Tag must use vMAJOR.MINOR.PATCH with an optional rc/dev/beta/alpha suffix"
+            exit 1
+          fi
           tag_ver="${GITHUB_REF_NAME#v}"            # 1.7.0 / 1.7.0-rc1 / ...
           echo "tag version (without v) = $tag_ver"
           echo "✓ tag 将直接驱动应用 versionName ($tag_ver)"
@@ -90,7 +104,7 @@ jobs:
         run: |
           set -e
           cur_vc=$(git rev-list --count HEAD)
-          prev_tag=$(git tag --sort=-creatordate | grep -E "^v[0-9]+\.[0-9]+\.[0-9]+" | grep -vE "^${GITHUB_REF_NAME}$" | head -1)
+          prev_tag=$(git tag --sort=-creatordate | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-(rc|dev|beta|alpha)([.]?[0-9]+([.][0-9]+)*)?)?$' | grep -Fxv "$GITHUB_REF_NAME" | head -1 || true)
           if [[ -z "$prev_tag" ]]; then
             echo "无历史 tag，跳过 versionCode 单调校验（首次发版）"
             echo "当前 versionCode(commit count) = $cur_vc"
@@ -104,29 +118,6 @@ jobs:
             exit 1
           fi
           echo "✓ versionCode 单调递增: $prev_vc -> $cur_vc"
-
-      - name: Restore release keystore
-        env:
-          # keystore 文件以 base64 存入 Secret，避免二进制文件被破坏。
-          # 还原到 app/aicode.jks，与 build.gradle.kts 期望的位置一致。
-          KEYSTORE_BASE64: ${{ secrets.AICODE_KEYSTORE_BASE64 }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > app/aicode.jks
-          echo "keystore restored ($(stat -c%s app/aicode.jks) bytes)"
-
-      - name: Generate keystore.properties
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.AICODE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.AICODE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.AICODE_KEY_PASSWORD }}
-        run: |
-          cat > app/keystore.properties <<EOF
-          storeFile=aicode.jks
-          storePassword=$KEYSTORE_PASSWORD
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASSWORD
-          EOF
-          echo "app/keystore.properties generated"
 
       - name: Grant execute permission for gradlew
         run: |
@@ -213,13 +204,18 @@ jobs:
       - name: Rename ARM64 APK
         run: |
           mkdir -p dist
-          ver="${GITHUB_REF_NAME:-manual}"   # tag 如 v1.0.0-rc1；手动触发时为 manual-N
-          src="app/build/outputs/apk/armsolo/release/app-armsolo-release.apk"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            ver="$GITHUB_REF_NAME"
+          else
+            ver="manual-${GITHUB_RUN_NUMBER}"
+          fi
+          src="app/build/outputs/apk/armsolo/release/app-armsolo-release-unsigned.apk"
           if [[ ! -f "$src" ]]; then
             echo "::error::missing $src"
             exit 1
           fi
-          out="dist/Aharou-arm64-${ver}.apk"
+          out="dist/Aharou-arm64-${ver}-unsigned.apk"
+          test -s "$src"
           cp "$src" "$out"
           echo "packaged $out"
           python3 - <<'PY'
@@ -240,15 +236,43 @@ jobs:
             gzip -c "app/build/outputs/mapping/armsoloRelease/mapping.txt" > "dist/Aharou-arm64-${ver}-mapping.txt.gz"
             echo "packaged Aharou-arm64-${ver}-mapping.txt.gz"
           else
-            echo "::warning::missing mapping.txt（R8 混淆映射）"
+            echo "::error::missing R8 mapping.txt required for release symbolication"
+            exit 1
           fi
           ls -lh dist/
+
+      - name: Validate unsigned APK identity
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          analyzer=$(find "$sdk/cmdline-tools" -type f -name apkanalyzer -print -quit)
+          test -x "$analyzer"
+          apk=$(find dist -maxdepth 1 -type f -name 'Aharou-arm64-*-unsigned.apk' -print -quit)
+          test -n "$apk"
+          app_id=$("$analyzer" manifest application-id "$apk")
+          version_code=$("$analyzer" manifest version-code "$apk")
+          version_name=$("$analyzer" manifest version-name "$apk")
+          debuggable=$("$analyzer" manifest debuggable "$apk")
+          expected_code=$(git rev-list --count "$GITHUB_SHA")
+          [[ "$app_id" == com.aharou.agent.fork ]]
+          [[ "$version_code" == "$expected_code" ]]
+          [[ "$debuggable" == false ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$version_name" == "${GITHUB_REF_NAME#v}" ]]
+            release_tag="$GITHUB_REF_NAME"
+          else
+            release_tag="manual-${GITHUB_RUN_NUMBER}"
+          fi
+          printf 'commit=%s\nrelease_tag=%s\napplication_id=%s\nversion_name=%s\nversion_code=%s\ndebuggable=%s\n' \
+            "$GITHUB_SHA" "$release_tag" "$app_id" "$version_name" "$version_code" "$debuggable" \
+            > dist/BUILD-INFO.txt
 
       - name: Determine release name
         id: release
         run: |
           # 手动触发（无 tag）时用 run id 作为临时名，避免破坏 tag 发布。
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
           else
             echo "tag=manual-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
@@ -256,14 +280,15 @@ jobs:
 
       - name: Determine prerelease flag
         id: prerelease
+        env:
+          tag: ${{ steps.release.outputs.tag }}
         run: |
-          tag="${{ steps.release.outputs.tag }}"
           if [[ "$tag" == manual-* ]]; then
             # 手动触发出来的包没有经过 tag 这一层人工确认，一律按预发布发，
             # 免得误点几下就占掉正式版的版本序列。
             echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
             echo "手动触发，强制标记为 pre-release"
-          elif [[ "$tag" =~ -(rc|dev|beta|alpha)([.0-9]*)?$ ]]; then
+          elif [[ "$tag" =~ -(rc|dev|beta|alpha)([.]?[0-9]+([.][0-9]+)*)?$ ]]; then
             echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
             echo "检测到预发布后缀，标记为 pre-release"
           else
@@ -313,29 +338,216 @@ jobs:
           echo "**Full Changelog**: https://github.com/${{ github.repository }}/compare/${prev_tag}...${cur_tag}" >> "$GITHUB_OUTPUT"
           echo "${delimiter}" >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub Release & Upload assets
+      - name: Create build artifact checksums
+        run: |
+          set -euo pipefail
+          (cd dist && find . -maxdepth 1 -type f ! -name BUILD-SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > BUILD-SHA256SUMS.txt)
+
+      - name: Upload unsigned release bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: unsigned-release-assets
+          path: dist/*
+          retention-days: 14
+          if-no-files-found: error
+
+  sign:
+    name: Sign and verify ARM64 APK
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Set up JDK 21 for apksigner
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK 36 and Build Tools 35
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+
+      - name: Download unsigned release bundle
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: unsigned-release-assets
+          path: dist
+
+      - name: Verify unsigned bundle transfer
+        run: |
+          set -euo pipefail
+          test -s dist/BUILD-SHA256SUMS.txt
+          (cd dist && sha256sum --check BUILD-SHA256SUMS.txt)
+          test -s dist/BUILD-INFO.txt
+          test -s dist/Aharou-arm64-*-unsigned.apk
+
+      - name: Validate release signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AICODE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AICODE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AICODE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AICODE_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          names = ("KEYSTORE_BASE64", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+          missing = [name for name in names if not os.environ.get(name)]
+          if missing:
+              print("::error::Missing release signing secrets: " + ", ".join(missing))
+              sys.exit(1)
+          if any("\n" in os.environ[name] or "\r" in os.environ[name] for name in names if name != "KEYSTORE_BASE64"):
+              print("::error::Release signing secrets must be single-line values")
+              sys.exit(1)
+          PY
+
+      - name: Restore release keystore to runner temp
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AICODE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AICODE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AICODE_KEY_ALIAS }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+          data = base64.b64decode("".join(os.environ["KEYSTORE_BASE64"].split()), validate=True)
+          if not data:
+              raise SystemExit("empty release keystore")
+          path = Path(os.environ["RUNNER_TEMP"]) / "aicode.jks"
+          path.write_bytes(data)
+          path.chmod(0o600)
+          PY
+          set -euo pipefail
+          fingerprint=$(keytool -exportcert -keystore "$RUNNER_TEMP/aicode.jks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          if [[ ! "$fingerprint" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Could not verify the release keystore certificate fingerprint"
+            exit 1
+          fi
+          echo "certificate_sha256=$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - name: Sign unsigned ARM64 APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.AICODE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AICODE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AICODE_KEY_PASSWORD }}
+          EXPECTED_CERTIFICATE_SHA256: ${{ steps.keystore.outputs.certificate_sha256 }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          build_tools="$sdk/build-tools/35.0.0"
+          test -x "$build_tools/apksigner"
+          analyzer=$(find "$sdk/cmdline-tools" -type f -name apkanalyzer -print -quit)
+          test -x "$analyzer"
+          unsigned_apk=$(find dist -maxdepth 1 -type f -name 'Aharou-arm64-*-unsigned.apk' -print -quit)
+          test -n "$unsigned_apk"
+          ver="${unsigned_apk##*Aharou-arm64-}"
+          ver="${ver%-unsigned.apk}"
+          signed_apk="dist/Aharou-arm64-${ver}.apk"
+          signature_report="dist/Aharou-arm64-${ver}-signature.txt"
+          "$build_tools/apksigner" sign \
+            --ks "$RUNNER_TEMP/aicode.jks" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --v4-signing-enabled false \
+            --out "$signed_apk" "$unsigned_apk"
+          unset KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD
+          rm -f "$RUNNER_TEMP/aicode.jks"
+          "$build_tools/apksigner" verify --verbose --print-certs "$signed_apk" > "$signature_report" 2>&1
+          grep -Eiq 'Signer #1 certificate SHA-256 digest: [[:xdigit:]]{64}' "$signature_report"
+          app_id=$("$analyzer" manifest application-id "$signed_apk")
+          version_code=$("$analyzer" manifest version-code "$signed_apk")
+          version_name=$("$analyzer" manifest version-name "$signed_apk")
+          debuggable=$("$analyzer" manifest debuggable "$signed_apk")
+          expected_code=$(sed -n 's/^version_code=//p' dist/BUILD-INFO.txt)
+          [[ "$app_id" == com.aharou.agent.fork ]]
+          [[ "$version_code" == "$expected_code" ]]
+          [[ "$debuggable" == false ]]
+          if [[ "$RELEASE_TAG" == v* ]]; then
+            [[ "$version_name" == "${RELEASE_TAG#v}" ]]
+          fi
+          signer_sha256=$(sed -En 's/^Signer #1 certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/ip' "$signature_report" | tr 'A-F' 'a-f')
+          [[ "$signer_sha256" == "$EXPECTED_CERTIFICATE_SHA256" ]]
+          printf 'commit=%s\nrelease_tag=%s\napplication_id=%s\nversion_name=%s\nversion_code=%s\nsigner_sha256=%s\n' \
+            "$(sed -n 's/^commit=//p' dist/BUILD-INFO.txt)" "$RELEASE_TAG" "$app_id" "$version_name" "$version_code" "$signer_sha256" \
+            > "dist/Aharou-arm64-${ver}-release-info.txt"
+          rm "$unsigned_apk" dist/BUILD-SHA256SUMS.txt
+          (cd dist && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+
+      - name: Remove signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/aicode.jks"
+
+      - name: Upload signed release bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: signed-release-assets
+          path: dist/*
+          retention-days: 14
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed release bundle
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: signed-release-assets
+          path: dist
+
+      - name: Verify release bundle
+        run: |
+          set -euo pipefail
+          test -s dist/SHA256SUMS.txt
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          test "$(find dist -maxdepth 1 -type f -name 'Aharou-arm64-*.apk' | wc -l)" -eq 1
+          test -s dist/Aharou-arm64-*-mapping.txt.gz
+          test -s dist/Aharou-arm64-*-signature.txt
+
+      - name: Create GitHub Release and upload assets
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          name: Release ${{ steps.release.outputs.tag }}
-          body: ${{ steps.changelog.outputs.body }}
-          prerelease: ${{ steps.prerelease.outputs.is_prerelease }}
-          # 产物名约定 Aharou-<abi>-<版本>.apk（见 Rename 步骤），故 glob 把 ABI 段放 Aharou- 紧后、版本段用 * 兜底。
-          # 不要写成 Aharou-*-<abi>.apk——那会把 abi 误放末段，与 Aharou-<abi>-<ver> 永远匹配不上（rc3 翻车原因）。
-          # R8 映射与 APK 同版本发布，反混淆崩溃报告的凭据（gzip 压缩，体积小），一并上传。
-          files: |
-            dist/Aharou-arm64-*.apk
-            dist/Aharou-arm64-*mapping.txt.gz
-            dist/Aharou-arm64-*-plugin-patrol.json
+          tag_name: ${{ needs.build.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: Release ${{ needs.build.outputs.release_tag }}
+          body: ${{ needs.build.outputs.changelog || format('Manual preview build from {0}.', github.sha) }}
+          prerelease: ${{ needs.build.outputs.prerelease }}
+          files: dist/*
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # 发版后同步资产到 cnb 发布仓（国内下载源；GitCode 已于 2026-10-08 按主人要求停用）。
-      # 发版即同步，失败不拦发版（GitHub 上资产还在，重跑脚本即可补齐）。
-      # 两个单架构包都同步：App 按设备架构挑包，x86 用户也要能从 cnb 下。
+  mirror-cnb:
+    name: Mirror release assets to CNB (best effort)
+    needs: [build, publish]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout release source without credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
       - name: Sync release assets to cnb
         continue-on-error: true
-        timeout-minutes: 60
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_OWNER: ${{ vars.CNB_OWNER }}
@@ -344,7 +556,5 @@ jobs:
           GH_MIRROR: https://gh-proxy.com/
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ASSET_FILTER: Aharou-arm64-
-          # 只同步当次发版的 tag：脚本默认的「最新 3 个正式版」策略不适合发版流水线——
-          # 已发布但用户不想放上 cnb 的版本（如待重发的），下次发版会被这个策略又搬过去。
-          RELEASE_FILTER: ^${{ github.ref_name }}$
+          RELEASE_FILTER: ^${{ needs.build.outputs.release_tag }}$
         run: python3 scripts/sync-cnb-releases.py

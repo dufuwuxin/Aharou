@@ -1,0 +1,72 @@
+name: Workflow lint
+
+on:
+  workflow_dispatch:
+    inputs:
+      all_workflows:
+        description: Include every workflow, including legacy service templates
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: &workflow_paths
+      - '.github/workflows/*.yml'
+      - '.github/workflows/*.yaml'
+      - '.github/actionlint.yml'
+      - '.github/actionlint.yaml'
+      - 'scripts/test_ci_layers.py'
+      - 'scripts/test_beta_artifact_only.py'
+      - 'scripts/test_ci_reporting.py'
+      - 'scripts/ci_test_groups.py'
+  pull_request:
+    branches: [main]
+    paths: *workflow_paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test CI and release contracts
+        run: |
+          python3 scripts/test_ci_layers.py
+          python3 scripts/test_beta_artifact_only.py
+          python3 scripts/test_ci_reporting.py
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.1'
+          cache: false
+      - name: Lint build, release, tools and changed workflows
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          FULL_AUDIT: ${{ inputs.all_workflows }}
+        run: |
+          set -euo pipefail
+          workflows=(.github/workflows/{ci,android-release,workflow-lint,doto-bot,bikeshed-bot,codebase-summary,astdiff-bot,source-security,nuclei-docs}.yml)
+          patterns=('.github/workflows/*.yml' '.github/workflows/*.yaml')
+          if [[ "$FULL_AUDIT" == true || "$BASE" =~ ^0+$ ]]; then
+            git ls-files -z -- "${patterns[@]}" > "$RUNNER_TEMP/workflows"
+          elif [[ -n "$BASE" ]]; then
+            git diff --name-only -z --no-renames --diff-filter=AMT "$BASE" HEAD -- "${patterns[@]}" > "$RUNNER_TEMP/workflows"
+          else
+            : > "$RUNNER_TEMP/workflows"
+          fi
+          mapfile -d '' -t selected < "$RUNNER_TEMP/workflows"
+          printf '%s\0' "${workflows[@]}" "${selected[@]}" | sort -zu > "$RUNNER_TEMP/targets"
+          mapfile -d '' -t targets < "$RUNNER_TEMP/targets"
+          printf 'Checking %s workflows\n' "${#targets[@]}"
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color=false "${targets[@]}"

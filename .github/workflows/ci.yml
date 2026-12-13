@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
-    # 纯文档/资源改动不影响构建产物，跳过 CI 省时间（public 仓库虽不扣额度，但省 11 分钟等待）。
-    # 注意：只要本次 push 含任一非忽略路径的改动，CI 仍会触发。
+    # 文档/资源及下列专用工作流配置不改变 APK；语法与契约由 workflow-lint.yml 校验。
+    # 其它未列路径仍触发完整 CI。
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -16,15 +16,15 @@ on:
       - 'data/**'
       - 'LICENSE'
       - '.gitignore'
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/doto-bot.yml'
-      - '.github/workflows/bikeshed-bot.yml'
-      - '.github/workflows/codebase-summary.yml'
-      - '.github/workflows/astdiff-bot.yml'
-      - '.github/workflows/source-security.yml'
-      - '.github/workflows/nuclei-docs.yml'
+      - '.github/workflows/*.yml'
+      - '.github/workflows/*.yaml'
+      - '.github/actionlint.yaml'
+      - '.github/actionlint.yml'
       - 'scripts/validate_doto_resolution.py'
       - 'scripts/test_validate_doto_resolution.py'
+      - 'scripts/test_ci_layers.py'
+      - 'scripts/test_beta_artifact_only.py'
+      - 'scripts/test_ci_reporting.py'
   pull_request:
     branches: [ main ]
     paths-ignore:
@@ -34,17 +34,17 @@ on:
       - 'data/**'
       - 'LICENSE'
       - '.gitignore'
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/doto-bot.yml'
-      - '.github/workflows/bikeshed-bot.yml'
-      - '.github/workflows/codebase-summary.yml'
-      - '.github/workflows/astdiff-bot.yml'
-      - '.github/workflows/source-security.yml'
-      - '.github/workflows/nuclei-docs.yml'
+      - '.github/workflows/*.yml'
+      - '.github/workflows/*.yaml'
+      - '.github/actionlint.yaml'
+      - '.github/actionlint.yml'
       - 'scripts/validate_doto_resolution.py'
       - 'scripts/test_validate_doto_resolution.py'
+      - 'scripts/test_ci_layers.py'
+      - 'scripts/test_beta_artifact_only.py'
+      - 'scripts/test_ci_reporting.py'
 
-# Bot-only workflow and guard changes do not need an Android build.
+# Bot, documentation and workflow-definition changes use their scoped checks instead of a full Android build.
 # 同分支新提交到来时取消正在跑的旧 run，省 CI 额度。
 concurrency:
   group: ci-${{ github.ref }}
@@ -566,10 +566,25 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      - name: Check ARM64 debug APK and record checksum
+        working-directory: app/build/outputs/apk/armsolo/debug
+        run: |
+          set -euo pipefail
+          apk=app-armsolo-debug.apk
+          test -s "$apk"
+          analyzer=$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)
+          test -x "$analyzer"
+          [[ "$("$analyzer" manifest application-id "$apk")" == com.aharou.agent.fork.debug ]]
+          [[ "$("$analyzer" manifest debuggable "$apk")" == true ]]
+          sha256sum "$apk" | tee SHA256SUMS.txt
+          printf '### ARM64 debug APK\n\nCommit `%s`\n\n`%s`\n' "$GITHUB_SHA" "$(cat SHA256SUMS.txt)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload verified APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: verified-debug-apk
-          path: app/build/outputs/apk/armsolo/debug/*.apk
+          path: |
+            app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
+            app/build/outputs/apk/armsolo/debug/SHA256SUMS.txt
           retention-days: 7
           if-no-files-found: error

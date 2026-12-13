@@ -18,7 +18,9 @@ Aharou 特有的部分是：子代理交付后只做只读核实（读文件、�
 
 **经用户同意后**，改完编译型代码（`.kt` / `.gradle.kts` / `AndroidManifest.xml`）→ 提交前跑冒烟编译；并跑 `check_migrations.py` 迁移对账。 改了 `skills/` 下官方技能或 `evals/` 时，跑 `check_skills.py` 技能自检。只改文档 / 资源文案 / 纯 `.md` 时这些都跳过。
 
-单元测试（`:app:testArmsoloDebugUnitTest`——保留 armsolo 变体名，**没有** `testDebugUnitTest`）在容器里可能根本跑不动：项目用 Robolectric，首次要下对应 SDK 的 `android-all-instrumented`（约 190 MB，**不走 Gradle 镜像**，流量网络下会永久 hang：worker `wchan=futex_wait`、CPU 近 0、daemon 日志停写）。**跑不动就跳过交给 CI** —— `.github/workflows/android-release.yml` 在构建前会跑同一套单测，失败会拦住发版。
+单元测试（`:app:testArmsoloDebugUnitTest`——保留 armsolo 变体名，**没有** `testDebugUnitTest`）在容器里可能根本跑不动：项目用 Robolectric，首次要下对应 SDK 的 `android-all-instrumented`（约 190 MB，**不走 Gradle 镜像**，流量网络下会永久 hang：worker `wchan=futex_wait`、CPU 近 0、daemon 日志停写）。**跑不动就跳过交给 CI** —— `.github/workflows/ci.yml` 与 `.github/workflows/android-release.yml` 均执行发布相关测试，失败阻止对应构建或发布。
+
+`.github/workflows/workflow-lint.yml` 对CI/Release与本轮工具工作流执行固定版本Actionlint及轻量契约测试，不跑Gradle；Bot/文档扫描仍按各自事件与范围独立运行。
 
 | 用途 | 命令 |
 | --- | --- |
@@ -34,10 +36,10 @@ Aharou 特有的部分是：子代理交付后只做只读核实（读文件、�
 
 - **别用聚合任务做日常验证**：`assembleDebug` / `assembleRelease` / `test` / `build` 可能包含多个 buildType；日常验证应明确选用 ArmsoloDebug。
 - **别用 `--rerun-tasks` 强制全量重编**：它与 dex 增量缓存冲突，会在 `dexBuilderArmsoloDebug` 上报 `NoSuchFileException` 并让后续编译停在 `UP-TO-DATE`（日志照样写 SUCCESSFUL，但 APK 不更新）。真要强制重编就删中间产物。
-- 产物：冒烟编译出 `app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk`；发版出 `app/build/outputs/apk/armsolo/release/app-armsolo-release.apk`（不发 AAB）。
+- 产物：冒烟编译出 `app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk`；Release先构建 unsigned `app/build/outputs/apk/armsolo/release/app-armsolo-release-unsigned.apk`，由独立签名任务产出 `Aharou-arm64-<版本>.apk` 与校验清单。
 - 唯一 flavor 为 `armsolo`（ARMv8 / `arm64-v8a`）；不再构建或发布 x86、x86-64 或 32 位 ARM 变体。
 - buildType 三个：`debug`（applicationId 后缀 `.debug`）、`beta`（后缀 `.beta`，与 release 同配置同签名，CI 用它出测试包）、`release`。三者可与正式版同机共存，日常验证用 `.debug` 即可。
-- release 签名凭据读 `app/keystore.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`）；本地通常不存放签名文件，CI 从 GitHub secret 还原到 `app/aicode.jks`。
+- 独立签名任务沿用仓库的四个 `AICODE_*` 密钥。CI 构建 job 不接触这些密钥，发布 job 单独获得 `contents: write`。本地签名仍用 `app/keystore.properties` 与 `app/aicode.jks`（均不入库）。
 - **`targetSdk = 35`**（`minSdk = 26`）：早年锁 28 是为了绕开 PRoot 的 W^X / SELinux 限制（App 可写目录不许 execve），后来 proot 全套改由 jniLibs 装进 `nativeLibraryDir`（`apk_data_file`，允许 execve），这条理由已消失。34 起前台服务必须声明类型并申请对应权限，35 起 dataSync 前台服务有「24 小时内累计 6 小时」上限——故两个前台服务统一用 `specialUse`。共享存储直读依赖「所有文件访问」（`MANAGE_EXTERNAL_STORAGE`），代码改动前先看 `app/build.gradle.kts` 的 `defaultConfig` 注释。
 
 ## 产物交付（硬规则）

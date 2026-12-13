@@ -34,6 +34,28 @@ class FormalReleaseOnlyTest(unittest.TestCase):
                      "softprops/action-gh-release@"):
             self.assertIn(gate, source)
 
+    def test_release_tag_suffixes_match_prerelease_classifier(self) -> None:
+        source = (WORKFLOWS / "android-release.yml").read_text(encoding="utf-8")
+        validation_line = next(line for line in source.splitlines() if 'if [[ ! "$GITHUB_REF_NAME" =~ ' in line)
+        prerelease_line = next(line for line in source.splitlines() if 'elif [[ "$tag" =~ ' in line)
+        validation = validation_line.split(" =~ ", 1)[1].split(" ]]; then", 1)[0]
+        prerelease = prerelease_line.split(" =~ ", 1)[1].split(" ]]; then", 1)[0]
+        allowed = {
+            "v1.2.3": False,
+            "v1.2.3-rc1": True,
+            "v1.2.3-rc.1": True,
+            "v1.2.3-dev2": True,
+            "v1.2.3-beta": True,
+            "v1.2.3-alpha.2": True,
+        }
+        for tag, is_prerelease in allowed.items():
+            with self.subTest(tag=tag):
+                self.assertIsNotNone(re.fullmatch(validation, tag))
+                self.assertEqual(bool(re.search(prerelease, tag)), is_prerelease)
+        for tag in ("1.2.3", "v1.2", "v1.2.3-preview.1", "v1.2.3-rc1-preview", "v1.2.3-rc.", "v1.2.3-rc..2", "v1.2.3-rc1..2"):
+            with self.subTest(tag=tag):
+                self.assertIsNone(re.fullmatch(validation, tag))
+
     def test_automation_keeps_a_single_main_branch(self) -> None:
         source = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
         self.assertEqual(source.count("branches: [ main ]"), 2)
