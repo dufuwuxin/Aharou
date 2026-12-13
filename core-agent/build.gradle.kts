@@ -40,5 +40,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
-    testImplementation("io.mockk:mockk:1.14.11")
+    testImplementation("io.mockk:mockk:1.14.13")
+    testRuntimeOnly("net.bytebuddy:byte-buddy:1.18.17")
+    testRuntimeOnly("net.bytebuddy:byte-buddy-agent:1.18.17")
 }

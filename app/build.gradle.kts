@@ -474,13 +474,16 @@ dependencies {
     testImplementation("org.json:json:20240303")
     // 迁移测试：MigrationTestHelper + Robolectric（在 JVM 上跑 Room 迁移，需真实 resources）
     testImplementation("androidx.room:room-testing:2.8.5")
-    testImplementation("org.robolectric:robolectric:4.15.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core-ktx:1.6.1")
     testImplementation("androidx.test.ext:junit:1.1.5")
     // 协程测试：runTest 虚拟时间（替代 runBlocking）+ Dispatchers.setMain（ViewModel 测试基建）
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     // MockK：Kotlin 原生 mock（coEvery/coVerify 协程支持），用于 ViewModel/Repository 依赖打桩
-    testImplementation("io.mockk:mockk:1.14.11")
+    testImplementation("io.mockk:mockk:1.14.13")
+    // MockK 传递的 Byte Buddy 1.18.2 无法读取 JDK 27 字节码。
+    testRuntimeOnly("net.bytebuddy:byte-buddy:1.18.17")
+    testRuntimeOnly("net.bytebuddy:byte-buddy-agent:1.18.17")
 }
 
 ksp {
