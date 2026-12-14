@@ -1,6 +1,11 @@
 """Offline reporting contracts; no Gradle, network, or YAML dependency."""
 
+import json
 import re
+import subprocess
+import sys
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -42,6 +47,70 @@ class CiReportingTest(unittest.TestCase):
                 self.assertEqual(set(paths), {"app/build/test-results/ciGroups/*/TEST-*.xml", "core-agent/build/test-results/test/TEST-*.xml"})
         self.assertTrue(any("matrix.report" in step for step in reports))
         self.assertTrue(any("app/build/test-results" in step for step in reports))
+
+    def test_junit_reports_keep_leaf_failures_and_bound_summaries(self):
+        pattern = r"(?ms)python3 - <<'PYEOF'\n(.*?)^          PYEOF$"
+        ci = self.workflow("ci.yml")
+        foundation, app = re.findall(pattern, ci)
+        downstream = self.workflow("ci-failure-report.yml")
+        self.assertEqual(downstream.count("if: github.event.repository.has_issues"), 2)
+        report, = re.findall(pattern, downstream)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            env = dict(REPORT_DIR="core-agent/build/test-results/test", GITHUB_OUTPUT="outputs",
+                       GITHUB_STEP_SUMMARY="summary", RUN_ID="1", GITHUB_RUN_ID="2",
+                       COMMIT_SHA="a" * 40, BRANCH="main", REPO="fixture/repo", RUN_URL="fixture")
+            leaf = '<testcase classname="App" name="leaf"><failure/></testcase>'
+            error = '<testcase classname="App" name="combined"><error>trace</error></testcase>'
+            core = '<testcase classname="Core" name="core"><failure message="broken"/></testcase>'
+            large = ''.join(f'<testcase classname="App" name="case{i}"><failure>{"x" * 2000}</failure></testcase>'
+                            for i in range(300))
+            for directory, cases in (
+                (env["REPORT_DIR"], core),
+                ("app/build/test-results/ciGroups/editor", leaf + large),
+                ("app/build/test-results/testArmsoloDebugUnitTest", leaf + error),
+                ("ci-artifacts/feature-group-results/editor", leaf + large),
+                ("ci-artifacts/foundation-core-agent", core),
+                ("ci-artifacts/failed-combined-results/app/build/test-results/testArmsoloDebugUnitTest", leaf),
+                ("ci-artifacts/failed-combined-results/core-agent/build/test-results/test", core + leaf),
+            ):
+                path = root / directory / "TEST-fixture.xml"
+                path.parent.mkdir(parents=True)
+                path.write_text(f"<testsuite>{cases}</testsuite>", encoding="utf-8")
+            for script in (foundation, app, report):
+                with self.subTest(script=script.splitlines()[0]):
+                    (root / "summary").write_text("")
+                    subprocess.run([sys.executable, "-IB", "-c", textwrap.dedent(script)], cwd=root,
+                                   env=env, check=True, stdout=subprocess.DEVNULL, timeout=10)
+                    summary_text = (root / "summary").read_text()
+                    self.assertLess(len(summary_text.encode()), 1024 * 1024)
+                    if script == foundation:
+                        self.assertIn("Core.core", summary_text)
+                        continue
+                    doc = json.loads((root / "failure-report.json").read_text())
+                    expected = ["leaf", "core"] + [f"case{i}" for i in range(300)]
+                    expected.append("combined" if script == app else "leaf")
+                    self.assertEqual(doc["total_failures"], len(expected))
+                    self.assertCountEqual([f["test"] for f in doc["failures"]], expected)
+                    self.assertIn(str(len(expected)), summary_text)
+                    if script == report:
+                        self.assertLessEqual((root / "issue-body.md").stat().st_size, 65536)
+
+            upload, = [s for s in steps(ci) if "name: failed-combined-results" in s]
+            self.assertIn("if: failure() && steps.combined_regression.outcome == 'failure'", upload)
+            self.assertIn("pattern: '*result*'", downstream)
+            with tempfile.TemporaryDirectory() as combined_folder:
+                top = Path(combined_folder)
+                for directory in ("app/build/test-results/testArmsoloDebugUnitTest", env["REPORT_DIR"]):
+                    self.assertIn(f"{directory}/TEST-*.xml", upload)
+                    dest = top / "ci-artifacts/failed-combined-results" / directory
+                    dest.mkdir(parents=True)
+                    cases = error if directory.startswith("app/") else '<testcase name="ok"/>'
+                    (dest / "TEST-combined.xml").write_text(f"<testsuite>{cases}</testsuite>")
+                subprocess.run([sys.executable, "-IB", "-c", textwrap.dedent(report)], cwd=top,
+                               env=env, check=True, stdout=subprocess.DEVNULL, timeout=10)
+                result = json.loads((top / "failure-report.json").read_text())
+                self.assertEqual([f["test"] for f in result["failures"]], ["combined"])
 
     def test_docs_is_independent_read_only_and_retains_failures(self):
         text = self.workflow("docs-quality.yml")

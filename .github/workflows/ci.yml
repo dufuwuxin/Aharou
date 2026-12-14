@@ -100,7 +100,7 @@ jobs:
           REPORT_DIR: ${{ matrix.report }}
         run: |
           python3 - <<'PYEOF'
-          import json, os
+          import io, json, os
           from pathlib import Path
           from xml.etree import ElementTree as ET
           rdir = Path(os.environ["REPORT_DIR"])
@@ -111,14 +111,16 @@ jobs:
               try: root = ET.parse(xf).getroot()
               except ET.ParseError: continue
               for tc in root.iter("testcase"):
-                  el = tc.find("failure") or tc.find("error")
+                  el = tc.find("failure")
+                  if el is None:
+                      el = tc.find("error")
                   if el is not None:
                       failures.append({"class": tc.get("classname",""), "test": tc.get("name",""),
                           "message": (el.get("message") or "")[:500], "type": el.get("type",""),
                           "stacktrace": (el.text or "")[:2000]})
           if not failures:
               raise SystemExit(0)
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+          with io.StringIO() as f:
               f.write(f"\n## {len(failures)} Test Failure(s) — Structured for AI\n\n")
               for i, fl in enumerate(failures, 1):
                   fqn = f"{fl['class']}.{fl['test']}" if fl['class'] else fl['test']
@@ -128,6 +130,11 @@ jobs:
                   if fl['stacktrace']:
                       f.write(f"<details><summary>Stack trace</summary>\n\n```\n{fl['stacktrace']}\n```\n</details>\n\n")
               f.write(f"\n```json\n{json.dumps(failures, indent=2, ensure_ascii=False)}\n```\n")
+              summary = f.getvalue()
+          if len(summary.encode("utf-8")) >= 1024 * 1024:
+              summary = f"## {len(failures)} test failures\nSee this job's test artifacts for full details.\n"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write(summary)
           for fl in failures:
               fqn = f"{fl['class']}.{fl['test']}" if fl['class'] else fl['test']
               msg = fl['message'][:200].replace('\n',' ').replace('\r','')
@@ -321,6 +328,16 @@ jobs:
             core-agent/build/test-results/test/**
           retention-days: 7
           if-no-files-found: error
+      - name: Upload failed combined test reports
+        if: failure() && steps.combined_regression.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-combined-results
+          path: |
+            app/build/test-results/testArmsoloDebugUnitTest/TEST-*.xml
+            core-agent/build/test-results/test/TEST-*.xml
+          retention-days: 7
+          if-no-files-found: warn
       - name: Upload unit test log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -336,19 +353,29 @@ jobs:
         if: always()
         run: |
           python3 - <<'PYEOF'
-          import json, os
+          import io, json, os
           from pathlib import Path
           from xml.etree import ElementTree as ET
           failures = []
-          for base in [Path("app/build/test-results"), Path("core-agent/build/test-results")]:
+          groups = Path("app/build/test-results/ciGroups")
+          combined = Path("app/build/test-results/testArmsoloDebugUnitTest")
+          group_failures = set()
+          for base in [groups, combined, Path("core-agent/build/test-results/test")]:
               if not base.exists():
                   continue
               for xf in sorted(base.rglob("TEST-*.xml")):
                   try: root = ET.parse(xf).getroot()
                   except ET.ParseError: continue
                   for tc in root.iter("testcase"):
-                      el = tc.find("failure") or tc.find("error")
+                      el = tc.find("failure")
+                      if el is None:
+                          el = tc.find("error")
                       if el is not None:
+                          key = (tc.get("classname", ""), tc.get("name", ""))
+                          if base == groups:
+                              group_failures.add(key)
+                          elif base == combined and key in group_failures:
+                              continue
                           failures.append({"class": tc.get("classname",""), "test": tc.get("name",""),
                               "message": (el.get("message") or "")[:500], "type": el.get("type",""),
                               "stacktrace": (el.text or "")[:2000]})
@@ -357,7 +384,7 @@ jobs:
           if not failures:
               print("No test failures in JUnit XML")
               raise SystemExit(0)
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+          with io.StringIO() as f:
               f.write(f"\n## {len(failures)} Test Failure(s) — Structured for AI\n\n")
               for i, fl in enumerate(failures, 1):
                   fqn = f"{fl['class']}.{fl['test']}" if fl['class'] else fl['test']
@@ -367,6 +394,11 @@ jobs:
                   if fl['stacktrace']:
                       f.write(f"<details><summary>Stack trace</summary>\n\n```\n{fl['stacktrace']}\n```\n</details>\n\n")
               f.write(f"\n```json\n{json.dumps(failures, indent=2, ensure_ascii=False)}\n```\n")
+              summary = f.getvalue()
+          if len(summary.encode("utf-8")) >= 1024 * 1024:
+              summary = f"## {len(failures)} test failures\nSee this job's test artifacts for full details.\n"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write(summary)
           for fl in failures:
               fqn = f"{fl['class']}.{fl['test']}" if fl['class'] else fl['test']
               msg = fl['message'][:200].replace('\n',' ').replace('\r','')

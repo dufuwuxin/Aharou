@@ -66,16 +66,28 @@ jobs:
 
           artifacts = Path("ci-artifacts")
           failures = []
+          reported_in = {}
 
           if artifacts.exists():
               for xf in sorted(artifacts.rglob("TEST-*.xml")):
+                  archive, *parts = xf.relative_to(artifacts).parts
+                  module = archive.removeprefix("foundation-")
+                  if archive == "feature-group-results":
+                      module = "app"
+                  elif archive in ("failed-combined-results", "unit-test-results") and parts:
+                      module = parts[0]
                   try:
                       root = ET.parse(xf).getroot()
                   except ET.ParseError:
                       continue
                   for tc in root.iter("testcase"):
-                      el = tc.find("failure") or tc.find("error")
+                      el = tc.find("failure")
+                      if el is None:
+                          el = tc.find("error")
                       if el is not None:
+                          key = (module, tc.get("classname"), tc.get("name"))
+                          if all(key) and reported_in.setdefault(key, archive) != archive:
+                              continue
                           failures.append({
                               "class": tc.get("classname", ""),
                               "test": tc.get("name", ""),
@@ -134,6 +146,9 @@ jobs:
           md.append("</details>")
 
           body = "\n".join(md)
+          if len(body.encode("utf-8")) > 65536:
+              report_url = f"https://github.com/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+              body = "\n".join(md[:3]) + f"\nDownload `ci-failure-report` from [the reporting run]({report_url}) for the full JSON.\n"
           Path("issue-body.md").write_text(body, encoding="utf-8")
 
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
@@ -159,6 +174,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Ensure ci-failure label exists
+        if: github.event.repository.has_issues
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -168,6 +184,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
 
       - name: Create or update failure issue
+        if: github.event.repository.has_issues
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_TITLE: ${{ steps.report.outputs.issue_title }}
