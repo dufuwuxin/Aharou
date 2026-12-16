@@ -126,7 +126,9 @@ class TaskToolTest {
         tool.modelRoutes = routes
         every { definitions.listEnabled() } returns listOf(AgentDefinitionEntry(target, AgentDefinitionScope.PROJECT))
         coEvery { routeGroups.get("g") } returns group
-        coEvery { routeGroups.allocateRecipient(child.id, group, group.models, null, null, false) } returns group.models.single()
+        coEvery {
+            routeGroups.allocateRecipient(child.id, group, group.models, null, null, false)
+        } returns group.models.single()
         coEvery { providers.getProviderById(provider.id) } returns provider
 
         assertCreated(child.id, createFrom(root, target.name))
@@ -147,7 +149,9 @@ class TaskToolTest {
         tool.modelRoutes = routes
         every { definitions.listEnabled() } returns listOf(AgentDefinitionEntry(target, AgentDefinitionScope.PROJECT))
         coEvery { routeGroups.get("g") } returns group
-        coEvery { routeGroups.allocateRecipient(child.id, group, group.models, null, null, false) } returns group.models.single()
+        coEvery {
+            routeGroups.allocateRecipient(child.id, group, group.models, null, null, false)
+        } returns group.models.single()
         coEvery { providers.getProviderById(provider.id) } returns provider
 
         val teamRepository = mockk<AgentTeamRepository>()
@@ -163,7 +167,9 @@ class TaskToolTest {
             AgentMessageEntity("message", child.id, "ASSISTANT", "route output", 1L)
         )
         val runRegistry = TeamRunRegistry()
-        val runEventBus = spyk(SubAgentEventBus(MaxRunningSource { 2 }, CommunicationEnabledSource { true }, runRegistry))
+        val runEventBus = spyk(
+            SubAgentEventBus(MaxRunningSource { 2 }, CommunicationEnabledSource { true }, runRegistry)
+        )
         every { runEventBus.emit(any()) } answers {
             val event = firstArg<SubAgentEvent>()
             callOriginal()

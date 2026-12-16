@@ -116,6 +116,7 @@ def skill_metadata(text: str) -> tuple[dict[str, str], str]:
 class BuiltinSystemTest(unittest.TestCase):
     def test_identity_does_not_promise_a_fixed_or_preinstalled_environment(self):
         identity = (ROOT / "app/src/main/java/com/aharou/core/soul/SoulStore.kt").read_text()
+        identity = re.sub(r'"\s*\+\s*"', "", identity)
         entries = json.loads((ASSETS / "context-library/builtin.json").read_text(encoding="utf-8"))["entries"]
         base = next(entry["content"] for entry in entries if entry["id"] == "member-foundation")
         self.assertNotIn("Alpine Linux via PRoot", identity)

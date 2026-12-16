@@ -140,7 +140,8 @@ class ProjectListScreenTest {
                                 defaultValue = null
                             }
                         )) { entry ->
-                            Text("${entry.arguments?.getString("workspace")}|${entry.arguments?.getString("projectId")}",
+                            Text(
+                                "${entry.arguments?.getString("workspace")}|${entry.arguments?.getString("projectId")}",
                                 Modifier.testTag("opened_project"))
                         }
                     }
@@ -216,11 +217,13 @@ class ProjectListScreenTest {
         every { agent.activeAgentSessions } returns MutableStateFlow(emptySet())
         every { agent.awaitingPermissionSessionIds } returns MutableStateFlow(emptySet())
         state.value = state.value.copy(workspace = workspace.path, loading = false, projects = listOf(project),
-            indexedSessionWorkspaces = setOf(workspace.path), projectSessionIds = setOf(workspace.path to "project-main"))
+            indexedSessionWorkspaces = setOf(workspace.path),
+            projectSessionIds = setOf(workspace.path to "project-main"))
         compose.setContent {
             MaterialTheme {
                 WorkspaceSessionBrowser(agent, viewModel, workspaces, false, {},
-                    onOpenProject = { workspace, id -> opened += "$workspace:$id" }, onOpenTask = {}, onOpenChat = onOpenChat)
+                    onOpenProject = { workspace, id -> opened += "$workspace:$id" },
+                    onOpenTask = {}, onOpenChat = onOpenChat)
             }
         }
     }

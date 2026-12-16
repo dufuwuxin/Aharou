@@ -286,6 +286,21 @@ class CiLayersTest(unittest.TestCase):
         self.assertIn('id("com.android.kotlin.multiplatform.library")', storage)
         self.assertIn('id("com.android.kotlin.multiplatform.library") version "9.5.3"', build)
 
+    def test_codeql_actions_pin_ghsa_r4rr_x8p7_qv2x_fix(self):
+        text = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
+        pins = re.findall(r"(?m)^\s*uses: github/codeql-action/(init|analyze)@(\S+)", text)
+        self.assertEqual(pins, [
+            ("init", "536ab0cf61cdc964bbc218ac93b5274e7c297b2c"),
+            ("analyze", "536ab0cf61cdc964bbc218ac93b5274e7c297b2c"),
+        ])
+        for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            with self.subTest(workflow=workflow.name):
+                for pin in re.findall(
+                    r"(?m)^\s*(?:-\s*)?uses:\s+github/codeql-action/[^@\s]+@([^\s#]+)",
+                    workflow.read_text(encoding="utf-8"),
+                ):
+                    self.assertEqual(pin, "536ab0cf61cdc964bbc218ac93b5274e7c297b2c")
+
     def test_codeql_builds_all_modules_with_unambiguous_benchmark_tasks(self):
         text = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
         build = text.split("    - name: Build Android, desktop and benchmark sources\n", 1)[1]
