@@ -183,7 +183,7 @@ class BrowserUseManager(
         record = { kind, message, defaultText, defaultResponse ->
             val url = _currentURL.value
             dialogQueue.record(kind, message, defaultText, url.ifEmpty { null }, defaultResponse)
-            Log.i(TAG, "[JSDialog] intercepted $kind on $url — answered $defaultResponse")
+            Log.i(TAG, "[JSDialog] intercepted $kind; answered $defaultResponse")
         },
     )
 
@@ -271,7 +271,7 @@ class BrowserUseManager(
         @JavascriptInterface
         fun blobDownloadError(token: String, error: String) {
             if (blobDownloadAuthorization.consume(token)) {
-                Log.w(TAG, "blob download failed in page JS: $error")
+                Log.w(TAG, "blob download failed in page JS (errorLen=${error.length})")
             }
         }
     }
@@ -293,10 +293,10 @@ class BrowserUseManager(
                     .toByteArray(Charsets.UTF_8)
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "blob download: payload decode failed: ${t.message}")
+            Log.w(TAG, "blob download: payload decode failed (${t.javaClass.simpleName})")
             return
         }
-        Log.i(TAG, "blob download decoded: $filename (${bytes.size} bytes, mime=$mime)")
+        Log.i(TAG, "blob download decoded: ${bytes.size} bytes")
         onBlobDownloadData?.invoke(bytes, filename, mime)
     }
 
@@ -310,7 +310,7 @@ class BrowserUseManager(
         // <a download>, unrenderable MIME types). Without a listener, WebView
         // silently drops these — the user taps "download" and nothing happens.
         webView.setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
-            Log.i(TAG, "onDownloadStart: ${url.take(n = 120)} mime=$mimetype len=$contentLength")
+            Log.i(TAG, "onDownloadStart: len=$contentLength")
             when {
                 // blob: object URLs only exist inside the page — read via JS.
                 url.startsWith("blob:") -> fetchBlobDownload(url, contentDisposition, mimetype)
@@ -497,7 +497,7 @@ class BrowserUseManager(
             ) {
                 if (request.isForMainFrame) {
                     _isLoading.value = false
-                    Log.e(TAG, "Navigation error: ${error.description}")
+                    Log.e(TAG, "Navigation error code=${error.errorCode} mainFrame=${request.isForMainFrame}")
                     navigationDeferred?.complete(Unit)
                     navigationDeferred = null
                 }
@@ -573,7 +573,7 @@ class BrowserUseManager(
                 mapOf("Access-Control-Allow-Origin" to "*"),
                 stream)
         } catch (e: Exception) {
-            Log.w(TAG, "minis:// intercept error: ${e.message}")
+            Log.w(TAG, "minis:// intercept error (${e.javaClass.simpleName})")
             return null
         }
     }
@@ -746,7 +746,7 @@ class BrowserUseManager(
             bitmap.recycle()
             result.copy(imageFilePath = file.absolutePath)
         } catch (e: Exception) {
-            Log.w(TAG, "Auto-snapshot failed: ${e.message}")
+            Log.w(TAG, "Auto-snapshot failed (${e.javaClass.simpleName})")
             result
         }
     }
@@ -777,7 +777,7 @@ class BrowserUseManager(
         val handler = Handler(Looper.getMainLooper())
         val timeoutRunnable = Runnable {
             if (navigationDeferred === deferred) {
-                Log.w(TAG, "Navigation timed out for $normalized")
+                Log.w(TAG, "Navigation timed out")
                 _isLoading.value = false
                 deferred.complete(Unit)
                 navigationDeferred = null
@@ -913,7 +913,7 @@ class BrowserUseManager(
         val w = bitmap.width; val h = bitmap.height
         bitmap.recycle()
 
-        Log.i(TAG, "Screenshot saved: ${file.absolutePath}, ${w}x$h, ${jpegBytes.size} bytes (full_page=$fullPage)")
+        Log.i(TAG, "Screenshot saved: ${w}x$h, ${jpegBytes.size} bytes (full_page=$fullPage)")
 
         val meta = viewportMetadata(
             imageW = w,
@@ -1030,7 +1030,7 @@ class BrowserUseManager(
                 bitmap
             }
         } catch (e: Exception) {
-            Log.e(TAG, "captureWebViewBitmap failed: ${e.message}")
+            Log.e(TAG, "captureWebViewBitmap failed (${e.javaClass.simpleName})")
             null
         } catch (e: OutOfMemoryError) {
             // 注意：w/h 是 try 内的局部变量，catch 块里不可见，这里取 webView 自身尺寸。

@@ -67,7 +67,7 @@ object PanelScriptImporter {
                 ).use { output -> input.copyTo(output) }
             } ?: return@withContext null
             dest.name
-        }.onFailure { FileLogger.w("PanelScriptImporter", "脚本导入失败：$uri", it) }.getOrNull()
+        }.onFailure { FileLogger.w("PanelScriptImporter", "脚本导入失败（${it.javaClass.simpleName}）") }.getOrNull()
     }
 
     /**
@@ -91,7 +91,7 @@ object PanelScriptImporter {
             val out = File(dir, name + PACKAGE_SUFFIX)
             out.writeText(json.toString(2))
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", out)
-        }.onFailure { FileLogger.w("PanelScriptImporter", "面板导出失败：$scriptName", it) }.getOrNull()
+        }.onFailure { FileLogger.w("PanelScriptImporter", "面板导出失败（${it.javaClass.simpleName}）") }.getOrNull()
     }
 
     /** 解析面板分享包；不是本格式（或内容不合法）返回 null。 */
@@ -123,6 +123,6 @@ object PanelScriptImporter {
                 output.write(pkg.script.toByteArray(Charsets.UTF_8))
             }
             dest.name
-        }.onFailure { FileLogger.w("PanelScriptImporter", "面板包导入失败：${pkg.scriptName}", it) }.getOrNull()
+        }.onFailure { FileLogger.w("PanelScriptImporter", "面板包导入失败（${it.javaClass.simpleName}）") }.getOrNull()
     }
 }

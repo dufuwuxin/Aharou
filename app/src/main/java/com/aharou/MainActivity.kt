@@ -149,7 +149,8 @@ class MainActivity : ComponentActivity() {
             "MainActivity",
             "分享 intent: action=${intent.action} type=${intent.type} " +
                 "extraKeys=${intent.extras?.keySet()?.joinToString()} " +
-                "clipItems=${intent.clipData?.itemCount ?: 0} data=${intent.data} -> uris=$uris"
+                "clipItems=${intent.clipData?.itemCount ?: 0} uriCount=${uris.size} " +
+                "dataPresent=${intent.data != null}"
         )
         if (uris.isEmpty()) return
         lifecycleScope.launch {
@@ -175,7 +176,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             if (importedScripts.isNotEmpty()) {
-                FileLogger.i("MainActivity", "已导入面板脚本：${importedScripts.joinToString()}")
+                FileLogger.i("MainActivity", "已导入面板脚本：${importedScripts.size} 项")
                 Toast.makeText(
                     this@MainActivity,
                     getString(R.string.share_script_imported, importedScripts.joinToString()),
@@ -184,7 +185,7 @@ class MainActivity : ComponentActivity() {
             }
             val uploaded = others.mapNotNull { uri ->
                 runCatching { copyUriToWorkspace(this@MainActivity, uri, fileAccessProvider) }
-                    .onFailure { FileLogger.w("MainActivity", "分享文件导入失败：$uri", it) }
+                    .onFailure { FileLogger.w("MainActivity", "分享文件导入失败（${it.javaClass.simpleName}）") }
                     .getOrNull()
             }
             if (uploaded.isNotEmpty()) {
