@@ -1,5 +1,6 @@
 """Source wiring checks, not Android click tests or real language-server builds."""
 import json
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -159,7 +160,24 @@ class IntegrationContracts(unittest.TestCase):
         self.assertNotIn('runtime.append("node >=24")', builder)
         self.assertIn('entry.get("cleanUbuntuVerified") is not True', builder)
         self.assertIn("node-version: '26.15.0'", workflow)
-        self.assertIn("ubuntu:24.04", workflow)
+        workflow_lines = workflow.splitlines()
+        docker_run_start = next(
+            i for i, line in enumerate(workflow_lines)
+            if line.strip().startswith("docker run --rm --platform linux/arm64")
+        )
+        docker_run_end = next(
+            i for i in range(docker_run_start + 1, len(workflow_lines))
+            if workflow_lines[i].strip().startswith("/bin/sh -ec ")
+        )
+        docker_run_lines = workflow_lines[docker_run_start:docker_run_end]
+        image_args_line = next(
+            line for line in docker_run_lines if "-w /repo" in line
+        ).rstrip().removesuffix("\\")
+        docker_image = shlex.split(image_args_line, comments=True)[-1]
+        self.assertEqual(
+            "ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391",
+            docker_image,
+        )
         self.assertIn("--verify-clean", workflow)
         self.assertIn("python3.12 libstdc++6 libatomic1 ca-certificates", workflow)
         self.assertLess(workflow.index("--verify-clean"), workflow.index("actions/upload-artifact"))

@@ -65,7 +65,7 @@ jobs:
           set -euo pipefail
           docker run --rm --platform linux/arm64 \
             -e GITHUB_ACTIONS=true -e PYTHONDONTWRITEBYTECODE=1 -e EXTENSION_ID \
-            -v "$PWD:/repo:ro" -v "$PWD/dist:/artifacts" -w /repo ubuntu:24.04 \
+            -v "$PWD:/repo:ro" -v "$PWD/dist:/artifacts" -w /repo ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 \
             /bin/sh -ec '
               apt-get update
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3.12 libstdc++6 libatomic1 ca-certificates
