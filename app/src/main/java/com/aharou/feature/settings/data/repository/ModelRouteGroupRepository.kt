@@ -69,7 +69,12 @@ class ModelRouteGroupRepository internal constructor(
         require(session.isNotBlank())
         dataStore.edit { preferences ->
             val key = stringPreferencesKey(SESSION_ROUTE_PREFIX + session)
-            if (routeId.isNullOrBlank()) preferences.remove(key) else preferences[key] = routeId
+            if (routeId.isNullOrBlank()) {
+                preferences.remove(key)
+            } else {
+                preferences.checkRouteExists(routeId)
+                preferences[key] = routeId
+            }
         }
     }
 
@@ -107,11 +112,13 @@ class ModelRouteGroupRepository internal constructor(
         val assignmentKey = stringPreferencesKey(prefix + digest(recipientId))
         var selected: ModelRouteMember? = null
         dataStore.edit { preferences ->
+            preferences.checkRouteExists(group.id)
             val candidates = orderedAvailable.distinctBy { it.providerId to it.model }
             val existing = preferences[assignmentKey]?.let(::decodeMember)?.takeIf { it in candidates }
             val chosen = existing?.takeIf { !replaceExisting && it != excluded }
                 ?: preferred?.takeIf { it in candidates && it != excluded } ?: run {
-                val choices = if (excluded != null && candidates.any { it != excluded }) candidates.filterNot { it == excluded } else candidates
+                val choices = if (excluded != null && candidates.any { it != excluded }) candidates.filterNot { it ==
+                    excluded } else candidates
                 val counts = mutableMapOf<ModelRouteMember, Int>()
                 preferences.asMap().forEach { (key, value) ->
                     if (key.name.startsWith(prefix) && value is String) {
@@ -120,7 +127,8 @@ class ModelRouteGroupRepository internal constructor(
                 }
                 choices.minWithOrNull(
                     compareBy<ModelRouteMember> { member ->
-                        val weight = if (group.strategy == ModelRouteStrategy.WEIGHTED) member.weight.coerceAtLeast(1) else 1
+                        val weight = if (group.strategy ==
+                            ModelRouteStrategy.WEIGHTED) member.weight.coerceAtLeast(1) else 1
                         (counts[member] ?: 0).toDouble() / weight
                     }.thenBy { candidates.indexOf(it) }
                 ) ?: error("MODEL_ROUTE_MODEL_UNAVAILABLE")
@@ -147,7 +155,10 @@ class ModelRouteGroupRepository internal constructor(
     suspend fun bindRecipientAllocation(recipientId: String, groupId: String, member: ModelRouteMember) {
         require(recipientId.isNotBlank())
         val key = stringPreferencesKey(recipientPrefix(groupId) + digest(recipientId))
-        dataStore.edit { it[key] = encodeMember(member) }
+        dataStore.edit {
+            it.checkRouteExists(groupId)
+            it[key] = encodeMember(member)
+        }
     }
 
     suspend fun commitRecipientRoute(recipientId: String, groupId: String, member: ModelRouteMember) {
@@ -155,6 +166,7 @@ class ModelRouteGroupRepository internal constructor(
         val allocationKey = stringPreferencesKey(recipientPrefix(groupId) + digest(recipientId))
         val routeKey = stringPreferencesKey(SESSION_ROUTE_PREFIX + recipientId)
         dataStore.edit {
+            it.checkRouteExists(groupId)
             it[allocationKey] = encodeMember(member)
             it[routeKey] = groupId
         }
@@ -172,7 +184,15 @@ class ModelRouteGroupRepository internal constructor(
         raceAllModels: Boolean = false,
         raceWifiOnly: Boolean = true,
     ): ModelRouteGroup {
-        val group = ModelRouteGroup(UUID.randomUUID().toString(), name.trim(), models, strategy, retryOtherOnFailure, raceAllModels, raceWifiOnly).let(ModelRouteGroupCodec::validate)
+        val group = ModelRouteGroup(
+            UUID.randomUUID().toString(),
+            name.trim(),
+            models,
+            strategy,
+            retryOtherOnFailure,
+            raceAllModels,
+            raceWifiOnly
+        ).let(ModelRouteGroupCodec::validate)
         dataStore.edit { preferences ->
             val current = preferences.readGroups()
             preferences[GROUPS_KEY] = ModelRouteGroupCodec.encode(current + group)
@@ -189,7 +209,15 @@ class ModelRouteGroupRepository internal constructor(
         raceAllModels: Boolean = false,
         raceWifiOnly: Boolean = true,
     ): ModelRouteGroup {
-        val nextGroup = ModelRouteGroup(id, name.trim(), models, strategy, retryOtherOnFailure, raceAllModels, raceWifiOnly).let(ModelRouteGroupCodec::validate)
+        val nextGroup = ModelRouteGroup(
+            id,
+            name.trim(),
+            models,
+            strategy,
+            retryOtherOnFailure,
+            raceAllModels,
+            raceWifiOnly
+        ).let(ModelRouteGroupCodec::validate)
         dataStore.edit { preferences ->
             val current = preferences.readGroups()
             require(current.any { it.id == id }) { "model route group not found: $id" }
@@ -234,6 +262,10 @@ class ModelRouteGroupRepository internal constructor(
             weight = value["weight"]?.jsonPrimitive?.intOrNull ?: 1,
         )
     }.getOrNull()
+
+    private fun Preferences.checkRouteExists(id: String) {
+        check(readGroups().any { it.id == id }) { "MODEL_ROUTE_GROUP_REMOVED" }
+    }
 
     private fun Preferences.readGroups(): List<ModelRouteGroup> {
         val raw = this[GROUPS_KEY] ?: return emptyList()

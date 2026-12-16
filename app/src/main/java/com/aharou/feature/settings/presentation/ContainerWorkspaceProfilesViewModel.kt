@@ -79,7 +79,8 @@ class ContainerWorkspaceProfilesViewModel @Inject constructor(
     }
         // 归一化工作区路径要查文件系统（canonicalPath），不放在主线程上做。
         .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContainerWorkspaceProfilesUiState())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+            ContainerWorkspaceProfilesUiState())
 
     /** 指定工作区的容器；[profileId] 传 null 表示恢复「跟随全局」（从覆盖表删掉这条）。 */
     fun setWorkspaceProfile(workspacePath: String, profileId: String?) {

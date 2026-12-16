@@ -1,5 +1,10 @@
 package com.aharou.feature.agent.domain.dependency
 
+private const val QUALIFIER_ORDER_SCALE = 100_000
+private const val RC_ORDER = 3
+private const val SNAPSHOT_ORDER = 4
+private const val SERVICE_PACK_ORDER = 6
+
 /**
  * Maven 版本比较与正式版挑选。
  *
@@ -95,7 +100,7 @@ object MavenVersionComparator : Comparator<String> {
         val name = match?.groupValues?.get(1) ?: lower
         val number = match?.groupValues?.get(2)?.toIntOrNull() ?: 0
         val base = QUALIFIER_ORDER[name] ?: DEFAULT_ORDER
-        return base * 100_000 + number.coerceIn(0, 99_999)
+        return base * QUALIFIER_ORDER_SCALE + number.coerceIn(0, maximumValue = 99_999)
     }
 
     private val RELEASE_WORDS = setOf("final", "ga", "release", "stable")
@@ -103,15 +108,15 @@ object MavenVersionComparator : Comparator<String> {
         "^(alpha|beta|rc|cr|milestone|snapshot|preview|pre|ea|dev|nightly|canary|m\\d)"
     )
     private val QUALIFIER_PREFIX = Regex("([a-z]+)\\D*(\\d*)")
-    private val DEFAULT_ORDER = 5
+    private const val DEFAULT_ORDER = 5
     private val QUALIFIER_ORDER = mapOf(
         "alpha" to 0,
         "beta" to 1,
         "milestone" to 2,
         "m" to 2,
-        "rc" to 3,
-        "cr" to 3,
-        "snapshot" to 4,
-        "sp" to 6
+        "rc" to RC_ORDER,
+        "cr" to RC_ORDER,
+        "snapshot" to SNAPSHOT_ORDER,
+        "sp" to SERVICE_PACK_ORDER
     )
 }

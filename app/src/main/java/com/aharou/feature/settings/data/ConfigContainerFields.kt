@@ -85,7 +85,8 @@ class ConfigContainerFields @Inject constructor(
                 displayName = "容器 Gradle 堆上限（MB）",
                 description = "容器内编译 Gradle 工程时的 JVM 堆上限，写进容器的 ~/.gradle/gradle.properties" +
                     "（用户级优先于项目里写死的 org.gradle.jvmargs），改完下一次编译生效。" +
-                    "范围 ${ContainerSettingsRepository.GRADLE_HEAP_MIN_MB}~${ContainerSettingsRepository.GRADLE_HEAP_MAX_MB}；" +
+                    "范围 " +
+                    "${ContainerSettingsRepository.GRADLE_HEAP_MIN_MB}~${ContainerSettingsRepository.GRADLE_HEAP_MAX_MB}；" +
                     "默认按设备总内存自动推荐一档。" +
                     "堆上限超过实际可用内存会被系统 OOM 杀掉（编译无声中断），内存紧张时调低而不是调高。",
                 flow = containerSettings.gradleHeapMbFlow,
@@ -174,8 +175,11 @@ class ConfigContainerFields @Inject constructor(
                         }
                         val rootfs = if (p.isBuiltin) File(context.filesDir, "rootfs_ubuntu")
                             else File(context.filesDir, "rootfs_${p.id}")
-                        if (backend == ContainerRuntimeBackend.TAWCROOT && !TawcrootRuntime.availableForProfile(context, p, rootfs)) {
-                            throw ConfigError.InvalidValue("TAwCroot is unavailable for this device, app package, or installed profile rootfs")
+                        if (backend == ContainerRuntimeBackend.TAWCROOT && !TawcrootRuntime.availableForProfile(context,
+                            p, rootfs)) {
+                            throw ConfigError.InvalidValue(
+                                "TAwCroot is unavailable for this device, app package, or installed profile rootfs"
+                            )
                         }
                         mutate(forId) { it.copy(runtimeBackend = backend) }
                     },
@@ -299,7 +303,8 @@ class ConfigContainerFields @Inject constructor(
                 is ConfigValue.Str -> when (value.value) {
                     "proot" -> ContainerRuntimeBackend.PROOT
                     "tawcroot" -> throw ConfigError.InvalidValue(
-                        "TAwCroot requires a verified installed Ubuntu rootfs; add the profile first, then set its runtime_backend"
+                        "TAwCroot requires a verified installed Ubuntu rootfs;" +
+                            " add the profile first, then set its runtime_backend"
                     )
                     else -> throw ConfigError.InvalidValue("Unsupported container runtime backend")
                 }

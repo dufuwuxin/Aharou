@@ -21,7 +21,8 @@ class CodeStructureTool @Inject constructor(
     private val commandEngine: CommandEngine
 ) : AbstractContextualTool() {
     override val name = "code_structure"
-    override val description = "Check Kotlin/Rust/Python lexical issues or query bounded symbols, a repo map or lexical caller candidates. " +
+    override val description =
+        "Check Kotlin/Rust/Python lexical issues or query bounded symbols, a repo map or lexical caller candidates. " +
         "Uses a fresh workspace snapshot, not a semantic call graph. Never runs project code or installs tools. " +
         "Partial/truncated results are explicit; use existing search/readFile for details."
     override val capabilities = setOf(ToolCapability.READ_WORKSPACE)
@@ -29,9 +30,11 @@ class CodeStructureTool @Inject constructor(
     override val parameters = mapOf(
         "action" to ToolParameter("action", ParameterType.STRING, "Query kind", required = true,
             enum = listOf("status", "check", "symbols", "map", "callers")),
-        "path" to ToolParameter("path", ParameterType.STRING, "Path relative to the session workspace; default .", required = false),
+        "path" to ToolParameter("path", ParameterType.STRING, "Path relative to the session workspace; default .",
+            required = false),
         "name" to ToolParameter("name", ParameterType.STRING, "Symbol filter; required for callers", required = false),
-        "limit" to ToolParameter("limit", ParameterType.INTEGER, "Maximum records, 1..200; default 80", required = false)
+        "limit" to ToolParameter("limit", ParameterType.INTEGER, "Maximum records, 1..200; default 80",
+            required = false)
     )
 
     override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
@@ -42,16 +45,22 @@ class CodeStructureTool @Inject constructor(
         val path = (args["path"] as? JsonPrimitive)?.contentOrNull ?: "."
         val name = (args["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         if (action == "callers" && name.isBlank()) return ToolResult.Error("Symbol name is required", "NAME_REQUIRED")
-        val limit = (args["limit"] as? JsonPrimitive)?.intOrNull?.coerceIn(1, 200) ?: 80
+        val limit = (args["limit"] as? JsonPrimitive)?.intOrNull?.coerceIn(1, maximumValue = 200) ?: 80
         if (listOf(path, name).any { '\u0000' in it }) return ToolResult.Error("Invalid argument", "INVALID_ARGUMENT")
         if (context.projectRoot.isBlank()) return ToolResult.Error("Workspace is required", "MISSING_WORKSPACE")
-        val command = "python3 -I \"\$HOME/.aharou/lib/codekit/query.py\" $action --path ${quote(path)} --name ${quote(name)} --limit $limit"
+        val command = "python3 -I \"\$HOME/.aharou/lib/codekit/query.py\" $action --path ${quote(
+            path
+        )} --name ${quote(name)} --limit $limit"
         return try {
             val captured = commandEngine.runCommandSyncIfReady(command, context.projectRoot, 15_000L)
             currentCoroutineContext().ensureActive()
-            val result = captured ?: return ToolResult.Error("Execution backend is not ready; initialize it in the terminal. Remote hosts need the packaged helper installed explicitly.", "CODE_STRUCTURE_UNAVAILABLE")
-            if (result.outputTruncated) return ToolResult.Error("Code query transport was truncated", "CODE_STRUCTURE_TRUNCATED")
-            if (result.exitCode != 0) return ToolResult.Error(result.output.take(2000), "CODE_STRUCTURE_FAILED")
+            val result = captured ?: return ToolResult.Error((
+                "Execution backend is not ready; initialize it in the terminal. Remote hosts need the packaged " +
+                "helper installed explicitly."
+            ), "CODE_STRUCTURE_UNAVAILABLE")
+            if (result.outputTruncated) return ToolResult.Error("Code query transport was truncated",
+                "CODE_STRUCTURE_TRUNCATED")
+            if (result.exitCode != 0) return ToolResult.Error(result.output.take(n = 2000), "CODE_STRUCTURE_FAILED")
             ToolResult.Success(Json.parseToJsonElement(result.output.trim()))
         } catch (e: CancellationException) {
             throw e

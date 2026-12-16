@@ -37,6 +37,9 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val HTTP_STATUS_MIN = 100
+private const val HTTP_STATUS_MAX = 599
+
 /**
  * AI 供应商 → 配置通道（集合式）。
  *
@@ -117,7 +120,9 @@ class ConfigProviderFields @Inject constructor(
             runBlocking { providers.getAllProviders().first() }.flatMap { provider ->
                 val kind = accounts.kind(provider.baseUrl) ?: return@flatMap emptyList()
                 accounts.accounts(provider.id, kind).map { slot ->
-                    val key = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString((provider.id + ":" + slot.accountId).toByteArray(Charsets.UTF_8))
+                    val key = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                        (provider.id + ":" + slot.accountId).toByteArray(Charsets.UTF_8)
+                    )
                     Triple(key, provider.id, slot)
                 }
             }
@@ -125,8 +130,10 @@ class ConfigProviderFields @Inject constructor(
         override fun fields(forId: String): List<ConfigField> {
             val slot = slots().firstOrNull { it.first == forId } ?: return emptyList()
             return listOf(
-                ReadOnlyField(path = "$basePath.$forId.provider_id", displayName = "供应商ID", description = "账号所属供应商", valueSchema = ConfigSchema.Str(), reader = { ConfigValue.Str(slot.second) }),
-                ReadOnlyField(path = "$basePath.$forId.position", displayName = "优先顺序", description = "最早可用账号优先", valueSchema = ConfigSchema.Int(), reader = { ConfigValue.Int(slot.third.position) }),
+                ReadOnlyField(path = "$basePath.$forId.provider_id", displayName = "供应商ID", description = "账号所属供应商",
+                    valueSchema = ConfigSchema.Str(), reader = { ConfigValue.Str(slot.second) }),
+                ReadOnlyField(path = "$basePath.$forId.position", displayName = "优先顺序", description = "最早可用账号优先",
+                    valueSchema = ConfigSchema.Int(), reader = { ConfigValue.Int(slot.third.position) }),
             )
         }
         override fun add(payload: ConfigValue): String {
@@ -141,7 +148,8 @@ class ConfigProviderFields @Inject constructor(
                 }
                 return slots().first { it.second == id }.first
             }
-            if (kind != com.aharou.feature.settings.data.account.AccountProviderKind.LOOMY) throw ConfigError.InvalidValue("网页登录请在供应商页面添加账号")
+            if (kind != com.aharou.feature.settings.data.account.AccountProviderKind.LOOMY) throw ConfigError
+                .InvalidValue("网页登录请在供应商页面添加账号")
             // `apiKey` is an existing redacted add-payload key; never use an unredacted session key.
             val session = (obj["apiKey"] as? ConfigValue.Str)?.value ?: throw ConfigError.InvalidValue("缺少用户提供的会话")
             val old = childIds().toSet()
@@ -155,11 +163,14 @@ class ConfigProviderFields @Inject constructor(
             accounts.removeAccount(provider.id, kind, slot.third.accountId)
             runBlocking {
                 val version = accounts.accountVersion(provider.id)
-                val modelIds = if (accounts.isLoggedIn(provider.id)) accounts.snapshot(provider.id, kind).models.map { it.id } else emptyList()
+                val modelIds = if (accounts.isLoggedIn(provider.id)) accounts.snapshot(provider.id,
+                    kind).models.map { it.id } else emptyList()
                 val current = providers.getProviderById(provider.id) ?: provider
                 accounts.persistSnapshot(provider.id, version, providers, current.copy(models = modelIds,
                     defaultModel = current.defaultModel.takeIf { it in modelIds } ?: modelIds.firstOrNull().orEmpty(),
-                    selectedModel = current.selectedModel.takeIf { it in modelIds } ?: modelIds.firstOrNull().orEmpty()))
+                    selectedModel = current.selectedModel.takeIf { it in modelIds } ?: modelIds.firstOrNull().orEmpty()
+                )
+            )
             }
         }
     }
@@ -171,7 +182,8 @@ class ConfigProviderFields @Inject constructor(
             "已配置的供应商列表。子字段：name / baseUrl / apiKey / defaultModel / selectedModel / " +
                 "panelScript / enabled / multiKeyEnabled / apiKeys / keyRotationStrategy / " +
                 "keyCooldownMinutes / keySwitchStatusCodes / proxyEnabled / proxyType / proxyHost / " +
-                "proxyPort / proxyUsername / proxyPassword / useFullUrl / useResponseApi / service_tier / customHeaders / " +
+                "proxyPort / proxyUsername / proxyPassword / useFullUrl" +
+                    " / useResponseApi / service_tier / customHeaders / " +
                 "sortOrder（只读）/ dashboardRefreshInterval / anthropicCacheBreakpoints / openaiChatCacheKey。"
 
         override fun childIds(): List<String> =
@@ -284,11 +296,21 @@ class ConfigProviderFields @Inject constructor(
             fun shortcutRoot(p: AIProviderConfig) = try {
                 RequestMiddleware.shortcutRoot(p.requestMiddleware)
             } catch (_: IllegalArgumentException) {
-                throw ConfigError.InvalidValue(context.getString(com.aharou.R.string.provider_middleware_shortcut_invalid))
+                throw ConfigError.InvalidValue(context.getString(com.aharou.R.string
+                    .provider_middleware_shortcut_invalid))
             }
-            fun patchShortcut(p: AIProviderConfig, type: ProviderType, field: String, value: Boolean?): AIProviderConfig {
+            fun patchShortcut(
+                p: AIProviderConfig,
+                type: ProviderType,
+                field: String,
+                value: Boolean?
+            ): AIProviderConfig {
                 if (p.type != type || p.pluginProviderRef != null || accounts.kind(p.baseUrl) != null) {
-                    throw ConfigError.InvalidValue(context.getString(com.aharou.R.string.provider_middleware_shortcut_unsupported))
+                    throw ConfigError.InvalidValue(
+                        context.getString(
+                            com.aharou.R.string.provider_middleware_shortcut_unsupported
+                        )
+                    )
                 }
                 shortcutRoot(p)
                 return p.copy(requestMiddleware = RequestMiddleware.patchShortcut(p.requestMiddleware, field, value))
@@ -296,13 +318,19 @@ class ConfigProviderFields @Inject constructor(
 
             return listOf(
                 ClosureField(
-                    path = "providers.$forId.language", displayName = context.getString(com.aharou.R.string.provider_language_title),
+                    path = "providers.$forId.language",
+                    displayName = context.getString(com.aharou.R.string.provider_language_title),
                     description = context.getString(com.aharou.R.string.provider_language_description),
                     valueSchema = ConfigSchema.StrEnum(listOf("native", "zh", "en")),
                     reader = { ConfigValue.Str(languages.get(forId).wireValue) },
                     writer = {
                         if (!exists) throw ConfigError.InvalidValue("Provider does not exist")
-                        languages.set(forId, com.aharou.core.translation.ProviderLanguagePolicy.fromWire((it as ConfigValue.Str).value))
+                        languages.set(
+                            forId,
+                            com.aharou.core.translation.ProviderLanguagePolicy.fromWire(
+                                (it as ConfigValue.Str).value
+                            )
+                        )
                     },
                 ),
                 accountAction(
@@ -310,7 +338,8 @@ class ConfigProviderFields @Inject constructor(
                     desc = "用户主动提供自己的Loomy会话；验证后保存账号池，并同步合并模型目录，不返回凭据。",
                     risk = ConfigRisk.SENSITIVE,
                     execute = { p, value ->
-                        if (accounts.kind(p.baseUrl) != com.aharou.feature.settings.data.account.AccountProviderKind.LOOMY) throw ConfigError.InvalidValue("仅Loomy支持此入口")
+                        if (accounts.kind(p.baseUrl) != com.aharou.feature.settings.data.account.AccountProviderKind
+                            .LOOMY) throw ConfigError.InvalidValue("仅Loomy支持此入口")
                         importAccountSession(p.id, value)
                     },
                 ),
@@ -326,13 +355,19 @@ class ConfigProviderFields @Inject constructor(
                 str(
                     field = "account_service",
                     name = "账号供应商",
-                    desc = "账号接入：trae / trae-global / workbuddy / workbuddy-global / raccoon / loomy / dumate / doubao / deepseek。DeepSeek网页账号为文本模式，支持思考/搜索开关，不支持工具/附件/余额/签到，待本人登录验收。豆包仅文本聊天（历史以有界角色文本发送，非原生多轮），不支持工具/图片/云端任务，待本人登录验收；无签到/余额。度麦由用户显式完成官方网页登录（待本人验证），无签到，余额暂无支持。旧标识为国内版；Loomy由用户主动导入session，其余登录由用户在供应商页完成。",
+                    desc = "账号接入：trae / trae-global / workbuddy / workbuddy-global / raccoon / loomy / " +
+                        "dumate / doubao / deepseek。DeepSeek网页账号为文本模式，支持思考/搜索开关，不支持" +
+                        "工具/附件/余额/签到，待本人登录验收。豆包仅文本聊天（历史以有界角色文本发送，" +
+                        "非原生多轮），不支持工具/图片/云端任务，待本人登录验收；无签到/余额。度麦由用户" +
+                        "显式完成官方网页登录（待本人验证），无签到，余额暂无支持。旧标识为国内版；Loomy由" +
+                        "用户主动导入session，其余登录由用户在供应商页完成。",
                     revertable = false,
                     read = { accounts.kind(it.baseUrl)?.wireId.orEmpty() },
                     write = { p, s ->
                         val kind = com.aharou.feature.settings.data.account.AccountProviderKind.fromWireId(s)
                             ?: throw ConfigError.InvalidValue("未知账号供应商")
-                        if (accounts.kind(p.baseUrl) != null && accounts.kind(p.baseUrl) != kind && accounts.isLoggedIn(p.id)) {
+                        if (accounts.kind(p.baseUrl) != null && accounts.kind(p.baseUrl) != kind &&
+                            accounts.isLoggedIn(p.id)) {
                             throw ConfigError.InvalidValue("请先退出原供应商账号再切换")
                         }
                         p.copy(type = ProviderType.OPENAI, baseUrl = accounts.baseUrl(kind, p.id),
@@ -380,14 +415,19 @@ class ConfigProviderFields @Inject constructor(
                 str(
                     field = "plugin_provider_ref",
                     name = "插件 provider 引用",
-                    desc = "已授权的宿主插件模型适配器，格式为 pluginId:providerId；空值使用内置 HTTP adapter。只能选择 runtime 当前注册并授予 PROVIDER 的 provider。",
+                    desc = "已授权的宿主插件模型适配器，格式为 pluginId:providerId；空值使用内置 HTTP adapter。只能选择" +
+                        " runtime 当前注册并授予 PROVIDER 的 provider。",
                     read = { it.pluginProviderRef.orEmpty() },
                     write = { provider, reference ->
                         val value = reference.trim().takeIf { it.isNotEmpty() }
-                        if (value != null && !value.matches(Regex("[A-Za-z][A-Za-z0-9_.-]{0,79}:[A-Za-z][A-Za-z0-9_-]{0,39}"))) {
+                        if (value != null &&
+                            !value.matches(Regex("[A-Za-z][A-Za-z0-9_.-]{0,79}:[A-Za-z][A-Za-z0-9_-]{0,39}"))) {
                             throw ConfigError.InvalidValue("插件 provider 引用必须是 pluginId:providerId")
                         }
-                        if (value != null && pluginManager?.hostProviders?.value?.none { "${it.pluginId}:${it.id}" == value } != false) {
+                        if (value != null && pluginManager?.hostProviders?.value?.none {
+                                "${it.pluginId}:${it.id}" == value
+                            } != false
+                        ) {
                             throw ConfigError.InvalidValue("插件 provider 未注册或未启用 PROVIDER 授权")
                         }
                         provider.copy(pluginProviderRef = value)
@@ -441,7 +481,8 @@ class ConfigProviderFields @Inject constructor(
                     writer = { v ->
                         val raw = (v as? ConfigValue.Str)?.value ?: throw ConfigError.TypeMismatch("string")
                         val parsed = parseMetadataPatch(raw)
-                            ?: throw ConfigError.InvalidValue("model_metadata 需要 JSON 对象：{\"模型名\":{\"displayName\":\"...\"}}")
+                            ?: throw ConfigError
+                                .InvalidValue("model_metadata 需要 JSON 对象：{\"模型名\":{\"displayName\":\"...\"}}")
                         runBlocking {
                             val current = modelMetadataStore.all()
                             parsed.forEach { (model, patch) ->
@@ -458,7 +499,8 @@ class ConfigProviderFields @Inject constructor(
                 str(
                     field = "request_middleware",
                     name = "请求中间件",
-                    desc = "JSON 配置：{\"modelMap\":{\"别名\":\"真实模型\"}}。留空不启用；systemPrompt、systemPromptTargets 和 paramOverrides 暂未接入请求体。",
+                    desc = "JSON 配置：{\"modelMap\":{\"别名\":\"真实模型\"}}。留空不启用；systemPrompt、systemPromptTargets" +
+                        " 和 paramOverrides 暂未接入请求体。",
                     read = { it.requestMiddleware },
                     write = { p, s -> p.copy(requestMiddleware = s.trim()) },
                 ),
@@ -516,7 +558,7 @@ class ConfigProviderFields @Inject constructor(
                         p.copy(
                             keySwitchStatusCodes = s.split(',')
                                 .mapNotNull { it.trim().toIntOrNull() }
-                                .filter { it in 100..599 }
+                                .filter { it in HTTP_STATUS_MIN..HTTP_STATUS_MAX }
                                 .distinct(),
                         )
                     },
@@ -578,22 +620,26 @@ class ConfigProviderFields @Inject constructor(
                     field = "use_response_api",
                     name = "Response API",
                     desc = "OpenAI 类型改用 Responses API 端点。默认关闭；Ultrafast 强制开启，关闭时同时清除 Ultrafast。",
-                    read = { it.useResponseApi || (it.type == ProviderType.OPENAI && OpenAIServiceTier.requiresResponses(it.customHeaders)) },
+                    read = { it.useResponseApi || (it.type == ProviderType.OPENAI &&
+                        OpenAIServiceTier.requiresResponses(it.customHeaders)) },
                     write = { p, b -> p.copy(
                         useResponseApi = b,
-                        customHeaders = if (!b && p.type == ProviderType.OPENAI && OpenAIServiceTier.requiresResponses(p.customHeaders))
+                        customHeaders = if (!b && p.type == ProviderType.OPENAI &&
+                            OpenAIServiceTier.requiresResponses(p.customHeaders))
                             OpenAIServiceTier.select(p.customHeaders, null) else p.customHeaders,
                     ) },
                 ),
                 enumField(
                     field = "service_tier",
                     name = "OpenAI 速度档位",
-                    desc = "default=清除档位；fast=快速；ultrafast=超快速并开启 Responses。显式选择可能增加费用，兼容中转须自行支持，不自动降级。仅 OpenAI 类型可设置；自定义值从 custom_headers 读取。",
+                    desc = "default=清除档位；fast=快速；ultrafast=超快速并开启 Responses。显式选择可能增加费用，兼容中转须自行支持，不自动降级。仅" +
+                        " OpenAI 类型可设置；自定义值从 custom_headers 读取。",
                     cases = listOf("default", "fast", "ultrafast"),
                     read = { OpenAIServiceTier.value(it.customHeaders) ?: "default" },
                     write = { p, s ->
                         if (p.type != ProviderType.OPENAI) throw ConfigError.InvalidValue("service_tier 仅适用于 OpenAI 类型")
-                        if (s !in listOf("default", "fast", "ultrafast")) throw ConfigError.InvalidValue("service_tier 需要 default / fast / ultrafast")
+                        if (s !in listOf("default", "fast",
+                            "ultrafast")) throw ConfigError.InvalidValue("service_tier 需要 default / fast / ultrafast")
                         p.copy(
                             customHeaders = OpenAIServiceTier.select(p.customHeaders, s.takeUnless { it == "default" }),
                             useResponseApi = p.useResponseApi || s == "ultrafast",
@@ -640,13 +686,18 @@ class ConfigProviderFields @Inject constructor(
                     name = context.getString(com.aharou.R.string.provider_parallel_tool_calls_title),
                     desc = context.getString(com.aharou.R.string.provider_parallel_tool_calls_description),
                     cases = listOf("default", "true", "false"),
-                    read = { (shortcutRoot(it)["parallelToolCalls"] as? JsonPrimitive)?.booleanOrNull?.toString() ?: "default" },
+                    read = { (shortcutRoot(it)["parallelToolCalls"] as? JsonPrimitive)?.booleanOrNull?.toString() ?:
+                        "default" },
                     write = { p, value ->
                         val selected = when (value) {
                             "default" -> null
                             "true" -> true
                             "false" -> false
-                            else -> throw ConfigError.InvalidValue(context.getString(com.aharou.R.string.provider_middleware_shortcut_invalid))
+                            else -> throw ConfigError.InvalidValue(
+                                context.getString(
+                                    com.aharou.R.string.provider_middleware_shortcut_invalid
+                                )
+                            )
                         }
                         patchShortcut(p, ProviderType.OPENAI, "parallelToolCalls", selected)
                     },
@@ -668,7 +719,8 @@ class ConfigProviderFields @Inject constructor(
                 int(
                     field = "max_concurrent_requests",
                     name = "供应商并发请求上限",
-                    desc = "该供应商同时执行的模型请求数；0 表示不限，允许 0..${com.aharou.feature.settings.domain.model.PROVIDER_MAX_CONCURRENT_REQUESTS}。",
+                    desc = "该供应商同时执行的模型请求数；0 表示不限，允许 " +
+                        "0..${com.aharou.feature.settings.domain.model.PROVIDER_MAX_CONCURRENT_REQUESTS}。",
                     min = 0,
                     max = com.aharou.feature.settings.domain.model.PROVIDER_MAX_CONCURRENT_REQUESTS,
                     read = { it.maxConcurrentRequests },
@@ -681,7 +733,10 @@ class ConfigProviderFields @Inject constructor(
                 when (field.path.substringAfterLast('.')) {
                     "anthropic_cache_one_hour" -> nativeHttp && current?.type == ProviderType.ANTHROPIC
                     "parallel_tool_calls" -> nativeHttp && current?.type == ProviderType.OPENAI
-                    else -> !accountMode || field.path.substringAfterLast('.') !in setOf("api_key", "api_keys", "multi_key_enabled", "key_rotation_strategy", "key_cooldown_minutes", "key_switch_status_codes", "type", "use_full_url", "use_response_api", "service_tier", "custom_headers", "openai_chat_cache_key", "anthropic_cache_breakpoints")
+                    else -> !accountMode || field.path.substringAfterLast('.') !in setOf("api_key", "api_keys",
+                        "multi_key_enabled", "key_rotation_strategy", "key_cooldown_minutes", "key_switch_status_codes",
+                        "type", "use_full_url", "use_response_api", "service_tier", "custom_headers",
+                        "openai_chat_cache_key", "anthropic_cache_breakpoints")
                 }
             }
         }

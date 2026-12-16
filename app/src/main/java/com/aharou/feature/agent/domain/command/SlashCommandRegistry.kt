@@ -143,7 +143,8 @@ class SlashCommandRegistry @Inject constructor(
             override val name: String get() = skill.name
         }
 
-        data class PluginCommand(val command: HostPluginRuntime.PluginCommand, override val args: String) : ResolvedCommand {
+        data class PluginCommand(val command: HostPluginRuntime.PluginCommand,
+            override val args: String) : ResolvedCommand {
             override val name: String get() = command.name
         }
     }

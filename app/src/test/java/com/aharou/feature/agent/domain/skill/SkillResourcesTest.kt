@@ -7,7 +7,11 @@ import com.aharou.feature.workspace.domain.WorkspacePathMapper
 import com.aharou.feature.workspace.data.repository.WorkspaceRepository
 import com.aharou.feature.agent.domain.container.RemoteConnectionConfig
 import com.aharou.feature.agent.domain.container.RemoteSshConnection
-import io.mockk.*
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.spyk
+import io.mockk.verify
 import net.schmizz.sshj.sftp.FileAttributes
 import net.schmizz.sshj.sftp.FileMode
 import net.schmizz.sshj.sftp.SFTPClient
@@ -16,7 +20,10 @@ import net.schmizz.sshj.sftp.Response
 import com.aharou.testutil.TestFileAccessProvider
 import java.io.File
 import java.nio.file.Files
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -67,7 +74,8 @@ class SkillResourcesTest {
         val language = mockk<AppLanguageProvider> { every { promptCode } returns "zh" }
         val source = spyk(BuiltinSkillSource(mockk(), language))
         every { source.resourceFiles("display-name") } returns mapOf(
-            "disk-directory/SKILL.md" to "---\nname: display-name\nrequired_tools: [Bash]\n---\nretained old body".toByteArray(),
+            "disk-directory/SKILL.md" to
+                "---\nname: display-name\nrequired_tools: [Bash]\n---\nretained old body".toByteArray(),
             "disk-directory/scripts/old.py" to "old bytes".toByteArray(),
             "disk-directory/templates/nested/example.txt" to "old template".toByteArray())
         val body = source.loadInstructions("display-name")!!
@@ -117,7 +125,9 @@ class SkillResourcesTest {
     @Test fun remoteAbsoluteTraversalAndEverySymlinkPositionAreRejected() {
         val f = RemoteFixture()
         for (path in listOf("../outside", "/absolute", "scripts/../../outside", "C:/outside")) {
-            assertThrows(IllegalArgumentException::class.java) { f.access.requireResourcePath("~/workspace/skill", path) }
+            assertThrows(IllegalArgumentException::class.java) {
+                f.access.requireResourcePath("~/workspace/skill", path)
+            }
         }
         verify(exactly = 0) { f.sftp.lstat(any()) }
         for (link in listOf("/srv/workspace", "/srv/workspace/skill", "/srv/workspace/skill/scripts",
@@ -135,11 +145,14 @@ class SkillResourcesTest {
         assertThrows(SFTPException::class.java) { f.access.requireResourcePath("~/workspace/skill", "scripts/tool.py") }
         f.host = "changed.invalid"
         assertThrows(IllegalStateException::class.java) { f.access.checked() }
-        assertThrows(IllegalStateException::class.java) { f.access.requireResourcePath("~/workspace/skill", "scripts/tool.py") }
+        assertThrows(IllegalStateException::class.java) {
+            f.access.requireResourcePath("~/workspace/skill", "scripts/tool.py")
+        }
     }
 
     @Test fun rejectsAbsoluteTraversalInstructionAndControlPaths() {
-        listOf("../x", "/tmp/x", "a/../../x", "a//b", "C:/x", "~/.ssh/key", "a\\b", "a/./b", "a\nfile", "SKILL.md").forEach {
+        listOf("../x", "/tmp/x", "a/../../x", "a//b", "C:/x", "~/.ssh/key", "a\\b", "a/./b", "a\nfile",
+            "SKILL.md").forEach {
             assertTrue(it, runCatching { SkillResources.relativePath(it) }.isFailure)
         }
         assertEquals("scripts/nested/run.py", SkillResources.relativePath("scripts/nested/run.py"))
@@ -148,12 +161,15 @@ class SkillResourcesTest {
     @Test fun nestedFilesAreListedExactlyAndOnlyUtf8TextsAreEditable() {
         val root = temp.newFolder("skill")
         File(root, "SKILL.md").writeText("body")
-        File(root, "scripts/nested/run.py").apply { parentFile.mkdirs(); writeText("print('ok')") }
-        File(root, "templates/example.txt").apply { parentFile.mkdirs(); writeText("你好") }
-        File(root, "code/raw.bin").apply { parentFile.mkdirs(); writeBytes(byteArrayOf(0, 1, 2)) }
+        File(root, "scripts/nested/run.py").apply { checkNotNull(parentFile).mkdirs(); writeText("print('ok')") }
+        File(root, "templates/example.txt").apply { checkNotNull(parentFile).mkdirs(); writeText("你好") }
+        File(root, "code/raw.bin").apply { checkNotNull(parentFile).mkdirs(); writeBytes(byteArrayOf(0, 1, 2)) }
         val paths = SkillResources.list(access(), root.path)
         assertEquals(listOf("code/raw.bin", "scripts/nested/run.py", "templates/example.txt"), paths)
-        assertEquals(setOf("scripts/nested/run.py", "templates/example.txt"), SkillResources.texts(access(), root.path, paths).keys)
+        assertEquals(
+            setOf("scripts/nested/run.py", "templates/example.txt"),
+            SkillResources.texts(access(), root.path, paths).keys
+        )
         val manifest = SkillResources.manifest(access(), root.path, listOf("Bash", "readFile"))
         assertTrue(manifest.contains("${root.path}/scripts/nested/run.py"))
         assertTrue(manifest.contains("do not grant permissions"))
@@ -170,7 +186,11 @@ class SkillResourcesTest {
     }
 
     @Test fun oversizedEditsNeverPassValidation() {
-        assertTrue(runCatching { SkillResources.validateEdits(mapOf("scripts/a.py" to "x".repeat(256 * 1024 + 1))) }.isFailure)
+        assertTrue(
+            runCatching {
+                SkillResources.validateEdits(mapOf("scripts/a.py" to "x".repeat(256 * 1024 + 1)))
+            }.isFailure
+        )
         SkillResources.validateEdits(mapOf("scripts/a.py" to "print('ok')"))
     }
 }

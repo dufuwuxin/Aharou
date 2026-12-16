@@ -106,8 +106,8 @@ private fun parseWebSearchUsage(element: JsonElement): ParsedWebSearchUsage? {
     val obj = element as? JsonObject ?: return null
     val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
     val count = obj["count"]?.jsonPrimitive?.contentOrNull ?: obj["count"]?.toString().orEmpty()
-    if (name.isBlank() && count.isBlank()) return null
-    return ParsedWebSearchUsage(name = name.ifBlank { "usage" }, count = count)
+    return if (name.isBlank() && count.isBlank()) null
+    else ParsedWebSearchUsage(name = name.ifBlank { "usage" }, count = count)
 }
 
 @Composable

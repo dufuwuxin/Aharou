@@ -98,6 +98,10 @@ import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
+private const val BYTES_PER_KIB = 1024
+private const val KIB_PER_MIB = 1024
+private const val LIGHT_BACKGROUND = 0.5f
+
 /**
  * 独立全屏代码编辑页。支持语法高亮、撤销/重做、底部符号快捷栏与保存；保存前比对磁盘指纹，文件被 AI 会话改过时弹冲突对话框而非静默覆盖。
  */
@@ -455,7 +459,8 @@ fun CodeEditorScreen(
             is EditorUiState.Success -> Box(modifier = content) {
                 // 有未保存快照时用快照文本而不是磁盘内容——切走再切回来，改动不能消失。
                 val surfaceState = remember(workspaceKey, activePath, documentVersion, s.content) {
-                    snapshots[activePath]?.let { s.copy(content = it.content ?: s.content, baselineContent = it.baselineContent ?: s.baselineContent) } ?: s
+                    snapshots[activePath]?.let { s.copy(content = it.content ?: s.content,
+                        baselineContent = it.baselineContent ?: s.baselineContent) } ?: s
                 }
                 // 按「文档」重建编辑器：大屏右栏常驻在聊天页里，切文件时这个组合位置不变，
                 // AndroidView 的 factory 不会重跑，而内容与语法语言只在 factory 里设，
@@ -526,7 +531,7 @@ fun CodeEditorScreen(
                 HintText(
                     stringResource(
                         R.string.editor_file_too_large,
-                        s.sizeBytes / 1024 / 1024
+                        s.sizeBytes / BYTES_PER_KIB / KIB_PER_MIB
                     )
                 )
             }
@@ -679,7 +684,7 @@ private fun EditorSurface(
     editorFind: EditorFindState
 ) {
     // 与实际渲染出的 Compose 主题保持一致，而非跟随系统设置——应用内可单独切换主题。
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dark = MaterialTheme.colorScheme.background.luminance() < LIGHT_BACKGROUND
     val themeSurface = MaterialTheme.colorScheme.surface
     // sora 的语法分析在后台线程跑，首帧必然还没上色。用一次渐显护住这段窗口，
     // 把「先纯文本后突然上色」的跳变变成内容渐现。

@@ -339,7 +339,8 @@ internal class GeminiInteractionsStreamAccumulator {
                     // step.start 的完整载荷里可能直接带 image content（图片不出流式增量，整块到达）。
                     acc.raw?.arr("content")?.forEach { block ->
                         val content = block.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
-                        if (content.str("type") == InteractionContent.IMAGE) content.toAgentImage()?.let { images.add(it) }
+                        if (content.str("type") ==
+                            InteractionContent.IMAGE) content.toAgentImage()?.let { images.add(it) }
                     }
                     rebuilt.add(modelOutputStep(acc.text.toString()))
                 }

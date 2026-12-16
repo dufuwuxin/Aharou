@@ -16,13 +16,23 @@ class PracticalToolTemplatesTest {
 
     @Test fun draftsAreKeywordOnlyAndHaveExecutableParameterContracts() {
         assertEquals(setOf("git_status", "git_diff", "git_log", "find_files", "rtk_command", "auggie_command",
-            "build_android", "build_rust", "build_python", "build_logs", "code_map", "code_check", "code_symbols", "code_callers", "codegraph_status", "codegraph_index"), PracticalToolTemplates.all.map { it.name }.toSet())
+            "build_android", "build_rust", "build_python", "build_logs", "code_map", "code_check", "code_symbols",
+                "code_callers", "codegraph_status", "codegraph_index"),
+                PracticalToolTemplates.all.map { it.name }.toSet())
         PracticalToolTemplates.all.forEach { draft ->
             assertTrue(draft.isValidName)
             assertEquals(ToolInjectionMode.KEYWORD, draft.injectionMode)
             assertTrue(draft.keywords.isNotEmpty())
             assertTrue(draft.parameters.all { it.isValidName })
-            assertTrue(CustomCommandTemplate.placeholders(draft.command).all { placeholder -> draft.parameters.any { it.name == placeholder } })
+            assertTrue(
+                CustomCommandTemplate.placeholders(
+                    draft.command
+                ).all { placeholder ->
+                    draft.parameters.any {
+                        it.name == placeholder
+                    }
+                }
+            )
             val tool = CustomCommandTool(
                 draft, io.mockk.mockk(), io.mockk.mockk(), io.mockk.mockk(), io.mockk.mockk()
             )
@@ -38,15 +48,27 @@ class PracticalToolTemplatesTest {
         val tool = CustomCommandTool(
             PracticalToolTemplates.all.first(), io.mockk.mockk(), io.mockk.mockk(), io.mockk.mockk(), settings
         )
-        assertEquals("TOKEN=[已隐藏]\n[退出码: 0]", tool.toModelOutput("TOKEN=private-token", 0, mapOf("TOKEN" to "private-token")))
+        assertEquals(
+            "TOKEN=[已隐藏]\n[退出码: 0]",
+            tool.toModelOutput("TOKEN=private-token", 0, mapOf("TOKEN" to "private-token"))
+        )
         io.mockk.every { settings.redactEnvOutputEnabledSnapshot() } returns false
-        assertEquals("TOKEN=private-token\n[退出码: 0]", tool.toModelOutput("TOKEN=private-token", 0, mapOf("TOKEN" to "private-token")))
+        assertEquals(
+            "TOKEN=private-token\n[退出码: 0]",
+            tool.toModelOutput("TOKEN=private-token", 0, mapOf("TOKEN" to "private-token"))
+        )
     }
 
     @Test fun untrustedValuesStayInQuotedArgvNotShellSource() {
         val payload = "x'; touch /tmp/template-injection; \$(id) `id` {{path}}"
         PracticalToolTemplates.all.forEach { draft ->
-            val command = CustomCommandTemplate.renderForExecution(draft.command, draft.parameters, draft.parameters.associate { it.name to payload })
+            val command = CustomCommandTemplate.renderForExecution(
+                draft.command,
+                draft.parameters,
+                draft.parameters.associate {
+                    it.name to payload
+                }
+            )
             assertTrue(command is CustomCommandRender.Success)
             val rendered = (command as CustomCommandRender.Success).command
             if (CustomCommandTemplate.placeholders(draft.command).isNotEmpty()) {
@@ -81,7 +103,10 @@ class PracticalToolTemplatesTest {
         val payloads = listOf(
             "--help --dangerously-skip-permissions",
             "@private-file",
-            "x'; printf injected > injected; \$(printf injected > injected) `printf injected > injected` {{path}}\nsecond line"
+            (
+                "x'; printf injected > injected; \$(printf injected > injected)" +
+                " `printf injected > injected` {{path}}\nsecond line"
+            )
         )
         payloads.forEach { assertAuggieProcess(it, 0) }
     }
@@ -93,10 +118,12 @@ class PracticalToolTemplatesTest {
     private fun assertAuggieProcess(instruction: String, exitCode: Int) {
         // Host JVM fixture only; never invoke an installed CLI or run this on Android.
         assumeTrue(File("/bin/sh").canExecute() && File("/bin/cat").canExecute())
-        assumeTrue(!System.getProperty("java.vm.name", "").contains("Dalvik", ignoreCase = true))
+        assumeTrue(!System.getProperty("java.vm.name").orEmpty().contains("Dalvik", ignoreCase = true))
         val directory = temp.newFolder()
         val fake = File(directory, "auggie").apply {
-            writeText("#!/bin/sh\nprintf '%s\\000' \"\$@\"\n/bin/cat\nprintf '%s' 'fake diagnostic' >&2\nexit $exitCode\n")
+            writeText(
+                "#!/bin/sh\nprintf '%s\\000' \"\$@\"\n/bin/cat\nprintf '%s' 'fake diagnostic' >&2\nexit $exitCode\n"
+            )
         }
         assertTrue(fake.setExecutable(true))
         val draft = PracticalToolTemplates.all.single { it.name == "auggie_command" }
@@ -116,7 +143,13 @@ class PracticalToolTemplatesTest {
             assertTrue("Fake Auggie timed out", process.waitFor(10, TimeUnit.SECONDS))
             assertEquals(exitCode, process.exitValue())
             assertEquals("fake diagnostic", process.errorStream.bufferedReader().readText())
-            val expectedArgs = listOf("--print", "--workspace-root", workspace, "Follow the task supplied on standard input.")
+            val expectedArgs =
+                listOf(
+                    "--print",
+                    "--workspace-root",
+                    workspace,
+                    "Follow the task supplied on standard input."
+                )
             assertEquals(expectedArgs.joinToString("\u0000", postfix = "\u0000") + instruction + "\n",
                 process.inputStream.bufferedReader().readText())
             assertFalse(File(directory, "injected").exists())

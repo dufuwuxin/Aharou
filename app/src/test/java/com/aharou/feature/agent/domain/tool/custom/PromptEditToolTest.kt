@@ -14,7 +14,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -36,7 +37,12 @@ class PromptEditToolTest {
         registry.register("hidden", fake("hidden"))
         registry.bindDiscoveryTools(listOf(allowed), context)
         val tool = PromptEditTool(store, Lazy { registry }, mockk<PluginRecordStore>())
-        fun args(action: String, id: String = "visible", content: String? = null, version: String? = null) = buildMap<String, JsonElement> {
+        fun args(
+            action: String,
+            id: String = "visible",
+            content: String? = null,
+            version: String? = null
+        ) = buildMap<String, JsonElement> {
             put("action", JsonPrimitive(action)); put("target", JsonPrimitive("tool")); put("id", JsonPrimitive(id))
             content?.let { put("content", JsonPrimitive(it)) }; version?.let { put("version", JsonPrimitive(it)) }
         }
@@ -45,10 +51,21 @@ class PromptEditToolTest {
         assertEquals("NOT_FOUND", (tool.executeWithContext(args("get", "hidden"), context) as ToolResult.Error).code)
         val read = (tool.executeWithContext(args("get"), context) as ToolResult.Success).data.jsonObject
         val version = read.getValue("version").jsonPrimitive.content
-        val updated = tool.executeWithContext(args("set", content = "new instructions", version = version), context) as ToolResult.Success
+        val updated = tool.executeWithContext(
+            args("set", content = "new instructions", version = version),
+            context
+        ) as ToolResult.Success
         assertEquals("new instructions", updated.data.jsonObject.getValue("content").jsonPrimitive.content)
         assertFalse(File(temp.root, "B").exists())
-        assertEquals("PROMPT_VERSION_CONFLICT", (tool.executeWithContext(args("set", content = "stale", version = version), context) as ToolResult.Error).code)
+        assertEquals(
+            "PROMPT_VERSION_CONFLICT",
+            (
+                tool.executeWithContext(
+                    args("set", content = "stale", version = version),
+                    context
+                ) as ToolResult.Error
+                ).code
+        )
         val nextVersion = updated.data.jsonObject.getValue("version").jsonPrimitive.content
         val reset = tool.executeWithContext(args("reset", version = nextVersion), context) as ToolResult.Success
         assertEquals("original", reset.data.jsonObject.getValue("content").jsonPrimitive.content)

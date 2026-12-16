@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import java.io.IOException
 
+private const val LOW_BUDGET = 1024
+private const val MEDIUM_BUDGET = 4096
+private const val HIGH_BUDGET = 8192
+
 class GeminiAdapter @Inject constructor(
     private val api: GeminiApi
 ) : AIProvider {
@@ -91,7 +95,14 @@ class GeminiAdapter @Inject constructor(
                 maxRetries = maxNetworkRetries,
                 onKeyFailure = { e, _ -> switchKeyOnFailure(e, triedKeys) != null }
             ) {
-                api.generateContent(url = url, apiKey = apiKey.takeIf { it.isNotBlank() }, extraHeaders = extraHeaders(), request = request)
+                api.generateContent(
+                    url = url,
+                    apiKey = apiKey.takeIf {
+                        it.isNotBlank()
+                    },
+                    extraHeaders = extraHeaders(),
+                    request = request
+                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -131,7 +142,9 @@ class GeminiAdapter @Inject constructor(
                         val fnCall = part.get("functionCall")?.takeIf { it.isJsonObject }?.asJsonObject
                         val name = fnCall?.get("name")?.takeIf { !it.isJsonNull }?.asString ?: ""
                         // 并行调用时服务端会给 id；缺失才退回用函数名（同名工具调两次会撞 id）。
-                        val callId = fnCall?.get("id")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() } ?: name
+                        val callId = fnCall?.get("id")?.takeIf {
+                            !it.isJsonNull
+                        }?.asString?.takeIf { it.isNotBlank() } ?: name
                         val argsStr = fnCall?.get("args")?.takeIf { it.isJsonObject }?.asJsonObject?.toString() ?: "{}"
                         val argsJson = parseToolArguments(argsStr)
                         toolCalls.add(ToolCall(id = callId, name = name, arguments = argsJson))
@@ -227,7 +240,16 @@ class GeminiAdapter @Inject constructor(
                 var streamOutputTokens = 0
                 var streamCachedInputTokens = -1
 
-                val body = firstContent.awaitBody(api.streamGenerateContent(url = url, apiKey = apiKey.takeIf { it.isNotBlank() }, extraHeaders = extraHeaders(), request = request))
+                val body = firstContent.awaitBody(
+                    api.streamGenerateContent(
+                        url = url,
+                        apiKey = apiKey.takeIf {
+                            it.isNotBlank()
+                        },
+                        extraHeaders = extraHeaders(),
+                        request = request
+                    )
+                )
 
                 body.use { rb ->
                     firstContent.attach { rb.close() }
@@ -263,14 +285,20 @@ class GeminiAdapter @Inject constructor(
                                     )
                                 }
                                 obj.get("usageMetadata")?.takeIf { it.isJsonObject }?.asJsonObject?.let { um ->
-                                    streamInputTokens = um.get("promptTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: streamInputTokens
+                                    streamInputTokens = um.get("promptTokenCount")?.takeIf {
+                                        !it.isJsonNull
+                                    }?.asInt ?: streamInputTokens
                                     // 思考 token 不在 candidatesTokenCount 里，但按输出价计费，两者相加才是真实输出量。
-                                    val candidateTokens = um.get("candidatesTokenCount")?.takeIf { !it.isJsonNull }?.asInt
+                                    val candidateTokens = um.get(
+                                        "candidatesTokenCount"
+                                    )?.takeIf { !it.isJsonNull }?.asInt
                                     val thoughtTokens = um.get("thoughtsTokenCount")?.takeIf { !it.isJsonNull }?.asInt
                                     if (candidateTokens != null || thoughtTokens != null) {
                                         streamOutputTokens = (candidateTokens ?: 0) + (thoughtTokens ?: 0)
                                     }
-                                    streamCachedInputTokens = um.get("cachedContentTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: streamCachedInputTokens
+                                    streamCachedInputTokens = um.get("cachedContentTokenCount")?.takeIf {
+                                        !it.isJsonNull
+                                    }?.asInt ?: streamCachedInputTokens
                                 }
                                 val chunkCandidates = obj.getAsJsonArray("candidates")
                                 chunkCandidates?.firstOrNull()?.asJsonObject?.let { candidate ->
@@ -314,7 +342,9 @@ class GeminiAdapter @Inject constructor(
                                             val name = fnCall.get("name")?.asString ?: ""
                                             // 工具名一出现就通知 UI，把「正在思考」换成具体场景
                                             if (name.isNotEmpty()) send(AIStreamChunk.ToolCallDeclared(name))
-                                            val callId = fnCall.get("id")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() } ?: name
+                                            val callId = fnCall.get("id")?.takeIf {
+                                                !it.isJsonNull
+                                            }?.asString?.takeIf { it.isNotBlank() } ?: name
                                             val argsStr = fnCall.getAsJsonObject("args")?.toString() ?: "{}"
                                             val argsJson = parseToolArguments(argsStr)
                                             toolCalls.add(ToolCall(id = callId, name = name, arguments = argsJson))
@@ -337,7 +367,22 @@ class GeminiAdapter @Inject constructor(
                     }
                 }
 
-                send(AIStreamChunk.Final(sanitizeTruncatedToolCalls(AIResponse(content = textBuilder.toString(), toolCalls = toolCalls, stopReason = currentFinishReason, thinkingBlocksJson = snapshotOf(snapshotParts), inputTokens = streamInputTokens, outputTokens = streamOutputTokens, cachedInputTokens = streamCachedInputTokens, images = images))))
+                send(
+                    AIStreamChunk.Final(
+                        sanitizeTruncatedToolCalls(
+                            AIResponse(
+                                content = textBuilder.toString(),
+                                toolCalls = toolCalls,
+                                stopReason = currentFinishReason,
+                                thinkingBlocksJson = snapshotOf(snapshotParts),
+                                inputTokens = streamInputTokens,
+                                outputTokens = streamOutputTokens,
+                                cachedInputTokens = streamCachedInputTokens,
+                                images = images
+                            )
+                        )
+                    )
+                )
                     }
                 },
                 onRetry = { attempt, max, error -> send(AIStreamChunk.Retrying(attempt, max, error)) }
@@ -421,7 +466,14 @@ class GeminiAdapter @Inject constructor(
                 maxRetries = maxNetworkRetries,
                 onKeyFailure = { e, _ -> switchKeyOnFailure(e, triedKeys) != null }
             ) {
-                api.createInteraction(url = url, apiKey = apiKey.takeIf { it.isNotBlank() }, extraHeaders = extraHeaders(), request = request)
+                api.createInteraction(
+                    url = url,
+                    apiKey = apiKey.takeIf {
+                        it.isNotBlank()
+                    },
+                    extraHeaders = extraHeaders(),
+                    request = request
+                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -510,7 +562,8 @@ class GeminiAdapter @Inject constructor(
                                 if (data.isEmpty()) continue
                                 sseLog.append(line)
                                 if (data == "[DONE]") break
-                                val obj = runCatching { JsonParser.parseString(data).asJsonObject }.getOrNull() ?: continue
+                                val obj = runCatching { JsonParser.parseString(data).asJsonObject }.getOrNull() ?:
+                                    continue
                                 // 单个事件的字段类型异常不应废掉整条流，只跳过该事件；
                                 // 但 StreamApiException（error 事件）与取消信号必须放行。
                                 val delta = try {
@@ -674,7 +727,8 @@ class GeminiAdapter @Inject constructor(
         }.getOrNull()
     }
 
-    /** 思考强度 → Gemini thinkingConfig。模型名含 gemini-3 用 thinkingLevel，否则用 thinkingBudget（2.5 系）。显式带上 includeThoughts 以返回思考内容。 */
+    /** 思考强度 → Gemini thinkingConfig。模型名含 gemini-3 用 thinkingLevel，否则用 thinkingBudget（2.5 系）。显式带上 includeThoughts
+     * 以返回思考内容。 */
     private fun buildThinkingConfig(reasoningEffort: String?): Map<String, Any>? {
         if (reasoningEffort == null) return null
         return if (model.contains("gemini-3")) {
@@ -687,9 +741,9 @@ class GeminiAdapter @Inject constructor(
             mapOf("thinkingLevel" to level, "includeThoughts" to true)
         } else {
             val budget = when (reasoningEffort) {
-                "low" -> 1024
-                "medium" -> 4096
-                "high", "xhigh", "max" -> 8192
+                "low" -> LOW_BUDGET
+                "medium" -> MEDIUM_BUDGET
+                "high", "xhigh", "max" -> HIGH_BUDGET
                 else -> return null
             }
             mapOf("thinkingBudget" to budget, "includeThoughts" to true)

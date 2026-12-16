@@ -23,6 +23,8 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.sign
 
+private const val DAMPING_EXPONENT = 0.55f
+
 /**
  * iOS-style spring-bounce overscroll for vertical scroll containers.
  *
@@ -115,7 +117,7 @@ class IosBounceOverscrollEffect(
      *  Exponent 0.55 matches the curve UIKit's `_UIRubberBandClampedDistance` uses. */
     private fun rubberBand(delta: Float, currentOffset: Float): Float {
         val pull = abs(currentOffset).coerceAtMost(maxOverscrollPx)
-        val resistance = (1f - (pull / maxOverscrollPx)).coerceAtLeast(0f).pow(0.55f)
+        val resistance = (1f - (pull / maxOverscrollPx)).coerceAtLeast(0f).pow(DAMPING_EXPONENT)
         return delta * resistance
     }
 

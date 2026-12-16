@@ -12,7 +12,8 @@ import com.aharou.feature.agent.domain.model.CONTEXT_COMPACTION_MARKER
  */
 internal fun List<AgentMessage>.trimToRecentRounds(rounds: Int, preserveSummary: Boolean = true): List<AgentMessage> {
     if (rounds <= 0) return this
-    val userIndexes = indices.filter { (this[it] as? AgentMessage.UserMessage)?.let { user -> user.countsAsRound && user.content != CONTEXT_COMPACTION_MARKER } == true }
+    val userIndexes = indices.filter { (this[it] as? AgentMessage.UserMessage)?.let { user -> user.countsAsRound &&
+        user.content != CONTEXT_COMPACTION_MARKER } == true }
     if (userIndexes.size <= rounds) return this
     val cutoff = userIndexes[userIndexes.size - rounds]
     val recent = subList(cutoff, size)

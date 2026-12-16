@@ -57,6 +57,31 @@ class VdTool @Inject constructor(
         const val TAG = "VdTool"
         const val MAX_IMAGE_EDGE = 1440
         const val JPEG_QUALITY = 75
+        private const val GRID_COLOR_ARGB: Int = 0x5533B5FF
+        private const val DEFAULT_SWIPE_DURATION_MS = 300
+        private const val MAX_SCREENSHOT_METADATA_BYTES = 256L
+        private const val DISPLAY_ACTIVITY_QUERY_TIMEOUT_MS = 15_000L
+        private const val INPUT_METHOD_QUERY_TIMEOUT_MS = 10_000L
+        private const val GRID_TEXT_SIZE_WIDTH_DIVISOR = 32f
+        private const val MIN_GRID_TEXT_SIZE = 18f
+        private const val MAX_GRID_TEXT_SIZE = 40f
+        private const val GRID_INFO_BAR_VERTICAL_PADDING = 8f
+        private const val GRID_LABEL_LEFT_INSET = 3f
+        private const val GRID_LABEL_BASELINE_OFFSET = 3f
+        private const val GRID_SCALE_DISPLAY_FACTOR = 1_000
+        private const val GRID_SCALE_DISPLAY_DIVISOR = 1_000f
+        private const val GRID_CAPTION_LEFT_PADDING = 4f
+        private const val GRID_CAPTION_BASELINE_OFFSET = 3f
+        private const val GRID_SEGMENT_TARGET_COUNT = 6
+        private const val GRID_STEP_DECIMAL_BASE = 10
+        private const val MIN_GRID_STEP = 50
+        private const val GRID_STEP_ONE_MULTIPLIER = 1
+        private const val GRID_STEP_TWO_MULTIPLIER = 2
+        private const val GRID_STEP_FIVE_MULTIPLIER = 5
+        private const val GRID_STEP_TEN_MULTIPLIER = 10
+        private const val GRID_LABEL_HORIZONTAL_PADDING = 2f
+        private const val GRID_LABEL_BACKGROUND_HEIGHT_RATIO = 0.3f
+        private const val GRID_LABEL_CORNER_RADIUS = 4f
 
         /** 子代理每看一屏附带的控件上限：再多会把每一步的提示撑大，模型也读不过来。 */
         const val MAX_OBSERVE_NODES = 80
@@ -87,7 +112,8 @@ class VdTool @Inject constructor(
         "action" to ToolParameter(
             "action", ParameterType.STRING,
             "操作：start / status / stop / launch / shot / nodes / tap / swipe / key / type / task / trace", true,
-            enum = listOf("start", "status", "stop", "launch", "shot", "nodes", "tap", "swipe", "key", "type", "task", "trace"),
+            enum = listOf("start", "status", "stop", "launch", "shot", "nodes", "tap", "swipe", "key", "type", "task",
+                "trace"),
         ),
         "width" to ToolParameter("width", ParameterType.INTEGER, "start 专用：宽（默认 1080）", false),
         "height" to ToolParameter("height", ParameterType.INTEGER, "start 专用：高（默认 1920）", false),
@@ -299,7 +325,10 @@ class VdTool @Inject constructor(
 
     private suspend fun executeInternal(args: Map<String, JsonElement>, sessionId: String?): ToolResult {
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
-            ?: return ToolResult.Error("缺少 action（start / status / stop / launch / shot / nodes / tap / swipe / key / type / task / trace）", "MISSING_ACTION")
+            ?: return ToolResult.Error((
+                "缺少 action（start / status / stop / launch / shot / nodes / tap / swipe / key / type / task / " +
+                "trace）"
+            ), "MISSING_ACTION")
         return try {
             when (action) {
                 "task" -> runMobileTask(args, sessionId)
@@ -366,17 +395,23 @@ class VdTool @Inject constructor(
                                 shot = snap.shot,
                                 caption = snap.caption,
                             ),
-                            if (snap.shot.base64.isNotEmpty()) listOf(AgentImage(mimeType = "image/jpeg", base64Data = snap.shot.base64)) else emptyList(),
+                            if (snap.shot.base64.isNotEmpty()) listOf(AgentImage(mimeType = "image/jpeg",
+                                base64Data = snap.shot.base64)) else emptyList(),
                         )
                     }
                 }
 
                 "nodes" -> {
-                    val list = try { vdController.nodes() } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    val list = try { vdController.nodes() } catch (
+                        cancelled: kotlinx.coroutines.CancellationException
+                    ) { throw cancelled }
                     catch (_: IllegalStateException) {
                         return ToolResult.Success(buildJsonObject {
                             put("count", 0); put("nodesAvailable", false)
-                            put("message", "UiAutomation 节点通道不可用；影子屏并未整体失效。请用 shot 查看画面、按像素坐标 tap/swipe/key，type 可尝试原生输入；不要把未知节点当作空页面。")
+                            put("message", (
+                                "UiAutomation 节点通道不可用；影子屏并未整体失效。请用 shot 查看画面、按像素坐标 tap/swipe/key，type 可尝试原生输入；" +
+                                "不要把未知节点当作空页面。"
+                            ))
                         })
                     }
                     ToolResult.Success(
@@ -400,7 +435,8 @@ class VdTool @Inject constructor(
                     }
                     val x = args["x"]?.jsonPrimitive?.intOrNull
                     val y = args["y"]?.jsonPrimitive?.intOrNull
-                    if (x == null || y == null) return ToolResult.Error("tap 需要 x / y，或给 target（控件上的文字）", "MISSING_ARGS")
+                    if (x == null || y == null) return ToolResult.Error("tap 需要 x / y，或给 target（控件上的文字）",
+                        "MISSING_ARGS")
                     vdController.tap(x, y)
                     ToolResult.Success(buildJsonObject { put("message", "已点击 ($x, $y)") })
                 }
@@ -413,7 +449,7 @@ class VdTool @Inject constructor(
                     if (x == null || y == null || x2 == null || y2 == null) {
                         return ToolResult.Error("swipe 需要 x / y / x2 / y2", "MISSING_ARGS")
                     }
-                    val duration = args["duration"]?.jsonPrimitive?.intOrNull ?: 300
+                    val duration = args["duration"]?.jsonPrimitive?.intOrNull ?: DEFAULT_SWIPE_DURATION_MS
                     vdController.swipe(x, y, x2, y2, duration)
                     ToolResult.Success(buildJsonObject { put("message", "已滑动 ($x,$y) → ($x2,$y2)") })
                 }
@@ -532,7 +568,9 @@ class VdTool @Inject constructor(
             val shot = encodeScreenshot(bitmap, withGrid)
             val (pkg, activity) = shadowForeground(info.displayId)
             val frame = runCatching {
-                java.io.File(file.absolutePath + ".meta").takeIf { it.isFile && it.length() < 256 }
+                java.io.File(file.absolutePath + ".meta").takeIf {
+                    it.isFile && it.length() < MAX_SCREENSHOT_METADATA_BYTES
+                }
                     ?.readText()?.takeIf { it.startsWith("frame=") }
             }.getOrNull()
             val caption = ScreenActionSemantics.caption(
@@ -551,14 +589,20 @@ class VdTool @Inject constructor(
     /** 影子屏上的前台包名与 Activity（best-effort：拿不到返回 null，不让截图因此失败）。 */
     private suspend fun shadowForeground(displayId: Int): Pair<String?, String?> = runCatching {
         // 影子屏没有前台 Activity 时，按 dumpsys 分段抓会串到主屏的全局区域，把主屏应用当成影子屏的。
-        val top = VdController.activitiesOnDisplay(hostShell.run("am stack list", 15_000L).output, displayId)
+        val top = VdController.activitiesOnDisplay(
+            hostShell.run("am stack list", DISPLAY_ACTIVITY_QUERY_TIMEOUT_MS).output,
+            displayId,
+        )
             .firstOrNull() ?: return@runCatching null to null
         top.substringBefore('/') to top.substringAfter('/', "").ifEmpty { null }
     }.getOrNull() ?: (null to null)
 
     /** 键盘是否弹出（best-effort：dumpsys 报得不明就返回 null，caption 里略去）。 */
     private suspend fun shadowKeyboardShown(): Boolean? = runCatching {
-        val out = hostShell.run("dumpsys input_method | grep -m3 -E 'mInputShown|mShowRequested'", 10_000L).output
+        val out = hostShell.run(
+            "dumpsys input_method | grep -m3 -E 'mInputShown|mShowRequested'",
+            INPUT_METHOD_QUERY_TIMEOUT_MS,
+        ).output
         when {
             out.contains("mInputShown=true") -> true
             out.contains("mInputShown=false") -> false
@@ -615,9 +659,12 @@ class VdTool @Inject constructor(
     private fun drawGrid(src: Bitmap, inputW: Int, inputH: Int, scale: Float): Bitmap {
         val bmp = if (src.isMutable) src else src.copy(Bitmap.Config.ARGB_8888, true) ?: return src
         val canvas = Canvas(bmp)
-        val textSize = (bmp.width / 32f).coerceIn(18f, 40f)
+        val textSize = (bmp.width / GRID_TEXT_SIZE_WIDTH_DIVISOR).coerceIn(
+            minimumValue = MIN_GRID_TEXT_SIZE,
+            maximumValue = MAX_GRID_TEXT_SIZE,
+        )
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x5533B5FF
+            color = GRID_COLOR_ARGB
             strokeWidth = 1f
         }
         val labelText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -626,7 +673,7 @@ class VdTool @Inject constructor(
             typeface = Typeface.DEFAULT_BOLD
         }
         val labelBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xAA000000.toInt() }
-        val barH = textSize + 8f
+        val barH = textSize + GRID_INFO_BAR_VERTICAL_PADDING
         val step = gridStep(minOf(inputW, inputH))
         var x = step
         while (x < inputW) {
@@ -639,29 +686,43 @@ class VdTool @Inject constructor(
         while (y < inputH) {
             val py = y * scale
             canvas.drawLine(0f, py, bmp.width.toFloat(), py, linePaint)
-            drawLabel(canvas, y.toString(), 3f, py - 3f, labelText, labelBg)
+            drawLabel(canvas, y.toString(), GRID_LABEL_LEFT_INSET, py - GRID_LABEL_BASELINE_OFFSET, labelText, labelBg)
             y += step
         }
-        val caption = "input ${inputW}x$inputH   image ${bmp.width}x${bmp.height}   tap = image / ${(scale * 1000).toInt() / 1000f}"
+        val caption = "input ${inputW}x$inputH   image ${bmp.width}x${bmp.height}   tap = image / " +
+            "${(scale * GRID_SCALE_DISPLAY_FACTOR).toInt() / GRID_SCALE_DISPLAY_DIVISOR}"
         canvas.drawRect(0f, 0f, bmp.width.toFloat(), barH, labelBg)
-        canvas.drawText(caption, 4f, textSize + 3f, labelText)
+        canvas.drawText(caption, GRID_CAPTION_LEFT_PADDING, textSize + GRID_CAPTION_BASELINE_OFFSET, labelText)
         return bmp
     }
 
     /** 网格步长：让短边约分 6 段，取 1/2/5×10^k 的整值，不小于 50。 */
     private fun gridStep(shortSide: Int): Int {
-        val target = (shortSide / 6).coerceAtLeast(1)
+        val target = (shortSide / GRID_SEGMENT_TARGET_COUNT).coerceAtLeast(1)
         var pow = 1
-        while (pow * 10 < target) pow *= 10
-        val step = listOf(1, 2, 5, 10).map { it * pow }.firstOrNull { it >= target } ?: pow * 10
-        return step.coerceAtLeast(50)
+        while (pow * GRID_STEP_DECIMAL_BASE < target) pow *= GRID_STEP_DECIMAL_BASE
+        val step = listOf(
+            GRID_STEP_ONE_MULTIPLIER,
+            GRID_STEP_TWO_MULTIPLIER,
+            GRID_STEP_FIVE_MULTIPLIER,
+            GRID_STEP_TEN_MULTIPLIER,
+        ).map { it * pow }.firstOrNull { it >= target } ?: pow * GRID_STEP_DECIMAL_BASE
+        return step.coerceAtLeast(minimumValue = MIN_GRID_STEP)
     }
 
     /** 画一个带底色的小标签（网格坐标值），底色避免文字被画面吃掉。 */
     private fun drawLabel(canvas: Canvas, text: String, x: Float, baseline: Float, tp: Paint, bg: Paint) {
         val w = tp.measureText(text)
         val h = tp.textSize
-        canvas.drawRoundRect(x - 2f, baseline - h, x + w + 2f, baseline + h * 0.3f, 4f, 4f, bg)
+        canvas.drawRoundRect(
+            x - GRID_LABEL_HORIZONTAL_PADDING,
+            baseline - h,
+            x + w + GRID_LABEL_HORIZONTAL_PADDING,
+            baseline + h * GRID_LABEL_BACKGROUND_HEIGHT_RATIO,
+            GRID_LABEL_CORNER_RADIUS,
+            GRID_LABEL_CORNER_RADIUS,
+            bg,
+        )
         canvas.drawText(text, x, baseline, tp)
     }
 }

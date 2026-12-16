@@ -96,8 +96,7 @@ object EgressPolicy {
     private fun shellLooksNetworked(args: Map<String, kotlinx.serialization.json.JsonElement>): Boolean {
         val command = ((args["command"] ?: args["input"]) as? kotlinx.serialization.json.JsonPrimitive)?.content
             ?: return true // 拿不到命令内容时保守视为可能联网
-        if (URL_LIKE.containsMatchIn(command)) return true
-        return NETWORK_PROGRAMS.any { prog ->
+        return if (URL_LIKE.containsMatchIn(command)) true else NETWORK_PROGRAMS.any { prog ->
             Regex("(^|[\\s;&|()`<>])" + Regex.escape(prog) + "([\\s;&|()`<>]|$)").containsMatchIn(command)
         }
     }

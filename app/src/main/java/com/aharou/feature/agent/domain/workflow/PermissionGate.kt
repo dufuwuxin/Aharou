@@ -21,6 +21,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
+private const val MILLIS_PER_SECOND = 1000
+
 /** 一次工具调用的纯授权判定（不含等待用户决定）。 */
 internal sealed interface PermissionVerdict {
     /** 放行（含 AUTO_APPROVE、内置白名单、planMode 退出等）。 */
@@ -158,7 +160,7 @@ internal class PermissionGate(
             else -> "deny"
         }
         val reasons = when {
-            timedOut -> listOf("审批超时未答复（${APPROVAL_TIMEOUT_MS / 1000} 秒），按拒绝处理")
+            timedOut -> listOf("审批超时未答复（${APPROVAL_TIMEOUT_MS / MILLIS_PER_SECOND} 秒），按拒绝处理")
             approved -> emptyList()
             else -> listOf("用户拒绝了本次调用")
         }
@@ -198,8 +200,7 @@ internal class PermissionGate(
         context: AgentContext
     ): PendingToolPermission? {
         tool.buildPermissionPreview(callId, args, context)?.let { return it }
-        if (tool.name != "writeFile") return null
-        return writeFilePreview(callId, args, argsPreview, context)
+        return if (tool.name != "writeFile") null else writeFilePreview(callId, args, argsPreview, context)
     }
 
     private suspend fun writeFilePreview(

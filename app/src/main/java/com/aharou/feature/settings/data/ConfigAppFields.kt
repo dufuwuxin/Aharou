@@ -23,6 +23,8 @@ import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MAX_CONFIG_PERCENT = 100
+
 /**
  * 应用设置 → 配置通道（Minis 式：Agent 改自己的设置，不需要无障碍 / Shizuku 等任何系统权限）。
  *
@@ -102,8 +104,9 @@ class ConfigAppFields @Inject constructor(
                             if (!fields.keys.containsAll(required) || (fields.keys - required - "preset").isNotEmpty())
                                 throw ConfigError.InvalidValue("A complete context parameter snapshot is required")
                             fun number(key: String, min: Int): Int {
-                                val number = (fields[key] as? ConfigValue.Int)?.value ?: throw ConfigError.TypeMismatch("int: $key")
-                                if (number !in min..100) throw ConfigError.OutOfRange(min.toDouble(), 100.0)
+                                val number = (fields[key] as? ConfigValue.Int)?.value ?:
+                                    throw ConfigError.TypeMismatch("int: $key")
+                                if (number !in min..MAX_CONFIG_PERCENT) throw ConfigError.OutOfRange(min.toDouble(), MAX_CONFIG_PERCENT.toDouble())
                                 return number
                             }
                             val snapshot = ContextPreferences(number("rounds", 0), number("soft", 1), number("hard", 1),
@@ -143,7 +146,9 @@ class ConfigAppFields @Inject constructor(
             DataStoreIntField(
                 path = "app.context_trim_rounds",
                 displayName = "上下文保留轮数",
-                description = "只把最近 N 轮对话（一问一答算一轮）发给模型，更早的消息不再参与请求，但历史仍完整保存在本地。0 表示不裁剪（默认）。适合「一个项目一个会话」又想省 token 的场景；工具调用与结果不会被拆开。",
+                description =
+                    "只把最近 N 轮对话（一问一答算一轮）发给模型，更早的消息不再参与请求，但历史仍完整保存在本地。0 表示不裁剪（默认）。适合「一个项目一个会话」又想省" +
+                    " token 的场景；工具调用与结果不会被拆开。",
                 flow = generalSettings.contextTrimRoundsFlow,
                 setter = { generalSettings.setContextTrimRounds(it) },
             ),

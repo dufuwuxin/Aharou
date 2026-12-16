@@ -53,7 +53,9 @@ class ConfigSubAgentFields @Inject constructor(
                 valueSchema = ConfigSchema.Int(SubAgentSettings.MIN_DEPTH, SubAgentSettings.MAX_DEPTH),
                 reader = { ConfigValue.Int(subAgentSettings.maxDepth()) },
                 writer = { v ->
-                    subAgentSettings.setMaxDepth((v as? ConfigValue.Int)?.value ?: throw ConfigError.TypeMismatch("integer"))
+                    subAgentSettings.setMaxDepth(
+                        (v as? ConfigValue.Int)?.value ?: throw ConfigError.TypeMismatch("integer")
+                    )
                 },
             ),
         )
@@ -79,7 +81,8 @@ class ConfigSubAgentFields @Inject constructor(
     private inner class RoleTags : ConfigCollection {
         override val basePath = "subagent.roles"
         override val displayName = "Role tags"
-        override val description = "Effective roles; project definitions override global ones. IDs escape % as %25 and dot as %2E; original role names stay unchanged. Tags never grant tools."
+        override val description = "Effective roles; project definitions override global ones. " +
+            "IDs escape % as %25 and dot as %2E; original role names stay unchanged. Tags never grant tools."
         override val addable = false
         override val removable = false
         private fun roleId(name: String) = name.replace("%", "%25").replace(".", "%2E")
@@ -92,7 +95,8 @@ class ConfigSubAgentFields @Inject constructor(
             return listOf(ClosureField(
                 path = "$basePath.$forId.tags",
                 displayName = "Role tags",
-                description = "Case-sensitive audience tags. Maximum 24 tags, 64 characters each; no commas or control characters. Empty clears. Does not rename or grant tools.",
+                description = "Case-sensitive audience tags. Maximum 24 tags, 64 characters each; " +
+                    "no commas or control characters. Empty clears. Does not rename or grant tools.",
                 valueSchema = ConfigSchema.Array(ConfigSchema.Str(maxLength = 64)),
                 reader = { ConfigValue.Arr(entry(forId).definition.tags.map { ConfigValue.Str(it) }) },
                 writer = { value ->
@@ -106,7 +110,9 @@ class ConfigSubAgentFields @Inject constructor(
                 }
             ))
         }
-        override fun add(payload: ConfigValue): String = throw ConfigError.PermissionDenied("Edit existing role tags only")
+        override fun add(
+            payload: ConfigValue
+        ): String = throw ConfigError.PermissionDenied("Edit existing role tags only")
         override fun remove(id: String) { throw ConfigError.PermissionDenied("Clear the tags array instead") }
     }
 }

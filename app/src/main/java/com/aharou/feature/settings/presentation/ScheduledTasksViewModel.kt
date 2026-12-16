@@ -26,11 +26,11 @@ class ScheduledTasksViewModel @Inject constructor(
 ) : ViewModel() {
 
     val tasks: StateFlow<List<ScheduledTaskEntity>> = repository.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), emptyList())
 
     /** 可作为运行目标的根会话（跨工作区，最近更新在前）。 */
     val sessions: StateFlow<List<ChatSessionEntity>> = chatSessionDao.getAllRootSessions()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), emptyList())
 
     fun save(
         existing: ScheduledTaskEntity?,

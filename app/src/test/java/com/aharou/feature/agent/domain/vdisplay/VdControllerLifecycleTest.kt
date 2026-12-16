@@ -50,7 +50,12 @@ class VdControllerLifecycleTest {
             val output = when {
                 "LAUNCHED" in command -> { running = true; "LAUNCHED" }
                 "touch /data/local/tmp/aharou-vd-fork.stop" in command -> { running = false; "OK" }
-                "dumpsys display" in command && running -> "type=VIRTUAL displayId=42 uniqueId='virtual:shell,2000,aharou-vd-fork,0' deviceWidth=1080, deviceHeight=1920 densityDpi=440}"
+                "dumpsys display" in command && running ->
+                    (
+                    "type=VIRTUAL displayId=42 uniqueId='virtual:shell,2000," +
+                    "aharou-vd-fork,0' deviceWidth=1080, deviceHeight=1920 " +
+                    "densityDpi=440}"
+                )
                 "cat /data/local/tmp/vd-fork.log" in command -> "VD_READY id=42 size=1080x1920 dpi=440\nVD_CTL ok"
                 "DEPLOYED" in command -> "DEPLOYED"
                 "am stack list" in command -> "RootTask id=9 bounds=[] displayId=42 userId=0\n"

@@ -25,7 +25,11 @@ class SkillTypeRepositoryTest {
             private fun isCatalog(path: String) = path.endsWith("/skill-types.json")
             override fun isFile(path: String): Boolean = if (isCatalog(path)) true else java.io.File(path).isFile
             override fun readFile(path: String): String = if (isCatalog(path)) {
-                com.google.gson.Gson().toJson(types.list(if (path.startsWith("~/.aharou/")) SkillScope.GLOBAL else SkillScope.PROJECT))
+                com.google.gson.Gson().toJson(
+                    types.list(
+                        if (path.startsWith("~/.aharou/")) SkillScope.GLOBAL else SkillScope.PROJECT
+                    )
+                )
             } else java.io.File(path).readText()
             private val mapper = mockk<com.aharou.feature.workspace.domain.WorkspacePathMapper>().apply {
                 every { toHostFile(any(), any()) } answers { java.io.File(firstArg<String>()) }
@@ -36,13 +40,33 @@ class SkillTypeRepositoryTest {
         val projectRoot = temporary.newFolder()
         val global = mockk<GlobalDirectorySkillSource>().apply {
             every { skillsRoot } returns root.path
-            every { listSkills() } answers { root.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { SkillParser.parse(access, it.path, "zh") } }
-            every { loadInstructions(any()) } answers { SkillParser.parse(access, java.io.File(root, firstArg<String>()).path, "zh")?.instructions }
+            every {
+                listSkills()
+            } answers {
+                root.listFiles().orEmpty().filter {
+                    it.isDirectory
+                }.mapNotNull { SkillParser.parse(access, it.path, "zh") }
+            }
+            every {
+                loadInstructions(any())
+            } answers {
+                SkillParser.parse(access, java.io.File(root, firstArg<String>()).path, "zh")?.instructions
+            }
         }
         val project = mockk<ProjectDirectorySkillSource>().apply {
             every { skillsRoot } returns projectRoot.path
-            every { listSkills() } answers { projectRoot.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { SkillParser.parse(access, it.path, "zh") } }
-            every { loadInstructions(any()) } answers { SkillParser.parse(access, java.io.File(projectRoot, firstArg<String>()).path, "zh")?.instructions }
+            every {
+                listSkills()
+            } answers {
+                projectRoot.listFiles().orEmpty().filter {
+                    it.isDirectory
+                }.mapNotNull { SkillParser.parse(access, it.path, "zh") }
+            }
+            every {
+                loadInstructions(any())
+            } answers {
+                SkillParser.parse(access, java.io.File(projectRoot, firstArg<String>()).path, "zh")?.instructions
+            }
         }
         val builtin = mockk<BuiltinSkillSource>().apply { every { listSkills() } returns emptyList() }
         val config = mockk<SkillConfigRepository>().apply { every { disabledNames() } returns emptySet() }
@@ -68,7 +92,13 @@ class SkillTypeRepositoryTest {
         val repository = SkillTypeRepository(provider)
     }
 
-    private fun type(name: String) = SkillType("common", name, "通用语义: \"引用\"\n第二行", "Reusable functions", listOf("tag: #one", "slash \\"))
+    private fun type(name: String) = SkillType(
+        "common",
+        name,
+        "通用语义: \"引用\"\n第二行",
+        "Reusable functions",
+        listOf("tag: #one", "slash \\")
+    )
 
     @Test
     fun save_survivesRepositoryRecreationAndPreservesText() {
@@ -115,7 +145,14 @@ class SkillTypeRepositoryTest {
     fun blankGuidanceInvalidIdsAndBuiltinMutationAreRejected() {
         val f = Fixture()
         assertTrue(runCatching { f.repository.save(type("name").copy(id = "../escape"), SkillScope.GLOBAL) }.isFailure)
-        assertTrue(runCatching { f.repository.save(type("name").copy(semantics = "", functions = ""), SkillScope.GLOBAL) }.isFailure)
+        assertTrue(
+            runCatching {
+                f.repository.save(
+                    type("name").copy(semantics = "", functions = ""),
+                    SkillScope.GLOBAL
+                )
+            }.isFailure
+        )
         assertTrue(runCatching { f.repository.save(type("name"), SkillScope.BUILTIN) }.isFailure)
         assertTrue(f.files.isEmpty())
     }
@@ -173,7 +210,11 @@ class SkillTypeRepositoryTest {
         f.repository.save(SkillType("report", "Report", "shared", "report functions"), SkillScope.GLOBAL)
         f.repository.save(SkillType("code", "Code", "shared", "code functions"), SkillScope.GLOBAL)
         val (repo, dir) = repositoryFixture(f.repository,
-            "---\nname: editable\ntype_id: report\ntags: [custom]\nrequired_tools: [Bash, readFile]\ncustom_field: preserve\n---\nold")
+            (
+                "---\nname: editable\ntype_id: report\ntags: [custom]" +
+                "\nrequired_tools: [Bash, readFile]\ncustom_field: " +
+                "preserve\n---\nold"
+            ))
         val before = repo.listAllSkills().single().skill
         val selected = com.aharou.feature.settings.presentation.toggleSkillType(before.selectedTypeIds, "code")
         assertNull(repo.save(SkillForm(before.name, before.description, "specialty", before.requiredTools,
@@ -195,7 +236,11 @@ class SkillTypeRepositoryTest {
         val report = SkillImporter.importArchive(com.aharou.testutil.TestFileAccessProvider(), target.path,
             emptySet(), zip.inputStream(), "restored")
         assertEquals(listOf("editable"), report.imported)
-        val restored = SkillParser.parse(com.aharou.testutil.TestFileAccessProvider(), java.io.File(target, "editable").path, "zh")!!
+        val restored = SkillParser.parse(
+            com.aharou.testutil.TestFileAccessProvider(),
+            java.io.File(target, "editable").path,
+            "zh"
+        )!!
         assertEquals(reopened.selectedTypeIds, restored.selectedTypeIds)
         assertEquals(reopened.requiredTools, restored.requiredTools)
         assertEquals("print('keep')", java.io.File(target, "editable/scripts/run.py").readText())
@@ -205,7 +250,10 @@ class SkillTypeRepositoryTest {
         val f = Fixture()
         f.repository.save(SkillType("report", "Report", "shared", "report functions"), SkillScope.GLOBAL)
         f.repository.save(SkillType("code", "Code", "shared", "code functions"), SkillScope.GLOBAL)
-        val (repo, dir) = repositoryFixture(f.repository, "---\nname: editable\ntype_ids: [report, code]\nrequired_tools: [Bash]\n---\nbody")
+        val (repo, dir) = repositoryFixture(
+            f.repository,
+            "---\nname: editable\ntype_ids: [report, code]\nrequired_tools: [Bash]\n---\nbody"
+        )
         val zip = repo.exportZip("editable", SkillScope.GLOBAL)!!
         assertEquals(SkillMoveResult.OK, repo.moveSkill("editable", SkillScope.GLOBAL, SkillScope.PROJECT))
         val moved = repo.listAllSkills().single()
@@ -220,8 +268,18 @@ class SkillTypeRepositoryTest {
         val config = mockk<SkillConfigRepository>()
         val registry = com.aharou.core.config.ConfigRegistry.isolated()
         com.aharou.feature.agent.data.ConfigSkillFields(repo, config, f.repository).registerInto(registry)
-        registry.resolveField("skill.skills.editable.type_ids")!!.write(com.aharou.core.config.ConfigValue.Arr(listOf("code", "report").map { com.aharou.core.config.ConfigValue.Str(it) }))
-        registry.resolveField("skill.skills.editable.instructions")!!.write(com.aharou.core.config.ConfigValue.Str("updated body"))
+        registry.resolveField(
+            "skill.skills.editable.type_ids"
+        )!!.write(
+            com.aharou.core.config.ConfigValue.Arr(
+                listOf("code", "report").map {
+                    com.aharou.core.config.ConfigValue.Str(it)
+                }
+            )
+        )
+        registry.resolveField(
+            "skill.skills.editable.instructions"
+        )!!.write(com.aharou.core.config.ConfigValue.Str("updated body"))
         assertEquals(listOf("code", "report"), repo.listAllSkills().single().skill.selectedTypeIds)
         assertTrue(repo.loadInstructionsForAgent("editable", null, "", true)!!.contains("updated body"))
         registry.resolveField("skill.skills.editable.type_id")!!.write(com.aharou.core.config.ConfigValue.Str("report"))

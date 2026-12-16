@@ -76,7 +76,8 @@ class MemorySettingsController @Inject constructor(
 
     fun rejectProposal(id: String) = proposalStore.reject(id)
 
-    suspend fun approveProposal(id: String, revision: String): com.aharou.feature.agent.domain.memory.MemoryProposalOutcome {
+    suspend fun approveProposal(id: String,
+        revision: String): com.aharou.feature.agent.domain.memory.MemoryProposalOutcome {
         val outcome = withContext(Dispatchers.IO) { proposalStore.approve(id, revision) }
         refresh()
         return outcome
@@ -226,8 +227,10 @@ class MemorySettingsController @Inject constructor(
         _compacting.value = false
         _compactResult.value = report
         // 顺手清理归档：用户点「整理记忆」时也是想把堆积收一收（归档只写不删会一直涨）。
-        if (!autoCompactSettings.reviewProposals) runCatching { memoryRepository.pruneArchive(MemoryScope.GLOBAL, null) }
-        if (!autoCompactSettings.reviewProposals) projectRoot?.let { runCatching { memoryRepository.pruneArchive(MemoryScope.PROJECT, it) } }
+        if (!autoCompactSettings.reviewProposals) runCatching { memoryRepository.pruneArchive(MemoryScope.GLOBAL,
+            null) }
+        if (!autoCompactSettings.reviewProposals) projectRoot?.let { runCatching { memoryRepository
+            .pruneArchive(MemoryScope.PROJECT, it) } }
         refresh()
     }
 

@@ -66,7 +66,8 @@ internal fun parseResponsesOutput(output: JsonArray?): ResponsesOutput {
                 // 服务端生图：图片整块在 item 的 result（base64）里到达，无流式增量。
                 ResponsesItem.IMAGE_GENERATION_CALL -> {
                     item.str("result")?.takeIf { it.isNotEmpty() }?.let { result ->
-                        images.add(AgentImage(mimeType = mimeForImageFormat(item.str("output_format")), base64Data = result))
+                        images.add(AgentImage(mimeType = mimeForImageFormat(item.str("output_format")),
+                            base64Data = result))
                     }
                 }
 
@@ -114,7 +115,8 @@ internal fun parseResponsesUsage(usage: JsonObject?): ResponsesUsage {
     return ResponsesUsage(
         inputTokens = usage.int("input_tokens"),
         outputTokens = usage.int("output_tokens"),
-        cachedInputTokens = usage.obj("input_tokens_details")?.get("cached_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: -1,
+        cachedInputTokens = usage.obj("input_tokens_details")?.get("cached_tokens")?.takeIf { !it.isJsonNull }?.asInt ?:
+            -1,
         cacheCreationTokens = usage.obj("input_tokens_details")?.int("cache_write_tokens") ?: 0
     )
 }
@@ -208,7 +210,8 @@ internal class ResponsesStreamAccumulator {
                     ResponsesItem.FUNCTION_CALL -> {
                         val acc = calls.getOrPut(event.callKey()) { CallAcc() }
                         item.str("call_id")?.takeIf { it.isNotEmpty() }?.let { acc.callId = it }
-                        item.str("arguments")?.takeIf { it.isNotEmpty() }?.let { budget.add(it); acc.args = StringBuilder(it) }
+                        item.str("arguments")?.takeIf { it.isNotEmpty() }?.let { budget.add(it); acc.args =
+                            StringBuilder(it) }
                         item.str("name")?.takeIf { it.isNotEmpty() }?.let { name ->
                             val first = acc.name.isEmpty()
                             acc.name = name
@@ -231,7 +234,8 @@ internal class ResponsesStreamAccumulator {
                         item.str("result")?.takeIf { it.isNotEmpty() }?.let { result ->
                             val key = item.str("id") ?: event.callKey()
                             receivedContent = true
-                            images[key] = AgentImage(mimeType = mimeForImageFormat(item.str("output_format")), base64Data = result)
+                            images[key] = AgentImage(mimeType = mimeForImageFormat(item.str("output_format")),
+                                base64Data = result)
                         }
                     }
                 }

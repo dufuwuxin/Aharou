@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
 import java.security.MessageDigest
 
+private const val BYTE_MASK = 0xFF
+private const val NIBBLE_BITS = 4
+
 /**
  * Agent 执行过程中向 UI 推送的分步事件。
  * 每个事件对应聊天里的一条（或对一条的更新），由 ViewModel 落库并渲染。
@@ -321,8 +324,8 @@ private fun sha256Hex(text: String): String {
     val bytes = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
     val builder = StringBuilder(bytes.size * 2)
     for (byte in bytes) {
-        val value = byte.toInt() and 0xFF
-        builder.append(HEX_DIGITS[value ushr 4]).append(HEX_DIGITS[value and 0x0F])
+        val value = byte.toInt() and BYTE_MASK
+        builder.append(HEX_DIGITS[value ushr NIBBLE_BITS]).append(HEX_DIGITS[value and 0x0F])
     }
     return builder.toString()
 }

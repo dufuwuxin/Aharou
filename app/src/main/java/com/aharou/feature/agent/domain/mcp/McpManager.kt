@@ -1,10 +1,8 @@
 package com.aharou.feature.agent.domain.mcp
 
 import com.aharou.core.util.FileLogger
-import com.aharou.feature.agent.domain.container.ContainerProfile
 import com.aharou.feature.agent.domain.container.LinuxContainerEngine
 import com.aharou.feature.agent.domain.tool.ToolRegistry
-import com.aharou.core.util.shellQuote
 import com.aharou.feature.agent.domain.container.ContainerProfileResolver
 import com.aharou.feature.settings.data.repository.ContainerSettingsRepository
 import com.aharou.feature.vault.VaultRepository
@@ -25,12 +23,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+
+private const val MILLIS_PER_MINUTE = 60_000L
+private const val MILLIS_PER_SECOND = 1000
 
 data class McpServerStatus(
     val name: String,
@@ -323,10 +323,6 @@ class McpManager @Inject constructor(
                     throw IllegalStateException(it)
                 }
                 val command = requireNotNull(cfg.command)
-                val serverCommand = buildString {
-                    append(command)
-                    if (cfg.args.isNotEmpty()) append(" ").append(cfg.args.joinToString(" ") { shellQuote(it) })
-                }
                 StdioTransport(
                     serverName = cfg.name,
                     startProcess = {
@@ -460,13 +456,6 @@ class McpManager @Inject constructor(
         if (path == activeWorkspace) _statuses.value = runtime.statuses
     }
 
-    /** 当前激活 profile：按 id 从配置列表解析，找不到回退内置 Alpine。 */
-    private suspend fun currentActiveProfile(): ContainerProfile {
-        val id = containerSettingsRepository.activeProfileIdFlow.first()
-        val profiles = containerSettingsRepository.customProfilesFlow.first()
-        return profiles.firstOrNull { it.id == id } ?: ContainerProfile.BUILTIN_UBUNTU
-    }
-
     /**
      * 容器相关配置变化后重建所有工作区的 stdio server（HTTP 不依赖容器，不动）。
      * 旧进程钉在旧容器的 rootfs 上，必须 teardown 后才能用新容器拉起；单个 server 失败不影响其它。
@@ -556,7 +545,7 @@ class McpManager @Inject constructor(
             reloadMutex.withLock {
                 val idleTimeoutMs = clientPreferences.idleTimeoutMinutes
                     .takeIf { it in McpClientPreferences.IDLE_TIMEOUT_CHOICES_MINUTES }
-                    ?.times(60_000L) ?: DEFAULT_IDLE_EVICT_MS
+                    ?.times(MILLIS_PER_MINUTE) ?: DEFAULT_IDLE_EVICT_MS
                 val now = System.currentTimeMillis()
                 val victims = synchronized(runtimes) {
                     runtimes.values.flatMap { rt ->
@@ -660,7 +649,7 @@ class McpManager @Inject constructor(
         if (attempt > MAX_RECONNECT_ATTEMPTS) {
             FileLogger.w(
                 TAG,
-                "[$serverName] 快速重连已用完，转入低频重试（每 ${SLOW_RETRY_MS / 1000} 秒一次，直到连上或被禁用）"
+                "[$serverName] 快速重连已用完，转入低频重试（每 ${SLOW_RETRY_MS / MILLIS_PER_SECOND} 秒一次，直到连上或被禁用）"
             )
             reconnectAttempts.remove(key)
             scheduleSlowRetry(workspacePath, serverName)

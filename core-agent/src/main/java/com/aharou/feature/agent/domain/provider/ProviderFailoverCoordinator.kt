@@ -56,7 +56,8 @@ class ProviderFailoverCoordinator @Inject constructor(
     suspend fun overrideConfig(sessionId: String?, origin: AIProviderConfig? = null): AIProviderConfig? {
         val key = sessionKey(sessionId)
         val plan = plans[key] ?: return null
-        if (origin != null && plan.origin != (origin.id to origin.effectiveModel)) { plans.remove(key, plan); return null }
+        if (origin != null && plan.origin != (origin.id to origin.effectiveModel)) { plans.remove(key,
+            plan); return null }
         val config = plan.chain.getOrNull(plan.cursor)?.let { resolve(it) }
         if (config == null) {
             plans.remove(key, plan)

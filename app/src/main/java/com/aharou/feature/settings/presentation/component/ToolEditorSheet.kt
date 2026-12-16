@@ -98,7 +98,13 @@ internal fun ToolEditorSheet(
         mode: ToolInjectionMode,
         keywords: List<String>
     ) -> Unit,
-    onSaveSettings: (name: String, description: String?, mode: ToolInjectionMode, keywords: List<String>, schemaJson: String?) -> Unit,
+    onSaveSettings: (
+        name: String,
+        description: String?,
+        mode: ToolInjectionMode,
+        keywords: List<String>,
+        schemaJson: String?
+    ) -> Unit,
     template: CustomToolDefinition? = null,
     onSelectTemplate: (String) -> Unit,
     saveError: String? = null,
@@ -110,22 +116,41 @@ internal fun ToolEditorSheet(
     val isCustom = isNew || entry.source == ToolSource.CUSTOM
 
     var name by remember(entry, template) { mutableStateOf(entry?.name ?: template?.name.orEmpty()) }
-    var description by remember(entry, template) { mutableStateOf(entry?.description ?: template?.description.orEmpty()) }
-    var parametersText by remember(entry, template) { mutableStateOf(entry?.parametersJson ?: template?.let { Json.encodeToString(it.parameters) }.orEmpty()) }
+    var description by remember(entry, template) {
+        mutableStateOf(entry?.description ?: template?.description.orEmpty())
+    }
+    var parametersText by remember(entry, template) {
+        mutableStateOf(
+            entry?.parametersJson ?: template?.let {
+                Json.encodeToString(it.parameters)
+            }.orEmpty()
+        )
+    }
     var command by remember(entry, template) { mutableStateOf(entry?.command ?: template?.command.orEmpty()) }
     var timeoutText by remember(entry, template) {
-        mutableStateOf((entry?.timeoutSeconds ?: template?.timeoutSeconds ?: CustomToolDefinition.DEFAULT_TIMEOUT_SECONDS).toString())
+        mutableStateOf((entry?.timeoutSeconds ?: template?.timeoutSeconds ?:
+            CustomToolDefinition.DEFAULT_TIMEOUT_SECONDS).toString())
     }
-    var mode by remember(entry, template) { mutableStateOf(entry?.injectionMode ?: template?.injectionMode ?: ToolInjectionMode.EVERY_ROUND) }
-    var keywordsText by remember(entry, template) { mutableStateOf((entry?.keywords ?: template?.keywords).orEmpty().joinToString(", ")) }
+    var mode by remember(entry, template) {
+        mutableStateOf(
+            entry?.injectionMode ?: template?.injectionMode ?: ToolInjectionMode.EVERY_ROUND
+        )
+    }
+    var keywordsText by remember(entry, template) {
+        mutableStateOf((entry?.keywords ?: template?.keywords).orEmpty().joinToString(", "))
+    }
 
     var schemaText by remember(entry, template) { mutableStateOf(entry?.schemaJson.orEmpty()) }
     val originalSchema = remember(entry, template) {
         runCatching {
-            Gson().fromJson<Map<String, Any>>(entry?.originalSchemaJson.orEmpty(), object : TypeToken<Map<String, Any>>() {}.type)
+            Gson().fromJson<Map<String, Any>>(
+                entry?.originalSchemaJson.orEmpty(),
+                object : TypeToken<Map<String, Any>>() {}.type
+            )
         }.getOrNull()
     }
-    val schemaValid = isCustom || (originalSchema != null && ToolSchemaOverride.isCompatible(originalSchema, schemaText))
+    val schemaValid = isCustom || (originalSchema != null && ToolSchemaOverride.isCompatible(originalSchema,
+        schemaText))
 
     val parsedParameters = remember(parametersText) { parseParameters(parametersText) }
     val parametersError = isCustom && parametersText.isNotBlank() && parsedParameters == null
@@ -144,7 +169,8 @@ internal fun ToolEditorSheet(
         null
     }
     val canSave = !saving && schemaValid &&
-        (!isCustom || (name.isNotBlank() && !nameError && !parametersError && commandProblemOrNull(command, parsedParameters) == null))
+        (!isCustom || (name.isNotBlank() && !nameError && !parametersError && commandProblemOrNull(command,
+            parsedParameters) == null))
 
     AdaptiveModalBottomSheet(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -262,7 +288,13 @@ internal fun ToolEditorSheet(
                     maxLines = 14,
                     enabled = !saving,
                     isError = !schemaValid,
-                    supportingText = { Text(stringResource(if (schemaValid) R.string.tools_schema_metadata_hint else R.string.tools_schema_invalid)) },
+                    supportingText = {
+                        Text(
+                            stringResource(
+                                if (schemaValid) R.string.tools_schema_metadata_hint else R.string.tools_schema_invalid
+                            )
+                        )
+                    },
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                 )
                 TextButton(onClick = { schemaText = entry.originalSchemaJson.orEmpty() }, enabled = !saving) {
@@ -301,7 +333,8 @@ internal fun ToolEditorSheet(
                             name = name.trim(), description = description, command = command,
                             parameters = parsedParameters.orEmpty(),
                             timeoutSeconds = timeoutText.toIntOrNull()
-                                ?.coerceIn(CustomToolDefinition.MIN_TIMEOUT_SECONDS, CustomToolDefinition.MAX_TIMEOUT_SECONDS)
+                                ?.coerceIn(CustomToolDefinition.MIN_TIMEOUT_SECONDS,
+                                    CustomToolDefinition.MAX_TIMEOUT_SECONDS)
                                 ?: CustomToolDefinition.DEFAULT_TIMEOUT_SECONDS,
                             injectionMode = mode, keywords = parseKeywords(keywordsText),
                         ))
@@ -316,7 +349,8 @@ internal fun ToolEditorSheet(
                         val keywords = parseKeywords(keywordsText)
                         if (isCustom) {
                             val timeout = timeoutText.toIntOrNull()
-                                ?.coerceIn(CustomToolDefinition.MIN_TIMEOUT_SECONDS, CustomToolDefinition.MAX_TIMEOUT_SECONDS)
+                                ?.coerceIn(CustomToolDefinition.MIN_TIMEOUT_SECONDS,
+                                    CustomToolDefinition.MAX_TIMEOUT_SECONDS)
                                 ?: CustomToolDefinition.DEFAULT_TIMEOUT_SECONDS
                             onSaveCustom(
                                 name.trim(),
@@ -328,7 +362,12 @@ internal fun ToolEditorSheet(
                                 keywords
                             )
                         } else {
-                            entry.let { onSaveSettings(it.name, description.trim().takeIf { text -> text.isNotEmpty() }, mode, keywords,
+                            entry.let {
+                                onSaveSettings(
+                                    it.name,
+                                    description.trim().takeIf { text -> text.isNotEmpty() },
+                                    mode,
+                                    keywords,
                                 schemaText.takeUnless { text -> text == it.originalSchemaJson }) }
                         }
                     }

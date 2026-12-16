@@ -6,7 +6,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import okio.buffer
 import java.util.concurrent.ConcurrentHashMap
@@ -50,10 +55,17 @@ class AccountGatewayInterceptorTest {
                 .code(200).message("OK").body(body).build()
         }.connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build()
         val manager = AccountProviderManager(Vault(), transport, AccountEndpoints(raccoon = "https://fixture.invalid"))
-        val client = OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).addInterceptor(AccountGatewayInterceptor(manager, cooldown)).build()
+        val client = OkHttpClient.Builder().connectionSpecs(
+            listOf(okhttp3.ConnectionSpec.CLEARTEXT)
+        ).addInterceptor(AccountGatewayInterceptor(manager, cooldown)).build()
         init {
             manager.importCredentials("id", AccountProviderKind.RACCOON,
-                """{"kind":"raccoon","poolVersion":2,"accounts":[{"kind":"raccoon","accountId":"first","accessToken":"fixture-first"},{"kind":"raccoon","accountId":"second","accessToken":"fixture-second"}]}""")
+                (
+                    """{"kind":"raccoon","poolVersion":2,""" +
+                    """"accounts":[{"kind":"raccoon","accountId":"first",""" +
+                    """"accessToken":"fixture-first"},{"kind":"raccoon",""" +
+                    """"accountId":"second","accessToken":"fixture-second"}]}"""
+                ))
         }
         fun call() = client.newCall(Request.Builder()
             .url(manager.baseUrl(AccountProviderKind.RACCOON, "id") + "/chat/completions")
@@ -152,20 +164,48 @@ class AccountGatewayInterceptorTest {
     }
 
     private fun manager(server: MockWebServer, vault: Vault = Vault()): AccountProviderManager =
-        AccountProviderManager(vault, OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).followRedirects(false).followSslRedirects(false).build(), AccountEndpoints(raccoon = server.url("/").toString().trimEnd('/')))
+        AccountProviderManager(
+            vault,
+            OkHttpClient.Builder().connectionSpecs(
+                listOf(okhttp3.ConnectionSpec.CLEARTEXT)
+            ).followRedirects(false).followSslRedirects(false).build(),
+            AccountEndpoints(raccoon = server.url("/").toString().trimEnd('/'))
+        )
 
     private fun seed(manager: AccountProviderManager) {
-        manager.importCredentials("id", AccountProviderKind.RACCOON, """{"accessToken":"fixture-access","refreshToken":"fixture-refresh"}""")
+        manager.importCredentials(
+            "id",
+            AccountProviderKind.RACCOON,
+            """{"accessToken":"fixture-access","refreshToken":"fixture-refresh"}"""
+        )
     }
 
     @Test fun streamAndToolsUseSeparateAuthenticatedTransport() {
         MockWebServer().use { server ->
             val manager = manager(server)
             seed(manager)
-            server.enqueue(MockResponse().setBody("""{"data":{"categories":[{"type":"chat","models":[{"name":"m"}]}]}}"""))
-            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"))
-            val client = OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).addInterceptor(manager.interceptor()).build()
-            val request = Request.Builder().url(manager.baseUrl(AccountProviderKind.RACCOON, "id") + "/chat/completions").post("""{"model":"m","stream":true,"messages":[{"role":"tool","tool_call_id":"c","content":"result"}]}""".toRequestBody()).build()
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"data":{"categories":[{"type":"chat","models":[{"name":"m"}]}]}}"""
+                )
+            )
+            server.enqueue(
+                MockResponse().setHeader(
+                    "Content-Type",
+                    "text/event-stream"
+                ).setBody(
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"
+                )
+            )
+            val client = OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT))
+                .addInterceptor(manager.interceptor()).build()
+            val request = Request.Builder().url(manager.baseUrl(AccountProviderKind.RACCOON, "id") +
+                "/chat/completions").post(
+                (
+                """{"model":"m","stream":true,"messages":[{"role":"tool",""" +
+                """"tool_call_id":"c","content":"result"}]}"""
+            )
+                .toRequestBody()).build()
             client.newCall(request).execute().use { assertTrue(it.body!!.string().contains("[DONE]")) }
             val catalog = server.takeRequest(1, TimeUnit.SECONDS)!!
             val chat = server.takeRequest(1, TimeUnit.SECONDS)!!
@@ -180,12 +220,20 @@ class AccountGatewayInterceptorTest {
             val manager = manager(server)
             seed(manager)
             server.enqueue(MockResponse().setBody("""{"data":{"categories":[]}}"""))
-            val client = OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).addInterceptor(manager.interceptor()).build()
-            val request = Request.Builder().url(manager.baseUrl(AccountProviderKind.RACCOON, "id") + "/chat/completions").post("""{"model":"unknown","messages":[]}""".toRequestBody()).build()
+            val client = OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT))
+                .addInterceptor(manager.interceptor()).build()
+            val request = Request.Builder().url(
+                manager.baseUrl(AccountProviderKind.RACCOON, "id") + "/chat/completions"
+            ).post("""{"model":"unknown","messages":[]}""".toRequestBody()).build()
             client.newCall(request).execute().use { assertEquals(400, it.code) }
             assertEquals(1, server.requestCount)
-            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://example.com/credential-sink"))
-            try { manager.catalog("id", AccountProviderKind.RACCOON); fail("No redirects") } catch (_: AccountProviderException) { }
+            server.enqueue(
+                MockResponse().setResponseCode(
+                    302
+                ).setHeader("Location", "https://example.com/credential-sink")
+            )
+            try { manager.catalog("id",
+                AccountProviderKind.RACCOON); fail("No redirects") } catch (_: AccountProviderException) { }
             assertEquals(2, server.requestCount)
         }
     }
@@ -194,11 +242,19 @@ class AccountGatewayInterceptorTest {
         MockWebServer().use { server ->
             val manager = manager(server)
             seed(manager)
-            server.enqueue(MockResponse().setBody("""{"data":{"access_token":"next-access","refresh_token":"next-refresh"}}"""))
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"data":{"access_token":"next-access","refresh_token":"next-refresh"}}"""
+                )
+            )
             val executor = Executors.newFixedThreadPool(2)
             try {
-                val first = executor.submit<String> { manager.refresh("id", AccountProviderKind.RACCOON, "fixture-access").accessToken }
-                val second = executor.submit<String> { manager.refresh("id", AccountProviderKind.RACCOON, "fixture-access").accessToken }
+                val first = executor.submit<String> {
+                    manager.refresh("id", AccountProviderKind.RACCOON, "fixture-access").accessToken
+                }
+                val second = executor.submit<String> {
+                    manager.refresh("id", AccountProviderKind.RACCOON, "fixture-access").accessToken
+                }
                 assertEquals("next-access", first.get(3, TimeUnit.SECONDS))
                 assertEquals("next-access", second.get(3, TimeUnit.SECONDS))
                 val exported = com.google.gson.JsonParser.parseString(manager.exportCredentials("id")).asJsonObject
@@ -219,13 +275,15 @@ class AccountGatewayInterceptorTest {
                 override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
                     entered.countDown()
                     release.await(2, TimeUnit.SECONDS)
-                    return MockResponse().setBody("""{"code":0,"data":{"access_token":"next-access","refresh_token":"next-refresh"}}""")
+                    return MockResponse()
+                        .setBody("""{"code":0,"data":{"access_token":"next-access","refresh_token":"next-refresh"}}""")
                 }
             }
             val executor = Executors.newSingleThreadExecutor()
             try {
                 val future = executor.submit<Boolean> {
-                    try { manager.refresh("id", AccountProviderKind.RACCOON, "fixture-access"); false } catch (_: AccountProviderException) { true }
+                    try { manager.refresh("id", AccountProviderKind.RACCOON,
+                        "fixture-access"); false } catch (_: AccountProviderException) { true }
                 }
                 assertTrue(entered.await(2, TimeUnit.SECONDS))
                 manager.logout("id")
@@ -242,21 +300,54 @@ class AccountGatewayInterceptorTest {
                 MockWebServer().use { domestic ->
                     val base = global.url("/").toString().trimEnd('/')
                     val cn = domestic.url("/").toString().trimEnd('/')
-                    val manager = AccountProviderManager(Vault(), OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).followRedirects(false).build(), AccountEndpoints(workbuddy = cn, trae = cn, workbuddyGlobal = base, traeGlobal = base))
+                    val manager =
+                        AccountProviderManager(
+                            Vault(),
+                            OkHttpClient.Builder().connectionSpecs(
+                                listOf(okhttp3.ConnectionSpec.CLEARTEXT)
+                            ).followRedirects(false).build(),
+                            AccountEndpoints(
+                                workbuddy = cn,
+                                trae = cn,
+                                workbuddyGlobal = base,
+                                traeGlobal = base
+                            )
+                        )
                     manager.importCredentials("id", kind, """{"accessToken":"fixture"}""")
-                    val catalog = if (kind.isTrae) """{"data":{"config_info_list":[{"config_name":"m","model_detail_list":[{"model_name":"native-model"}]}]}}""" else """{"data":{"models":[{"id":"m"}]}}"""
-                    val stream = if (kind.isTrae) "event: output\ndata: {\"response\":\"hello\"}\n\nevent: done\ndata: {\"finish_reason\":\"stop\"}\n\n" else "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                    val catalog = if (kind
+                        .isTrae) (
+                        """{"data":{"config_info_list":[{"config_name":"m",""" +
+                        """"model_detail_list":[{"model_name":"native-model"}]}]}}"""
+                    ) else """{"data":{"models":[{"id":"m"}]}}"""
+                    val stream = if (kind
+                        .isTrae) (
+                        "event: output\ndata: {\"response\":\"hello\"}\n\nevent: " +
+                        "done\ndata: {\"finish_reason\":\"stop\"}\n\n"
+                    ) else (
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}," +
+                        "\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                    )
                     for (streaming in listOf(true, false)) {
                         global.enqueue(MockResponse().setBody(catalog))
                         global.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(stream))
-                        val client = OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).addInterceptor(manager.interceptor()).build()
-                        val request = Request.Builder().url(manager.baseUrl(kind, "id") + "/chat/completions").post("""{"model":"m","stream":$streaming,"messages":[{"role":"user","content":"hi"}]}""".toRequestBody()).build()
-                        client.newCall(request).execute().use { response -> assertEquals(200, response.code); assertTrue(response.body!!.string().contains("hello")) }
+                        val client = OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT))
+                            .addInterceptor(manager.interceptor()).build()
+                        val request = Request.Builder().url(manager.baseUrl(kind, "id") + "/chat/completions")
+                            .post("""{"model":"m","stream":$streaming,"messages":[{"role":"user","content":"hi"}]}"""
+                            .toRequestBody()).build()
+                        client.newCall(request).execute().use { response -> assertEquals(200,
+                            response.code); assertTrue(response.body!!.string().contains("hello")) }
                         val directory = global.takeRequest(1, TimeUnit.SECONDS)!!
                         assertEquals(if (kind.isTrae) "/api/ide/v1/get_detail_param" else "/v3/config", directory.path)
                         val inference = global.takeRequest(1, TimeUnit.SECONDS)!!
-                        assertEquals(if (kind.isTrae) "/api/agent/v3/llm_utils_chat" else "/v2/chat/completions", inference.path)
-                        assertEquals(if (kind.isTrae) "Cloud-IDE-JWT fixture" else "Bearer fixture", inference.getHeader("Authorization"))
+                        assertEquals(
+                            if (kind.isTrae) "/api/agent/v3/llm_utils_chat" else "/v2/chat/completions",
+                            inference.path
+                        )
+                        assertEquals(
+                            if (kind.isTrae) "Cloud-IDE-JWT fixture" else "Bearer fixture",
+                            inference.getHeader("Authorization")
+                        )
                         if (!kind.isTrae) assertEquals("https://www.workbuddy.ai", inference.getHeader("Origin"))
                     }
                     assertEquals(0, domestic.requestCount)

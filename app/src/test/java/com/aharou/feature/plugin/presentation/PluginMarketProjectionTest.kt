@@ -58,7 +58,15 @@ class PluginMarketProjectionTest {
         val cache = Files.createTempDirectory("market-fixture-").toFile()
         val files = mutableListOf<java.io.File>()
         try {
-            val maliciousEntries = listOf("../../outside", "/tmp/outside", "..\\outside", "a/b", "", "duplicate", "duplicate")
+            val maliciousEntries = listOf(
+                "../../outside",
+                "/tmp/outside",
+                "..\\outside",
+                "a/b",
+                "",
+                "duplicate",
+                "duplicate"
+            )
                 .map { PluginMarketEntry(id = it) }
             maliciousEntries.forEach { _ ->
                 // The production factory deliberately accepts only cacheDir, never an entry or id.

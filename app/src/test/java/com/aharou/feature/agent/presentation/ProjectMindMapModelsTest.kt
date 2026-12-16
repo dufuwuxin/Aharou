@@ -1,9 +1,17 @@
 package com.aharou.feature.agent.presentation
 
 import com.aharou.feature.agent.data.local.entity.ToolCallReceiptEntity
-import com.aharou.feature.agent.domain.task.*
-import com.aharou.feature.agent.presentation.component.*
-import org.junit.Assert.*
+import com.aharou.feature.agent.domain.task.ProjectPlan
+import com.aharou.feature.agent.domain.task.ProjectTask
+import com.aharou.feature.agent.domain.task.ProjectTaskMemberRun
+import com.aharou.feature.agent.domain.task.ProjectTaskStatus
+import com.aharou.feature.agent.presentation.component.MapReceiptFilter
+import com.aharou.feature.agent.presentation.component.MapReceiptKind
+import com.aharou.feature.agent.presentation.component.MapReceiptOutcome
+import com.aharou.feature.agent.presentation.component.ProjectMindMapModels
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectMindMapModelsTest {
@@ -38,7 +46,10 @@ class ProjectMindMapModelsTest {
     }
 
     @Test fun onlyCurrentAcceptedDoneTasksCountAndBranchesNeverCount() {
-        val done = task().copy(status = ProjectTaskStatus.DONE, acceptance = "Accepted", evidenceRefs = listOf("artifact"),
+        val done = task().copy(
+            status = ProjectTaskStatus.DONE,
+            acceptance = "Accepted",
+            evidenceRefs = listOf("artifact"),
             requirementsVersion = 2, acceptedRequirementsVersion = 2)
         assertTrue(ProjectMindMapModels.accepted(done))
         assertFalse(ProjectMindMapModels.accepted(done.copy(status = ProjectTaskStatus.REVIEW)))
@@ -59,7 +70,12 @@ class ProjectMindMapModelsTest {
     }
 
     @Test fun retriesRetainAllIdsAndSameTimestampSortsById() {
-        val rows = listOf(receipt(3), receipt(2, status = "ERROR"), receipt(1, at = 1, category = "DENIED", status = ""))
+        val rows =
+            listOf(
+                receipt(3),
+                receipt(2, status = "ERROR"),
+                receipt(1, at = 1, category = "DENIED", status = "")
+            )
         assertEquals(listOf(1L, 2L, 3L), ProjectMindMapModels.ordered(rows).map { it.id })
     }
 
@@ -67,17 +83,33 @@ class ProjectMindMapModelsTest {
         assertEquals(MapReceiptKind.OTHER, ProjectMindMapModels.kind(receipt(1, tool = "Bash", args = "cat file")))
         assertEquals(MapReceiptKind.FILE, ProjectMindMapModels.kind(receipt(2, tool = "functions.editFile")))
         assertEquals(MapReceiptKind.WEB, ProjectMindMapModels.kind(receipt(3, tool = "websearch")))
-        assertEquals(MapReceiptKind.MEMORY, ProjectMindMapModels.kind(receipt(4, tool = "memory", args = "{\"action\":\"read\"}")))
-        assertEquals(MapReceiptKind.OTHER, ProjectMindMapModels.kind(receipt(5, tool = "memory", args = "{\"action\":\"save\"}")))
+        assertEquals(
+            MapReceiptKind.MEMORY,
+            ProjectMindMapModels.kind(receipt(4, tool = "memory", args = "{\"action\":\"read\"}"))
+        )
+        assertEquals(
+            MapReceiptKind.OTHER,
+            ProjectMindMapModels.kind(receipt(5, tool = "memory", args = "{\"action\":\"save\"}"))
+        )
     }
 
     @Test fun storedMapArgumentsAndJsonBothClassifyMemoryReadWithoutClassifyingSave() {
         for (args in listOf("{action=\"read\", name=\"scope\"}", "{action=\"library_search\"}",
             "{\"action\": \"read\"}")) {
-            assertEquals(args, MapReceiptKind.MEMORY, ProjectMindMapModels.kind(receipt(1, tool = "memory", args = args)))
+            assertEquals(
+                args,
+                MapReceiptKind.MEMORY,
+                ProjectMindMapModels.kind(receipt(1, tool = "memory", args = args))
+            )
         }
-        assertEquals(MapReceiptKind.OTHER, ProjectMindMapModels.kind(receipt(2, tool = "memory", args = "{action=\"read_extra\"}")))
-        assertEquals(MapReceiptKind.OTHER, ProjectMindMapModels.kind(receipt(3, tool = "memory", args = "{action=\"save\"}")))
+        assertEquals(
+            MapReceiptKind.OTHER,
+            ProjectMindMapModels.kind(receipt(2, tool = "memory", args = "{action=\"read_extra\"}"))
+        )
+        assertEquals(
+            MapReceiptKind.OTHER,
+            ProjectMindMapModels.kind(receipt(3, tool = "memory", args = "{action=\"save\"}"))
+        )
     }
 
     @Test fun onlySuccessfulCompleteResultHunksAreShownAsFileChanges() {

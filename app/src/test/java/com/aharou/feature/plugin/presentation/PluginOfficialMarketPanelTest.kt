@@ -5,7 +5,16 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.aharou.R
@@ -48,8 +57,12 @@ class PluginOfficialMarketPanelTest {
             "taixu-term-devtools.txplugin", "taixu-rtk-suite-offline.txplugin",
         ) { null }
         val bundled = entries.filter { it.status == OfficialPluginStatus.AVAILABLE }
-        assertEquals(setOf("android-cli", "lazygit", "yazi", "term-devtools", "rtk-suite-offline"), bundled.map { it.id }.toSet())
-        assertTrue(bundled.all { !it.assetPath.isNullOrBlank() && it.downloadBytes != null && it.downloadBytes > 0 && it.license != null })
+        assertEquals(setOf("android-cli", "lazygit", "yazi", "term-devtools", "rtk-suite-offline"), bundled.map {
+            it
+            .id }.toSet())
+        assertTrue(bundled.all { !it.assetPath.isNullOrBlank() && it.downloadBytes != null && it.downloadBytes > 0 &&
+            it
+            .license != null })
         assertEquals(8, entries.count { it.status == OfficialPluginStatus.BLOCKED })
         assertTrue(entries.none { it.assetPath == null && it.status == OfficialPluginStatus.AVAILABLE })
     }
@@ -72,7 +85,9 @@ class PluginOfficialMarketPanelTest {
             val manifest = Json.parseToJsonElement(manifestText).jsonObject
             assertEquals("${entry.id} top-level manifest ID", entry.manifestId,
                 manifest.getValue("id").jsonPrimitive.content)
-            assertTrue("${entry.id} is ARM64", "ARM64" in manifest.getValue("architectures").jsonArray.map { it.jsonPrimitive.content })
+            assertTrue("${entry.id} is ARM64", "ARM64" in manifest.getValue("architectures").jsonArray.map {
+                it
+                .jsonPrimitive.content })
 
             val sourceText = context.getString(requireNotNull(entry.source))
             val licenseText = context.getString(requireNotNull(entry.license))
@@ -100,11 +115,16 @@ class PluginOfficialMarketPanelTest {
             if ("WORKSPACE_WRITE" in capabilities) {
                 assertTrue("${entry.id} workspace write", "写入" in permissionsText)
             }
-            val declaredPermissions = manifest["permissions"]?.jsonArray.orEmpty().joinToString(" ") { it.jsonPrimitive.content }
+            val declaredPermissions = manifest["permissions"]?.jsonArray.orEmpty().joinToString(" ") {
+                it
+                .jsonPrimitive
+                .content }
             if ("NETWORK" in declaredPermissions) assertTrue("${entry.id} install network", "联网" in permissionsText)
             if ("Git remotes" in declaredPermissions) assertTrue("${entry.id} Git remote", "Git 远端" in permissionsText)
-            if ("plugin data directory" in declaredPermissions) assertTrue("${entry.id} package write", "插件数据目录" in permissionsText)
-            if ("Python 3" in declaredPermissions) assertTrue("${entry.id} Python install", "Python 3" in permissionsText)
+            if ("plugin data directory" in declaredPermissions) assertTrue("${entry.id} package write",
+                "插件数据目录" in permissionsText)
+            if ("Python 3" in declaredPermissions) assertTrue("${entry.id} Python install",
+                "Python 3" in permissionsText)
             for (dependency in pluginManifest.getValue("dependencies").jsonArray) {
                 val declaredDependency = dependency.jsonPrimitive.content
                 if ("Python 3" in declaredDependency) {
@@ -200,7 +220,8 @@ class PluginOfficialMarketPanelTest {
         compose.onNodeWithText("lazygit").assertDoesNotExist()
         compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_clear_filter)).performClick()
         compose.onNodeWithText("lazygit").assertIsDisplayed()
-        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_install, "android-cli")).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_install, "android-cli"))
+            .performClick()
         assertEquals(1, installs)
         compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_filter_installed)).performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_no_results)).assertIsDisplayed()

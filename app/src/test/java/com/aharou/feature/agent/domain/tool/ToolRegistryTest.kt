@@ -146,9 +146,19 @@ class ToolRegistryTest {
         coVerify(exactly = 1) { sessions.getById("main") }
 
         val gate = ToolInjectionGate(mockk())
-        val off = ToolSettingsStore.Snapshot(overrides = mapOf("task" to ToolOverride(injectionMode = ToolInjectionMode.OFF)))
+        val off = ToolSettingsStore.Snapshot(
+            overrides = mapOf("task" to ToolOverride(injectionMode = ToolInjectionMode.OFF))
+        )
         val filtered = gate.visible(allowed, context.currentUserText, off)
-        assertEquals(listOf("memory", "tool_search"), registry.requestTools(filtered, context, bootstrapTask).map { it.name })
+        assertEquals(
+            listOf(
+                "memory",
+                "tool_search"
+            ),
+            registry.requestTools(filtered, context, bootstrapTask).map {
+                it.name
+            }
+        )
         assertFalse(registry.bindTurnDiscoveryTools(filtered, context))
         assertFalse(registry.getDeferredTools(context).any { it.name == "task" })
     }
@@ -187,7 +197,15 @@ class ToolRegistryTest {
             child.copy(sessionId = null), child.copy(sessionId = "role", agentDefinition = role))
         for (context in contexts) {
             val bootstrapTask = registry.bindTurnDiscoveryTools(allowed, context)
-            assertEquals(listOf("memory", "tool_search"), registry.requestTools(allowed, context, bootstrapTask).map { it.name })
+            assertEquals(
+                listOf(
+                    "memory",
+                    "tool_search"
+                ),
+                registry.requestTools(allowed, context, bootstrapTask).map {
+                    it.name
+                }
+            )
         }
         coVerify(exactly = 0) { sessions.getById("role") }
 
@@ -239,7 +257,8 @@ class ToolRegistryTest {
             "off" to com.aharou.feature.agent.domain.tool.custom.ToolOverride(
                 injectionMode = com.aharou.feature.agent.domain.tool.custom.ToolInjectionMode.OFF),
             "keyword" to com.aharou.feature.agent.domain.tool.custom.ToolOverride(
-                injectionMode = com.aharou.feature.agent.domain.tool.custom.ToolInjectionMode.KEYWORD, keywords = listOf("deploy"))))
+                injectionMode = com.aharou.feature.agent.domain.tool.custom.ToolInjectionMode.KEYWORD,
+                    keywords = listOf("deploy"))))
         val allowed = gate.visible(all.filter { it.name in names }, context.currentUserText, snapshot)
         registry.bindDiscoveryTools(allowed, context)
         assertEquals(listOf("ordinary"), registry.getDeferredTools(context).map { it.name })

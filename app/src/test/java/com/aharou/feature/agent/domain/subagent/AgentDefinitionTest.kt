@@ -188,7 +188,10 @@ class AgentDefinitionTest {
 
     @Test fun strictRolesRetainDiscoveryButExplicitDenyStillWins() {
         val names = listOf("readFile", "writeFile", "memory", "tool_search", "sessions")
-        assertEquals(listOf("readFile", "tool_search", "sessions"), def(allowed = listOf("Read")).filterToolNames(names))
+        assertEquals(
+            listOf("readFile", "tool_search", "sessions"),
+            def(allowed = listOf("Read")).filterToolNames(names)
+        )
         assertEquals(listOf("readFile"), def(allowed = listOf("Read"),
             disallowed = listOf("tool_search", "sessions")).filterToolNames(names))
     }

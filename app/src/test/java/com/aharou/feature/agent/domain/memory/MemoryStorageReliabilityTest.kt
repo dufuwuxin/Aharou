@@ -142,12 +142,24 @@ class MemoryStorageReliabilityTest {
         val original = MemoryParser.parse(source, MemoryScope.GLOBAL)!!
         val target = File(tempFolder.root, "target.md").also { it.writeText("existing target") }
         val before = source.readText()
-        assertFalse(MemoryFileStorage.renameChecked(original, original.copy(name = "target", content = "bad"), original.version))
+        assertFalse(
+            MemoryFileStorage.renameChecked(
+                original,
+                original.copy(name = "target", content = "bad"),
+                original.version
+            )
+        )
         assertEquals(before, source.readText())
         assertEquals("existing target", target.readText())
         source.writeText(MemoryParser.format("source", "d", "external change"))
         val changed = source.readText()
-        assertFalse(MemoryFileStorage.renameChecked(original, original.copy(name = "unused", content = "bad"), original.version))
+        assertFalse(
+            MemoryFileStorage.renameChecked(
+                original,
+                original.copy(name = "unused", content = "bad"),
+                original.version
+            )
+        )
         assertEquals(changed, source.readText())
         assertFalse(File(tempFolder.root, "unused.md").exists())
     }
@@ -158,7 +170,13 @@ class MemoryStorageReliabilityTest {
         val original = MemoryParser.parse(source, MemoryScope.GLOBAL)!!
         val before = source.readText()
         File(tempFolder.root, MemorySource.ARCHIVE_DIR).writeText("archive blocked")
-        assertFalse(MemoryFileStorage.renameChecked(original, original.copy(name = "new-name", content = "bad"), original.version))
+        assertFalse(
+            MemoryFileStorage.renameChecked(
+                original,
+                original.copy(name = "new-name", content = "bad"),
+                original.version
+            )
+        )
         assertEquals(before, source.readText())
         assertFalse(File(tempFolder.root, "new-name.md").exists())
         assertFalse(tempFolder.root.listFiles().orEmpty().any { it.name.startsWith(".memory-rename-") })

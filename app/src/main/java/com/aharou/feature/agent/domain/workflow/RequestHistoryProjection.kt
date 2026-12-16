@@ -8,6 +8,8 @@ import com.aharou.feature.agent.domain.tool.projectFileHistory
 import com.aharou.feature.settings.data.repository.ContextPreferences
 import java.security.MessageDigest
 
+private const val BYTE_MASK = 255
+
 internal fun initialRequestMessages(request: String, context: AgentContext, reminder: String?): List<AgentMessage> {
     if (request.isBlank() && !context.currentInputCountsAsRound && context.inputImages.isEmpty() && reminder == null) {
         return context.history
@@ -32,7 +34,7 @@ internal class RequestHistoryProjector {
             hash.update(0.toByte())
             hash.update(text.toByteArray(Charsets.UTF_8))
         }
-        return hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        return hash.digest().joinToString("") { "%02x".format(it.toInt() and BYTE_MASK) }
     }
 
     fun project(messages: List<AgentMessage>, supportsVision: Boolean, preferences: ContextPreferences,
@@ -45,13 +47,13 @@ internal class RequestHistoryProjector {
                 if (original is AgentMessage.ToolResultMessage && projected is AgentMessage.ToolResultMessage &&
                     original.images.isEmpty() && original != projected)
                     original.messageId to Receipt(digest(original), projected) else null
-            }.take(512).toMap().toMutableMap()
+            }.take(n = 512).toMap().toMutableMap()
         }
         val present = recent.filterIsInstance<AgentMessage.ToolResultMessage>().mapTo(HashSet()) { it.messageId }
         receipts?.keys?.retainAll(present)
         val stable = if (receipts.isNullOrEmpty()) recent else recent.map { message ->
             val saved = (message as? AgentMessage.ToolResultMessage)?.let { receipts?.get(it.messageId) }
-            if (saved != null && message is AgentMessage.ToolResultMessage) {
+            if (saved != null) {
                 if (message.images.isEmpty() && saved.sourceDigest == digest(message)) saved.projected
                 else { receipts?.remove(message.messageId); message }
             } else message

@@ -38,7 +38,7 @@ object MavenMetadataParser {
         val versions = doc.select("metadata > versioning > versions > version")
             .map { it.text().trim() }
             .filter { it.isNotEmpty() }
-        if (latest == null && release == null && versions.isEmpty()) return null
-        return Metadata(latest, release, versions)
+        return if (latest == null && release == null && versions.isEmpty()) null
+        else Metadata(latest, release, versions)
     }
 }

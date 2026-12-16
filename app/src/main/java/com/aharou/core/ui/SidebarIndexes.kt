@@ -48,14 +48,12 @@ import compose.icons.feathericons.Zap
 
 @Composable
 fun SidebarSettingsIndex(viewModel: SettingsViewModel, onOpen: (SettingsSection) -> Unit) {
-    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val terminalSettings by viewModel.terminalSettings.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             SettingsMenu(
                 scrollState = rememberScrollState(),
                 onOpen = onOpen,
-                themeMode = themeMode,
                 terminalSettings = terminalSettings,
                 onOpenTerminalSettings = { onOpen(SettingsSection.Terminal) },
             )
@@ -132,17 +130,41 @@ fun SidebarFeaturesIndex(
         )
         SettingsGroupHeader(text = stringResource(R.string.sidebar_feature_workspace_title))
         SettingsGroup {
-            SettingsRow(icon = FeatherIcons.Terminal, title = stringResource(R.string.sidebar_feature_terminal), onClick = onOpenTerminal)
+            SettingsRow(
+                icon = FeatherIcons.Terminal,
+                title = stringResource(R.string.sidebar_feature_terminal),
+                onClick = onOpenTerminal
+            )
             SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Code, title = stringResource(R.string.sidebar_feature_git), onClick = onOpenGit)
+            SettingsRow(
+                icon = FeatherIcons.Code,
+                title = stringResource(R.string.sidebar_feature_git),
+                onClick = onOpenGit
+            )
             SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Globe, title = stringResource(R.string.sidebar_feature_browser), onClick = onOpenBrowser)
+            SettingsRow(
+                icon = FeatherIcons.Globe,
+                title = stringResource(R.string.sidebar_feature_browser),
+                onClick = onOpenBrowser
+            )
             SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Folder, title = stringResource(R.string.sidebar_feature_sandbox), onClick = onOpenSandbox)
+            SettingsRow(
+                icon = FeatherIcons.Folder,
+                title = stringResource(R.string.sidebar_feature_sandbox),
+                onClick = onOpenSandbox
+            )
             SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Folder, title = stringResource(R.string.sidebar_feature_shared), onClick = onOpenShared)
+            SettingsRow(
+                icon = FeatherIcons.Folder,
+                title = stringResource(R.string.sidebar_feature_shared),
+                onClick = onOpenShared
+            )
             SettingsDivider()
-            SettingsRow(icon = FeatherIcons.Code, title = stringResource(R.string.sidebar_feature_observe), onClick = onOpenObserve)
+            SettingsRow(
+                icon = FeatherIcons.Code,
+                title = stringResource(R.string.sidebar_feature_observe),
+                onClick = onOpenObserve
+            )
         }
     }
     }

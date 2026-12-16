@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 
+private const val PAGE_SIZE = 50
+
 data class SomcpPreviewState(val loading: Boolean = false, val report: JsonObject? = null,
     val error: String? = null, val action: String = "overview", val offset: Int = 0, val query: String = "")
 
@@ -32,13 +34,14 @@ class SomcpPreviewViewModel @Inject constructor(private val service: SomcpAnalys
         mutable.value = SomcpPreviewState(loading = true, action = action, offset = offset, query = query)
         job = viewModelScope.launch {
             try {
-                val report = withTimeout(30_000) {
-                    if (general) service.inspectSelectedFile(file, action, offset, 50, query)
-                    else service.analyzeSelectedFile(file, action, offset, 50, query)
+                val report = withTimeout(timeMillis = 30_000) {
+                    if (general) service.inspectSelectedFile(file, action, offset, PAGE_SIZE, query)
+                    else service.analyzeSelectedFile(file, action, offset, PAGE_SIZE, query)
                 }
                 if (request == epoch) mutable.value = mutable.value.copy(loading = false, report = report)
             } catch (_: TimeoutCancellationException) {
-                if (request == epoch) mutable.value = mutable.value.copy(loading = false, error = "ELF_ANALYSIS_TIMEOUT")
+                if (request == epoch) mutable.value = mutable.value.copy(loading = false,
+                    error = "ELF_ANALYSIS_TIMEOUT")
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (request == epoch) mutable.value = mutable.value.copy(loading = false,

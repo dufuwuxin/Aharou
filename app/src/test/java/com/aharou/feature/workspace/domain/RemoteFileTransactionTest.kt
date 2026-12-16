@@ -4,13 +4,17 @@ import com.aharou.feature.agent.domain.container.RemoteConnectionConfig
 import com.aharou.feature.agent.domain.container.RemoteSshConnection
 import com.aharou.feature.workspace.data.repository.WorkspaceRepository
 import com.aharou.feature.workspace.domain.remote.RemoteAuth
-import io.mockk.*
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
 import net.schmizz.sshj.sftp.FileAttributes
 import net.schmizz.sshj.sftp.OpenMode
 import net.schmizz.sshj.sftp.RemoteFile
 import net.schmizz.sshj.sftp.RenameFlags
 import net.schmizz.sshj.sftp.SFTPClient
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
@@ -31,7 +35,11 @@ class RemoteFileTransactionTest {
             every { repository.currentPath() } answers { current }
             coEvery { connection.sftp() } returns sftp
             every { sftp.statExistence(any()) } answers {
-                files[firstArg<String>()]?.let { bytes -> mockk<FileAttributes> { every { size } returns bytes.size.toLong() } }
+                files[firstArg<String>()]?.let { bytes ->
+                    mockk<FileAttributes> {
+                        every { size } returns bytes.size.toLong()
+                    }
+                }
             }
             every { sftp.open(any<String>(), any<Set<OpenMode>>()) } answers {
                 val path = firstArg<String>(); val flags = secondArg<Set<OpenMode>>()
@@ -49,7 +57,8 @@ class RemoteFileTransactionTest {
             }
             every { sftp.rename(any<String>(), any<String>()) } answers {
                 val from = firstArg<String>(); val to = secondArg<String>()
-                if (rejectCommit && from.contains("aicode") && !from.endsWith(".backup") && to == "/srv/a/note.txt") throw IOException("fixture failed commit")
+                if (rejectCommit && from.contains("aicode") && !from.endsWith(".backup") && to ==
+                    "/srv/a/note.txt") throw IOException("fixture failed commit")
                 if (to in files) throw IOException("fixture non-overwrite rename target exists")
                 val bytes = files.remove(from) ?: throw IOException("fixture missing source")
                 files[to] = bytes

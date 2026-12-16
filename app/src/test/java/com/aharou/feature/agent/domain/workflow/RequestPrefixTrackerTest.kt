@@ -1,7 +1,10 @@
 package com.aharou.feature.agent.domain.workflow
 
 import com.aharou.feature.agent.domain.model.AgentMessage
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RequestPrefixTrackerTest {

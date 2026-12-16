@@ -89,7 +89,7 @@ class NoImBotsTest(unittest.TestCase):
         self.assertNotIn("SettingsSection.RemoteDevice", screen)
 
     def test_existing_file_to_chat_and_remote_transports_remain(self):
-        self.assertIn("onSendToChat =", source(SRC / "MainActivity.kt"))
+        self.assertIn("onSendToChat =", source(SRC / "AppNavigation.kt"))
         self.assertIn("onAnalyzeWithAi = onSendToChat", source(SRC / "WorkbenchPane.kt"))
         for path in (
             "feature/agent/domain/mcp/McpManager.kt",

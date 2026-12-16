@@ -61,7 +61,8 @@ class AlarmHandler @Inject constructor(
         })
     }
 
-    private suspend fun launch(what: String, intent: Intent, success: kotlinx.serialization.json.JsonObject): ToolResult {
+    private suspend fun launch(what: String, intent: Intent,
+        success: kotlinx.serialization.json.JsonObject): ToolResult {
         if (intent.resolveActivity(context.packageManager) == null) {
             return ToolResult.Error("这台设备上没有能建${what}的应用（系统时钟缺失）", "NO_CLOCK_APP")
         }

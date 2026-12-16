@@ -43,7 +43,8 @@ internal fun projectProcessRecords(task: ProjectTask): List<String> =
 internal fun projectRecordSelection(records: List<String>, requested: String?): String? =
     requested?.takeIf { it in records } ?: records.firstOrNull()
 
-internal fun projectLiveToolMessages(messages: List<AgentUIMessage>, tools: List<RunningToolOutput>): List<AgentUIMessage> =
+internal fun projectLiveToolMessages(messages: List<AgentUIMessage>,
+    tools: List<RunningToolOutput>): List<AgentUIMessage> =
     tools.distinctBy { it.messageId }.map { tool ->
         val stored = messages.firstOrNull { it.id == tool.messageId && it.role == MessageRole.TOOL }
         stored?.copy(content = tool.text) ?: AgentUIMessage(id = tool.messageId, role = MessageRole.TOOL,

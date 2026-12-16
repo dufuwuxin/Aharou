@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { safeMarkdownPath } from '../scripts/safe-markdown-path.mjs'
 import { defineConfig } from 'vitepress'
@@ -265,6 +266,33 @@ export default defineConfig({
   },
   vite: {
     plugins: [
+      {
+        name: 'externalize-local-search-index',
+        apply: 'build',
+        generateBundle(_, bundle) {
+          const indexPrefix = '@localSearchIndex'
+          for (const chunk of Object.values(bundle)) {
+            if (chunk.type !== 'chunk' || !chunk.fileName.includes('/chunks/') || !chunk.name.startsWith(indexPrefix)) continue
+            const ast = this.parse(chunk.code)
+            const localName = ast.body
+              .filter(node => node.type === 'ExportNamedDeclaration')
+              .flatMap(node => node.specifiers)
+              .find(specifier => specifier.exported.name === 'default')?.local.name
+            const indexJson = ast.body
+              .filter(node => node.type === 'VariableDeclaration')
+              .flatMap(node => node.declarations)
+              .find(declaration => declaration.id.name === localName)?.init?.value
+            if (typeof indexJson !== 'string') throw new Error(`Unable to read ${chunk.name} JSON export`)
+
+            const locale = chunk.name.slice(indexPrefix.length)
+            const hash = createHash('sha256').update(indexJson).digest('hex').slice(0, 16)
+            const indexFile = `assets/search-index-${locale}-${hash}.json`
+            this.emitFile({ type: 'asset', fileName: indexFile, source: indexJson })
+            const indexUrl = relative(dirname(chunk.fileName), indexFile).split(sep).join('/')
+            chunk.code = `const response = await fetch(new URL(${JSON.stringify(indexUrl)}, import.meta.url));\nif (!response.ok) throw new Error(${JSON.stringify(`Failed to load ${locale} search index`)} + ': ' + response.status);\nexport default await response.text();\n`
+          }
+        }
+      },
       {
         name: 'serve-raw-md',
         configureServer(server) {

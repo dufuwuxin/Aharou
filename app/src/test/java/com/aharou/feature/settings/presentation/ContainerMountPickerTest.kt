@@ -98,8 +98,12 @@ class ContainerMountPickerTest {
         mockkStatic(EntryPointAccessors::class)
         mockkStatic(Environment::class)
         every { Environment.isExternalStorageManager() } returns true
-        every { EntryPointAccessors.fromApplication(any(), TranslationEntryPoint::class.java) } returns translationEntryPoint
-        every { EntryPointAccessors.fromApplication(any(), ContainerDoctorEntryPoint::class.java) } returns doctorEntryPoint
+        every {
+            EntryPointAccessors.fromApplication(any(), TranslationEntryPoint::class.java)
+        } returns translationEntryPoint
+        every {
+            EntryPointAccessors.fromApplication(any(), ContainerDoctorEntryPoint::class.java)
+        } returns doctorEntryPoint
         mockkObject(TawcrootRuntime)
         every { TawcrootRuntime.availableForProfile(any(), any(), any()) } returns true
     }
@@ -258,7 +262,9 @@ class ContainerMountPickerTest {
             }
         }
 
-        val pickLocal = compose.onNodeWithContentDescription(compose.activity.getString(R.string.container_mount_pick_local))
+        val pickLocal = compose.onNodeWithContentDescription(
+            compose.activity.getString(R.string.container_mount_pick_local)
+        )
         pickLocal.assertDoesNotExist()
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.common_edit)).performClick()
         pickLocal.assertExists()

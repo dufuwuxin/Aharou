@@ -420,7 +420,8 @@ private fun hostBadgeLabel(host: String): String {
         clean.contains("gitee", ignoreCase = true) -> "Gitee"
         clean.contains("bitbucket", ignoreCase = true) -> "Bitbucket"
         clean.contains("codeberg", ignoreCase = true) -> "Codeberg"
-        clean.contains("azure", ignoreCase = true) || clean.contains("visualstudio", ignoreCase = true) -> "Azure DevOps"
+        clean.contains("azure", ignoreCase = true) || clean.contains("visualstudio",
+            ignoreCase = true) -> "Azure DevOps"
         else -> clean.substringBefore('.').ifBlank { clean }.replaceFirstChar { it.uppercase() }
     }
 }

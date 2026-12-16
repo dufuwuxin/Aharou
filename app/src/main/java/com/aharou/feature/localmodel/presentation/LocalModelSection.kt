@@ -30,6 +30,8 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.Download
 import java.util.Locale
 
+private const val FULL_PERCENT = 100
+
 /**
  * 设置页「本地模型（离线推理）」分节：点一下下载 → 自动下载并安装到本机。
  *
@@ -94,7 +96,7 @@ internal fun LocalModelSection() {
                 subtitle = when {
                     downloading != null -> stringResource(
                         R.string.settings_local_model_downloading,
-                        (downloading.progress * 100).toInt()
+                        (downloading.progress * FULL_PERCENT).toInt()
                     )
                     verifying != null -> stringResource(R.string.settings_local_model_verifying)
                     ready -> stringResource(R.string.settings_local_model_ready)

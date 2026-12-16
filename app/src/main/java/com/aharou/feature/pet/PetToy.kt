@@ -12,6 +12,15 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+private const val THROW_X_SPREAD = 180f
+private const val THROW_X_MIN = 320f
+private const val THROW_Y_SPREAD = 200f
+private const val THROW_Y_MIN = 820f
+private const val BOUNCE_Y_SPREAD = 160f
+private const val BOUNCE_Y_MIN = 620f
+private const val BOUNCE_X_SPREAD = 260f
+private const val BOUNCE_X_HALF = 130f
+
 /**
  * 扔给她追的小球：**独立的小悬浮窗** + 简易抛物线物理。
  *
@@ -54,8 +63,8 @@ class PetToy(private val context: Context, private val windowManager: WindowMana
         attach()
         x = (fromCenterX - size / 2f).coerceIn(0f, maxX())
         y = (fromCenterY - size / 2f).coerceIn(0f, maxY())
-        vx = dp(if (towardRight) 1f else -1f) * dp(Random.nextFloat() * 180f + 320f)
-        vy = -dp(Random.nextFloat() * 200f + 820f)
+        vx = dp(if (towardRight) 1f else -1f) * dp(Random.nextFloat() * THROW_X_SPREAD + THROW_X_MIN)
+        vy = -dp(Random.nextFloat() * THROW_Y_SPREAD + THROW_Y_MIN)
         isResting = false
         move()
     }
@@ -91,8 +100,8 @@ class PetToy(private val context: Context, private val windowManager: WindowMana
     private fun hop() {
         if (!isResting) return
         isResting = false
-        vy = -dp(Random.nextFloat() * 160f + 620f)
-        vx = dp(Random.nextFloat() * 260f - 130f)
+        vy = -dp(Random.nextFloat() * BOUNCE_Y_SPREAD + BOUNCE_Y_MIN)
+        vx = dp(Random.nextFloat() * BOUNCE_X_SPREAD - BOUNCE_X_HALF)
     }
 
     /** 摆件模式下球也不接触摸（跟主窗一起穿）。 */

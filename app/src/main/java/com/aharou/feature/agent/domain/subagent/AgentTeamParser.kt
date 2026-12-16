@@ -114,8 +114,9 @@ object AgentTeamParser {
             }
             appendLine("    condition: ${Frontmatter.quote(stage.condition)}")
             appendLine("    communication: ${stage.communication.token}")
-            appendLine("    messageLimit: ${stage.messageLimit.coerceIn(1, 100)}")
-            if (stage.communicationGuide.isNotBlank()) appendLine("    communicationGuide: ${Frontmatter.quote(stage.communicationGuide.trim())}")
+            appendLine("    messageLimit: ${stage.messageLimit.coerceIn(1, maximumValue = 100)}")
+            if (stage.communicationGuide.isNotBlank())
+                appendLine("    communicationGuide: ${Frontmatter.quote(stage.communicationGuide.trim())}")
             if (stage.isReview) appendLine("    review: true")
             val rejectTo = stage.rejectTo.trim()
             if (rejectTo.isNotEmpty()) appendLine("    rejectTo: ${Frontmatter.quote(rejectTo)}")
@@ -232,7 +233,7 @@ object AgentTeamParser {
             communication = if (map.containsKey("communication")) {
                 TeamCommunication.fromToken(map["communication"]?.toString()) ?: TeamCommunication.PARENT_ONLY
             } else TeamCommunication.RUN,
-            messageLimit = map["messageLimit"]?.toString()?.toIntOrNull()?.coerceIn(1, 100) ?: 8,
+            messageLimit = map["messageLimit"]?.toString()?.toIntOrNull()?.coerceIn(1, maximumValue = 100) ?: 8,
             communicationGuide = map["communicationGuide"]?.toString()?.trim().orEmpty(),
             condition = map["condition"]?.toString()?.trim() ?: "always"
         )
@@ -246,7 +247,16 @@ object AgentTeamParser {
             return emptyList()
         }
         val writePaths = AgentDefinitionParser.stringList(map["writePaths"])
-        return parseNames(map["members"]).mapIndexed { i, name -> TeamTask(agent = name, prompt = prompt, writePaths = writePaths, id = "task-${i + 1}") }
+        return parseNames(
+            map["members"]
+        ).mapIndexed { i, name ->
+            TeamTask(
+                agent = name,
+                prompt = prompt,
+                writePaths = writePaths,
+                id = "task-${i + 1}"
+            )
+        }
     }
 
     private fun parseTaskList(raw: Any?, stageTitle: String, filePath: String): List<TeamTask> =

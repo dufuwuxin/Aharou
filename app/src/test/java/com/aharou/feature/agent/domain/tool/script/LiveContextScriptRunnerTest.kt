@@ -7,23 +7,55 @@ import com.aharou.feature.agent.domain.tool.ToolPermissionManager
 import com.aharou.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aharou.feature.agent.domain.tool.ToolRegistry
 import com.aharou.feature.agent.domain.container.CommandResult
-import com.aharou.feature.agent.domain.notification.*
+import com.aharou.feature.agent.domain.notification.AgentNotificationCenter
+import com.aharou.feature.agent.domain.notification.AgentNotificationKind
+import com.aharou.feature.agent.domain.notification.NotificationOutcome
+import com.aharou.feature.agent.domain.notification.PendingNotification
 import com.aharou.feature.agent.domain.permission.PermissionChoice
 import com.aharou.feature.agent.domain.tool.PendingToolPermission
 import com.aharou.feature.agent.domain.tool.container.ExecuteCommandTool
 import dagger.Lazy
-import io.mockk.*
-import kotlinx.coroutines.*
+import io.mockk.Runs
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
 class LiveContextScriptRunnerTest {
-    private val definitions = MutableStateFlow(listOf(ScriptToolDefinition("current", "Current input", "cat", type = ScriptToolType.LIVE_CONTEXT)))
+    private val definitions =
+        MutableStateFlow(
+            listOf(
+                ScriptToolDefinition(
+                    "current",
+                    "Current input",
+                    "cat",
+                    type = ScriptToolType.LIVE_CONTEXT
+                )
+            )
+        )
     private val manager = mockk<ScriptToolManager>()
     private val executor = mockk<ExecuteCommandTool>()
     private val registry = ToolRegistry()
@@ -31,7 +63,19 @@ class LiveContextScriptRunnerTest {
     private val context = AgentContext(null, null, "/fixture/one", null, sessionId = "one")
     private val permissions = ToolPermissionManager()
     private val notifications = AgentNotificationCenter(mockk(relaxed = true))
-    private val runner = LiveContextScriptRunner(manager, executor, Lazy { registry }, policy, permissions, mockk(), mockk(relaxed = true), notifications)
+    private val runner =
+        LiveContextScriptRunner(
+            manager,
+            executor,
+            Lazy {
+                registry
+            },
+            policy,
+            permissions,
+            mockk(),
+            mockk(relaxed = true),
+            notifications
+        )
 
     @Before fun setup() {
         mockkObject(FileLogger)
@@ -61,12 +105,20 @@ class LiveContextScriptRunnerTest {
         val next = runner.build(second)
         assertTrue(next.contains("second_value"))
         assertFalse(next.contains("first_value"))
-        coVerify { executor.executeForeground(match { it.getValue("command").jsonPrimitive.content.contains("/fixture/two") }, second) }
+        coVerify {
+            executor.executeForeground(
+                match {
+                    it.getValue("command").jsonPrimitive.content.contains("/fixture/two")
+                },
+                second
+            )
+        }
         coVerify(exactly = 2) { policy.evaluate(executor, "Bash", any(), any(), any(), any()) }
     }
 
     @Test fun disabledAndOrdinaryToolsMakeZeroCalls() = runTest {
-        definitions.value = listOf(definitions.value.single().copy(enabled = false), ScriptToolDefinition("tool", "Ordinary", "cat"))
+        definitions.value = listOf(definitions.value.single().copy(enabled = false), ScriptToolDefinition("tool",
+            "Ordinary", "cat"))
         assertEquals("", runner.build(context))
         coVerify(exactly = 0) { executor.executeForeground(any(), any()) }
         coVerify(exactly = 0) { policy.evaluate(any(), any(), any(), any(), any(), any()) }
@@ -149,10 +201,19 @@ class LiveContextScriptRunnerTest {
         ask()
         val work = async { runCatching { runner.build(context) } }
         while (permissions.pendingBatch.value == null) yield()
-        notifications.enqueue("sibling", PendingNotification(AgentNotificationKind.USER_INTERRUPT, "user", "stop", NotificationOutcome.STOPPED))
+        notifications.enqueue(
+            "sibling",
+            PendingNotification(
+                AgentNotificationKind.USER_INTERRUPT,
+                "user",
+                "stop",
+                NotificationOutcome.STOPPED
+            )
+        )
         delay(50)
         assertFalse(work.isCompleted)
-        notifications.enqueue("one", PendingNotification(AgentNotificationKind.USER_INTERRUPT, "user", "stop", NotificationOutcome.STOPPED))
+        notifications.enqueue("one", PendingNotification(AgentNotificationKind.USER_INTERRUPT, "user", "stop",
+            NotificationOutcome.STOPPED))
         assertTrue(work.await().exceptionOrNull() is CancellationException)
         assertNull(permissions.pendingBatch.value)
         coVerify(exactly = 0) { executor.executeForeground(any(), any()) }
@@ -164,7 +225,8 @@ class LiveContextScriptRunnerTest {
         val work = async { runCatching { runner.build(context) } }
         while (permissions.pendingBatch.value == null) yield()
         val batch = checkNotNull(permissions.pendingBatch.value)
-        notifications.enqueue("one", PendingNotification(AgentNotificationKind.USER_INTERRUPT, "user", "stop", NotificationOutcome.STOPPED))
+        notifications.enqueue("one", PendingNotification(AgentNotificationKind.USER_INTERRUPT, "user", "stop",
+            NotificationOutcome.STOPPED))
         permissions.resolveBatch(batch.id, PermissionChoice.ONCE)
         val result = work.await()
         coVerify(exactly = 0) { executor.executeForeground(any(), any()) }
@@ -181,7 +243,8 @@ class LiveContextScriptRunnerTest {
         }
         val work = async { runCatching { runner.build(context) } }
         started.await()
-        notifications.enqueue("one", PendingNotification(AgentNotificationKind.USER_INTERRUPT, "user", "stop", NotificationOutcome.STOPPED))
+        notifications.enqueue("one", PendingNotification(AgentNotificationKind.USER_INTERRUPT, "user", "stop",
+            NotificationOutcome.STOPPED))
         assertTrue(work.await().exceptionOrNull() is CancellationException)
         assertTrue(cancelled.isCompleted)
     }
@@ -206,8 +269,24 @@ class LiveContextScriptRunnerTest {
         every { settings.redactEnvOutputEnabledSnapshot() } returns true
         val real = ExecuteCommandTool(engine, mockk(), mockk(), settings)
         registry.bindDiscoveryTools(listOf(real), context)
-        val consumer = LiveContextScriptRunner(manager, real, Lazy { registry }, policy, permissions, mockk(), mockk(relaxed = true), notifications)
-        for (result in listOf(CommandResult("stale_value\n[退出码: 0]", 7), CommandResult("unknown", null), CommandResult("partial", 0, true))) {
+        val consumer =
+            LiveContextScriptRunner(
+                manager,
+                real,
+                Lazy {
+                    registry
+                },
+                policy,
+                permissions,
+                mockk(),
+                mockk(relaxed = true),
+                notifications
+            )
+        for (result in listOf(
+            CommandResult("stale_value\n[退出码: 0]", 7),
+            CommandResult("unknown", null),
+            CommandResult("partial", 0, true)
+        )) {
             coEvery { engine.runCommandSyncWithExit(any(), any(), any()) } returns result
             assertEquals("", consumer.build(context))
         }

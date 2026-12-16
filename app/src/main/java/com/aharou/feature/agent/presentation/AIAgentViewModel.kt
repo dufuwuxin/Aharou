@@ -142,6 +142,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -164,6 +165,12 @@ import java.util.zip.ZipOutputStream
 import kotlin.concurrent.thread
 import java.util.UUID
 import javax.inject.Inject
+
+private const val DEFAULT_MESSAGE_LIMIT = 30
+private const val ASCII_TAB = 0x09
+private const val SHIFT_OUT = 0x0E
+private const val FULL_PERCENT = 100
+private const val MAX_CONTROL_PERCENT = 5
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
@@ -235,28 +242,25 @@ class AIAgentViewModel @Inject constructor(
      */
     private val toolTraceBySession = java.util.concurrent.ConcurrentHashMap<String, StringBuilder>()
 
-    private val _skillEvolutionDraft = MutableStateFlow<Pair<String, com.aharou.feature.agent.presentation.component.SkillEvolutionSuggestion>?>(null)
-    val skillEvolutionDraft: StateFlow<Pair<String, com.aharou.feature.agent.presentation.component.SkillEvolutionSuggestion>?> = _skillEvolutionDraft.asStateFlow()
+    private val _skillEvolutionDraft = MutableStateFlow<Pair<String,
+        com.aharou.feature.agent.presentation.component.SkillEvolutionSuggestion>?>(null)
+    val skillEvolutionDraft: StateFlow<Pair<String,
+        com.aharou.feature.agent.presentation.component.SkillEvolutionSuggestion>?> = _skillEvolutionDraft.asStateFlow()
 
     fun dismissSkillEvolutionDraft(sessionId: String) {
         if (_skillEvolutionDraft.value?.first == sessionId) _skillEvolutionDraft.value = null
     }
 
     fun saveSkillEvolutionDraft(
-        sessionId: String,
-        original: com.aharou.feature.agent.presentation.component.SkillEvolutionSuggestion,
-        edited: com.aharou.feature.agent.presentation.component.SkillEvolutionSuggestion,
-        scope: SkillScope
+        sessionId: String, original: com.aharou.feature.agent.presentation.component.SkillEvolutionSuggestion,
+        edited: com.aharou.feature.agent.presentation.component.SkillEvolutionSuggestion, scope: SkillScope
     ): Boolean {
         val currentWorkspaceId = com.aharou.feature.workspace.domain.WorkspaceIdentity.idFor(_currentWorkspace.value)
         if (!com.aharou.feature.agent.presentation.component.maySaveSkillEvolutionDraft(
-                optedIn = skillEvolutionConfig.enabled(),
-                sameSession = _currentSessionId.value == sessionId,
+                optedIn = skillEvolutionConfig.enabled(), sameSession = _currentSessionId.value == sessionId,
                 currentDraft = _skillEvolutionDraft.value?.let {
                     it.first == sessionId && it.second.draftId == original.draftId && it.second == original
-                } == true,
-                scope = scope,
-                expectedWorkspaceId = original.projectWorkspaceId,
+                } == true, scope = scope, expectedWorkspaceId = original.projectWorkspaceId,
                 currentWorkspaceId = currentWorkspaceId
             ) || skillRepository.isBuiltinName(edited.name)) return false
         val error = skillRepository.save(
@@ -373,10 +377,12 @@ class AIAgentViewModel @Inject constructor(
     private fun describeFailure(event: AgentEvent.Failed): String {
         val localized = when (event.reasonCode) {
             // Gemini 的 finishReason 全大写，这几种与 Anthropic 的 refusal 同义（内容策略拦截）。
-            "refusal", "SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII" -> context.getString(R.string.agent_stop_refusal)
+            "refusal", "SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST",
+                "SPII" -> context.getString(R.string.agent_stop_refusal)
             "model_context_window_exceeded" -> context.getString(R.string.agent_stop_context_exceeded)
             "input_budget_exceeded" -> context.getString(R.string.agent_input_budget_exceeded)
-            com.aharou.feature.agent.domain.workflow.LLM_CALL_BUDGET_EXCEEDED_CODE -> context.getString(R.string.agent_stop_call_budget)
+            com.aharou.feature.agent.domain.workflow.LLM_CALL_BUDGET_EXCEEDED_CODE ->
+                context.getString(R.string.agent_stop_call_budget)
             "empty_response" -> context.getString(R.string.agent_stop_empty_response)
             else -> null
         } ?: return event.error
@@ -384,7 +390,7 @@ class AIAgentViewModel @Inject constructor(
     }
 
     private val _messageLimit = MutableStateFlow<Map<String, Int>>(emptyMap())
-    private val defaultLimit = 30
+    private val defaultLimit = DEFAULT_MESSAGE_LIMIT
     // 已真正加载过的分页上限（key = 会话 id）；写入发生在 Default 调度器（见 messagesState），故用并发映射。
     private val loadedMessageLimits = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
@@ -560,9 +566,9 @@ class AIAgentViewModel @Inject constructor(
         var bad = 0
         for (c in text) {
             if (c == '\u0000') return false
-            if (c.code < 0x09 || c.code in 0x0E..0x1F) bad++
+            if (c.code < ASCII_TAB || c.code in SHIFT_OUT..0x1F) bad++
         }
-        return bad * 100 <= text.length * 5
+        return bad * FULL_PERCENT <= text.length * MAX_CONTROL_PERCENT
     }
 
     private fun entryAttachment(path: String): PendingUploadAttachment? {
@@ -571,12 +577,9 @@ class AIAgentViewModel @Inject constructor(
         return runCatching {
             val isDirectory = fileAccess.isDirectory(path)
             PendingUploadAttachment(
-                fileName = name,
-                containerPath = path,
-                localPath = "",
+                fileName = name, containerPath = path, localPath = "",
                 mimeType = if (isDirectory) DIRECTORY_MIME_TYPE else mimeTypeForFileName(name),
-                sizeBytes = if (isDirectory) 0L else fileAccess.fileSize(path),
-                image = null
+                sizeBytes = if (isDirectory) 0L else fileAccess.fileSize(path), image = null
             )
         }.getOrNull()
     }
@@ -892,21 +895,19 @@ class AIAgentViewModel @Inject constructor(
         if (loadedMessageLimits[sid] != currentLimit) return
         // 按当前上限比例递增（封顶 90）：折叠后可见项很少时，定步长 30 要连续补载很多次。
         _messageLimit.value = _messageLimit.value +
-            (sid to (currentLimit + (currentLimit / 2).coerceIn(30, 90)))
+            (sid to (currentLimit + (currentLimit / 2).coerceIn(minimumValue = 30, maximumValue = 90)))
     }
 
     val containerInit: StateFlow<ContainerInitState> = containerEngine.initProgress
-
-    private var sessionSelectionEpoch = 0L
+    private var sessionSelection = SessionSelectionState()
     private val sessionSelectionMutex = kotlinx.coroutines.sync.Mutex()
     private val _currentWorkspace = MutableStateFlow<String>("")
-    fun setWorkspace(path: String) {
-        if (path.isBlank() || _currentWorkspace.value == path) return
-        sessionSelectionEpoch++
-        _currentWorkspace.value = path
-        fileMentionController.dismiss()  // 切工作区：@ 候选菜单先收起（清单按工作区惰性失效）
+    fun setWorkspace(path: String, force: Boolean = false) {
+        sessionSelection = sessionSelection.onWorkspaceChange(_currentWorkspace.value, path,
+            currentSessionWorkspace.value, force) ?: return
+        if (_currentWorkspace.value == path) return
+        _currentWorkspace.value = path; fileMentionController.dismiss()
     }
-
     val sessionWorkspaces get() = workspaceRepository.workspaces
     suspend fun bindSessionWorkspace(sessionId: String, path: String) {
         check(workspaceRepository.workspaces.value.any { it.path == path && it.available }) { "WORKSPACE_UNAVAILABLE" }
@@ -1019,9 +1020,7 @@ class AIAgentViewModel @Inject constructor(
     }
 
     val messagesState: StateFlow<ChatMessagesState> = combine(
-        _currentSessionId,
-        _messageLimit,
-        _variantSelections
+        _currentSessionId, _messageLimit, _variantSelections
     ) { id, limitMap, selections -> Triple(id, limitMap[id] ?: defaultLimit, selections) }
         .flatMapLatest { (id, limit, selections) ->
             if (id == null) flowOf(ChatMessagesState(null, emptyList(), loaded = false))
@@ -1035,19 +1034,16 @@ class AIAgentViewModel @Inject constructor(
                             it.id != latest && it.role == MessageRole.ASSISTANT.name &&
                                 !it.content.hasVisibleContent() &&
                                 it.reasoning.isNullOrEmpty()
-                        },
-                        selections
-                    ),
-                    loaded = true,
-                    hasMore = list.size >= limit,
-                    isLoadingMore = false,
-                    limit = limit
+                        }, selections
+                    ), loaded = true, hasMore = list.size >= limit,
+                    isLoadingMore = false, limit = limit
                 )
             }.onEach { loadedMessageLimits[id] = limit }
         }
         // restoreAll 内部已逐条切 Dispatchers.IO，这里用 Default 承接附件 JSON 解析等 CPU 工作，避免嵌套线程切换。
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatMessagesState(null, emptyList(), loaded = false))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+            ChatMessagesState(null, emptyList(), loaded = false))
 
     /**
      * 变体选择：同一 [AgentMessageEntity.variantGroupId] 的多个版本只渲染选中的那一个，
@@ -1057,8 +1053,7 @@ class AIAgentViewModel @Inject constructor(
      * 同一条用户消息之后——否则切回旧版本会把它渲染到用户消息前面。
      */
     private fun applyVariantSelection(
-        entities: List<AgentMessageEntity>,
-        selections: Map<String, Int>
+        entities: List<AgentMessageEntity>, selections: Map<String, Int>
     ): List<AgentUIMessage> {
         if (entities.none { it.variantGroupId != null }) return entities.map { it.toUIMessage() }
         val groupIndices = HashMap<String, List<Int>>()
@@ -1179,7 +1174,8 @@ class AIAgentViewModel @Inject constructor(
     }
 
     fun processMessages(id: String, limit: Int) = agentMessageDao.getProcessMessagesBySessionPaged(id, limit)
-        .map { messagePersistenceUseCase.restoreAll(it).map { entity -> entity.toUIMessage() } }.flowOn(Dispatchers.Default)
+        .map { messagePersistenceUseCase.restoreAll(it).map { entity ->
+            entity.toUIMessage() } }.flowOn(Dispatchers.Default)
     fun processText(id: String) = _streamingTexts.map { it[id] }
     fun processReasoning(id: String) = _streamingReasonings.map { it[id] }
     fun processTools(id: String) = _runningTools.map { it[id].orEmpty().values.toList() }
@@ -1192,7 +1188,9 @@ class AIAgentViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private fun setStreamingText(sessionId: String, text: String?) {
-        _streamingTexts.value = if (text == null) _streamingTexts.value - sessionId else _streamingTexts.value + (sessionId to text)
+        _streamingTexts.value =
+            if (text == null) _streamingTexts.value - sessionId
+            else _streamingTexts.value + (sessionId to text)
     }
 
     private val _reasoningTimings = MutableStateFlow<Map<String, Pair<Long, Long?>>>(emptyMap())
@@ -1217,7 +1215,9 @@ class AIAgentViewModel @Inject constructor(
             // 落库那条路径先调 migrateStreamingReasoningExpansion 再调这里，迁移不会被提前抹掉。
             reasoningExpansionOverrides.remove(streamingReasoningKey(sessionId))
         }
-        _streamingReasonings.value = if (text == null) _streamingReasonings.value - sessionId else _streamingReasonings.value + (sessionId to text)
+        _streamingReasonings.value =
+            if (text == null) _streamingReasonings.value - sessionId
+            else _streamingReasonings.value + (sessionId to text)
     }
 
     /** 按 sessionId 维护的重试状态；流式恢复或结束后置 null。 */
@@ -1230,7 +1230,9 @@ class AIAgentViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private fun setRetryState(sessionId: String, state: RetryState?) {
-        _retryStates.value = if (state == null) _retryStates.value - sessionId else _retryStates.value + (sessionId to state)
+        _retryStates.value =
+            if (state == null) _retryStates.value - sessionId
+            else _retryStates.value + (sessionId to state)
     }
 
     /** 按 sessionId 维护的多 Key 切换提示；重新出内容或本轮结束时置 null。 */
@@ -1243,7 +1245,9 @@ class AIAgentViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private fun setKeySwitchState(sessionId: String, state: KeySwitchState?) {
-        _keySwitchStates.value = if (state == null) _keySwitchStates.value - sessionId else _keySwitchStates.value + (sessionId to state)
+        _keySwitchStates.value =
+            if (state == null) _keySwitchStates.value - sessionId
+            else _keySwitchStates.value + (sessionId to state)
     }
 
     val pendingToolPermission = toolPermissionManager.pendingRequest
@@ -1253,10 +1257,7 @@ class AIAgentViewModel @Inject constructor(
 
     /** 当前展示的授权弹窗所属会话标题（多会话并行时供弹窗标注归属）。会话不存在时回退空串。 */
     val pendingToolPermissionSessionTitle: StateFlow<String> = combine(
-        toolPermissionManager.pendingRequest,
-        toolPermissionManager.pendingBatch,
-        sessions,
-        childSessionsByParent
+        toolPermissionManager.pendingRequest, toolPermissionManager.pendingBatch, sessions, childSessionsByParent
     ) { req, batch, roots, subs ->
         val sid = (req?.sessionId ?: batch?.sessionId).orEmpty()
         if (sid.isBlank()) return@combine ""
@@ -1322,7 +1323,8 @@ class AIAgentViewModel @Inject constructor(
         runCatching { wakeLock.acquire(KEEPALIVE_TIMEOUT_MS) }
             .onFailure { FileLogger.e(TAG, "acquire wakeLock failed", it) }
         if (wakeLockRenewJob?.isActive != true) wakeLockRenewJob = viewModelScope.launch {
-            renewWakeLockUntilIdle(wakeLock, KEEPALIVE_TIMEOUT_MS, WAKE_LOCK_RENEW_MARGIN_MS, TAG) { hasRunningSessionsInCurrentWorkspace() }
+            renewWakeLockUntilIdle(wakeLock, KEEPALIVE_TIMEOUT_MS,
+                WAKE_LOCK_RENEW_MARGIN_MS, TAG) { hasRunningSessionsInCurrentWorkspace() }
         }
     }
 
@@ -1448,14 +1450,14 @@ class AIAgentViewModel @Inject constructor(
         viewModelScope.launch {
             _currentWorkspace.collectLatest { path -> sessionSelectionMutex.withLock {
                 if (path.isBlank()) return@collectLatest
-                val epoch = sessionSelectionEpoch
+                val epoch = sessionSelection.epoch
                 val selected = _currentSessionId.value
                 val existing = selected
                     ?.let { sessionUseCase.getSessionById(it) }
                     ?.workspacePath
                 if (existing == path) return@collectLatest
                 val recent = sessionUseCase.getMostRecentSessionOfWorkspace(path)
-                if (sessionSelectionEpoch != epoch || _currentWorkspace.value != path) return@collectLatest
+                if (sessionSelection.epoch != epoch || _currentWorkspace.value != path) return@collectLatest
                 val switchingWorkspace = selected != null
                 val targetId = when {
                     recent == null -> createAndUpsertSession(path)
@@ -1464,9 +1466,9 @@ class AIAgentViewModel @Inject constructor(
                     sessionUseCase.isSessionEmpty(recent.id) -> recent.id
                     else -> createAndUpsertSession(path)
                 }
-                if (sessionSelectionEpoch != epoch || _currentWorkspace.value != path) return@collectLatest
+                if (sessionSelection.epoch != epoch || _currentWorkspace.value != path) return@collectLatest
                 _currentSessionId.value = targetId
-                if (recent != null && sessionSelectionEpoch == epoch) withContext(Dispatchers.IO) {
+                if (recent != null && sessionSelection.epoch == epoch) withContext(Dispatchers.IO) {
                     sessionUseCase.recycleEmptySessions(path, keepId = targetId)
                 }
             } }
@@ -1528,9 +1530,15 @@ class AIAgentViewModel @Inject constructor(
     private fun initPermissionNotifier() {
         viewModelScope.launch { awaitingPermissionSessionIds.collect { agentPermissionNotifier.sync(it) } }
         viewModelScope.launch {
-            combine(askUserQuestionManager.pendingQuestion, planApprovalManager.pendingApproval) { q, p -> q to p }.collect { (question, plan) -> agentPermissionNotifier.syncPrompts(question, plan) }
+            combine(askUserQuestionManager.pendingQuestion, planApprovalManager.pendingApproval) { q,
+                p -> q to p }.collect { (question, plan) -> agentPermissionNotifier.syncPrompts(question, plan) }
         }
-        viewModelScope.launch { agentPermissionNotifier.replies.collect { r -> enqueueAgentRequest(request = r.text, projectRoot = workspaceOf(r.sessionId), targetSessionId = r.sessionId) } }
+        viewModelScope.launch {
+            agentPermissionNotifier.replies.collect { r ->
+                enqueueAgentRequest(request = r.text,
+                    projectRoot = workspaceOf(r.sessionId), targetSessionId = r.sessionId)
+            }
+        }
     }
 
     init {
@@ -1700,31 +1708,24 @@ class AIAgentViewModel @Inject constructor(
         val unread = runCatching { sharedInbox.peek(projectRoot) }.getOrNull().orEmpty()
         if (unread.isEmpty()) return
         deliverAgentMessage(
-            recipientSessionId = sessionId,
-            senderSessionId = SharedInbox.NOTIFICATION_SENDER_ID,
-            senderTitle = "共享区信箱",
-            message = unread.joinToString("\n"),
-            fromParent = false
+            recipientSessionId = sessionId, senderSessionId = SharedInbox.NOTIFICATION_SENDER_ID,
+            senderTitle = "共享区信箱", message = unread.joinToString("\n"), fromParent = false
         )
         // 投递完成后才从信箱里清掉这几行：反过来做的话，投递途中出任何岔子都会把消息丢掉
-        runCatching { sharedInbox.dropDelivered(projectRoot, unread.size, channel = "session_start", sessionId = sessionId) }
+        runCatching { sharedInbox.dropDelivered(projectRoot,
+            unread.size, channel = "session_start", sessionId = sessionId) }
     }
 
     private suspend fun deliverAgentMessage(
-        recipientSessionId: String,
-        senderSessionId: String,
-        senderTitle: String,
-        message: String,
+        recipientSessionId: String, senderSessionId: String, senderTitle: String, message: String,
         fromParent: Boolean, fromSibling: Boolean = false
     ) {
         if (message.isBlank()) return
-        if (sessionUseCase.getSessionById(recipientSessionId) == null || (fromSibling && !subAgentEventBus.canReceiveSiblingMessage(senderSessionId, recipientSessionId))) return
+        if (sessionUseCase.getSessionById(recipientSessionId) == null || (fromSibling &&
+            !subAgentEventBus.canReceiveSiblingMessage(senderSessionId, recipientSessionId))) return
         val item = PendingNotification(
-            kind = AgentNotificationKind.AGENT_MESSAGE,
-            sourceId = senderSessionId,
-            title = senderTitle,
-            outcome = NotificationOutcome.COMPLETED,
-            message = message,
+            kind = AgentNotificationKind.AGENT_MESSAGE, sourceId = senderSessionId, title = senderTitle,
+            outcome = NotificationOutcome.COMPLETED, message = message,
             fromParent = fromParent, fromSibling = fromSibling
         )
         deliverSystemEvent(recipientSessionId, item)
@@ -1735,10 +1736,7 @@ class AIAgentViewModel @Inject constructor(
      * 失败与被终止都要带上原因，否则父代理只知道「没成」，还得再 read 一次才可能拿到线索。
      */
     private suspend fun notifyParentSubAgentFinished(
-        parentSessionId: String,
-        subSessionId: String,
-        title: String,
-        outcome: NotificationOutcome,
+        parentSessionId: String, subSessionId: String, title: String, outcome: NotificationOutcome,
         detail: String?
     ) {
         val recipient = sessionUseCase.getSessionById(parentSessionId) ?: return
@@ -1747,8 +1745,7 @@ class AIAgentViewModel @Inject constructor(
             kind = AgentNotificationKind.SUBAGENT,
             sourceId = subSessionId,
             title = title,
-            outcome = outcome,
-            detail = detail
+            outcome = outcome, detail = detail
         )
         deliverSystemEvent(parentSessionId, item)
     }
@@ -1774,7 +1771,8 @@ class AIAgentViewModel @Inject constructor(
         val sessionId = event.sourceSessionId ?: return
         val jobActive = sessionJobs[sessionId]?.isActive == true
         val currentSid = _currentSessionId.value
-        FileLogger.d(TAG, "handleBgFinished: eventSid=$sessionId currentSid=$currentSid jobActive=$jobActive state=${_agentStates.value[sessionId]}")
+        FileLogger.d(TAG, "handleBgFinished: eventSid=$sessionId currentSid=$currentSid " +
+            "jobActive=$jobActive state=${_agentStates.value[sessionId]}")
         val item = event.toPendingNotification()
         deliverSystemEvent(sessionId, item)
     }
@@ -1793,7 +1791,8 @@ class AIAgentViewModel @Inject constructor(
      */
     private fun deliverSystemEvent(sessionId: String, item: PendingNotification) {
         if (com.aharou.feature.agent.domain.task.ProjectFlowSessions.owns(sessionId)) {
-            viewModelScope.launch { messagePersistenceUseCase.persist(sessionId, MessageRole.ASSISTANT, AgentNotificationFormatter.buildMessage(listOf(item))) }
+            viewModelScope.launch { messagePersistenceUseCase.persist(sessionId,
+                MessageRole.ASSISTANT, AgentNotificationFormatter.buildMessage(listOf(item))) }
             return
         }
         agentNotificationCenter.enqueue(sessionId, item)
@@ -1803,13 +1802,9 @@ class AIAgentViewModel @Inject constructor(
     }
 
     private fun TabFinishedEvent.toPendingNotification() = PendingNotification(
-        kind = AgentNotificationKind.BACKGROUND_TASK,
-        sourceId = tabId,
-        title = title,
+        kind = AgentNotificationKind.BACKGROUND_TASK, sourceId = tabId, title = title,
         outcome = if (exitCode == 0) NotificationOutcome.COMPLETED else NotificationOutcome.FAILED,
-        command = command,
-        exitCode = exitCode,
-        tailOutput = tailOutput
+        command = command, exitCode = exitCode, tailOutput = tailOutput
     )
 
     /**
@@ -1825,14 +1820,14 @@ class AIAgentViewModel @Inject constructor(
         // 使队友消息只搭车当前轮、绝不经空闲消费路径起新轮；发送/查询期间结束的竞态也不唤醒。父子通知不受影响。
         val fresh = agentNotificationCenter.freshForNewRound(items)
         if (fresh.isEmpty()) return agentNotificationCenter.ack(sessionId, items.map { it.seq })
-        FileLogger.d(TAG, "flushPendingNotifications: sid=$sessionId items=${fresh.size} state=${_agentStates.value[sessionId]}")
+        FileLogger.d(TAG, "flushPendingNotifications: sid=$sessionId items=${fresh.size} " +
+            "state=${_agentStates.value[sessionId]}")
         viewModelScope.launch {
             // 先入队再 ack：中途被取消（点停止）就不 ack，通知留在队列里等下次收尾再送，
             // 而不是「已从队列取走、但那一轮并没真的跑起来」把消息丢掉。
             enqueueAgentRequest(
                 request = AgentNotificationFormatter.buildMessage(fresh),
-                projectRoot = workspaceOf(sessionId),
-                targetSessionId = sessionId
+                projectRoot = workspaceOf(sessionId), targetSessionId = sessionId
             )
             withContext(NonCancellable) {
                 // 整批 ack：已落库那条已进历史，留在队里下轮又会被 drain 捞去喂模型。
@@ -1841,42 +1836,29 @@ class AIAgentViewModel @Inject constructor(
         }
     }
     fun enqueueAgentRequest(
-        request: String,
-        modelRequest: String = request,
-        currentFile: String? = null,
-        selectedCode: String? = null,
-        projectRoot: String = "",
-        inputImages: List<AgentImage> = emptyList(),
-        inputAttachments: List<AgentAttachment> = emptyList(),
-        isAutoTrigger: Boolean = false,
-        targetSessionId: String? = null,
-        persistUserMessage: Boolean = true
+        request: String, modelRequest: String = request,
+        currentFile: String? = null, selectedCode: String? = null, projectRoot: String = "",
+        inputImages: List<AgentImage> = emptyList(), inputAttachments: List<AgentAttachment> = emptyList(),
+        isAutoTrigger: Boolean = false, targetSessionId: String? = null, persistUserMessage: Boolean = true
     ) {
         val sid = targetSessionId ?: _currentSessionId.value
         // 软打断的会话不算忙：软打断=「停下听我说」，这时发的话要直接进会话，不该排队
-        val isCurrentRunning = sid != null && sid !in stoppingSessions && (sessionJobs[sid]?.isCompleted == false || sid in _runningCommandSessions.value)
+        val isCurrentRunning = sid != null && sid !in stoppingSessions &&
+            (sessionJobs[sid]?.isCompleted == false || sid in _runningCommandSessions.value)
         if (isCurrentRunning) {
-            if (!isAutoTrigger && !request.startsWith(BACKGROUND_NOTIFICATION_PREFIX)) sid?.let { turnEndBridge.onRequestStarted(it, request, false) }
+            if (!isAutoTrigger && !request.startsWith(BACKGROUND_NOTIFICATION_PREFIX))
+                turnEndBridge.onRequestStarted(sid, request, false)
             val req = QueuedRequest(
-                id = UUID.randomUUID().toString(),
-                request = request,
-                modelRequest = modelRequest,
-                currentFile = currentFile,
-                selectedCode = selectedCode,
-                projectRoot = projectRoot,
-                inputImages = inputImages,
-                inputAttachments = inputAttachments,
-                isAutoTrigger = isAutoTrigger,
-                persistUserMessage = persistUserMessage
+                id = UUID.randomUUID().toString(), request = request,
+                modelRequest = modelRequest, currentFile = currentFile, selectedCode = selectedCode,
+                projectRoot = projectRoot, inputImages = inputImages, inputAttachments = inputAttachments,
+                isAutoTrigger = isAutoTrigger, persistUserMessage = persistUserMessage
             )
             val currentList = _queuedRequests.value[sid] ?: emptyList()
             _queuedRequests.value = _queuedRequests.value + (sid to (currentList + req))
         } else {
             executeAgentRequestStream(
-                request = request,
-                modelRequest = modelRequest,
-                currentFile = currentFile,
-                selectedCode = selectedCode,
+                request = request, modelRequest = modelRequest, currentFile = currentFile, selectedCode = selectedCode,
                 projectRoot = projectRoot,
                 inputImages = inputImages,
                 inputAttachments = inputAttachments,
@@ -1990,10 +1972,7 @@ class AIAgentViewModel @Inject constructor(
                 sid,
                 PendingNotification(
                     kind = AgentNotificationKind.USER_MESSAGE,
-                    sourceId = sid,
-                    title = "",
-                    outcome = NotificationOutcome.COMPLETED,
-                    message = request,
+                    sourceId = sid, title = "", outcome = NotificationOutcome.COMPLETED, message = request,
                     // 已经被上面 persist 落库了，兜底路径别再落一次。
                     alreadyPersisted = true
                 )
@@ -2001,26 +1980,23 @@ class AIAgentViewModel @Inject constructor(
         }
     }
 
-    private fun processNextInQueue(sessionId: String, stewardNext: (() -> String?)? = null, stewardProjectRoot: String = _currentWorkspace.value) {
+    private fun processNextInQueue(sessionId: String, stewardNext: (() -> String?)? = null,
+        stewardProjectRoot: String = _currentWorkspace.value) {
         // 通知/收尾入口共用占用检查，避免重复出队、并发起轮。
-        if (sessionId in stoppingSessions || sessionJobs[sessionId]?.isCompleted == false || sessionId in _runningCommandSessions.value) return
+        if (sessionId in stoppingSessions || sessionJobs[sessionId]?.isCompleted == false ||
+            sessionId in _runningCommandSessions.value) return
         val next = turnEndBridge.takeNextRequest(sessionId, _queuedRequests, stewardNext, stewardProjectRoot) ?: return
         executeAgentRequestStream(
-            request = next.request,
-            modelRequest = next.modelRequest,
-            currentFile = next.currentFile,
-            selectedCode = next.selectedCode,
-            projectRoot = next.projectRoot,
-            inputImages = next.inputImages,
-            inputAttachments = next.inputAttachments,
-            targetSessionId = sessionId,
-            isAutoTrigger = next.isAutoTrigger,
+            request = next.request, modelRequest = next.modelRequest, currentFile = next.currentFile,
+            selectedCode = next.selectedCode, projectRoot = next.projectRoot, inputImages = next.inputImages,
+            inputAttachments = next.inputAttachments, targetSessionId = sessionId, isAutoTrigger = next.isAutoTrigger,
             persistUserMessage = next.persistUserMessage
         )
     }
 
     // 本地动作也必须占用会话，避免其挂起期间新消息与队列并行执行。
-    private fun runResolvedCommand(resolved: ResolvedCommand, input: String, sessionId: String, commandContext: SlashCommandContext = this) = viewModelScope.launch {
+    private fun runResolvedCommand(resolved: ResolvedCommand, input: String,
+        sessionId: String, commandContext: SlashCommandContext = this) = viewModelScope.launch {
         _runningCommandSessions.value = _runningCommandSessions.value + sessionId
         try {
             when (resolved) {
@@ -2043,7 +2019,8 @@ class AIAgentViewModel @Inject constructor(
                     } catch (failure: Exception) {
                         FileLogger.e(TAG, "插件命令执行失败 ${resolved.command.pluginId}/${resolved.command.id}", failure)
                         messagePersistenceUseCase.persist(sessionId, MessageRole.TOOL,
-                            context.getString(R.string.plugin_command_execution_failed, failure.message ?: failure.javaClass.simpleName),
+                            context.getString(R.string.plugin_command_execution_failed,
+                                failure.message ?: failure.javaClass.simpleName),
                             toolName = "plugin:${resolved.command.pluginId}/${resolved.command.name}", isError = true)
                     }
                 }
@@ -2057,15 +2034,10 @@ class AIAgentViewModel @Inject constructor(
     }
 
     fun executeAgentRequestStream(
-        request: String,
-        modelRequest: String = request,
-        currentFile: String? = null,
-        selectedCode: String? = null,
-        projectRoot: String = "",
-        inputImages: List<AgentImage> = emptyList(),
+        request: String, modelRequest: String = request, currentFile: String? = null, selectedCode: String? = null,
+        projectRoot: String = "", inputImages: List<AgentImage> = emptyList(),
         inputAttachments: List<AgentAttachment> = emptyList(),
-        targetSessionId: String? = null,
-        isAutoTrigger: Boolean = false,
+        targetSessionId: String? = null, isAutoTrigger: Boolean = false,
         /** 子代理等场景：已预设会话标题，跳过首条消息的标题推导/生成，保留预设标题。 */
         skipTitleUpdate: Boolean = false,
         /** 技能等场景：request 以 `/` 开头但已由调用方处理，跳过斜杠命令再派发，避免重入死循环。 */
@@ -2096,16 +2068,29 @@ class AIAgentViewModel @Inject constructor(
             }
             if (!skipCommandDispatch && request.startsWith("/")) {
                 when (val command = slashCommandRegistry.resolve(request)) {
-                    is ResolvedCommand.SkillCommand -> effectiveModelRequest = com.aharou.feature.agent.domain.steward.StewardTurnPolicy.skillModelRequest(request, modelRequest, SlashCommandRegistry.buildSkillPrompt(command.skill, command.args))
-                    is ResolvedCommand.Action -> { runResolvedCommand(command, request, sessionId, CommandRequestContext(this@AIAgentViewModel, QueuedRequest(sessionId, request, modelRequest, currentFile, selectedCode, projectRoot, inputImages, inputAttachments)) {
-                        executeAgentRequestStream(it.request, it.modelRequest, it.currentFile, it.selectedCode, it.projectRoot, it.inputImages, it.inputAttachments, sessionId, isAutoTrigger = true, persistUserMessage = false)
+                    is ResolvedCommand.SkillCommand -> effectiveModelRequest =
+                        com.aharou.feature.agent.domain.steward.StewardTurnPolicy.skillModelRequest(request,
+                            modelRequest, SlashCommandRegistry.buildSkillPrompt(command.skill, command.args))
+                    is ResolvedCommand.Action -> {
+                        runResolvedCommand(command, request, sessionId,
+                            CommandRequestContext(this@AIAgentViewModel,
+                                QueuedRequest(sessionId, request, modelRequest,
+                                    currentFile, selectedCode, projectRoot,
+                                    inputImages, inputAttachments)) {
+                        executeAgentRequestStream(it.request, it.modelRequest, it.currentFile, it.selectedCode,
+                            it.projectRoot, it.inputImages, it.inputAttachments,
+                                sessionId, isAutoTrigger = true, persistUserMessage = false)
                     }); return@launch }
-                    is ResolvedCommand.PluginCommand -> { runResolvedCommand(command, request, sessionId); return@launch }
+                    is ResolvedCommand.PluginCommand -> {
+                        runResolvedCommand(command, request, sessionId)
+                        return@launch
+                    }
                     null -> Unit
                 }
             }
             if (continuationTargetMessageId != null) {
-                val latest = latestContinuationMessageId(agentMessageDao.getMessagesBySessionOnce(sessionId).map { it.toUIMessage() })
+                val latest = latestContinuationMessageId(
+                    agentMessageDao.getMessagesBySessionOnce(sessionId).map { it.toUIMessage() })
                 if (!continuationAllowed(sessionId, _currentSessionId.value, continuationTargetMessageId, latest,
                         continuationBusy(sessionId))) return@launch
             }
@@ -2128,7 +2113,8 @@ class AIAgentViewModel @Inject constructor(
                     if (sessionJobs.values.none { !it.isCompleted }) releaseKeepalive()
                 }
             }
-            FileLogger.d(TAG, "stream start: sid=$sessionId prevState=${_agentStates.value[sessionId]} isAutoTrigger=$isAutoTrigger")
+            FileLogger.d(TAG, "stream start: sid=$sessionId prevState=${_agentStates.value[sessionId]} " +
+                "isAutoTrigger=$isAutoTrigger")
             setAgentState(sessionId, AgentUIState.Streaming)
             acquireKeepalive()
             var failed = false
@@ -2148,24 +2134,19 @@ class AIAgentViewModel @Inject constructor(
                 }
             }
             // projectRoot 空时回落会话自己的工作区：否则中途切区会让本轮后续工具漂到新目录。
-            val turnProjectRoot = sessionUseCase.getSessionById(sessionId)?.workspacePath?.takeIf { it.isNotBlank() } ?: projectRoot
+            val turnProjectRoot =
+                sessionUseCase.getSessionById(sessionId)?.workspacePath?.takeIf { it.isNotBlank() } ?: projectRoot
             deliverInboxMessages(sessionId, turnProjectRoot)
             agentTurnRunner.run(
                 AgentTurnRequest(
-                    sessionId = sessionId,
-                    text = request,
-                    modelRequest = com.aharou.feature.agent.domain.steward.StewardTurnPolicy.mergeModelRequest(effectiveModelRequest, turnEndBridge.consumeDeferredInstruction(sessionId)),
-                    currentFile = currentFile,
-                    selectedCode = selectedCode,
-                    projectRoot = turnProjectRoot,
-                    inputImages = inputImages,
-                    inputAttachments = inputAttachments,
-                    isAutoTrigger = isAutoTrigger,
-                    skipTitleUpdate = skipTitleUpdate,
-                    persistUserMessage = persistUserMessage,
+                    sessionId = sessionId, text = request,
+                    modelRequest = com.aharou.feature.agent.domain.steward.StewardTurnPolicy.mergeModelRequest(
+                        effectiveModelRequest, turnEndBridge.consumeDeferredInstruction(sessionId)),
+                    currentFile = currentFile, selectedCode = selectedCode, projectRoot = turnProjectRoot,
+                    inputImages = inputImages, inputAttachments = inputAttachments, isAutoTrigger = isAutoTrigger,
+                    skipTitleUpdate = skipTitleUpdate, persistUserMessage = persistUserMessage,
                     replayUserMessageId = replayUserMessageId
-                ),
-                toolRows,
+                ), toolRows,
             ).collect { event ->
                 if (sessionJobs[sessionId] !== currentJob) return@collect
                 when (event) {
@@ -2222,9 +2203,13 @@ class AIAgentViewModel @Inject constructor(
                         setCompacting(sessionId, false)
                         _contextUsages.value = compactionUsage.afterCompaction(sessionId, _contextUsages.value)
                     }
-                    is AgentEvent.ContextUsage -> _contextUsages.value = compactionUsage.report(sessionId, event, _contextUsages.value)
+                    is AgentEvent.ContextUsage -> _contextUsages.value = compactionUsage.report(sessionId,
+                        event, _contextUsages.value)
                     // 压缩失败与采样循环中止都落库为无配对的 TOOL 消息（界面各渲染成卡片/提示行），落库在 runner 里做
-                    is AgentEvent.CompactionFailed -> { compactionUsage.markFailed(sessionId); setCompacting(sessionId, false) }
+                    is AgentEvent.CompactionFailed -> {
+                        compactionUsage.markFailed(sessionId)
+                        setCompacting(sessionId, false)
+                    }
                     is AgentEvent.SamplingLoopDetected -> Unit
                     is AgentEvent.AssistantText -> {
                         if (event.content.isNotBlank()) currentTurnAnswer = event.content
@@ -2245,21 +2230,21 @@ class AIAgentViewModel @Inject constructor(
                         }
 
                         if (event.inputTokens > 0 || event.outputTokens > 0) {
-                            _llmCallEvents.tryEmit(LlmCallEvent(sessionId, event.inputTokens, event.outputTokens, event.cachedInputTokens))
+                            _llmCallEvents.tryEmit(LlmCallEvent(sessionId,
+                                event.inputTokens, event.outputTokens, event.cachedInputTokens))
                         }
                     }
                     is AgentEvent.ToolCallStarted -> {
                         val msgId = toolRows.messageIdFor(event.id)
                         setStreamingText(sessionId, null)
                         setPreparingTool(sessionId, null)
-                        setRunningTool(sessionId, msgId, RunningToolOutput(msgId, "", event.toolName, event.argsPreview))
+                        setRunningTool(sessionId, msgId, RunningToolOutput(msgId,
+                            "", event.toolName, event.argsPreview))
                     }
                     is AgentEvent.ToolCallProgress -> {
                         val msgId = toolRows.messageIdFor(event.id)
                         setRunningTool(sessionId, msgId, RunningToolOutput(
-                            msgId,
-                            event.accumulated,
-                            event.toolName,
+                            msgId, event.accumulated, event.toolName,
                             _runningTools.value[sessionId]?.get(msgId)?.toolArgs.orEmpty()
                         ))
                     }
@@ -2275,7 +2260,8 @@ class AIAgentViewModel @Inject constructor(
                         removeRunningTool(sessionId, msgId)
                     }
                     is AgentEvent.Failed -> {
-                        projectExecution.finish(sessionId, executionTurnId, com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome.FAILED)
+                        projectExecution.finish(sessionId, executionTurnId,
+                            com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome.FAILED)
                         failed = true
                         setCompacting(sessionId, false)
                         val failureMessage = describeFailure(event)
@@ -2285,26 +2271,27 @@ class AIAgentViewModel @Inject constructor(
                         // 子代理失败时通知父会话的事在 runner 里做
                     }
                     AgentEvent.Completed -> {
-                        val maySuggest = com.aharou.feature.agent.presentation.component.SkillEvolutionSuggestion.maySuggest(
+                        val maySuggest =
+                            com.aharou.feature.agent.presentation.component.SkillEvolutionSuggestion.maySuggest(
                             enabled = skillEvolutionConfig.enabled(),
-                            successful = !failed,
-                            toolCalls = currentTurnToolCount,
-                            autoTriggered = isAutoTrigger
+                            successful = !failed, toolCalls = currentTurnToolCount, autoTriggered = isAutoTrigger
                         )
                         if (maySuggest && sessionJobs[sessionId] === currentJob && sessionId !in stoppingSessions) {
                             val userAndTrace = buildString {
                                 appendLine("User request:")
-                                appendLine(request.take(6000))
+                                appendLine(request.take(n = 6000))
                                 appendLine("Current-turn tool trace:")
-                                appendLine(currentTurnToolTrace.toString().take(12000))
+                                appendLine(currentTurnToolTrace.toString().take(n = 12000))
                                 appendLine("Assistant answer:")
-                                appendLine(currentTurnAnswer.take(4000))
+                                appendLine(currentTurnAnswer.take(n = 4000))
                             }
                             val rawDraft = try {
                                 agentWorkflow.completeOnce(
-                                    systemPrompt = "Propose one reusable skill only from the supplied current-turn request, tool trace, and answer. Do not include secrets or private user files. Return only JSON with string fields name, description, instructions. If nothing reusable, return an empty string.",
-                                    userText = userAndTrace,
-                                    sessionId = sessionId
+                                    systemPrompt = "Propose one reusable skill only from the supplied " +
+                                        "current-turn request, tool trace, and answer. Do not include secrets " +
+                                        "or private user files. Return only JSON with string fields name, " +
+                                        "description, instructions. If nothing reusable, return an empty string.",
+                                    userText = userAndTrace, sessionId = sessionId
                                 )
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -2323,7 +2310,8 @@ class AIAgentViewModel @Inject constructor(
                                 _skillEvolutionDraft.value = sessionId to suggestion
                             }
                         }
-                        if (!failed) projectExecution.finish(sessionId, executionTurnId, com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome.SUCCEEDED)
+                        if (!failed) projectExecution.finish(sessionId, executionTurnId,
+                            com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome.SUCCEEDED)
                         setRetryState(sessionId, null)
                         setKeySwitchState(sessionId, null)
                         setCompacting(sessionId, false)
@@ -2332,7 +2320,8 @@ class AIAgentViewModel @Inject constructor(
                         val inForeground = ProcessLifecycleOwner.get().lifecycle.currentState
                             .isAtLeast(Lifecycle.State.STARTED)
                         if (!inForeground && agentSoundSettings.isEnabled()) {
-                            agentCompletedNotifier.notify(sessionId, agentCompleteNotificationBody(_streamingTexts.value[sessionId].orEmpty()))
+                            agentCompletedNotifier.notify(sessionId,
+                                agentCompleteNotificationBody(_streamingTexts.value[sessionId].orEmpty()))
                         }
                         // 引擎级记忆兜底：主模型当轮没调 memory 工具时，后台用轻量模型抽取沉淀。
                         // 静默失败、不进对话流；同一会话 10 分钟内不重复跑。
@@ -2346,7 +2335,7 @@ class AIAgentViewModel @Inject constructor(
                                 val transcript = buildString {
                                     append("用户: ").appendLine(modelRequest)
                                     toolTrace?.let { appendLine(it) }
-                                    _streamingTexts.value[sessionId]?.take(4000)
+                                    _streamingTexts.value[sessionId]?.take(n = 4000)
                                         ?.let { append("助手: ").appendLine(it) }
                                 }.trim()
                                 if (transcript.isNotBlank()) {
@@ -2357,7 +2346,9 @@ class AIAgentViewModel @Inject constructor(
                                 }
                             }
                         }
-                        stewardNext = stewardNext ?: turnEndBridge.onTurnFinished(sessionId, !failed && sessionId !in stoppingSessions && _queuedRequests.value[sessionId].orEmpty().none { !it.isAutoTrigger && !it.request.startsWith(BACKGROUND_NOTIFICATION_PREFIX) })
+                        stewardNext = stewardNext ?: turnEndBridge.onTurnFinished(sessionId, !failed &&
+                            sessionId !in stoppingSessions && _queuedRequests.value[sessionId].orEmpty(
+                                ).none { !it.isAutoTrigger && !it.request.startsWith(BACKGROUND_NOTIFICATION_PREFIX) })
                     }
                     is AgentEvent.ModeChanged -> {
                         // 模式切换事件：PlanApprovalManager 已在 workflow 层面挂起等待用户批准
@@ -2378,7 +2369,8 @@ class AIAgentViewModel @Inject constructor(
             setStreamingReasoning(sessionId, null)
 
         } catch (e: CancellationException) {
-            projectExecution.finish(sessionId, executionTurnId, com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome.STOPPED)
+            projectExecution.finish(sessionId, executionTurnId,
+                com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome.STOPPED)
             val cancelledState = _agentStates.value[sessionId]
             val isOwnJob = sessionJobs[sessionId] == coroutineContext[Job]
             FileLogger.d(TAG, "stream cancelled: sid=$sessionId isOwnJob=$isOwnJob state=$cancelledState")
@@ -2390,7 +2382,8 @@ class AIAgentViewModel @Inject constructor(
             }
             throw e
         } catch (e: Exception) {
-             projectExecution.finish(sessionId, executionTurnId, com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome.FAILED)
+             projectExecution.finish(sessionId, executionTurnId,
+                 com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome.FAILED)
              stewardNext = null
              FileLogger.e(TAG, "executeAgentRequestStream 失败: request=$request", e)
              if (sessionJobs[sessionId] === currentJob) {
@@ -2403,7 +2396,8 @@ class AIAgentViewModel @Inject constructor(
             if (toolRowsBySession[sessionId] === toolRows) toolRowsBySession.remove(sessionId)
             projectExecution.failIfRunning(sessionId, executionTurnId)
             val isOwnJob = sessionJobs[sessionId] == coroutineContext[Job]
-            FileLogger.d(TAG, "stream finally: sid=$sessionId isOwnJob=$isOwnJob state=${_agentStates.value[sessionId]}")
+            FileLogger.d(TAG, "stream finally: sid=$sessionId isOwnJob=$isOwnJob " +
+                "state=${_agentStates.value[sessionId]}")
             if (isOwnJob) {
                 // 本轮结束即不再占用子代理名额：正常收尾时 AgentTurnRunner 已发 COMPLETED/FAILED 释放过（这里返回 false），
                 // 只有被取消/抛异常而没走到发终态事件那一步才靠这里兜底。父会话不在集合里，release 直接返回 false。
@@ -2548,8 +2542,8 @@ class AIAgentViewModel @Inject constructor(
         }.map { it to toolRows.messageIdFor(it.id) }
         val stoppedText = context.getString(R.string.agent_stopped_by_user)
         FileLogger.d(
-            TAG,
-            "forceStopAgent: sid=$sessionId active=${job?.isActive == true} runningTools=${runningTools.size} pendingPerm=${pendingPermissions.map { it.first.id }}"
+            TAG, "forceStopAgent: sid=$sessionId active=${job?.isActive == true} runningTools=${runningTools.size} " +
+                "pendingPerm=${pendingPermissions.map { it.first.id }}"
         )
         // 软打断留下的占位先放行：可能有协程正挂在它上面等（排队的新消息），只替换引用会让那些
         // 等待者永远醒不过来。放行后它们会重新读 map，挂到下面这份新占位上。
@@ -2683,9 +2677,10 @@ class AIAgentViewModel @Inject constructor(
     fun newSession() = viewModelScope.launch { sessionSelectionMutex.withLock {
         val path = _currentWorkspace.value
         if (path.isBlank()) return@launch
-        val epoch = ++sessionSelectionEpoch
+        sessionSelection = sessionSelection.supersede()
+        val epoch = sessionSelection.epoch
         val reusableId = sessionUseCase.getOrdinaryEmptySession(path, _currentSessionId.value)?.id
-        if (sessionSelectionEpoch != epoch || _currentWorkspace.value != path) return@launch
+        if (sessionSelection.epoch != epoch || _currentWorkspace.value != path) return@launch
         if (reusableId != null) {
             setAgentState(reusableId, AgentUIState.Idle)
             _currentSessionId.value = reusableId
@@ -2694,15 +2689,13 @@ class AIAgentViewModel @Inject constructor(
         // 新会话时异步重连未连接的 MCP server（让 manageMcp 新增的配置真正生效）；不阻塞会话创建，避免卡住「新建会话」。
         mcpManager.reconnectUnconnectedAsync()
         val created = createAndUpsertSession(path)
-        if (sessionSelectionEpoch == epoch && _currentWorkspace.value == path) _currentSessionId.value = created
+        if (sessionSelection.epoch == epoch && _currentWorkspace.value == path) _currentSessionId.value = created
     } }
-
     fun setCurrentSessionId(id: String) {
-        sessionSelectionEpoch++
         if (_currentSessionId.value == id) return
+        sessionSelection = sessionSelection.supersede()
         _currentSessionId.value = id
     }
-
     fun setSessionMode(mode: AgentMode) {
         val sid = _currentSessionId.value ?: return
         viewModelScope.launch {
@@ -2714,8 +2707,7 @@ class AIAgentViewModel @Inject constructor(
                     sid,
                     PendingNotification(
                         kind = AgentNotificationKind.MODE_CHANGE,
-                        sourceId = "user",
-                        title = mode.name,
+                        sourceId = "user", title = mode.name,
                         outcome = NotificationOutcome.COMPLETED,
                         newMode = mode
                     )
@@ -2738,7 +2730,8 @@ class AIAgentViewModel @Inject constructor(
         }
     }
 
-    fun setSessionProviderModel(providerId: String, model: String, expectedSessionId: String? = _currentSessionId.value) {
+    fun setSessionProviderModel(providerId: String, model: String,
+        expectedSessionId: String? = _currentSessionId.value) {
         if (expectedSessionId != _currentSessionId.value) return
         val sid = expectedSessionId ?: return
         viewModelScope.launch {
@@ -2806,8 +2799,10 @@ class AIAgentViewModel @Inject constructor(
                 appendLine("| 项目 | 今日 | 累计 |")
                 appendLine("|---|---|---|")
                 appendLine("| 调用次数 | ${today.calls} | ${allTime.calls} |")
-                appendLine("| 输入 tokens | ${formatTokenCount(today.inputTokens)} | ${formatTokenCount(allTime.inputTokens)} |")
-                appendLine("| 输出 tokens | ${formatTokenCount(today.outputTokens)} | ${formatTokenCount(allTime.outputTokens)} |")
+                appendLine("| 输入 tokens | ${formatTokenCount(today.inputTokens)} | " +
+                    "${formatTokenCount(allTime.inputTokens)} |")
+                appendLine("| 输出 tokens | ${formatTokenCount(today.outputTokens)} | " +
+                    "${formatTokenCount(allTime.outputTokens)} |")
                 appendLine("| 缓存命中 tokens | ${usageCacheTokensText(today)} | ${usageCacheTokensText(allTime)} |")
                 appendLine("| 预估费用 | ${formatCostUsd(today.costUsd)} | ${formatCostUsd(allTime.costUsd)} |")
             }
@@ -2835,8 +2830,7 @@ class AIAgentViewModel @Inject constructor(
         val partial = display.partialCoverage ?: return value
         return context.getString(
             R.string.slash_command_usage_cache_partial,
-            value,
-            partial.reportedCalls,
+            value, partial.reportedCalls,
             partial.totalCalls
         )
     }
@@ -2931,20 +2925,22 @@ class AIAgentViewModel @Inject constructor(
     }
 
     fun selectSession(id: String) {
-        sessionSelectionEpoch++
-        if (_currentSessionId.value == id) return
-        _currentSessionId.value = id
-        _sessionSwitchEvents.tryEmit(Unit)
+        sessionSelection = sessionSelection.begin()
+        val epoch = sessionSelection.epoch
+        if (_currentSessionId.getAndUpdate { id } != id) _sessionSwitchEvents.tryEmit(Unit)
         // 工作区跟着会话走：与「切工作区挑对应会话」（见 _currentWorkspace 的订阅）互为一对，
         // 两个方向都把会话与它绑定的仓库保持在一起。
         viewModelScope.launch {
-            val path = sessionUseCase.getSessionById(id)?.workspacePath
-            if (!path.isNullOrBlank() && path != workspaceRepository.currentPath()) {
-                workspaceRepository.selectWorkspaceByPath(path)
-            }
+            try {
+                val bound = sessionUseCase.getSessionById(id)?.workspacePath?.takeIf { it.isNotBlank() }
+                if (sessionSelection.epoch != epoch || _currentSessionId.value != id) return@launch
+                val published = workspaceRepository.current.value?.path
+                val path = bound ?: published ?: return@launch
+                sessionSelection = sessionSelection.expectWorkspace(epoch, path)
+                if (path == published) setWorkspace(path) else workspaceRepository.selectWorkspaceByPath(path)
+            } finally { sessionSelection = sessionSelection.finish(epoch) }
         }
     }
-
     fun deleteSessions(ids: Set<String>) = viewModelScope.launch {
         if (ids.isEmpty()) return@launch
         val allDeletedIds = mutableSetOf<String>()
@@ -3095,7 +3091,8 @@ class AIAgentViewModel @Inject constructor(
 
         val checkpoint = checkpointDao.getCheckpointBySessionAndMessage(sessionId, messageId)
         // 压缩标记/摘要行不承载可回退的内容：退到它们会撤销压缩并把保留的 tail 删空。
-        val targetMsgEntity = messagePersistenceUseCase.restore(agentMessageDao.getMessageById(messageId)?.takeUnless { it.isCompactionMarker || it.isContextSummary } ?: return@launch)
+        val targetMsgEntity = messagePersistenceUseCase.restore(agentMessageDao.getMessageById(
+            messageId)?.takeUnless { it.isCompactionMarker || it.isContextSummary } ?: return@launch)
         val attachments = targetMsgEntity.toUIMessage().attachments
 
         var conflicts: List<String> = emptyList()
@@ -3133,12 +3130,15 @@ class AIAgentViewModel @Inject constructor(
      * 失败提示保留用于界面排查，但历史投影不把它们作为助手回答再次送入模型。
      */
     private fun continuationBusy(sessionId: String): Boolean = sessionJobs[sessionId]?.isActive == true ||
-        sessionId in stoppingSessions || sessionId in _activeAgentSessions.value || sessionId in _runningCommandSessions.value ||
+        sessionId in stoppingSessions || sessionId in _activeAgentSessions.value ||
+            sessionId in _runningCommandSessions.value ||
         _agentStates.value[sessionId].let { it is AgentUIState.Loading || it is AgentUIState.Streaming }
 
-    fun continueExecution(sessionId: String, messageId: String) = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+    fun continueExecution(sessionId: String, messageId: String) =
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
         continuationGate.run(sessionId, messageId, { _currentSessionId.value }, { continuationBusy(sessionId) },
-            latest = { latestContinuationMessageId(agentMessageDao.getMessagesBySessionOnce(sessionId).map { it.toUIMessage() }) }) {
+            latest = { latestContinuationMessageId(agentMessageDao.getMessagesBySessionOnce(
+                sessionId).map { it.toUIMessage() }) }) {
             executeAgentRequestStream(request = RESUMED_TURN_PROMPT, projectRoot = workspaceOf(sessionId),
                 targetSessionId = sessionId, isAutoTrigger = true, persistUserMessage = false, skipTitleUpdate = true,
                 continuationTargetMessageId = messageId).join()

@@ -21,6 +21,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private const val MILLIS_PER_MINUTE = 60_000L
+
 /**
  * 事件触发总线：把「通知到了 / 开机了 / 状态变了」翻译成「某个任务该跑了」。
  *
@@ -210,7 +212,7 @@ class EventTriggerBus @Inject constructor(
      * 刷新，从投递到认领之间若又来了事件，光看 lastRunAt 会重复投递。
      */
     private fun withinDebounce(task: ScheduledTaskEntity, now: Long): Boolean {
-        val window = task.debounceMinutes * 60_000L
+        val window = task.debounceMinutes * MILLIS_PER_MINUTE
         if (window <= 0L) return false
         if (task.nextRunAt in (now - window)..now) return true
         val last = task.lastRunAt ?: return false

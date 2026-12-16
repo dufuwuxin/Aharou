@@ -73,11 +73,28 @@ class PullRequestViewModel @Inject constructor(
             val repoUrl = runCatching { repository.getRepoUrl() }.getOrDefault("")
             val repo = parseGitHubRemote(repoUrl)
             if (repo == null) {
-                _state.update { it.copy(visible = false, loading = false, pullRequest = null, error = null, repo = null) }
+                _state.update {
+                    it.copy(
+                        visible = false,
+                        loading = false,
+                        pullRequest = null,
+                        error = null,
+                        repo = null
+                    )
+                }
                 return@launch
             }
             val branchName = branch?.takeIf { it.isNotBlank() && it != "HEAD" }
-            _state.update { it.copy(visible = true, loading = true, repo = repo, branch = branchName, error = null, needsToken = false) }
+            _state.update {
+                it.copy(
+                    visible = true,
+                    loading = true,
+                    repo = repo,
+                    branch = branchName,
+                    error = null,
+                    needsToken = false
+                )
+            }
             cachedToken = resolveToken(repo)
             val hasToken = !cachedToken.isNullOrBlank()
             try {

@@ -17,6 +17,10 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MILLIS_PER_MINUTE = 60_000L
+private const val MINUTES_PER_HOUR = 60
+private const val MIN_ALARM_DELAY_MS = 1_000L
+
 /**
  * 自动化任务的调度与时间推进。
  *
@@ -45,7 +49,10 @@ class ScheduledTaskScheduler @Inject constructor(
         private const val ALARM_REQUEST_CODE = 0x5A17
 
         fun schedule(context: Context) {
-            val request = PeriodicWorkRequestBuilder<ScheduledTaskWorker>(CHECK_PERIOD_MINUTES, TimeUnit.MINUTES).build()
+            val request = PeriodicWorkRequestBuilder<ScheduledTaskWorker>(
+                CHECK_PERIOD_MINUTES,
+                TimeUnit.MINUTES
+            ).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_NAME,
                 ExistingPeriodicWorkPolicy.UPDATE,
@@ -71,7 +78,7 @@ class ScheduledTaskScheduler @Inject constructor(
 
         /** 周期类任务的下一次运行时间。 */
         fun nextRunAfter(baseMs: Long, intervalMinutes: Int): Long =
-            baseMs + normalizeInterval(intervalMinutes) * 60_000L
+            baseMs + normalizeInterval(intervalMinutes) * MILLIS_PER_MINUTE
 
         /** 按调度类型算下次运行时刻。 */
         fun nextRunFor(task: ScheduledTaskEntity, now: Long): Long = when (task.scheduleType) {
@@ -82,11 +89,11 @@ class ScheduledTaskScheduler @Inject constructor(
 
         /** 下一个「当天第 minuteOfDay 分钟」的时刻；今天已过就顺延到明天。 */
         fun nextDailyOccurrence(minuteOfDay: Int, now: Long): Long {
-            val safe = minuteOfDay.coerceIn(0, 24 * 60 - 1)
+            val safe = minuteOfDay.coerceIn(0, maximumValue = 24 * 60 - 1)
             val calendar = Calendar.getInstance().apply {
                 timeInMillis = now
-                set(Calendar.HOUR_OF_DAY, safe / 60)
-                set(Calendar.MINUTE, safe % 60)
+                set(Calendar.HOUR_OF_DAY, safe / MINUTES_PER_HOUR)
+                set(Calendar.MINUTE, safe % MINUTES_PER_HOUR)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }
@@ -147,7 +154,7 @@ class ScheduledTaskScheduler @Inject constructor(
             cancelExactAlarm(context)
             return
         }
-        scheduleExactAlarm(context, next.coerceAtLeast(System.currentTimeMillis() + 1_000L))
+        scheduleExactAlarm(context, next.coerceAtLeast(System.currentTimeMillis() + MIN_ALARM_DELAY_MS))
     }
 
     /** 启用中且未超运行上限的任务；两类触发都算。 */

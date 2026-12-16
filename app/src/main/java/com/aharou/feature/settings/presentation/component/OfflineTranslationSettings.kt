@@ -1,8 +1,11 @@
 package com.aharou.feature.settings.presentation.component
 
-import androidx.compose.material3.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.*
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -29,8 +32,10 @@ internal fun OfflineTranslationSettings(
     val setDetails = onDetailsOpenChange ?: { open: Boolean -> localDetails = open }
     val summary = when {
         state == TranslationModelState.FAILED || reverse == TranslationModelState.FAILED -> R.string.translation_failed
-        state == TranslationModelState.DOWNLOADING || reverse == TranslationModelState.DOWNLOADING -> R.string.translation_downloading
-        state == TranslationModelState.CHECKING || reverse == TranslationModelState.CHECKING -> R.string.translation_checking
+        state == TranslationModelState.DOWNLOADING || reverse ==
+            TranslationModelState.DOWNLOADING -> R.string.translation_downloading
+        state == TranslationModelState.CHECKING || reverse ==
+            TranslationModelState.CHECKING -> R.string.translation_checking
         state == TranslationModelState.READY && reverse == TranslationModelState.READY -> R.string.translation_ready
         else -> R.string.translation_missing
     }

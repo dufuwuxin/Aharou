@@ -106,8 +106,8 @@ class A11yTool @Inject constructor(
     /** 仅对带 label 的动作做语义评估；其余动作没有「手指下是什么」这回事，返回 null。 */
     private fun assessArgs(args: Map<String, JsonElement>): ScreenActionSemantics.Assessment? {
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase() ?: return null
-        if (action !in LABEL_ACTIONS) return null
-        return ScreenActionSemantics.assess(args["label"]?.jsonPrimitive?.contentOrNull)
+        return if (action !in LABEL_ACTIONS) null
+        else ScreenActionSemantics.assess(args["label"]?.jsonPrimitive?.contentOrNull)
     }
 
     override fun buildPermissionRequest(
@@ -137,7 +137,9 @@ class A11yTool @Inject constructor(
 
     override suspend fun execute(args: Map<String, JsonElement>): ToolResult {
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
-            ?: return ToolResult.Error("缺少 action（dump / find / tap / swipe / key / shot / setText / windows / foreground）", "MISSING_ACTION")
+            ?: return ToolResult
+                .Error("缺少 action（dump / find / tap / swipe / key / shot / setText / windows / foreground）",
+                "MISSING_ACTION")
         val service = AharouAccessibilityService.getInstance()
             ?: return ToolResult.Error(
                 "无障碍服务未开启：请到「设置 → 权限与后台 → 无障碍」开启 Aharou 无障碍服务后重试。",
@@ -233,7 +235,8 @@ class A11yTool @Inject constructor(
                             put("message", "已截图（图片随结果返回）")
                             if (caption.isNotBlank()) put("caption", caption)
                         },
-                        if (base64.isNotEmpty()) listOf(AgentImage(mimeType = "image/jpeg", base64Data = base64)) else emptyList(),
+                        if (base64.isNotEmpty()) listOf(AgentImage(mimeType = "image/jpeg",
+                            base64Data = base64)) else emptyList(),
                     )
                 }
 
@@ -252,7 +255,9 @@ class A11yTool @Inject constructor(
 
                 "windows" -> ToolResult.Success(
                     kotlinx.serialization.json.JsonPrimitive(
-                        service.windowInfos().joinToString("\n") { it.entries.joinToString(", ") { e -> "${e.key}=${e.value}" } }
+                        service.windowInfos().joinToString("\n") {
+                            it.entries.joinToString(", ") { e -> "${e.key}=${e.value}" }
+                        }
                     )
                 )
 
@@ -319,8 +324,8 @@ class A11yTool @Inject constructor(
         val desc = node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
         return buildString {
             append("[$id] ").append(className)
-            text?.let { append(" text=\"").append(it.take(60)).append('"') }
-            desc?.let { append(" desc=\"").append(it.take(60)).append('"') }
+            text?.let { append(" text=\"").append(it.take(n = 60)).append('"') }
+            desc?.let { append(" desc=\"").append(it.take(n = 60)).append('"') }
             append(" bounds=[").append(rect.left).append(',').append(rect.top)
                 .append("][").append(rect.right).append(',').append(rect.bottom).append(']')
             append(flags)
@@ -339,10 +344,9 @@ class A11yTool @Inject constructor(
             depth++
         }
         val rect = Rect().also { node.getBoundsInScreen(it) }
-        if (rect.width() > 0 && rect.height() > 0) {
-            return tapAt(service, rect.exactCenterX().toInt(), rect.exactCenterY().toInt())
-        }
-        return false
+        return if (rect.width() > 0 && rect.height() > 0) {
+            tapAt(service, rect.exactCenterX().toInt(), rect.exactCenterY().toInt())
+        } else false
     }
 
     private fun tapAt(service: AharouAccessibilityService, x: Int, y: Int): Boolean {
@@ -361,7 +365,8 @@ class A11yTool @Inject constructor(
             moveTo(x.toFloat(), y.toFloat())
             lineTo(x2.toFloat(), y2.toFloat())
         }
-        return service.dispatchSimpleGesture(path, 0, durationMs.coerceIn(50, 5_000).toLong())
+        return service.dispatchSimpleGesture(path, 0, durationMs.coerceIn(minimumValue = 50,
+            maximumValue = 5_000).toLong())
     }
 
     /** 截图 caption：前台 App/Activity、屏幕像素尺寸、键盘是否在（拿不到的字段略去）。 */

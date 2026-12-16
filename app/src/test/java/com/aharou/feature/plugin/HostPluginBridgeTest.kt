@@ -4,17 +4,48 @@ import android.content.Context
 import com.aharou.feature.plugin.runtime.HostPluginBridge
 import com.aharou.feature.plugin.runtime.HostPluginTool
 import com.aharou.feature.agent.domain.model.AgentContext
-import com.aharou.feature.agent.domain.tool.*
+import com.aharou.feature.agent.domain.tool.AgentTool
+import com.aharou.feature.agent.domain.tool.ToolPermissionManager
+import com.aharou.feature.agent.domain.tool.ToolPermissionPolicy
+import com.aharou.feature.agent.domain.tool.ToolRegistry
+import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.agent.domain.permission.ToolPermissionPolicyEngine
 import dagger.Lazy
-import io.mockk.*
-import kotlinx.serialization.json.*
-import kotlinx.coroutines.*
+import io.mockk.Runs
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.slot
+import io.mockk.unmockkObject
+import io.mockk.verify
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import com.aharou.core.config.*
+import com.aharou.core.config.ConfigCollection
+import com.aharou.core.config.ConfigRegistry
+import com.aharou.core.config.ConfigValue
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.plugin.data.ConfigPluginFields
 import com.aharou.feature.plugin.data.PluginRecord
@@ -30,7 +61,11 @@ import com.aharou.feature.agent.domain.container.LinuxContainerEngine
 import com.aharou.plugin.api.AharouPlugin
 import com.aharou.plugin.api.PluginHost
 import kotlinx.serialization.encodeToString
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -39,7 +74,17 @@ class HostPluginBridgeTest {
     @get:Rule val temp = TemporaryFolder()
     private val registry = ToolRegistry()
     private val policy = mockk<ToolPermissionPolicyEngine>()
-    private val bridge = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy, ToolPermissionManager(), mockk(), mockk())
+    private val bridge =
+        HostPluginBridge(
+            mockk<Context>(),
+            Lazy {
+                registry
+            },
+            policy,
+            ToolPermissionManager(),
+            mockk(),
+            mockk()
+        )
 
     @Test fun closingHostRevokesItsReflectionHandlesAndNoOtherHost() {
         val one = bridge.createHost(temp.root) { null }
@@ -99,7 +144,11 @@ class HostPluginBridgeTest {
                 val proxiedClient = pluginTestHttpClient().newBuilder().proxy(proxy).build()
                 target.enqueue(okhttp3.mockwebserver.MockResponse().setBody("target-response"))
                 val direct = com.aharou.feature.plugin.runtime.pluginNetworkClient(proxiedClient, guardedDns)
-                val directResponse = direct.newCall(okhttp3.Request.Builder().url(targetUrl).build()).execute().use { it.body!!.string() }
+                val directResponse = direct.newCall(
+                    okhttp3.Request.Builder().url(targetUrl).build()
+                ).execute().use {
+                    it.body!!.string()
+                }
                 assertEquals("target-response", directResponse)
                 assertEquals("/proxy-bypass", target.takeRequest(1, TimeUnit.SECONDS)?.path)
                 assertNull("derived plugin client must not contact configured proxy",
@@ -107,19 +156,32 @@ class HostPluginBridgeTest {
                 val explicitFailure = runCatching {
                     host(proxiedClient).call("network.request", """{"url":"$targetUrl"}""")
                 }.exceptionOrNull()
-                assertTrue(explicitFailure.toString(), explicitFailure.toString().contains("PLUGIN_NETWORK_PROXY_UNSUPPORTED"))
+                assertTrue(
+                    explicitFailure.toString(),
+                    explicitFailure.toString().contains("PLUGIN_NETWORK_PROXY_UNSUPPORTED")
+                )
                 assertEquals("non-plugin base client retains its proxy", proxy, proxiedClient.proxy)
 
                 val selector = object : java.net.ProxySelector() {
                     override fun select(uri: java.net.URI): List<java.net.Proxy> = listOf(proxy)
-                    override fun connectFailed(uri: java.net.URI, sa: java.net.SocketAddress, ioe: java.io.IOException) = Unit
+                    override fun connectFailed(
+                        uri: java.net.URI,
+                        sa: java.net.SocketAddress,
+                        ioe: java.io.IOException
+                    ) = Unit
                 }
                 val selectorClient = pluginTestHttpClient().newBuilder().proxySelector(selector).build()
                 val selectorFailure = runCatching {
                     host(selectorClient).call("network.request", """{"url":"$targetUrl"}""")
                 }.exceptionOrNull()
-                assertTrue(selectorFailure.toString(), selectorFailure.toString().contains("PLUGIN_NETWORK_PROXY_UNSUPPORTED"))
-                assertNull("plugin request must not reach configured proxy", proxyServer.takeRequest(100, TimeUnit.MILLISECONDS))
+                assertTrue(
+                    selectorFailure.toString(),
+                    selectorFailure.toString().contains("PLUGIN_NETWORK_PROXY_UNSUPPORTED")
+                )
+                assertNull(
+                    "plugin request must not reach configured proxy",
+                    proxyServer.takeRequest(100, TimeUnit.MILLISECONDS)
+                )
                 assertNull("blocked proxy route must not reach target", target.takeRequest(100, TimeUnit.MILLISECONDS))
             }
         }
@@ -132,7 +194,9 @@ class HostPluginBridgeTest {
             "::1", "fc00::1", "fe80::1", "ff02::1", "2001:db8::1", "::ffff:127.0.0.1",
         )
         denied.forEach { address ->
-            val dns = com.aharou.feature.plugin.runtime.PluginNetworkDns { listOf(java.net.InetAddress.getByName(address)) }
+            val dns = com.aharou.feature.plugin.runtime.PluginNetworkDns {
+                listOf(java.net.InetAddress.getByName(address))
+            }
             assertTrue("$address must be denied", runCatching { dns.lookup("plugin.invalid") }.isFailure)
         }
         val publicDns = com.aharou.feature.plugin.runtime.PluginNetworkDns {
@@ -169,7 +233,7 @@ class HostPluginBridgeTest {
 
     @Test fun pluginNetworkCallUsesFiniteTimeoutAndCancellationCancelsCall() = runBlocking {
         val server = okhttp3.mockwebserver.MockWebServer()
-        server.enqueue(okhttp3.mockwebserver.MockResponse().setHeadersDelay(5, TimeUnit.SECONDS).setBody("late"))
+        server.enqueue(okhttp3.mockwebserver.MockResponse().setHeadersDelay(500, TimeUnit.MILLISECONDS).setBody("late"))
         server.start()
         try {
             val call = pluginTestHttpClient().newCall(okhttp3.Request.Builder().url(server.url("/cancel")).build())
@@ -184,7 +248,7 @@ class HostPluginBridgeTest {
             }
             assertTrue("cancelled coroutine must cancel its OkHttp call", call.isCanceled())
             assertTrue("plugin call timeout must be finite and <= 30s",
-                com.aharou.feature.plugin.runtime.pluginNetworkCallTimeoutMillis in 1L..30_000L)
+                com.aharou.feature.plugin.runtime.PLUGIN_NETWORK_CALL_TIMEOUT_MILLIS in 1L..30_000L)
         } finally {
             server.shutdown()
         }
@@ -336,7 +400,16 @@ class HostPluginBridgeTest {
         coVerify(exactly = 0) { tool.executeWithContext(any(), context) }
         assertTrue(host.call("tool.invoke", "{\"name\":\"fixture\",\"arguments\":{}}").contains("called"))
         coVerify(exactly = 1) { tool.executeWithContext(any(), context) }
-        coVerify(exactly = 1) { policy.evaluate(tool, "fixture", any(), context.mode, context.projectRoot, context.sessionId) }
+        coVerify(exactly = 1) {
+            policy.evaluate(
+                tool,
+                "fixture",
+                any(),
+                context.mode,
+                context.projectRoot,
+                context.sessionId
+            )
+        }
     }
     @Test fun discoveringAToolDoesNotBypassPermissionDenial() {
         val context = AgentContext(null, null, temp.root.path, null)
@@ -354,7 +427,16 @@ class HostPluginBridgeTest {
         host.call("tool.describe", """{"name":"denied_fixture"}""")
         val response = host.call("tool.invoke", """{"name":"denied_fixture","arguments":{}}""")
         assertTrue(response.contains("fixture permission denial"))
-        coVerify(exactly = 1) { policy.evaluate(tool, "denied_fixture", any(), context.mode, context.projectRoot, context.sessionId) }
+        coVerify(exactly = 1) {
+            policy.evaluate(
+                tool,
+                "denied_fixture",
+                any(),
+                context.mode,
+                context.projectRoot,
+                context.sessionId
+            )
+        }
         coVerify(exactly = 0) { tool.executeWithContext(any(), any()) }
     }
 
@@ -385,7 +467,15 @@ class HostPluginBridgeTest {
                 val compiler = mockk<HostPluginCompiler>()
                 lateinit var hostBridge: HostPluginBridge
                 val runtime = HostPluginRuntime(loader, Lazy { hostBridge }, Lazy { tools })
-                val manager = PluginManager(mockk<LinuxContainerEngine>(), installer, records, mockk(), runtime, compiler)
+                val manager =
+                    PluginManager(
+                        mockk<LinuxContainerEngine>(),
+                        installer,
+                        records,
+                        mockk(),
+                        runtime,
+                        compiler
+                    )
                 val configFields = ConfigPluginFields(app, manager, records, mockk(relaxed = true))
                 val collection = slot<ConfigCollection>()
                 val configRegistry = mockk<ConfigRegistry>()
@@ -411,12 +501,15 @@ class HostPluginBridgeTest {
                     object : AharouPlugin {
                         private lateinit var host: PluginHost
                         override fun onLoad(host: PluginHost) { this.host = host }
-                        override fun toolsJson() = """[{"name":"self","parameters":{"type":"object","properties":{}}}]"""
+                        override fun toolsJson() =
+                            """[{"name":"self","parameters":{"type":"object","properties":{}}}]"""
                         override fun executeTool(name: String, argumentsJson: String, contextJson: String): String {
                             val before = runtime.generations.value["fixture"]
-                            // Bounded off-thread wait also makes a regressed monitor implementation fail without hanging the suite.
+                            // Bounded off-thread wait also makes a regressed monitor implementation fail without
+                            // hanging the suite.
                             val response = executor.submit<String> {
-                                host.call("config.set", """{"path":"plugins.fixture.$leaf","value":${action != "disable"}}""")
+                                host.call("config.set",
+                                    """{"path":"plugins.fixture.$leaf","value":${action != "disable"}}""")
                             }.get(2, TimeUnit.SECONDS)
                             check(cleanups.get() == 0)
                             check(runtime.generations.value["fixture"] != before)
@@ -452,9 +545,12 @@ class HostPluginBridgeTest {
         val logged = slot<String>()
         every { FileLogger.i("HostPlugin", capture(logged)) } just Runs
         val previous = com.aharou.feature.vault.VaultRedactor.delegate
-        com.aharou.feature.vault.VaultRedactor.delegate = { it.replace("SENSITIVE_FIXTURE_VALUE", "[REDACTED:FIXTURE]") }
+        com.aharou.feature.vault.VaultRedactor.delegate = {
+            it.replace("SENSITIVE_FIXTURE_VALUE", "[REDACTED:FIXTURE]")
+        }
         try {
-            val message = "plugin loaded SENSITIVE_FIXTURE_VALUE\nAuthorization: Bearer " + "z".repeat(30) + " " + "x".repeat(5000)
+            val message = "plugin loaded SENSITIVE_FIXTURE_VALUE\nAuthorization: Bearer " + "z".repeat(30) + " " +
+                "x".repeat(5000)
             val host = bridge.createHost(temp.root) { null }
             host.call("log", buildJsonObject { put("message", message) }.toString())
             assertTrue(logged.captured.contains("plugin loaded"))

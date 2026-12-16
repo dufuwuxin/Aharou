@@ -57,7 +57,8 @@ class RepoDataFetcher(
         val etagFile = getEtagFile(cleanPath)
 
         val now = System.currentTimeMillis()
-        val cachedContent = if (cacheFile.isFile) runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrNull() else null
+        val cachedContent =
+            if (cacheFile.isFile) runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrNull() else null
         val isCacheFresh = cachedContent != null && (now - cacheFile.lastModified() < maxAgeMs)
 
         // 1. 本地缓存仍在有效期内，直接返回
@@ -65,7 +66,8 @@ class RepoDataFetcher(
             return@withContext FetchResult.Success(cachedContent, fromCache = true)
         }
 
-        val cachedEtag = if (etagFile.isFile) runCatching { etagFile.readText(Charsets.UTF_8).trim() }.getOrNull() else null
+        val cachedEtag =
+            if (etagFile.isFile) runCatching { etagFile.readText(Charsets.UTF_8).trim() }.getOrNull() else null
         val candidateUrls = buildCandidateUrls(cleanPath)
 
         var lastError: Throwable? = null
@@ -88,7 +90,7 @@ class RepoDataFetcher(
                 client.newCall(reqBuilder.build()).execute().use { response ->
                     when {
                         // 304 未修改：原缓存依旧有效，更新文件修改时间后直接返回
-                        response.code == 304 && cachedContent != null -> {
+                        response.code == java.net.HttpURLConnection.HTTP_NOT_MODIFIED && cachedContent != null -> {
                             FileLogger.d(TAG, "304 命中缓存 url=$url")
                             cacheFile.setLastModified(now)
                             return@withContext FetchResult.Success(cachedContent, fromCache = true)

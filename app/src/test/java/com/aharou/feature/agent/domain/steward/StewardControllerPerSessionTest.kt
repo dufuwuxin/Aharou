@@ -244,7 +244,11 @@ class StewardControllerPerSessionTest {
         val secondGate = CompletableDeferred<Unit>()
         var calls = 0
         val judge = object : StewardJudgePort {
-            override suspend fun judge(originalInstruction: String, lastReport: String, sessionId: String?): StewardJudgement {
+            override suspend fun judge(
+                originalInstruction: String,
+                lastReport: String,
+                sessionId: String?
+            ): StewardJudgement {
                 calls++
                 if (originalInstruction == "old") firstGate.await() else secondGate.await()
                 return StewardJudgement(completed = false, nextInstruction = "next")

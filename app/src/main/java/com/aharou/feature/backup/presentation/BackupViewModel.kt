@@ -35,6 +35,8 @@ import java.io.File
 import java.io.OutputStream
 import javax.inject.Inject
 
+private const val MAX_CAUSE_DEPTH = 4
+
 sealed class BackupState {
     data object Idle : BackupState()
     data object Working : BackupState()
@@ -81,7 +83,7 @@ class BackupViewModel @Inject constructor(
 
     /** 已配置的网络备份目标列表。 */
     val targets: StateFlow<List<BackupTarget>> = targetRepository.targets
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), emptyList())
 
     /** 加密备份解密后的缓存文件：预览生成，恢复复用，用后即删（见 [clearPreparedImport]）。 */
     @Volatile
@@ -161,7 +163,13 @@ class BackupViewModel @Inject constructor(
                         } else {
                             val file = backupManager.prepareImport(it, pw)
                             preparedImport = file
-                            file.inputStream().use { source -> backupManager.previewImport(source, null, sourceAlreadyDecrypted = true) }
+                            file.inputStream().use { source ->
+                                backupManager.previewImport(
+                                    source,
+                                    null,
+                                    sourceAlreadyDecrypted = true
+                                )
+                            }
                         }
                     }
                 }
@@ -228,7 +236,15 @@ class BackupViewModel @Inject constructor(
                 // 加密备份用预览留下的解密产物；明文备份（preparedImport 为空）才重新打开 uri。
                 val input = preparedImport?.inputStream() ?: context.contentResolver.openInputStream(uri)
                     ?: throw IllegalArgumentException(context.getString(R.string.backup_read_failed))
-                input.use { backupManager.import(it, null, selected, providerConflict, sourceAlreadyDecrypted = preparedImport != null) }
+                input.use {
+                    backupManager.import(
+                        it,
+                        null,
+                        selected,
+                        providerConflict,
+                        sourceAlreadyDecrypted = preparedImport != null
+                    )
+                }
             }
             result.onSuccess {
                 FileLogger.i(TAG, "还原成功：$it")
@@ -254,7 +270,13 @@ class BackupViewModel @Inject constructor(
         try {
             val result = withContext(Dispatchers.IO) {
                 source.inputStream().use {
-                    backupManager.import(it, null, selected, providerConflict, sourceAlreadyDecrypted = preparedIsDecrypted)
+                    backupManager.import(
+                        it,
+                        null,
+                        selected,
+                        providerConflict,
+                        sourceAlreadyDecrypted = preparedIsDecrypted
+                    )
                 }
             }
             result.onSuccess {
@@ -295,7 +317,7 @@ class BackupViewModel @Inject constructor(
     private fun findCryptoError(e: Throwable): BackupCryptoError? {
         var current: Throwable? = e
         var depth = 0
-        while (current != null && depth < 4) {
+        while (current != null && depth < MAX_CAUSE_DEPTH) {
             (current as? BackupCryptoException)?.let { return it.error }
             current = current.cause
             depth++

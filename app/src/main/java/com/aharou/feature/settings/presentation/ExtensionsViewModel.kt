@@ -182,7 +182,8 @@ class ExtensionsViewModel @Inject constructor(
                 val state = marketVersionState(entry.version, versions[entry.id])
                 if (state == MarketVersionState.LOCAL_NEWER || state == MarketVersionState.INSTALLED ||
                     (state == MarketVersionState.UNKNOWN && !allowUnknownVersion)) {
-                    _event.value = PluginEvent.Failed("Installed version changed; review the current state before installing")
+                    _event.value =
+                        PluginEvent.Failed("Installed version changed; review the current state before installing")
                     return@launch
                 }
                 val result = withContext(Dispatchers.IO) { market.install(entry) }

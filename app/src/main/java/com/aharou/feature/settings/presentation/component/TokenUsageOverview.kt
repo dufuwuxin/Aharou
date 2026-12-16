@@ -31,21 +31,27 @@ internal fun TokenUsageOverview(state: TokenStatsUiState) {
     fun count(value: Long?) = if (hasData && value != null) numbers.format(value) else "—"
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Surface(shape = RoundedCornerShape(Radius.mdLarge), color = MaterialTheme.colorScheme.primaryContainer) {
-            Column(Modifier.fillMaxWidth().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Column(Modifier.fillMaxWidth().padding(Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(stringResource(R.string.settings_token_stats_total), style = MaterialTheme.typography.labelLarge)
-                Text(count(summary?.let { it.inputTokens + it.outputTokens }), style = MaterialTheme.typography.headlineLarge,
+                Text(count(summary?.let { it.inputTokens + it.outputTokens }),
+                    style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
                 Text(stringResource(R.string.token_usage_cache_included), style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                    UsageValue(stringResource(R.string.settings_token_stats_legend_input), count(summary?.inputTokens), Modifier.weight(1f))
-                    UsageValue(stringResource(R.string.settings_token_stats_legend_output), count(summary?.outputTokens), Modifier.weight(1f))
+                    UsageValue(stringResource(R.string.settings_token_stats_legend_input), count(summary?.inputTokens),
+                        Modifier.weight(1f))
+                    UsageValue(stringResource(R.string.settings_token_stats_legend_output),
+                        count(summary?.outputTokens), Modifier.weight(1f))
                 }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            UsageCard(stringResource(R.string.settings_token_stats_requests), count(summary?.calls?.toLong()), Modifier.weight(1f))
+            UsageCard(stringResource(R.string.settings_token_stats_requests), count(summary?.calls?.toLong()),
+                Modifier.weight(1f))
             UsageCard(stringResource(R.string.token_usage_priced_estimate),
-                if (!hasData || state.unpricedModelGroups > 0 && state.totalCostUsd == 0.0) "—" else formatCostUsd(state.totalCostUsd),
+                if (!hasData || state.unpricedModelGroups > 0 && state.totalCostUsd == 0.0) "—"
+                    else formatCostUsd(state.totalCostUsd),
                 Modifier.weight(1f))
         }
         if (state.unpricedModelGroups > 0) {
@@ -53,26 +59,33 @@ internal fun TokenUsageOverview(state: TokenStatsUiState) {
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            UsageCard(stringResource(R.string.token_usage_cache_read), count(summary?.cachedInputTokens), Modifier.weight(1f))
-            UsageCard(stringResource(R.string.token_usage_cache_write), count(summary?.cacheCreationTokens), Modifier.weight(1f))
+            UsageCard(stringResource(R.string.token_usage_cache_read), count(summary?.cachedInputTokens),
+                Modifier.weight(1f))
+            UsageCard(stringResource(R.string.token_usage_cache_write), count(summary?.cacheCreationTokens),
+                Modifier.weight(1f))
         }
         SettingsGroup {
             SettingsRow(title = stringResource(R.string.settings_token_stats_cache_hit_rate), trailing = {
-                Text(if (summary != null && summary.cacheReportedInputTokens > 0) String.format(Locale.getDefault(), "%.1f%%",
-                    summary.cachedInputTokens.coerceIn(0, summary.cacheReportedInputTokens) * 100.0 / summary.cacheReportedInputTokens) else "—")
+                Text(if (summary != null && summary.cacheReportedInputTokens > 0) String.format(Locale.getDefault(),
+                    "%.1f%%",
+                    summary.cachedInputTokens.coerceIn(0,
+                        summary.cacheReportedInputTokens) * 100.0 / summary.cacheReportedInputTokens) else "—")
             })
             if (summary != null && summary.cacheUnreportedCalls > 0) Text(
                 stringResource(R.string.token_cache_unreported, summary.cacheUnreportedCalls),
                 style = MaterialTheme.typography.bodySmall)
             SettingsDivider()
             SettingsRow(title = stringResource(R.string.token_usage_errors), trailing = {
-                Text(if (summary != null && summary.calls > 0) stringResource(R.string.token_usage_error_value, summary.errors,
+                Text(if (summary != null && summary.calls > 0) stringResource(R.string.token_usage_error_value,
+                    summary.errors,
                     String.format(Locale.getDefault(), "%.1f%%", summary.errors * 100.0 / summary.calls)) else "—")
             })
             SettingsDivider()
-            SettingsRow(title = stringResource(R.string.token_usage_first_token), trailing = { Text(usageDuration(summary?.avgTtfbMillis)) })
+            SettingsRow(title = stringResource(R.string.token_usage_first_token),
+                trailing = { Text(usageDuration(summary?.avgTtfbMillis)) })
             SettingsDivider()
-            SettingsRow(title = stringResource(R.string.token_usage_duration), trailing = { Text(usageDuration(summary?.avgDurationMillis)) })
+            SettingsRow(title = stringResource(R.string.token_usage_duration),
+                trailing = { Text(usageDuration(summary?.avgDurationMillis)) })
         }
     }
 }

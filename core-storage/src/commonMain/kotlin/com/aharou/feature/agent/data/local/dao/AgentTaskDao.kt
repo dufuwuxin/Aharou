@@ -18,7 +18,8 @@ interface AgentTaskDao {
      * 返回受影响行数；0 表示状态已被别的路径改写，本次迁移放弃，避免并发写互相覆盖。
      */
     @Query(
-        "UPDATE agent_tasks SET status = :toStatus, result = :result, updatedAt = :updatedAt, finishedAt = :finishedAt " +
+        "UPDATE agent_tasks SET status = :toStatus, result = :result, updatedAt = :updatedAt, " +
+            "finishedAt = :finishedAt " +
             "WHERE id = :taskId AND status = :fromStatus"
     )
     suspend fun compareAndSetStatus(

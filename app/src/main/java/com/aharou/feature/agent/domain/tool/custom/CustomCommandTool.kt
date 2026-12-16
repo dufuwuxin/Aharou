@@ -89,7 +89,14 @@ class CustomCommandTool(
             toolName = name,
             title = appContext.getString(R.string.tools_permission_title),
             summary = rendered,
-            details = appContext.getString(R.string.tools_permission_details, definition.name, definition.timeoutSeconds.coerceIn(CustomToolDefinition.MIN_TIMEOUT_SECONDS, CustomToolDefinition.MAX_TIMEOUT_SECONDS)),
+            details = appContext.getString(
+                R.string.tools_permission_details,
+                definition.name,
+                definition.timeoutSeconds.coerceIn(
+                    CustomToolDefinition.MIN_TIMEOUT_SECONDS,
+                    CustomToolDefinition.MAX_TIMEOUT_SECONDS
+                )
+            ),
             argsPreview = argsPreview
         )
     }
@@ -110,7 +117,16 @@ class CustomCommandTool(
                 .coerceIn(CustomToolDefinition.MIN_TIMEOUT_SECONDS, CustomToolDefinition.MAX_TIMEOUT_SECONDS) * 1000L
             FileLogger.d(TAG, "Custom tool ${definition.name} execution (timeout=${timeoutMs}ms)")
             val result = commandEngine.runCommandSyncWithExit(rendered, workdir, timeoutMs)
-            ToolResult.Success(JsonPrimitive(toModelOutput(result.output, result.exitCode, result.injectedEnv, redactEnvValues)))
+            ToolResult.Success(
+                JsonPrimitive(
+                    toModelOutput(
+                        result.output,
+                        result.exitCode,
+                        result.injectedEnv,
+                        redactEnvValues
+                    )
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

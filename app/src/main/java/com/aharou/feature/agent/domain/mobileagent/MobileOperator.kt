@@ -44,6 +44,8 @@ import kotlinx.serialization.json.contentOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MILLIS_PER_SECOND = 1000
+
 /**
  * 手机操作子代理的运行结果：可区分的收尾域，不抛异常。status 用于主 agent 与 UI 判读。
  */
@@ -192,10 +194,28 @@ class MobileOperator @Inject constructor(
             stepNo++
             val obs = observation ?: observe(hand)
 
-            val decision = runCatching { decide(provider, systemPrompt, inputTemplate, retryRequest, goal, progress, obs, sessionId) }
+            val decision = runCatching {
+                decide(
+                    provider,
+                    systemPrompt,
+                    inputTemplate,
+                    retryRequest,
+                    goal,
+                    progress,
+                    obs,
+                    sessionId
+                )
+            }
                 .getOrElse {
                     if (it is CancellationException) throw it
-                    return finish(trace, OperatorOutcome.Failed(stepNo, trace.id, "模型调用失败：${it.message ?: it.javaClass.simpleName}"))
+                    return finish(
+                        trace,
+                        OperatorOutcome.Failed(
+                            stepNo,
+                            trace.id,
+                            "模型调用失败：${it.message ?: it.javaClass.simpleName}"
+                        )
+                    )
                 }
             val step = decision.step
             if (step == null) {
@@ -209,7 +229,8 @@ class MobileOperator @Inject constructor(
             val entry = step.action.replace("\n", " ").replace("\"", "")
             when (planned) {
                 is PlannedAction.Finish -> {
-                    trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, null, decision.raw, decision.latencyMs, null,
+                    trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, null, decision.raw,
+                        decision.latencyMs, null,
                         before = obs.fingerprint)
                     val outcome = when (planned.status) {
                         "done" -> OperatorOutcome.Done(stepNo, trace.id, planned.text)
@@ -221,9 +242,10 @@ class MobileOperator @Inject constructor(
 
                 is PlannedAction.Wait -> {
                     val before = obs.fingerprint
-                    delay((planned.seconds * 1000).toLong())
+                    delay((planned.seconds * MILLIS_PER_SECOND).toLong())
                     val after = runCatching { hand.fingerprint() }.getOrNull()
-                    trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, null, decision.raw, decision.latencyMs, null,
+                    trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, null, decision.raw,
+                        decision.latencyMs, null,
                         before = before, after = after)
                     progress.add("$entry; Result: 等待 ${planned.seconds}s")
                     observation = null
@@ -233,7 +255,8 @@ class MobileOperator @Inject constructor(
                 is PlannedAction.Open -> {
                     val target = resolveComponent(planned.app)
                     if (target == null) {
-                        trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, null, decision.raw, decision.latencyMs, "找不到 App：${planned.app}")
+                        trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, null, decision.raw,
+                            decision.latencyMs, "找不到 App：${planned.app}")
                         progress.add("$entry; Result: 找不到 App「${planned.app}」")
                         idle++
                         if (idle >= MAX_IDLE_STEPS) return finish(trace, idle(trace, hand, stepNo))
@@ -245,7 +268,8 @@ class MobileOperator @Inject constructor(
                     val res = runCatching { hand.act(launchArgs) }
                         .getOrElse { HandActResult(false, it.message ?: "启动失败") }
                     val after = if (res.ok) awaitSettled(hand, before, SETTLE_TIMEOUT_LAUNCH_MS) else null
-                    trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, step.arguments, decision.raw, decision.latencyMs,
+                    trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, step.arguments, decision.raw,
+                        decision.latencyMs,
                         res.message.takeIf { !res.ok }, dispatched = launchArgs, before = before, after = after)
                     progress.add(if (res.ok) entry else "$entry; Result: ${res.message}")
                     lastAction = Attempt(launchArgs, before, after)
@@ -255,7 +279,8 @@ class MobileOperator @Inject constructor(
                 }
 
                 is PlannedAction.Invalid -> {
-                    trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, step.arguments, decision.raw, decision.latencyMs,
+                    trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, step.arguments, decision.raw,
+                        decision.latencyMs,
                         planned.reason, before = obs.fingerprint)
                     progress.add("$entry; Result: ${planned.reason}")
                     idle++
@@ -275,7 +300,8 @@ class MobileOperator @Inject constructor(
                     val noFingerprint = last != null && (last.before == null || last.after == null)
                     if (same && (lastHadNoEffect || (noFingerprint && last.repeats >= 2))) {
                         progress.add("$entry; Note: 同一个动作已经连续做了几次，屏幕没有变化——换一种做法，或用 terminate(status=\"failure\") 结束")
-                        trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, step.arguments, decision.raw, decision.latencyMs,
+                        trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, step.arguments,
+                            decision.raw, decision.latencyMs,
                             "空转（同动作且屏未变）", dispatched = planned.args, before = before, after = before)
                         idle++
                         if (idle >= MAX_IDLE_STEPS) return finish(trace, idle(trace, hand, stepNo))
@@ -286,7 +312,8 @@ class MobileOperator @Inject constructor(
                     val res = runCatching { hand.act(planned.args) }
                         .getOrElse { HandActResult(false, it.message ?: "动作失败") }
                     val after = if (res.ok) awaitSettled(hand, before, settleTimeoutMs(planned.args)) else null
-                    trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, step.arguments, decision.raw, decision.latencyMs,
+                    trace.step(stepNo, obs.caption, obs.image, step.thought, step.action, step.arguments, decision.raw,
+                        decision.latencyMs,
                         res.message.takeIf { !res.ok }, dispatched = planned.args, before = before, after = after)
                     if (res.ok) {
                         idle = 0
@@ -328,7 +355,8 @@ class MobileOperator @Inject constructor(
     ): Decision {
         val progressText = progress.joinToString("\n")
         val content = MobilePrompt.userText(inputTemplate, goal, progressText, screenSize(obs), obs.nodesText)
-        var messages: List<AgentMessage> = listOf(AgentMessage.UserMessage(content = content, images = listOfNotNull(obs.image)))
+        var messages: List<AgentMessage> =
+            listOf(AgentMessage.UserMessage(content = content, images = listOfNotNull(obs.image)))
         val started = System.currentTimeMillis()
         var raw = ""
         repeat(PARSE_RETRIES) { attempt ->
@@ -337,7 +365,7 @@ class MobileOperator @Inject constructor(
             MobileStepParser.parse(raw)?.let { step ->
                 return Decision(step, raw, System.currentTimeMillis() - started)
             }
-            FileLogger.w(TAG, "手机操作一步解析失败（第 ${attempt + 1} 次）：${raw.take(300)}")
+            FileLogger.w(TAG, "手机操作一步解析失败（第 ${attempt + 1} 次）：${raw.take(n = 300)}")
             if (attempt + 1 < PARSE_RETRIES) {
                 if (retryRequest.isEmpty()) return Decision(null, raw, System.currentTimeMillis() - started)
                 messages = listOf(
@@ -351,7 +379,12 @@ class MobileOperator @Inject constructor(
     }
 
     /** 发一次补全并落一条调用统计（失败照抛，由循环按「产不出动作」处理）。 */
-    private suspend fun complete(provider: AIProvider, systemPrompt: String, messages: List<AgentMessage>, sessionId: String?): AIResponse {
+    private suspend fun complete(
+        provider: AIProvider,
+        systemPrompt: String,
+        messages: List<AgentMessage>,
+        sessionId: String?
+    ): AIResponse {
         val startedElapsed = SystemClock.elapsedRealtime()
         val startedWall = System.currentTimeMillis()
         var response: AIResponse? = null
@@ -413,7 +446,11 @@ class MobileOperator @Inject constructor(
      * 采样一致才返回。总超时 [timeoutMs] 后返回最后一次采样——超时只说明没等到静下来，
      * 不算动作失败。拿不到指纹（[before] 为空或这只手不支持）时返回 null，循环退化成直接重看。
      */
-    private suspend fun awaitSettled(hand: MobileHand, before: ScreenFingerprint?, timeoutMs: Long): ScreenFingerprint? {
+    private suspend fun awaitSettled(
+        hand: MobileHand,
+        before: ScreenFingerprint?,
+        timeoutMs: Long
+    ): ScreenFingerprint? {
         if (before == null) return null
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         var previous = before
@@ -516,8 +553,10 @@ class MobileOperator @Inject constructor(
         if (config.effectiveModel.isBlank()) return null
         val provider: AIProvider = when (config.type) {
             // 手机操作靠 function-calling 驱动，端侧模型给不了，明确报错而不是发一个空 URL 的请求。
-            ProviderType.LOCAL -> throw IllegalStateException("端侧模型不支持手机操作，请换用云端供应商")
-            ProviderType.ANTHROPIC -> AnthropicAdapter(anthropicApi).also { it.cacheBreakpointsEnabled = config.anthropicCacheBreakpoints }
+            ProviderType.LOCAL -> error("端侧模型不支持手机操作，请换用云端供应商")
+            ProviderType.ANTHROPIC -> AnthropicAdapter(anthropicApi).also {
+                it.cacheBreakpointsEnabled = config.anthropicCacheBreakpoints
+            }
             ProviderType.GEMINI -> GeminiAdapter(geminiApi)
             else -> OpenAIAdapter(openAIApi).also { it.chatCacheKeyEnabled = config.openaiChatCacheKey }
         }

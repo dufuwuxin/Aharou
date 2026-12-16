@@ -17,7 +17,13 @@ class CustomCommandTemplateContextTest {
     )
 
     private fun render(template: String, value: String): String =
-        (CustomCommandTemplate.renderForExecution(template, parameters, mapOf("value" to value)) as CustomCommandRender.Success).command
+        (
+            CustomCommandTemplate.renderForExecution(
+                template,
+                parameters,
+                mapOf("value" to value)
+            ) as CustomCommandRender.Success
+            ).command
 
     private fun shell(command: String): String {
         val process = ProcessBuilder("sh", "-c", command).redirectErrorStream(true).start()
@@ -53,7 +59,16 @@ class CustomCommandTemplateContextTest {
     }
 
     @Test fun ordinaryUnquotedRenderingRemainsCompatible() {
-        assertEquals("cat 'a b'", (CustomCommandTemplate.render("cat {{value}}", parameters, mapOf("value" to "a b")) as CustomCommandRender.Success).command)
+        assertEquals(
+            "cat 'a b'",
+            (
+                CustomCommandTemplate.render(
+                    "cat {{value}}",
+                    parameters,
+                    mapOf("value" to "a b")
+                ) as CustomCommandRender.Success
+                ).command
+        )
         assertTrue(render("printf '%s' \"{{value}}\"", payloads.first()).startsWith("sh -c "))
     }
 }

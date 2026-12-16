@@ -1,5 +1,8 @@
 package com.aharou.feature.agent.domain.subagent
 
+private const val CJK_FIRST = 0x4E00
+private const val CJK_LAST = 0x9FFF
+
 /**
  * 子代理选角匹配器：把「全量清单 + 精确点名」改为「部门 + 关键词」路由。
  *
@@ -160,9 +163,12 @@ object SubAgentProfileMatcher {
             append("可用子代理 (subagents)：按部门汇总的索引，每行「部门 / 角色数 / 代表角色」；")
             append("不逐条注入全部角色，选角走「部门 + 关键词」。\n")
             append(lines)
-            append("\n派发：`task(action=\"create\", department=\"engineering\", agentQuery=\"code review\", prompt=\"...\")`")
+            append(
+                "\n派发：`task(action=\"create\", department=\"engineering\", agentQuery=\"code review\", prompt=\"...\")`"
+            )
             append("——给出部门名与 2~5 个描述任务功能/领域的关键词，系统在该部门内按名称与用途描述挑最对口的角色；")
-            append("确知角色名时可直接 `agent=\"Code Reviewer\"`；不确定有哪些角色名时，先用 `task(action=\"roles\", department=\"…\", agentQuery=\"…\")` 把候选与各自的工具集列出来再点名；")
+            append("确知角色名时可直接 `agent=\"Code Reviewer\"`；不确定有哪些角色名时，" +
+                "先用 `task(action=\"roles\", department=\"…\", agentQuery=\"…\")` 把候选与各自的工具集列出来再点名；")
             append("department 与 agentQuery 都不给则用默认通用子代理。")
         }
     }
@@ -212,7 +218,8 @@ object SubAgentProfileMatcher {
         val best = candidates
             .map { it to score(it, keywords) }
             .filter { it.second > 0 }
-            .sortedWith(compareByDescending<Pair<AgentDefinition, Int>> { it.second }.thenBy { it.first.name.lowercase() })
+            .sortedWith(compareByDescending<Pair<AgentDefinition,
+                Int>> { it.second }.thenBy { it.first.name.lowercase() })
             .firstOrNull()
             ?: return null
         return MatchOutcome.Matched(best.first, departmentOf(best.first), best.second)
@@ -234,7 +241,7 @@ object SubAgentProfileMatcher {
         SPLIT.split(query.lowercase()).map { it.trim() }.filter { it.length >= 2 }.distinct()
 
     /** CJK 词做「包含」判断：中文常连写（「数据库迁移」要同时命中「数据库」与「迁移」两组）。 */
-    private fun String.hasCjk(): Boolean = any { it.code in 0x4E00..0x9FFF }
+    private fun String.hasCjk(): Boolean = any { it.code in CJK_FIRST..CJK_LAST }
 
     /** 按 [SYNONYM_GROUPS] 扩展关键词：命中组里任意一个词（英文需完全相等，中文可包含）就补上整组。 */
     private fun expand(keywords: List<String>): List<String> {
@@ -269,7 +276,8 @@ object SubAgentProfileMatcher {
         } else {
             scoped.map { it to score(it, expand(keywords)) }
                 .filter { it.second > 0 }
-                .sortedWith(compareByDescending<Pair<AgentDefinition, Int>> { it.second }.thenBy { it.first.name.lowercase() })
+                .sortedWith(compareByDescending<Pair<AgentDefinition,
+                    Int>> { it.second }.thenBy { it.first.name.lowercase() })
         }
         return ranked.take(limit)
     }

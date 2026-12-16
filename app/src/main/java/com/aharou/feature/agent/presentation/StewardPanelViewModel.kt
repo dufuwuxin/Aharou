@@ -65,7 +65,7 @@ class StewardPanelViewModel @Inject constructor(
                 maxLoops = sessionId?.let { settings.maxLoops(it) } ?: local.maxLoops,
                 unlimited = sessionId?.let { settings.unlimited(it) } ?: local.unlimited,
             )
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StewardPanelUiState())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), StewardPanelUiState())
 
     /**
      * 界面把当前会话告诉面板：切会话时开关/轮数/状态整体换成新会话的。

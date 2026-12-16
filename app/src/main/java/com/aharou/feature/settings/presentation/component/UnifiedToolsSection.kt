@@ -56,12 +56,17 @@ internal fun UnifiedToolsSection(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             listOf("custom" to R.string.tools_tab_custom, "scripts" to R.string.tools_tab_scripts,
                 "mcp" to R.string.settings_mcp,
-                "tasks" to R.string.settings_scheduled_tasks, "manage" to R.string.tools_management_actions).forEach { (key, label) ->
+                "tasks" to R.string.settings_scheduled_tasks,
+                "manage" to R.string.tools_management_actions
+            ).forEach { (key, label) ->
                 FilterChip(selected = tab == key || (key == "custom" && tab == "builtin"), onClick = { tab = key },
                     label = { Text(stringResource(label)) }, modifier = Modifier.testTag("tools_tab_$key"))
             }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
             when (tab) {
                 "custom", "builtin", "mcp" -> ToolsSection(
                     state = state, viewModel = viewModel, embedded = true,
@@ -72,7 +77,8 @@ internal fun UnifiedToolsSection(
                 "scripts" -> ScriptToolsSection(
                     createRequested = createScript, onCreateHandled = onScriptHandled,
                     viewModel = scriptViewModel, embedded = true,
-                    onEditSettings = { name -> if (state.entries.any { it.name == name }) { viewModel.openEditor(name); tab = "custom" } },
+                    onEditSettings = { name -> if (state.entries.any { it.name ==
+                        name }) { viewModel.openEditor(name); tab = "custom" } },
                 )
                 "tasks" -> ScheduledTasksSection(
                     createRequested = createTask, onCreateHandled = onTaskHandled, embedded = true, expanded = true,

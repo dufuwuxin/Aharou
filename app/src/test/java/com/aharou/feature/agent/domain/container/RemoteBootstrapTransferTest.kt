@@ -1,6 +1,11 @@
 package com.aharou.feature.agent.domain.container
 
-import io.mockk.*
+import io.mockk.Called
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.verify
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -20,7 +25,11 @@ import net.schmizz.sshj.sftp.RenameFlags
 import net.schmizz.sshj.sftp.Response
 import net.schmizz.sshj.sftp.SFTPClient
 import net.schmizz.sshj.sftp.SFTPException
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class RemoteBootstrapTransferTest {
@@ -178,7 +187,8 @@ class RemoteBootstrapTransferTest {
         val path = "/home/test/.aharou/docs/a.md"
         sftp.files[path] = "old document".toByteArray()
         sftp.failWrites = true
-        try { connection.uploadDocs(mapOf("a.md" to "new".toByteArray()), target); fail("partial SFTP write must fail") }
+        try { connection.uploadDocs(mapOf("a.md" to "new".toByteArray()),
+            target); fail("partial SFTP write must fail") }
         catch (expected: IllegalStateException) { assertEquals("fixture write failure", expected.message) }
         assertEquals("old document", sftp.files.getValue(path).toString(Charsets.UTF_8))
         assertTrue(sftp.receipts().isEmpty())
@@ -216,12 +226,19 @@ class RemoteBootstrapTransferTest {
         val interrupted = CountDownLatch(1)
         val (connection, target, sftp, commands) = fixture(blocked, interrupted)
         val job = launch(Dispatchers.Default) {
-            connection.uploadBuiltinFiles("scripts", linkedMapOf("a.sh" to "first".toByteArray(), "b.sh" to "second".toByteArray()), target = target)
+            connection.uploadBuiltinFiles(
+                "scripts",
+                linkedMapOf("a.sh" to "first".toByteArray(), "b.sh" to "second".toByteArray()),
+                target = target
+            )
         }
         try { assertTrue(blocked.await(10, TimeUnit.SECONDS)) }
         finally { job.cancelAndJoin() }
         assertTrue(job.isCancelled)
-        assertTrue("blocked join must be interrupted, not merely marked cancelled", interrupted.await(1, TimeUnit.SECONDS))
+        assertTrue(
+            "blocked join must be interrupted, not merely marked cancelled",
+            interrupted.await(1, TimeUnit.SECONDS)
+        )
         assertEquals(1, commands.count { "printf" in it })
         assertTrue(commands.any { "a.sh" in it && "printf" in it })
         assertTrue(commands.none { "b.sh" in it || "-delete" in it })
@@ -237,10 +254,12 @@ class RemoteBootstrapTransferTest {
         sftp.afterWrite = {
             val newTarget = RemoteSshConnection.BootstrapTarget(replacement, "/home/new", mockk())
             for ((field, value) in listOf("sshClient" to replacement, "bootstrap" to newTarget)) {
-                RemoteSshConnection::class.java.getDeclaredField(field).apply { isAccessible = true }.set(connection, value)
+                RemoteSshConnection::class.java.getDeclaredField(field).apply { isAccessible = true }.set(connection,
+                    value)
             }
         }
-        try { connection.uploadDocs(mapOf("a.md" to "new".toByteArray()), target); fail("changed connection must fail before rename") }
+        try { connection.uploadDocs(mapOf("a.md" to "new".toByteArray()),
+            target); fail("changed connection must fail before rename") }
         catch (expected: IllegalStateException) { assertEquals("SSH_CONNECTION_CHANGED", expected.message) }
         assertEquals("old", sftp.files.getValue(path).toString(Charsets.UTF_8))
         assertTrue(sftp.events.none { it.startsWith("rename:") })
@@ -259,7 +278,9 @@ class RemoteBootstrapTransferTest {
         assertTrue(sftp.files.isEmpty())
         verify(exactly = 0) { target.client.newSFTPClient() }
         verify(exactly = 0) { stale.client.newSFTPClient() }
-        RemoteSshConnection::class.java.getDeclaredField("remoteHome").apply { isAccessible = true }.set(connection, "/home/test")
+        RemoteSshConnection::class.java.getDeclaredField("remoteHome").apply {
+            isAccessible = true
+        }.set(connection, "/home/test")
         connection.disconnect()
         assertEquals("/home/test", connection.remoteHome)
         assertNull(connection.bootstrapTarget())

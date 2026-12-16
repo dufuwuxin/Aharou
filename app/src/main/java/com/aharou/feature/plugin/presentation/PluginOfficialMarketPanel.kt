@@ -39,18 +39,24 @@ import com.aharou.feature.plugin.domain.model.InstalledPlugin
 import com.aharou.feature.plugin.domain.model.PluginStatus
 import java.io.IOException
 
+private const val ANDROID_CLI_BYTES = 93_951_584L
+private const val LAZYGIT_BYTES = 6_654_577L
+private const val YAZI_BYTES = 14_035_517L
+private const val DEVTOOLS_BYTES = 21_167_160L
+private const val RTK_BYTES = 4_197_450L
+
 internal enum class OfficialPluginStatus { AVAILABLE, NOT_BUNDLED, BLOCKED, INCOMPATIBLE }
 
 internal data class OfficialPluginEntry(
     val id: String,
-    @StringRes val capability: Int,
+    @param:StringRes val capability: Int,
     val status: OfficialPluginStatus,
     val assetPath: String? = null,
     val manifestId: String = id,
-    @StringRes val source: Int? = null,
-    @StringRes val license: Int? = null,
-    @StringRes val dependencies: Int? = null,
-    @StringRes val permissions: Int? = null,
+    @param:StringRes val source: Int? = null,
+    @param:StringRes val license: Int? = null,
+    @param:StringRes val dependencies: Int? = null,
+    @param:StringRes val permissions: Int? = null,
     val assetBytes: Long? = null,
     val downloadBytes: Long? = null,
 )
@@ -65,7 +71,7 @@ internal fun officialPluginEntries(assets: AssetManager): List<OfficialPluginEnt
         try {
             var size = 0L
             assets.open(path).use { input ->
-                val buffer = ByteArray(16 * 1024)
+                val buffer = ByteArray(size = 16 * 1024)
                 while (true) {
                     val read = input.read(buffer)
                     if (read < 0) break
@@ -118,25 +124,25 @@ internal fun officialPluginEntries(
             "android-cli", "taixu.android-cli", R.string.plugin_official_android_cli,
             R.string.plugin_official_android_cli_source, R.string.plugin_official_android_cli_license,
             R.string.plugin_official_android_cli_dependencies,
-            R.string.plugin_official_android_cli_permissions, 93_951_584L,
+            R.string.plugin_official_android_cli_permissions, ANDROID_CLI_BYTES,
         ),
         bundled(
             "lazygit", "taixu.lazygit", R.string.plugin_official_lazygit,
             R.string.plugin_official_lazygit_source, R.string.plugin_official_lazygit_license,
             R.string.plugin_official_lazygit_dependencies,
-            R.string.plugin_official_lazygit_permissions, 6_654_577L,
+            R.string.plugin_official_lazygit_permissions, LAZYGIT_BYTES,
         ),
         bundled(
             "yazi", "taixu.yazi", R.string.plugin_official_yazi,
             R.string.plugin_official_yazi_source, R.string.plugin_official_yazi_license,
             R.string.plugin_official_yazi_dependencies,
-            R.string.plugin_official_yazi_permissions, 14_035_517L,
+            R.string.plugin_official_yazi_permissions, YAZI_BYTES,
         ),
         bundled(
             "term-devtools", "taixu.term-devtools", R.string.plugin_official_term_devtools,
             R.string.plugin_official_term_devtools_source, R.string.plugin_official_term_devtools_license,
             R.string.plugin_official_term_devtools_dependencies,
-            R.string.plugin_official_term_devtools_permissions, 21_167_160L,
+            R.string.plugin_official_term_devtools_permissions, DEVTOOLS_BYTES,
         ),
         OfficialPluginEntry(
             "agent2api", R.string.plugin_official_agent2api, OfficialPluginStatus.BLOCKED,
@@ -157,7 +163,7 @@ internal fun officialPluginEntries(
         bundled(
             "rtk-suite-offline", "taixu.rtk", R.string.plugin_official_rtk,
             R.string.plugin_official_rtk_source, R.string.plugin_official_rtk_license,
-            R.string.plugin_official_rtk_dependencies, R.string.plugin_official_rtk_permissions, 4_197_450L,
+            R.string.plugin_official_rtk_dependencies, R.string.plugin_official_rtk_permissions, RTK_BYTES,
         ),
         OfficialPluginEntry(
             "qemu-x86-64-compat", R.string.plugin_official_qemu64, OfficialPluginStatus.BLOCKED,
@@ -390,7 +396,8 @@ private fun OfficialPluginCard(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 when {
-                    !isInstalled && entry.status == OfficialPluginStatus.AVAILABLE && !entry.assetPath.isNullOrBlank() -> {
+                    !isInstalled && entry.status == OfficialPluginStatus.AVAILABLE &&
+                        !entry.assetPath.isNullOrBlank() -> {
                         Button(
                             onClick = { onInstall(entry.assetPath) },
                             enabled = !busy,

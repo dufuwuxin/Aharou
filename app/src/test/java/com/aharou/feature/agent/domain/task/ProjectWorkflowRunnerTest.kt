@@ -6,51 +6,105 @@ import com.aharou.feature.agent.data.task.ProjectTaskSnapshot
 import com.aharou.feature.agent.domain.runner.AgentTurnRunner
 import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aharou.feature.agent.domain.session.SessionUseCase
-import com.aharou.feature.agent.domain.subagent.*
+import com.aharou.feature.agent.domain.subagent.AgentDefinition
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository
+import com.aharou.feature.agent.domain.subagent.SubAgentEvent
+import com.aharou.feature.agent.domain.subagent.SubAgentEventBus
+import com.aharou.feature.agent.domain.subagent.SubAgentEventType
 import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.agent.domain.tool.subagent.TaskTool
-import io.mockk.*
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.*
-import org.junit.Assert.*
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ProjectWorkflowRunnerTest {
     private val rootId = "project-flow-test-" + java.util.UUID.randomUUID()
     private val stopped = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private fun task(id: String, deps: List<String> = emptyList()) = ProjectTask(id = id, workspace = "w", projectId = "p",
-        title = id, requirement = id, owner = "legacy", dependencyIds = deps, version = 1, order = if (id == "a") 1 else 2, createdAt = 1)
+    private fun task(
+        id: String,
+        deps: List<String> = emptyList()
+    ) = ProjectTask(
+        id = id, workspace = "w", projectId = "p",
+        title = id, requirement = id, owner = "legacy", dependencyIds = deps, version = 1,
+            order = if (id == "a") 1 else 2, createdAt = 1)
 
     private fun fixture(accepted: Boolean, team: Boolean = false, teamResult: ToolResult? = null, wait: Boolean = false,
         onTeamCreated: (suspend (ProjectTaskSnapshot) -> ProjectTaskSnapshot)? = null,
-        beforeTeamCreated: ((ProjectTaskSnapshot) -> ProjectTaskSnapshot)? = null, owner: String = "", members: List<String> = emptyList(),
-        rejectAt: Int? = null, waitAt: Int? = null, capacityWait: Boolean = false, fullChecks: Int = 2, holdFirstMember: Boolean = false,
+        beforeTeamCreated: ((ProjectTaskSnapshot) -> ProjectTaskSnapshot)? = null,
+        owner: String = "",
+        members: List<String> = emptyList(),
+        rejectAt: Int? = null,
+        waitAt: Int? = null,
+        capacityWait: Boolean = false,
+        fullChecks: Int = 2,
+        holdFirstMember: Boolean = false,
         beforeCommit: ((ProjectTaskSnapshot) -> ProjectTaskSnapshot)? = null,
         afterMemberEnds: ((ProjectTaskSnapshot) -> ProjectTaskSnapshot)? = null,
         commitStatus: ProjectTaskStatus = ProjectTaskStatus.REVIEW,
         projectGoal: String = "", projectAcceptance: String = "",
-        seed: (ProjectTask) -> ProjectTask = { it }): Triple<ProjectWorkflowRunner, () -> ProjectTaskSnapshot, ((ProjectTaskSnapshot) -> ProjectTaskSnapshot) -> Unit> {
+        seed: (ProjectTask) -> ProjectTask = { it }
+    ): Triple<
+        ProjectWorkflowRunner,
+        () -> ProjectTaskSnapshot,
+        (
+            (ProjectTaskSnapshot) -> ProjectTaskSnapshot
+        ) -> Unit
+        > {
         val repository = mockk<ProjectTaskRepository>()
         coEvery { repository.checkpointProjectGoal(any(), any()) } returns Unit
         val guard = Any()
-        var snapshot = ProjectTaskSnapshot(version = 1, projects = listOf(ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "a then b", executionTeam = if (team) "auto" else null,
+        var snapshot =
+            ProjectTaskSnapshot(
+                version = 1,
+                projects = listOf(
+                    ProjectPlan(
+                        id = "p",
+                        workspace = "w",
+                        title = "p",
+                        requirements = "a then b",
+                        executionTeam = if (team) "auto" else null,
             overallGoal = projectGoal, goalAcceptance = projectAcceptance)),
-            tasks = listOf(seed(task("a").copy(owner = owner.ifBlank { if (members.isEmpty()) "legacy" else "" }, members = members)), task("b", listOf("a"))))
+            tasks = listOf(
+                seed(
+                    task("a").copy(
+                        owner = owner.ifBlank {
+                            if (members.isEmpty()) "legacy" else ""
+                        },
+                        members = members
+                    )
+                ),
+                task("b", listOf("a"))
+            )
+        )
         val seeded = snapshot.tasks[0].processSessionIds.size
         coEvery { repository.load("w") } answers { synchronized(guard) { snapshot } }
         coEvery { repository.linkProjectExecution("p", "w", rootId) } returns Unit
         var memberEnded = false
         var lateWrite = afterMemberEnds
         // A write that lands between the runner's read and its write, once member-a has ended.
-        fun landLateWrite() { if (memberEnded) lateWrite?.let { change -> lateWrite = null; snapshot = change(snapshot) } }
+        fun landLateWrite() { if (memberEnded) lateWrite?.let { change -> lateWrite = null; snapshot =
+            change(snapshot) } }
         var hook = beforeCommit
         // A write that lands just as the lock is taken for the first write that moves a task into [commitStatus].
         fun landBeforeCommit(proposed: List<ProjectTask>) {
-            if (proposed.none { t -> t.status == commitStatus && snapshot.tasks.firstOrNull { it.id == t.id }?.status != commitStatus }) return
+            if (proposed.none { t -> t.status == commitStatus && snapshot.tasks.firstOrNull { it.id == t.id }?.status !=
+                commitStatus }) return
             hook?.let { change -> hook = null; snapshot = change(snapshot) }
         }
         coEvery { repository.save(any()) } answers {
@@ -58,7 +112,11 @@ class ProjectWorkflowRunnerTest {
             synchronized(guard) {
                 landBeforeCommit(listOf(t))
                 landLateWrite()
-                check(snapshot.tasks.firstOrNull { it.id == t.id }?.let { it.version == t.version } != false) { "STALE_TASK_VERSION" }
+                check(
+                    snapshot.tasks.firstOrNull {
+                        it.id == t.id
+                    }?.let { it.version == t.version } != false
+                ) { "STALE_TASK_VERSION" }
                 snapshot = snapshot.copy(tasks = snapshot.tasks.map { if (it.id == t.id) t else it })
             }
             t
@@ -66,10 +124,20 @@ class ProjectWorkflowRunnerTest {
         coEvery { repository.transact("w", any()) } answers {
             val build = secondArg<(ProjectTaskSnapshot) -> List<ProjectTaskChange>>()
             synchronized(guard) {
-                landBeforeCommit(build(snapshot).map { it.task }) // Dry run: only to see which status this write commits.
+                landBeforeCommit(
+                    build(snapshot).map {
+                        it.task
+                    }
+                ) // Dry run: only to see which status this write commits.
                 landLateWrite()
                 val changes = build(snapshot)
-                snapshot = snapshot.copy(tasks = snapshot.tasks.map { t -> changes.firstOrNull { it.task.id == t.id }?.task ?: t })
+                snapshot = snapshot.copy(
+                    tasks = snapshot.tasks.map { t ->
+                        changes.firstOrNull {
+                            it.task.id == t.id
+                        }?.task ?: t
+                    }
+                )
                 changes.map { it.task }
             }
         }
@@ -80,7 +148,8 @@ class ProjectWorkflowRunnerTest {
         var afterTeamHook = onTeamCreated
         if (team) {
             every { tasks.selectProjectTeam(any(), any(), any()) } returns ToolResult.Success(buildJsonObject {
-                put("team", "builders"); put("signature", "hash"); put("selectionReason", "auto:first-buildable-by-name")
+                put("team", "builders"); put("signature", "hash"); put("selectionReason",
+                    "auto:first-buildable-by-name")
             })
             coEvery { tasks.runProjectTeam("builders", any(), any(), "hash", any()) } coAnswers {
                 val id = "team-child-${teamCreates++}"
@@ -135,21 +204,42 @@ class ProjectWorkflowRunnerTest {
         every { events.isFull } answers { capacityWait && capacityChecks++ < fullChecks }
         every { events.terminalEvent(any()) } answers {
             val id = firstArg<String>()
-            (if (id.startsWith("team-child-") && !wait) SubAgentEvent(id, rootId, SubAgentEventType.COMPLETED, accepted = true) else if (wait || created[id] == waitAt || (holdFirstMember && id == "member-a")) null else SubAgentEvent(id, rootId, SubAgentEventType.COMPLETED,
-                accepted = accepted && created[id] != rejectAt)).also { if (it != null && id == "member-a") memberEnded = true }
+            (if (id.startsWith("team-child-") && !wait) SubAgentEvent(id, rootId, SubAgentEventType.COMPLETED,
+                accepted = true) else if (wait || created[id] == waitAt || (holdFirstMember && id ==
+                "member-a")) null else SubAgentEvent(id, rootId, SubAgentEventType.COMPLETED,
+                accepted = accepted && created[id] != rejectAt)).also { if (it != null && id ==
+                    "member-a") memberEnded = true }
         }
         val messages = mockk<MessagePersistenceUseCase>(relaxed = true)
         coEvery { messages.getMessagesOnce(any()) } returns emptyList()
         coEvery { messages.restoreAll(any()) } returns emptyList()
-        val runner = ProjectWorkflowRunner(repository, sessions, turns, javax.inject.Provider { tasks }, events, mockk(), messages, ProjectTaskExecutionCoordinator())
+        val runner =
+            ProjectWorkflowRunner(
+                repository,
+                sessions,
+                turns,
+                javax.inject.Provider {
+                    tasks
+                },
+                events,
+                mockk(),
+                messages,
+                ProjectTaskExecutionCoordinator()
+            )
         if (team) teamTool = tasks
         launchTool = tasks
-        return Triple(runner, { synchronized(guard) { snapshot } }, { change -> synchronized(guard) { snapshot = change(snapshot) } })
+        return Triple(runner, {
+            synchronized(guard) {
+                snapshot
+            }
+        }, { change -> synchronized(guard) { snapshot = change(snapshot) } })
     }
 
-    /** What a branch (new dependency) or a supplement (new requirement) does to the running task through Repository.save. */
+    /** What a branch (new dependency) or a supplement (new requirement) does to the running task through
+     * Repository.save. */
     private fun ProjectTaskSnapshot.reviseA(change: (ProjectTask) -> ProjectTask): ProjectTaskSnapshot =
-        copy(tasks = tasks.map { if (it.id == "a") change(it).copy(requirementsVersion = it.requirementsVersion + 1, status = ProjectTaskStatus.READY) else it })
+        copy(tasks = tasks.map { if (it.id == "a") change(it).copy(requirementsVersion = it.requirementsVersion + 1,
+            status = ProjectTaskStatus.READY) else it })
 
     private var teamTool: TaskTool? = null
     private var launchTool: TaskTool? = null
@@ -158,7 +248,9 @@ class ProjectWorkflowRunnerTest {
         val (runner, snapshot) = fixture(false, team = true)
         runner.run("p", "w")
         val tool = requireNotNull(teamTool)
-        io.mockk.coVerify(exactly = 2) { tool.runProjectTeam("builders", any(), match { it.sessionId == rootId }, "hash", any()) }
+        io.mockk.coVerify(exactly = 2) {
+            tool.runProjectTeam("builders", any(), match { it.sessionId == rootId }, "hash", any())
+        }
         val task = snapshot().tasks.first { it.id == "a" }
         assertEquals(ProjectTaskStatus.REVIEW, task.status)
         assertTrue(task.evidenceRefs.single().contains(":v1:run:real-run"))
@@ -166,10 +258,18 @@ class ProjectWorkflowRunnerTest {
 
     @Test fun projectLaunchesIncludeCurrentTaskAndSharedConstraintsWithoutTheFullRequest() = runBlocking {
         val duplicate = " \ta\nthen\u3000b  "
-        val fields = listOf("SHARED_PROJECT_GOAL" to "SHARED_PROJECT_ACCEPTANCE", duplicate to "then b", "a then" to duplicate)
+        val fields =
+            listOf(
+                "SHARED_PROJECT_GOAL" to "SHARED_PROJECT_ACCEPTANCE",
+                duplicate to "then b",
+                "a then" to duplicate
+            )
         for (team in listOf(true, false)) for ((goal, acceptance) in fields) {
-            val (runner) = fixture(true, team = team, projectGoal = goal, projectAcceptance = acceptance, seed = { it.copy(
-                requirement = "CURRENT_REQUIREMENT", background = "LOCAL_BACKGROUND", constraints = listOf("LOCAL_SCOPE"),
+            val (runner) = fixture(true, team = team, projectGoal = goal, projectAcceptance = acceptance, seed = {
+                it.copy(
+                requirement = "CURRENT_REQUIREMENT",
+                background = "LOCAL_BACKGROUND",
+                constraints = listOf("LOCAL_SCOPE"),
                 acceptance = "LOCAL_ACCEPTANCE", supplements = listOf("LOCAL_SUPPLEMENT")) })
             runner.run("p", "w", "a")
             val tool = requireNotNull(launchTool)
@@ -181,7 +281,8 @@ class ProjectWorkflowRunnerTest {
             val expectedGoal = goal.takeUnless { it == duplicate }.orEmpty()
             val expectedAcceptance = acceptance.takeUnless { it == duplicate }.orEmpty()
             listOf("CURRENT_REQUIREMENT", "LOCAL_BACKGROUND", "LOCAL_SCOPE", "LOCAL_ACCEPTANCE", "LOCAL_SUPPLEMENT",
-                "Shared project constraints", "Overall goal:\n$expectedGoal\n", "Project acceptance:\n$expectedAcceptance\n", "Horizon: short").forEach {
+                "Shared project constraints", "Overall goal:\n$expectedGoal\n",
+                    "Project acceptance:\n$expectedAcceptance\n", "Horizon: short").forEach {
                 assertTrue("missing $it in mode team=$team", prompt.captured.contains(it))
             }
         }
@@ -258,7 +359,11 @@ class ProjectWorkflowRunnerTest {
         val job = launch { runner.run("p", "w") }
         withTimeout(3000) { while (snapshot().tasks[0].processSessionIds.isEmpty()) delay(5) }
         edit { store -> store.reviseA { it.copy(dependencyIds = listOf("c")) }.let { revised ->
-            revised.copy(tasks = revised.tasks + task("c").copy(parentId = "a", order = 3, status = ProjectTaskStatus.READY)) } }
+            revised.copy(
+                tasks = revised.tasks + task("c").copy(parentId = "a", order = 3, status = ProjectTaskStatus.READY)
+            )
+        }
+    }
         withTimeout(5000) { job.join() }
         val tasks = snapshot().tasks.associateBy { it.id }
         assertEquals(setOf("member-a"), stopped)
@@ -284,7 +389,8 @@ class ProjectWorkflowRunnerTest {
 
     @Test fun aSupplementRecordedWhileAMemberRunsDoesNotFailTheMemberResultSave() = runBlocking {
         val (runner, snapshot) = fixture(true, afterMemberEnds = { store ->
-            store.copy(tasks = store.tasks.map { if (it.id == "a") it.copy(supplements = listOf("late"), version = it.version + 1) else it }) })
+            store.copy(tasks = store.tasks.map { if (it.id == "a") it.copy(supplements = listOf("late"),
+                version = it.version + 1) else it }) })
         runner.run("p", "w")
         val first = snapshot().tasks[0]
         assertEquals(listOf("late"), first.supplements)
@@ -308,7 +414,8 @@ class ProjectWorkflowRunnerTest {
 
     @Test fun aSupplementCommittedAsAMemberFailsKeepsTheMemberFailureAndBlocksTheTask() = runBlocking {
         val (runner, snapshot) = fixture(false, commitStatus = ProjectTaskStatus.BLOCKED, beforeCommit = { store ->
-            store.copy(tasks = store.tasks.map { if (it.id == "a") it.copy(supplements = listOf("late"), version = it.version + 1) else it }) })
+            store.copy(tasks = store.tasks.map { if (it.id == "a") it.copy(supplements = listOf("late"),
+                version = it.version + 1) else it }) })
         try { runner.run("p", "w"); fail("must stop after rejection") } catch (expected: IllegalStateException) {
             assertEquals("PROJECT_MEMBER_FAILED", expected.message)
         }
@@ -323,7 +430,9 @@ class ProjectWorkflowRunnerTest {
         val job = launch { runner.run("p", "w", "a") }
         withTimeout(3000) { while (snapshot().tasks[0].processSessionIds.isEmpty()) delay(5) }
         edit { store -> store.reviseA { it.copy(dependencyIds = listOf("c")) }.let { revised ->
-            revised.copy(tasks = revised.tasks + task("c").copy(parentId = "a", order = 3, status = ProjectTaskStatus.READY,
+            revised.copy(
+                tasks = revised.tasks + task("c").copy(
+                    parentId = "a", order = 3, status = ProjectTaskStatus.READY,
                 createdBySessionId = "member-a")) } }
         withTimeout(5000) { job.join() }
         val tasks = snapshot().tasks.associateBy { it.id }
@@ -335,10 +444,22 @@ class ProjectWorkflowRunnerTest {
 
     @Test fun onlyMembersWhoseToolFilterKeepsProjectTasksAreToldAboutIt() = runBlocking {
         val definitions = mockk<AgentDefinitionRepository>()
-        every { definitions.find("narrow") } returns AgentDefinition(name = "narrow", description = "", allowedTools = listOf("readFile"), prompt = "")
+        every {
+            definitions.find("narrow")
+        } returns AgentDefinition(name = "narrow", description = "", allowedTools = listOf("readFile"), prompt = "")
         every { definitions.find("wide") } returns AgentDefinition(name = "wide", description = "", prompt = "")
         every { definitions.find("gone") } returns null
-        val runner = ProjectWorkflowRunner(mockk(), mockk(), mockk(), javax.inject.Provider<TaskTool> { mockk() }, mockk(), definitions, mockk(),
+        val runner =
+            ProjectWorkflowRunner(
+                mockk(),
+                mockk(),
+                mockk(),
+                javax.inject.Provider<TaskTool> {
+                    mockk()
+                },
+                mockk(),
+                definitions,
+                mockk(),
             ProjectTaskExecutionCoordinator())
         assertTrue(runner.projectToolsFor(""))
         assertTrue(runner.projectToolsFor("wide"))
@@ -350,7 +471,11 @@ class ProjectWorkflowRunnerTest {
         val (runner, snapshot, edit) = fixture(true, holdFirstMember = true)
         val job = launch { runner.run("p", "w") }
         withTimeout(3000) { while (snapshot().tasks[0].processSessionIds.isEmpty()) delay(5) }
-        edit { store -> store.reviseA { it.copy(requirement = "a with supplement", supplements = listOf("supplement")) } }
+        edit { store ->
+            store.reviseA {
+                it.copy(requirement = "a with supplement", supplements = listOf("supplement"))
+            }
+        }
         withTimeout(5000) { job.join() }
         val first = snapshot().tasks[0]
         assertEquals(listOf("member-a", "member-a-2"), first.processSessionIds)
@@ -382,7 +507,12 @@ class ProjectWorkflowRunnerTest {
     }
 
     @Test fun everyRepeatedAndDifferentRoleActuallyRunsBeforeReview() = runBlocking {
-        val (runner, snapshot) = fixture(true, owner = "builder", members = listOf("builder", "reviewer"), capacityWait = true)
+        val (runner, snapshot) = fixture(
+            true,
+            owner = "builder",
+            members = listOf("builder", "reviewer"),
+            capacityWait = true
+        )
         runner.run("p", "w")
         val first = snapshot().tasks[0]
         assertEquals(listOf("member-a", "member-a-2", "member-a-3"), first.processSessionIds)
@@ -451,14 +581,17 @@ class ProjectWorkflowRunnerTest {
     @Test fun aMemberRunningPastItsLimitIsStoppedAsTimeout() = runBlocking {
         val (runner, snapshot) = fixture(true, wait = true)
         runner.memberTimeoutMs = 200
-        try { runner.run("p", "w"); fail("must time out") } catch (_: kotlinx.coroutines.TimeoutCancellationException) { }
+        try { runner.run("p",
+            "w"); fail("must time out") } catch (_: kotlinx.coroutines.TimeoutCancellationException) { }
         assertEquals("TIMEOUT", snapshot().tasks[0].executionReason)
         assertEquals(setOf("member-a"), stopped)
     }
 
     @Test fun blockedRetryKeepsSucceededMembersAndRunsOnlyTheRest() = runBlocking {
-        val (runner, snapshot) = fixture(true, owner = "builder", members = listOf("reviewer"), seed = { it.copy(status = ProjectTaskStatus.BLOCKED,
-            processSessionIds = listOf("old-a"), processMembers = mapOf("old-a" to ProjectTaskMemberRun("builder", 1, 1, "SUCCEEDED"))) })
+        val (runner, snapshot) = fixture(true, owner = "builder", members = listOf("reviewer"),
+            seed = { it.copy(status = ProjectTaskStatus.BLOCKED,
+            processSessionIds = listOf("old-a"), processMembers = mapOf("old-a" to ProjectTaskMemberRun("builder", 1, 1,
+                "SUCCEEDED"))) })
         runner.run("p", "w")
         val first = snapshot().tasks[0]
         assertEquals(listOf("old-a", "member-a"), first.processSessionIds)
@@ -467,15 +600,26 @@ class ProjectWorkflowRunnerTest {
     }
 
     @Test fun blockedRetryRerunsMembersWhoseRequirementsChanged() = runBlocking {
-        val (runner, snapshot) = fixture(true, owner = "builder", members = listOf("reviewer"), seed = { it.copy(status = ProjectTaskStatus.BLOCKED,
-            processSessionIds = listOf("old-a"), processMembers = mapOf("old-a" to ProjectTaskMemberRun("builder", 1, 0, "SUCCEEDED"))) })
+        val (runner, snapshot) = fixture(true, owner = "builder", members = listOf("reviewer"),
+            seed = { it.copy(status = ProjectTaskStatus.BLOCKED,
+            processSessionIds = listOf("old-a"),
+            processMembers = mapOf(
+                "old-a" to ProjectTaskMemberRun("builder", 1, 0, "SUCCEEDED")
+            )
+        )
+    }
+)
         runner.run("p", "w")
         assertEquals(listOf("old-a", "member-a", "member-a-2"), snapshot().tasks[0].processSessionIds)
     }
 
     @Test fun rerunningDeliveredWorkFromTheDetailPageStartsEveryMemberAndStopsAtThatTask() = runBlocking {
-        val (runner, snapshot) = fixture(true, owner = "builder", seed = { it.copy(status = ProjectTaskStatus.REVIEW, processRequirementsVersion = 1,
-            processSessionIds = listOf("old-a"), processMembers = mapOf("old-a" to ProjectTaskMemberRun("builder", 1, 1, "SUCCEEDED"))) })
+        val (runner, snapshot) = fixture(true, owner = "builder", seed = {
+            it.copy(
+                status = ProjectTaskStatus.REVIEW,
+                processRequirementsVersion = 1,
+            processSessionIds = listOf("old-a"), processMembers = mapOf("old-a" to ProjectTaskMemberRun("builder", 1, 1,
+                "SUCCEEDED"))) })
         runner.run("p", "w", "a")
         assertEquals(listOf("old-a", "member-a"), snapshot().tasks[0].processSessionIds)
         assertEquals(ProjectTaskStatus.REVIEW, snapshot().tasks[0].status)
@@ -484,7 +628,8 @@ class ProjectWorkflowRunnerTest {
 
     @Test fun runningOneTaskRequiresItsPredecessorsToBeDelivered() = runBlocking {
         val (runner, snapshot) = fixture(true)
-        try { runner.run("p", "w", "b"); fail("must require a delivered predecessor") } catch (expected: IllegalStateException) {
+        try { runner.run("p", "w",
+            "b"); fail("must require a delivered predecessor") } catch (expected: IllegalStateException) {
             assertEquals("PROJECT_FLOW_BLOCKED", expected.message)
         }
         assertTrue(snapshot().tasks.all { it.processSessionIds.isEmpty() })

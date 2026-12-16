@@ -20,14 +20,14 @@ import kotlin.coroutines.coroutineContext
 class JavascriptEvaluator @Inject constructor() {
     private val evaluations = Semaphore(1)
 
-    suspend fun evaluate(code: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS): ToolResult {
-        if (code.isBlank() || code.length > MAX_CODE_CHARS) {
-            return ToolResult.Error("code must contain 1..$MAX_CODE_CHARS characters", "INVALID_ARGS")
+    suspend fun evaluate(code: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS): ToolResult = when {
+        code.isBlank() || code.length > MAX_CODE_CHARS -> {
+            ToolResult.Error("code must contain 1..$MAX_CODE_CHARS characters", "INVALID_ARGS")
         }
-        if (timeoutMs !in 1..MAX_TIMEOUT_MS) {
-            return ToolResult.Error("timeout_ms must be in 1..$MAX_TIMEOUT_MS", "INVALID_ARGS")
+        timeoutMs !in 1..MAX_TIMEOUT_MS -> {
+            ToolResult.Error("timeout_ms must be in 1..$MAX_TIMEOUT_MS", "INVALID_ARGS")
         }
-        return evaluations.withPermit {
+        else -> evaluations.withPermit {
             withContext(Dispatchers.Default) {
                 coroutineContext.ensureActive()
                 try {

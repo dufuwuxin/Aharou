@@ -7,16 +7,28 @@ import com.aharou.feature.editor.data.EditorSettings
 import com.aharou.feature.editor.data.EditorSettingsRepository
 import com.aharou.feature.editor.domain.TextMateSetup
 import com.aharou.feature.workspace.domain.FileAccessProvider
-import io.mockk.*
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -57,7 +69,14 @@ class CodeEditorViewModelTest {
         val settings = mockk<EditorSettingsRepository>()
         every { settings.settingsFlow } returns flowOf(EditorSettings())
         val versions = mockk<FileVersionRegistry>(relaxed = true)
-        val vm = CodeEditorViewModel(ApplicationProvider.getApplicationContext(), access, settings, mockk(relaxed = true), versions)
+        val vm =
+            CodeEditorViewModel(
+                ApplicationProvider.getApplicationContext(),
+                access,
+                settings,
+                mockk(relaxed = true),
+                versions
+            )
         try {
             vm.load("/a")
             assertTrue(firstReading.await(5, TimeUnit.SECONDS))

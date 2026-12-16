@@ -4,12 +4,20 @@ package com.aharou.feature.sandbox
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
 import java.io.File
-import kotlinx.serialization.json.*
-import org.junit.Assert.*
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -39,7 +47,8 @@ class SomcpPreviewTest {
     }
     @Test fun nativePreviewShowsReadOnlyReportAndInvokesLocalActions() {
         var selected = ""
-        val report = buildJsonObject { put("architecture", "arm64"); put("bits", 64); put("dependencies", buildJsonArray { add("libc.so") }) }
+        val report = buildJsonObject { put("architecture", "arm64"); put("bits", 64); put("dependencies",
+            buildJsonArray { add("libc.so") }) }
         compose.setContent { MaterialTheme { SomcpPreviewContent(SomcpPreviewState(report = report),
             onLoad = { action, _, _ -> selected = action }) } }
         compose.onNodeWithTag("somcp_preview").assertIsDisplayed()

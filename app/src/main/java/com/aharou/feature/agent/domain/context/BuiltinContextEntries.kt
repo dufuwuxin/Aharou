@@ -26,7 +26,9 @@ import kotlinx.serialization.json.jsonPrimitive
 @Singleton
 class BuiltinContextEntries internal constructor(
     private val ledger: File,
-    private val upgradeChoice: () -> BuiltinAssetUpgradeCoordinator.Choice = { BuiltinAssetUpgradeCoordinator.Choice.FRESH },
+    private val upgradeChoice: () -> BuiltinAssetUpgradeCoordinator.Choice = {
+        BuiltinAssetUpgradeCoordinator.Choice.FRESH
+    },
     private val loadAsset: () -> String,
 ) {
     @Inject constructor(@ApplicationContext context: Context, store: AharouMemoryStore) : this(
@@ -154,7 +156,12 @@ class BuiltinContextEntries internal constructor(
                 stream.write((header + "\n" + ids.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8))
                 stream.fd.sync()
             }
-            Files.move(pending.toPath(), ledger.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            Files.move(
+                pending.toPath(),
+                ledger.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
             true
         } catch (_: Exception) { false }
     }

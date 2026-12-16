@@ -86,7 +86,12 @@ class MessagePersistenceArchiveTest {
         val history = persistence(store).buildHistory("session", "[running]")
         val tools = history.filterIsInstance<AgentMessage.ToolResultMessage>()
         val expected = originals.map {
-            AgentMessage.ToolResultMessage(id = it.toolCallId!!, messageId = it.id, toolName = "readFile", result = it.content)
+            AgentMessage.ToolResultMessage(
+                id = it.toolCallId!!,
+                messageId = it.id,
+                toolName = "readFile",
+                result = it.content
+            )
         }
         assertEquals(expected, tools)
         assertEquals(originals.first().content, tools.first().result)
@@ -111,9 +116,15 @@ class MessagePersistenceArchiveTest {
         val store = spyk(MessageArchiveStore(File(temporaryFolder.root, "orphan")))
         val orphan = store.prepareForStorage(entity("orphan", MessageRole.TOOL, 3).copy(toolCallId = "orphan"))
         val assistant = entity("assistant", MessageRole.ASSISTANT, 1).copy(content = "answer",
-            toolCallsJson = """[{"id":"valid","name":"readFile","arguments":{}},{"id":"missing","name":"readFile","arguments":{}}]""")
+            toolCallsJson =
+                (
+                """[{"id":"valid","name":"readFile","arguments":{}},""" +
+                """{"id":"missing","name":"readFile","arguments":{}}]"""
+            ))
         val valid = entity("valid", MessageRole.TOOL, 2).copy(content = "ok", toolCallId = "valid")
-        coEvery { dao.getHistoryRowsBySessionOnce("session") } returns listOf(assistant, valid, orphan).map { it.toHistoryRow() }
+        coEvery {
+            dao.getHistoryRowsBySessionOnce("session")
+        } returns listOf(assistant, valid, orphan).map { it.toHistoryRow() }
         val history = persistence(store).buildHistory("session", "[running]")
         coVerify(exactly = 0) { store.restoreBounded(match { it.id == "orphan" }, any()) }
         assertEquals(listOf("valid"), (history.first() as AgentMessage.AssistantMessage).toolCalls.map { it.id })
@@ -135,7 +146,9 @@ class MessagePersistenceArchiveTest {
     @Test
     fun versionChangeClearsOtherStaleHistoryEntries() = runTest {
         val store = MessageArchiveStore(File(temporaryFolder.root, "stale"))
-        coEvery { dao.getHistoryRowsBySessionOnce(any()) } returns listOf(entity("small", MessageRole.USER, 1).copy(content = "small").toHistoryRow())
+        coEvery {
+            dao.getHistoryRowsBySessionOnce(any())
+        } returns listOf(entity("small", MessageRole.USER, 1).copy(content = "small").toHistoryRow())
         val useCase = persistence(store)
         useCase.buildHistory("old", "[running]")
         useCase.invalidateHistory("other")
@@ -193,7 +206,9 @@ class MessagePersistenceArchiveTest {
         val reasoning = "reasoning".repeat(50_000)
         useCase.persist("session", MessageRole.ASSISTANT, content, id = "message", reasoning = reasoning)
         assertTrue(saved.captured.content.toByteArray().size <= MessagePersistenceUseCase.MAX_CONTENT_BYTES)
-        assertTrue(requireNotNull(saved.captured.reasoning).toByteArray().size <= MessagePersistenceUseCase.MAX_CONTENT_BYTES)
+        assertTrue(
+            requireNotNull(saved.captured.reasoning).toByteArray().size <= MessagePersistenceUseCase.MAX_CONTENT_BYTES
+        )
         coEvery { dao.getHistoryRowsBySessionOnce("session") } returns listOf(saved.captured.toHistoryRow())
         val reloaded = persistence(MessageArchiveStore(File(temporaryFolder.root, "archive")))
         assertEquals(content, reloaded.restore(saved.captured).content)

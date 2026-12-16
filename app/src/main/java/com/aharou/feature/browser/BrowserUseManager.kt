@@ -53,6 +53,26 @@ class BrowserUseManager(
 ) {
     companion object {
         private const val TAG = "BrowserUseManager"
+        private const val SHRINK_TO_FIT_PERCENT_MULTIPLIER = 100
+        private const val MIN_SHRINK_TO_FIT_SCALE_PERCENT = 1
+        private const val MAX_IMPLAUSIBLE_SHRINK_SCALE_PERCENT = 9
+        private const val RESIZE_EVENT_DISPATCH_DELAY_MS = 80L
+        private const val HTTP_STATUS_NOT_FOUND = 404
+        private const val HTTP_STATUS_OK = 200
+        private const val BYTES_PER_KILOBYTE = 1024
+        private const val BYTES_PER_MEGABYTE = BYTES_PER_KILOBYTE * BYTES_PER_KILOBYTE
+        private const val PIXELS_PER_MEGAPIXEL = 1_000_000L
+        private const val DEFAULT_SCROLL_AMOUNT_PX = 500
+        private const val DEFAULT_BACKBONE_MAX_DEPTH = 5
+        private const val COOKIE_VALUE_DISPLAY_LIMIT = 80
+        private const val COOKIE_VALUE_PREVIEW_LENGTH = 77
+        private const val MILLIS_PER_SECOND = 1000L
+        private const val DOM_STABILITY_POLL_INTERVAL_MS = 200L
+        private const val DEFAULT_SCROLL_AND_COLLECT_ITERATIONS = 5
+        private const val MIN_SCROLL_AND_COLLECT_ITERATIONS = 1
+        private const val MAX_SCROLL_AND_COLLECT_ITERATIONS = 50
+        private const val MAX_ITEM_PREVIEW_LENGTH = 160
+        private const val ITEM_PREVIEW_TRUNCATION_LENGTH = 157
         private const val NAVIGATION_TIMEOUT_MS = 30_000L
         private const val SCREENSHOT_QUALITY = 80        // Explicit screenshot action (iOS: 0.8)
         private const val SNAPSHOT_QUALITY = 70          // Auto-snapshot after visual-change actions (iOS: 0.7)
@@ -89,7 +109,10 @@ class BrowserUseManager(
          * without URL encoding.
          */
         private const val BLANK_PAGE_HTML =
-            "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width\"></head><body></body></html>"
+            (
+                "<!doctype html><html><head><meta name=\"viewport\" " +
+                "content=\"width=device-width\"></head><body></body></html>"
+            )
         // [T-android-domstable-min-budget] C5: with the old 200ms floor and a
         // 200ms poll interval the loop could only ever take ONE sample
         // (first sample never matches lastSize=-1, then the delay exhausts
@@ -198,7 +221,8 @@ class BrowserUseManager(
      * (Content-Disposition attachment, <a download>, unrenderable MIME type).
      * TabPool hooks this and streams the URL into the session workspace.
      */
-    var onDownloadStart: ((url: String, userAgent: String?, contentDisposition: String?, mimeType: String?, contentLength: Long) -> Unit)? = null
+    var onDownloadStart: ((url: String, userAgent: String?, contentDisposition: String?, mimeType: String?,
+        contentLength: Long) -> Unit)? = null
 
     /**
      * Callback delivering the bytes of a blob: download. blob: URLs only exist
@@ -258,7 +282,7 @@ class BrowserUseManager(
             Log.w(TAG, "blob download: malformed data URL (len=${dataUrl.length})")
             return
         }
-        val header = dataUrl.substring(5, comma)
+        val header = dataUrl.substring(startIndex = 5, comma)
         val mime = header.substringBefore(';').ifEmpty { null }
         val bytes = try {
             if (header.endsWith(";base64")) {
@@ -286,7 +310,7 @@ class BrowserUseManager(
         // <a download>, unrenderable MIME types). Without a listener, WebView
         // silently drops these — the user taps "download" and nothing happens.
         webView.setDownloadListener { url, userAgent, contentDisposition, mimetype, contentLength ->
-            Log.i(TAG, "onDownloadStart: ${url.take(120)} mime=$mimetype len=$contentLength")
+            Log.i(TAG, "onDownloadStart: ${url.take(n = 120)} mime=$mimetype len=$contentLength")
             when {
                 // blob: object URLs only exist inside the page — read via JS.
                 url.startsWith("blob:") -> fetchBlobDownload(url, contentDisposition, mimetype)
@@ -374,7 +398,9 @@ class BrowserUseManager(
         val density = webView.resources.displayMetrics.density
         val cssWidthPx = (cssWidth * density).toInt()
         var scalePct = if (cssWidthPx > containerPx) {
-            ((containerPx.toLong() * 100) / cssWidthPx).toInt().coerceAtLeast(1)
+            (
+                (containerPx.toLong() * SHRINK_TO_FIT_PERCENT_MULTIPLIER) / cssWidthPx
+            ).toInt().coerceAtLeast(MIN_SHRINK_TO_FIT_SCALE_PERCENT)
         } else {
             0 // CSS viewport already fits — let WebView use its default scale.
         }
@@ -384,8 +410,13 @@ class BrowserUseManager(
         // effectively blank. No legitimate shrink-to-fit is below ~10%
         // (desktop 1280 CSS on a 360dp phone is ~28%) — fall back to the
         // WebView default instead.
-        if (scalePct in 1..9) {
-            Log.w(TAG, "applyShrinkToFit: implausible scale $scalePct% (container=${containerPx}px, css=${cssWidthPx}px) — using default")
+        if (scalePct in MIN_SHRINK_TO_FIT_SCALE_PERCENT..MAX_IMPLAUSIBLE_SHRINK_SCALE_PERCENT) {
+            Log.w(TAG,
+                (
+                "applyShrinkToFit: implausible scale $scalePct% " +
+                "(container=${containerPx}px, css=${cssWidthPx}px) — using " +
+                "default"
+            ))
             scalePct = 0
         }
         webView.setInitialScale(scalePct)
@@ -457,7 +488,7 @@ class BrowserUseManager(
                     view.evaluateJavascript(
                         "window.dispatchEvent(new Event('resize'));", null,
                     )
-                }, 80)
+                }, RESIZE_EVENT_DISPATCH_DELAY_MS)
                 BrowserEruda.onPageFinished(view)
             }
 
@@ -476,8 +507,7 @@ class BrowserUseManager(
                 view: WebView, request: WebResourceRequest
             ): android.webkit.WebResourceResponse? {
                 val url = request.url ?: return null
-                if (url.scheme != "minis") return null
-                return interceptMinisURL(url)
+                return if (url.scheme != "minis") null else interceptMinisURL(url)
             }
         }
     }
@@ -525,7 +555,7 @@ class BrowserUseManager(
                 SandboxPathResolver.resolveHostPath(linuxPath)
             }
             if (localFile == null || !localFile.exists() || !localFile.isFile) {
-                return android.webkit.WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                return android.webkit.WebResourceResponse("text/plain", "UTF-8", HTTP_STATUS_NOT_FOUND, "Not Found",
                     emptyMap(), "File not found: $host$path".byteInputStream())
             }
             val mimeType = guessMimeType(localFile.name)
@@ -539,7 +569,7 @@ class BrowserUseManager(
             } else {
                 localFile.inputStream()
             }
-            return android.webkit.WebResourceResponse(mimeType, "UTF-8", 200, "OK",
+            return android.webkit.WebResourceResponse(mimeType, "UTF-8", HTTP_STATUS_OK, "OK",
                 mapOf("Access-Control-Allow-Origin" to "*"),
                 stream)
         } catch (e: Exception) {
@@ -621,13 +651,18 @@ class BrowserUseManager(
             // [T-android-js-dialogs-256] 面板可见时交给用户在面板内处理；离屏（AI 后台）时
             // 沿用保守默认应答并记账。返回 true 表示已认领该对话框（返回 false 会让 WebView
             // 用同样的默认值自行应答，但没有记账——正是原来的 bug）。见 [JsDialogController]。
-            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult?): Boolean =
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: android
+                .webkit
+                .JsResult?): Boolean =
                 jsDialogs.alert(message.orEmpty(), result)
 
-            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult?): Boolean =
+            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: android
+                .webkit
+                .JsResult?): Boolean =
                 jsDialogs.confirm(message.orEmpty(), result)
 
-            override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult?): Boolean =
+            override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?,
+                result: android.webkit.JsPromptResult?): Boolean =
                 jsDialogs.prompt(message.orEmpty(), defaultValue, result)
         }
     }
@@ -669,7 +704,9 @@ class BrowserUseManager(
                 input.scrollCount, input.itemSelector, input.keywords,
             )
             BrowserAction.WAIT_FOR_DOM_STABLE -> return waitForDomStable(input.timeoutMs)
-            BrowserAction.CONSOLE, BrowserAction.WAIT, BrowserAction.PRESS, BrowserAction.SELECT, BrowserAction.EXTRACT ->
+            BrowserAction.CONSOLE, BrowserAction.WAIT, BrowserAction.PRESS, BrowserAction.SELECT,
+                BrowserAction
+                .EXTRACT ->
                 return BrowserExtras.run(webView, input)
             BrowserAction.NEW_TAB, BrowserAction.CLOSE_TAB, BrowserAction.LIST_TABS ->
                 return BrowserActionResult.error("Tab management actions must be routed through BrowserTabPool")
@@ -688,7 +725,11 @@ class BrowserUseManager(
                 val curNoHash = newUrl.substringBefore("#")
                 if (prevNoHash != curNoHash) {
                     result = result.copy(
-                        text = result.text + "\n[URL Changed] Page navigated: $prevUrl -> $newUrl. Take a screenshot to see the current state before continuing."
+                        text = result.text +
+                            (
+                            "\n[URL Changed] Page navigated: $prevUrl -> $newUrl. Take a " +
+                            "screenshot to see the current state before continuing."
+                        )
                     )
                 }
             }
@@ -699,7 +740,7 @@ class BrowserUseManager(
 
     private suspend fun attachSnapshot(result: BrowserActionResult): BrowserActionResult {
         return try {
-            delay(300) // Let page settle
+            delay(timeMillis = 300) // Let page settle
             val bitmap = captureWebViewBitmap() ?: return result
             val file = saveBitmapToFile(bitmap, "snapshot", SNAPSHOT_QUALITY)
             bitmap.recycle()
@@ -834,7 +875,7 @@ class BrowserUseManager(
                     """.trimIndent()
                 )
             } catch (_: Exception) { /* best-effort */ }
-            delay(50)
+            delay(timeMillis = 50)
 
             // Snapshot current viewport, stretch to cssScrollHeight, capture, restore.
             val applied = lastAppliedViewport ?: currentProfile.viewportSize
@@ -845,7 +886,11 @@ class BrowserUseManager(
                 applyViewport(savedW, cssCappedHeight)
             }
             didStretch = true
-            Log.i(TAG, "full_page stretch: ${savedW}x$cssCappedHeight CSS (px=$cappedPx, original=$scrollHeightPx, truncated=$truncated)")
+            Log.i(TAG,
+                (
+                "full_page stretch: ${savedW}x$cssCappedHeight CSS " +
+                "(px=$cappedPx, original=$scrollHeightPx, truncated=$truncated)"
+            ))
         }
 
         val bitmap = try {
@@ -921,7 +966,7 @@ class BrowserUseManager(
             appendLine("Screenshot captured")
             appendLine("  URL: $url")
             if (title.isNotEmpty()) appendLine("  Title: $title")
-            appendLine("  Image: ${imageW}x$imageH (${fileSize / 1024}KB)")
+            appendLine("  Image: ${imageW}x$imageH (${fileSize / BYTES_PER_KILOBYTE}KB)")
             appendLine("  Viewport: ${effectiveVpW}x$effectiveVpH")
             if (pageW > 0 || pageH > 0) appendLine("  Page size: ${pageW}x$pageH")
             if (fullPage) {
@@ -940,9 +985,11 @@ class BrowserUseManager(
      * that don't save an imageFilePath (get_readable, get_text, execute_js, etc.).
      * [maxW]/[maxH] 是预览帧的物理像素上限，超过则等比缩放后绘制；0 = 原尺寸。
      */
-    suspend fun captureLiveSnapshot(maxW: Int, maxH: Int): Bitmap? = captureWebViewBitmap(maxW, maxH, awaitVisual = false)
+    suspend fun captureLiveSnapshot(maxW: Int, maxH: Int): Bitmap? = captureWebViewBitmap(maxW, maxH, awaitVisual =
+        false)
 
-    private suspend fun captureWebViewBitmap(maxW: Int = 0, maxH: Int = 0, awaitVisual: Boolean = true): Bitmap? = withContext(Dispatchers.Main) {
+    private suspend fun captureWebViewBitmap(maxW: Int = 0, maxH: Int = 0, awaitVisual: Boolean = true): Bitmap? =
+        withContext(Dispatchers.Main) {
         try {
             // WebView may be detached (pool-owned, never added to a window), so
             // width/height can be 0. Ensure it has a layout box matching the
@@ -968,11 +1015,13 @@ class BrowserUseManager(
             // 而外层 catch(Exception) 捕不到 OutOfMemoryError，会崩掉整个进程。
             val pixels = w.toLong() * h
             if (pixels > MAX_CAPTURE_PIXELS) {
-                Log.w(TAG, "captureWebViewBitmap 尺寸过大 ${w}x$h（${pixels / 1_000_000}MP），拒绝生成位图")
+                Log.w(TAG, "captureWebViewBitmap 尺寸过大 ${w}x$h（${pixels / PIXELS_PER_MEGAPIXEL}MP），拒绝生成位图")
                 null
             } else {
                 val scale = if (maxW > 0 && maxH > 0) minOf(maxW.toFloat() / w, maxH.toFloat() / h, 1f) else 1f
-                val bitmap = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                val bitmap = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt(
+                    )
+                    .coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                 // [T-android-screenshot-stability] 切层/重绘会滞后一帧，等一次视觉状态提交再绘制。
                 // 实时预览（captureLiveSnapshot）跳过此等待，避免定时截图每次都被挂起。
                 if (awaitVisual) waitForVisualState()
@@ -1038,10 +1087,10 @@ class BrowserUseManager(
 
     // -- Type --
 
-    private suspend fun type(selector: String?, text: String?): BrowserActionResult {
-        if (selector == null) return BrowserActionResult.error("type requires 'selector'")
-        if (text == null) return BrowserActionResult.error("type requires 'text'")
-        return evaluateAndReturn(BrowserUseJS.type(selector, text))
+    private suspend fun type(selector: String?, text: String?): BrowserActionResult = when {
+        selector == null -> BrowserActionResult.error("type requires 'selector'")
+        text == null -> BrowserActionResult.error("type requires 'text'")
+        else -> evaluateAndReturn(BrowserUseJS.type(selector, text))
     }
 
     // -- Get Text --
@@ -1061,7 +1110,7 @@ class BrowserUseManager(
 
     private suspend fun scroll(selector: String?, direction: ScrollDirection?, amount: Int?): BrowserActionResult {
         val dir = direction ?: ScrollDirection.DOWN
-        val px = amount ?: 500
+        val px = amount ?: DEFAULT_SCROLL_AMOUNT_PX
         val js = BrowserUseJS.scroll(dir, px, selector)
         return evaluateJSAndParse(js)
     }
@@ -1085,7 +1134,7 @@ class BrowserUseManager(
             withContext(Dispatchers.Main) {
                 webView.evaluateJavascript(wrapped, null)
             }
-            val raw = withTimeoutOrNull(30_000L) { request.result.await() }
+            val raw = withTimeoutOrNull(timeMillis = 30_000L) { request.result.await() }
                 ?: run {
                     return BrowserActionResult.error("JavaScript execution timed out (30s)")
                 }
@@ -1123,7 +1172,7 @@ class BrowserUseManager(
     // -- Get Backbone --
 
     private suspend fun getBackbone(maxDepth: Int?): BrowserActionResult {
-        val depth = maxDepth ?: 5
+        val depth = maxDepth ?: DEFAULT_BACKBONE_MAX_DEPTH
         val js = BrowserUseJS.getBackbone(depth)
         val raw = evaluateJavascript(js)
         return try {
@@ -1204,7 +1253,7 @@ class BrowserUseManager(
             withContext(Dispatchers.Main) {
                 webView.evaluateJavascript(wrapped, null)
             }
-            withTimeoutOrNull(60_000L) { request.result.await() }
+            withTimeoutOrNull(timeMillis = 60_000L) { request.result.await() }
         } finally {
             asyncJsResults.clear(request)
         }
@@ -1408,7 +1457,7 @@ class BrowserUseManager(
         // 而 click / get_text / scroll / find_elements 全走这里：没超时就会永久挂起，
         // 调用方的 per-tab 锁与 inUse 也因 finally 不执行而一直占着。
         // 同文件的 executeJS(30s) / awaitPromiseJs(60s) 都有超时，这里补齐。
-        withTimeoutOrNull(30_000L) { deferred.await() } ?: "null"
+        withTimeoutOrNull(timeMillis = 30_000L) { deferred.await() } ?: "null"
     }
 
     private suspend fun evaluateAndReturn(js: String): BrowserActionResult {
@@ -1447,132 +1496,6 @@ class BrowserUseManager(
         }
     }
 
-    // -- Result Formatting --
-
-    private fun formatJSONResult(json: JSONObject): String = buildString {
-        when {
-            json.optBoolean("clicked") -> {
-                val tag = json.optString("tag", "?")
-                appendLine("Clicked <$tag>")
-                if (json.has("x") && json.has("y")) appendLine("  Position: (${json.optInt("x")}, ${json.optInt("y")})")
-                val text = json.optString("text", "")
-                if (text.isNotEmpty()) append("  Text: ${text.take(200)}")
-            }
-            json.optBoolean("typed") -> {
-                val sel = json.optString("selector", "?")
-                val len = json.optInt("length", 0)
-                append("Typed $len chars into $sel")
-            }
-            json.optBoolean("scrolled") -> {
-                val dir = json.optString("direction", "?")
-                val amt = json.optInt("amount", 0)
-                appendLine("Scrolled $dir ${amt}px")
-                if (json.has("scrollY")) appendLine("  Scroll Y: ${json.optInt("scrollY")}")
-                if (json.has("scrollHeight")) appendLine("  Page height: ${json.optInt("scrollHeight")}")
-                if (json.has("viewportHeight")) append("  Viewport height: ${json.optInt("viewportHeight")}")
-            }
-            json.has("scrolledTo") -> {
-                val sel = json.optString("scrolledTo")
-                val tag = json.optString("tag", "?")
-                append("Scrolled to <$tag> ($sel)")
-            }
-            json.optBoolean("hovered") -> {
-                val tag = json.optString("tag", "?")
-                appendLine("Hovered <$tag>")
-                val text = json.optString("text", "")
-                if (text.isNotEmpty()) append("  Text: ${text.take(200)}")
-            }
-            json.has("text") && json.has("length") -> {
-                val title = json.optString("title", "")
-                if (title.isNotEmpty()) appendLine("Title: $title")
-                val text = json.optString("text", "")
-                val len = json.optInt("length", text.length)
-                appendLine("Text ($len chars):")
-                append(text.take(10000))
-            }
-            json.has("count") && json.has("elements") -> {
-                val count = json.optInt("count")
-                val elements = json.optJSONArray("elements")
-                val shown = json.optInt("shown", elements?.length() ?: 0)
-                appendLine("Found $count element(s) (showing $shown):")
-                if (elements != null) {
-                    for (i in 0 until elements.length()) {
-                        val el = elements.getJSONObject(i)
-                        val idx = el.optInt("index")
-                        val tag = el.optString("tag", "?")
-                        val text = el.optString("text", "").take(80)
-                        val line = buildString {
-                            append("  [$idx] <$tag>")
-                            val id = el.optString("id", "")
-                            if (id.isNotEmpty()) append(" #$id")
-                            if (text.isNotEmpty()) append(" \"$text\"")
-                            val href = el.optString("href", "")
-                            if (href.isNotEmpty()) append(" -> $href")
-                        }
-                        appendLine(line)
-                    }
-                }
-            }
-            else -> {
-                // Fallback: format each key-value pair
-                val keys = json.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    appendLine("  $key: ${json.opt(key)}")
-                }
-            }
-        }
-    }.trimEnd()
-
-    private fun formatBackboneResult(json: JSONObject): String = buildString {
-        val nodeCount = json.optInt("nodeCount")
-        val depth = json.optInt("depth")
-        val merged = json.optInt("merged")
-        appendLine("Page backbone: $nodeCount nodes, depth $depth, $merged merged")
-
-        val backbone = json.optJSONArray("backbone")
-        if (backbone != null) {
-            for (i in 0 until backbone.length()) {
-                formatBackboneNode(backbone.getJSONObject(i), 0, this)
-            }
-        }
-    }.trimEnd()
-
-    private fun formatBackboneNode(node: JSONObject, indent: Int, sb: StringBuilder) {
-        val pad = "  ".repeat(indent)
-        val tag = node.optString("tag", "?")
-        val sel = node.optString("sel", "")
-        val rect = node.optString("rect", "")
-
-        val header = buildString {
-            append("$pad<$tag>")
-            val id = node.optString("id", "")
-            if (id.isNotEmpty()) append(" #$id")
-            val cls = node.optString("cls", "")
-            if (cls.isNotEmpty()) append(" .${cls.replace(" ", ".")}")
-            val role = node.optString("role", "")
-            if (role.isNotEmpty()) append(" [$role]")
-            append(" | $sel | $rect" + if (node.has("ref")) " | ref=${node.optString("ref")}" else "")
-        }
-        sb.appendLine(header)
-
-        val text = node.optString("text", "")
-        if (text.isNotEmpty()) sb.appendLine("$pad  \"$text\"")
-        val href = node.optString("href", "")
-        if (href.isNotEmpty()) sb.appendLine("$pad  -> $href")
-        val img = node.optString("img", "")
-        if (img.isNotEmpty()) sb.appendLine("$pad  img: $img")
-        val input = node.optString("input", "")
-        if (input.isNotEmpty()) sb.appendLine("$pad  input: $input")
-
-        val children = node.optJSONArray("children")
-        if (children != null) {
-            for (i in 0 until children.length()) {
-                formatBackboneNode(children.getJSONObject(i), indent + 1, sb)
-            }
-        }
-    }
-
     private fun extensionForMimeType(mime: String): String {
         val lower = mime.lowercase().split(";").firstOrNull()?.trim() ?: ""
         return when (lower) {
@@ -1586,9 +1509,9 @@ class BrowserUseManager(
     }
 
     private fun formatBytes(bytes: Int): String = when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
-        else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+        bytes < BYTES_PER_KILOBYTE -> "$bytes B"
+        bytes < BYTES_PER_MEGABYTE -> "%.1f KB".format(bytes / BYTES_PER_KILOBYTE.toDouble())
+        else -> "%.1f MB".format(bytes / BYTES_PER_MEGABYTE.toDouble())
     }
 
     // -- Get Cookies --
@@ -1632,7 +1555,11 @@ class BrowserUseManager(
         val text = buildString {
             appendLine("Cookies for $url (${filtered.size} of ${pairs.size}):")
             for ((name, value) in filtered) {
-                val shown = if (!exactPick && value.length > 80) value.take(77) + "…" else value
+                val shown = if (!exactPick && value.length > COOKIE_VALUE_DISPLAY_LIMIT) {
+                    value.take(n = COOKIE_VALUE_PREVIEW_LENGTH) + "…"
+                } else {
+                    value
+                }
                 appendLine("  $name = $shown")
             }
         }.trimEnd()
@@ -1706,7 +1633,7 @@ class BrowserUseManager(
             // (EditThisCookie / Cookie-Editor, often fractional). <= 0 (Puppeteer's
             // -1, or 0) → session cookie (no Expires attribute).
             cookieNumber(raw, "expires", "expirationDate")?.takeIf { it > 0 }?.let { expires ->
-                val date = java.util.Date(expires.toLong() * 1000L)
+                val date = java.util.Date(expires.toLong() * MILLIS_PER_SECOND)
                 sb.append("; Expires=").append(httpDateFmt.format(date))
             }
             cookieMgr.setCookie(url, sb.toString())
@@ -1775,7 +1702,7 @@ class BrowserUseManager(
         val budget = (timeoutMs ?: DEFAULT_DOM_STABLE_TIMEOUT_MS).coerceIn(
             MIN_DOM_STABLE_TIMEOUT_MS, MAX_DOM_STABLE_TIMEOUT_MS,
         )
-        val pollInterval = 200L
+        val pollInterval = DOM_STABILITY_POLL_INTERVAL_MS
         var lastSize = -1L
         var stable = false
         val deadline = System.currentTimeMillis() + budget
@@ -1791,7 +1718,7 @@ class BrowserUseManager(
             val first = evaluateJavascript(
                 "(function(){try{return (document.body&&document.body.innerHTML.length)||0;}catch(e){return -1;}})()"
             ).toLongOrNull() ?: -1L
-            delay(50)
+            delay(timeMillis = 50)
             val second = evaluateJavascript(
                 "(function(){try{return (document.body&&document.body.innerHTML.length)||0;}catch(e){return -1;}})()"
             ).toLongOrNull() ?: -1L
@@ -1844,7 +1771,10 @@ class BrowserUseManager(
         itemSelector: String?,
         keywords: List<String>?,
     ): BrowserActionResult {
-        val iterations = (scrollCount ?: 5).coerceIn(1, 50)
+        val iterations = (scrollCount ?: DEFAULT_SCROLL_AND_COLLECT_ITERATIONS).coerceIn(
+            MIN_SCROLL_AND_COLLECT_ITERATIONS,
+            maximumValue = MAX_SCROLL_AND_COLLECT_ITERATIONS,
+        )
         val selector = itemSelector?.takeIf { it.isNotBlank() }
             ?: return BrowserActionResult.error("scroll_and_collect requires --item-selector")
 
@@ -1874,7 +1804,7 @@ class BrowserUseManager(
 
             // Scroll one viewport down and let the page settle before re-querying.
             evaluateJavascript("window.scrollBy(0, window.innerHeight);")
-            delay(400)
+            delay(timeMillis = 400)
         }
 
         val filtered = if (keywords.isNullOrEmpty()) collected.toList()
@@ -1884,7 +1814,11 @@ class BrowserUseManager(
             appendLine("scroll_and_collect: $iterations scrolls, selector='$selector'")
             appendLine("  matched: ${filtered.size} / ${collected.size} total")
             for ((i, item) in filtered.withIndex()) {
-                val preview = if (item.length > 160) item.take(157) + "…" else item
+                val preview = if (item.length > MAX_ITEM_PREVIEW_LENGTH) {
+                    item.take(n = ITEM_PREVIEW_TRUNCATION_LENGTH) + "…"
+                } else {
+                    item
+                }
                 appendLine("  [${i + 1}] $preview")
             }
         }.trimEnd()

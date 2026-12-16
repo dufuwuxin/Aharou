@@ -107,7 +107,13 @@ internal fun SkillEditorScreen(
         containerColor = settingsPageBackground(),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(if (initial == null) R.string.skills_editor_new else R.string.skills_editor_edit)) },
+                title = {
+                    Text(
+                        stringResource(
+                            if (initial == null) R.string.skills_editor_new else R.string.skills_editor_edit
+                        )
+                    )
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = settingsPageBackground(),
                     titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -164,22 +170,31 @@ internal fun SkillEditorScreen(
             }
             SettingsGroupHeader(text = stringResource(R.string.skills_editor_basic))
             SettingsGroup {
-                Column(Modifier.padding(horizontal = Spacing.lg, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Column(
+                    Modifier.padding(horizontal = Spacing.lg, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                ) {
                     AppTextField(
                         value = name, onValueChange = { name = it }, enabled = !saving,
                         modifier = Modifier.fillMaxWidth().testTag("skill_add_name"),
-                        label = stringResource(R.string.common_name), placeholder = stringResource(R.string.skills_name_hint),
+                        label = stringResource(R.string.common_name),
+                        placeholder = stringResource(R.string.skills_name_hint),
                         isError = nameError != null,
                         supportingText = {
-                            Text(stringResource(nameError?.messageRes() ?: if (name.isBlank()) R.string.skill_add_name_required else R.string.skill_add_name_hint))
+                            Text(stringResource(nameError?.messageRes() ?:
+                                if (name.isBlank()) R.string.skill_add_name_required else R.string.skill_add_name_hint))
                         }
                     )
                     AppTextField(
                         value = description, onValueChange = { description = it }, enabled = !saving,
-                        label = stringResource(R.string.skills_description), placeholder = stringResource(R.string.skills_description_hint),
+                        label = stringResource(R.string.skills_description),
+                        placeholder = stringResource(R.string.skills_description_hint),
                         singleLine = false, minLines = 2, maxLines = 4
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    ) {
                         Text(stringResource(R.string.skills_editor_scope), style = MaterialTheme.typography.bodyMedium)
                         FilterChip(
                             selected = !scopeIsGlobal, enabled = initial == null && !saving,
@@ -193,7 +208,8 @@ internal fun SkillEditorScreen(
                         )
                     }
                     Text(
-                        stringResource(if (scope == SkillScope.PROJECT) R.string.skill_add_scope_project_hint else R.string.skill_add_scope_global_hint),
+                        stringResource(if (scope == SkillScope.PROJECT) R.string.skill_add_scope_project_hint else R
+                            .string.skill_add_scope_global_hint),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -205,16 +221,22 @@ internal fun SkillEditorScreen(
                     placeholder = stringResource(R.string.skills_instructions_hint), singleLine = false, minLines = 8,
                     isError = bodyError,
                     supportingText = {
-                        Text(stringResource(if (bodyError) R.string.skills_editor_error_empty_instructions else R.string.skill_add_instructions_required))
+                        Text(stringResource(if (bodyError) R.string.skills_editor_error_empty_instructions else R.string
+                            .skill_add_instructions_required))
                     },
-                    modifier = Modifier.fillMaxWidth().testTag("skill_add_instructions").padding(horizontal = Spacing.lg, vertical = 12.dp)
+                    modifier = Modifier.fillMaxWidth().testTag(
+                        "skill_add_instructions"
+                    ).padding(horizontal = Spacing.lg, vertical = 12.dp)
                 )
             }
             SettingsGroupHeader(text = stringResource(R.string.skills_type_label))
             SettingsGroup {
                 Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     AppTextField(value = tags, onValueChange = { tags = it }, enabled = !saving,
-                        label = stringResource(R.string.skills_tags), placeholder = stringResource(R.string.skills_tags_hint), singleLine = false)
+                        label = stringResource(R.string.skills_tags),
+                        placeholder = stringResource(R.string.skills_tags_hint),
+                        singleLine = false
+                    )
                     SkillTypeSelector(scope, typeIds, { if (!saving) typeIds = it })
                 }
             }
@@ -230,42 +252,68 @@ internal fun SkillEditorScreen(
                         Text(stringResource(R.string.skills_resources_hint), style = MaterialTheme.typography.bodySmall)
                         (initial?.resourcePaths.orEmpty() + resourceEdits.keys).distinct().forEach { path ->
                             val text = resourceEdits[path] ?: initial?.resourceTexts?.get(path)
-                            TextButton(enabled = text != null && !saving, onClick = { resourcePath = path; resourceText = text.orEmpty() }) { Text(path) }
+                            TextButton(enabled = text != null && !saving,
+                                onClick = { resourcePath = path; resourceText = text.orEmpty() }) { Text(path) }
                         }
-                        AppTextField(value = resourcePath, onValueChange = { resourcePath = it; resourceError = false }, enabled = !saving,
-                            modifier = Modifier.fillMaxWidth().testTag("skill_add_resource_path"), label = stringResource(R.string.skills_resource_path))
+                        AppTextField(value = resourcePath, onValueChange = { resourcePath = it; resourceError = false },
+                            enabled = !saving,
+                            modifier = Modifier.fillMaxWidth().testTag("skill_add_resource_path"),
+                            label = stringResource(R.string.skills_resource_path)
+                        )
                         AppTextField(value = resourceText, onValueChange = { resourceText = it }, enabled = !saving,
                             modifier = Modifier.fillMaxWidth().testTag("skill_add_resource_text"),
                             label = stringResource(R.string.skills_resource_text), singleLine = false, minLines = 4)
-                        if (resourcePath.isNotBlank()) Text(stringResource(R.string.skill_add_resource_pending), style = MaterialTheme.typography.bodySmall)
+                        if (resourcePath.isNotBlank()) Text(stringResource(R.string.skill_add_resource_pending),
+                            style = MaterialTheme.typography.bodySmall)
                         TextButton(
-                            modifier = Modifier.testTag("skill_add_resource_stage"), enabled = resourcePath.isNotBlank() && !saving,
+                            modifier = Modifier.testTag("skill_add_resource_stage"),
+                            enabled = resourcePath.isNotBlank() && !saving,
                             onClick = {
                                 val edits = HashMap(resourceEdits).apply { put(resourcePath, resourceText) }
                                 resourceError = runCatching { SkillResources.validateEdits(edits) }.isFailure
                                 if (!resourceError) { resourceEdits = edits; resourcePath = ""; resourceText = "" }
                             }
                         ) { Text(stringResource(R.string.skills_resource_stage)) }
-                        if (resourceError) Text(stringResource(R.string.skills_resource_invalid), color = MaterialTheme.colorScheme.error)
-                        if (resourceEdits.isNotEmpty()) Text(stringResource(R.string.skills_resource_staged, resourceEdits.size))
+                        if (resourceError) Text(stringResource(R.string.skills_resource_invalid),
+                            color = MaterialTheme.colorScheme.error)
+                        if (resourceEdits.isNotEmpty()) Text(stringResource(R.string.skills_resource_staged,
+                            resourceEdits.size))
                     }
                 }
             }
             SettingsGroupHeader(text = stringResource(R.string.skills_keyword_editor_title))
             SettingsGroup {
                 Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                    ) {
                         Text(stringResource(R.string.skills_keyword_editor_title), modifier = Modifier.weight(1f))
-                        AppSwitch(checked = keywordEnabled, enabled = !saving, onCheckedChange = { keywordEnabled = it })
+                        AppSwitch(
+                            checked = keywordEnabled,
+                            enabled = !saving,
+                            onCheckedChange = { keywordEnabled = it }
+                        )
                     }
-                    Text(stringResource(if (keywordEnabled) R.string.skills_keyword_editor_hint else R.string.skills_normal_editor_hint), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(if (keywordEnabled) R.string.skills_keyword_editor_hint else R.string
+                        .skills_normal_editor_hint), style = MaterialTheme.typography.bodySmall)
                     if (keywordEnabled) {
-                        SkillKeywordFields(values = keywordInputs, onValuesChange = { keywordInputs = it }, enabled = !saving)
-                        if (keywords.isEmpty()) Text(stringResource(R.string.skills_editor_error_empty_keywords), color = MaterialTheme.colorScheme.error)
+                        SkillKeywordFields(values = keywordInputs, onValuesChange = {
+                            keywordInputs = it
+                        }, enabled = !saving)
+                        if (keywords.isEmpty()) Text(stringResource(R.string.skills_editor_error_empty_keywords),
+                            color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
-            com.aharou.core.translation.TranslationPreview(listOf(description, instructions).filter { it.isNotBlank() }.joinToString("\n\n"))
+            com.aharou.core.translation.TranslationPreview(
+                listOf(
+                    description,
+                    instructions
+                ).filter {
+                    it.isNotBlank()
+                }.joinToString("\n\n")
+            )
         }
     }
 }

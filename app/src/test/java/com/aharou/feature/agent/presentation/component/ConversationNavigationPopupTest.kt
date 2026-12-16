@@ -3,7 +3,11 @@ package com.aharou.feature.agent.presentation.component
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
 import com.aharou.feature.agent.presentation.AgentUIMessage
@@ -58,7 +62,13 @@ class ConversationNavigationPopupTest {
 
     @Test fun loadingAnEarlierPageUpdatesProjectionAndKeepsItsHasMoreBoundary() {
         var selectedId: String? = null
-        val newerMessage = AgentUIMessage("synthetic-newer-id", MessageRole.USER, "Synthetic newer page message", timestamp = 2L)
+        val newerMessage =
+            AgentUIMessage(
+                "synthetic-newer-id",
+                MessageRole.USER,
+                "Synthetic newer page message",
+                timestamp = 2L
+            )
         val earlierMessage = AgentUIMessage(EARLIER_MESSAGE_ID, MessageRole.USER, EARLIER_MESSAGE_TEXT, timestamp = 1L)
         val messagesState = mutableStateOf(
             ChatMessagesState(SESSION_ID, listOf(newerMessage), loaded = true, hasMore = true)

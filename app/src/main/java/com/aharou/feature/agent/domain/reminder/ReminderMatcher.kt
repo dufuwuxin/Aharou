@@ -42,8 +42,7 @@ internal object ReminderMatcher {
 
     private fun regexOf(pattern: String): Regex? {
         regexCache[pattern]?.let { return it }
-        if (pattern in invalidPatterns) return null
-        return runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }
+        return if (pattern in invalidPatterns) null else runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }
             .onFailure {
                 invalidPatterns += pattern
                 FileLogger.w(TAG, "规则提醒正则无效，已跳过：$pattern - ${it.message}")

@@ -66,7 +66,7 @@ internal object SkillFrontmatter {
         val end = normalized.indexOf("\n---", startIndex = 3)
         if (end < 0) return emptyMap()
 
-        val block = normalized.substring(4, end)
+        val block = normalized.substring(startIndex = 4, end)
         return runCatching {
             Yaml().load<Map<String, Any>>(block) ?: emptyMap()
         }.getOrElse { e ->

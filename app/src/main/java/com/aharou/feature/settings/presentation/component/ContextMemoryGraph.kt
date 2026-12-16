@@ -42,7 +42,11 @@ import com.aharou.feature.agent.domain.context.ContextMemoryResolution
 import com.aharou.feature.agent.domain.context.WorldbookRelationType
 
 @Composable
-internal fun ContextMemoryGraph(entries: List<ContextEntry>, onSelect: (ContextEntry) -> Unit, onEditRules: () -> Unit) {
+internal fun ContextMemoryGraph(
+    entries: List<ContextEntry>,
+    onSelect: (ContextEntry) -> Unit,
+    onEditRules: () -> Unit
+) {
     val graph = remember(entries) { MemoryGraph.project(entries) }
     var nodePage by rememberSaveable(entries.map { it.id }) { mutableStateOf(0) }
     var relationPage by rememberSaveable(nodePage, graph) { mutableStateOf(0) }
@@ -53,15 +57,20 @@ internal fun ContextMemoryGraph(entries: List<ContextEntry>, onSelect: (ContextE
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
         Text(stringResource(R.string.context_graph_title), style = MaterialTheme.typography.titleLarge)
         ContextNotice(stringResource(R.string.context_graph_help))
-        Text(stringResource(R.string.context_graph_summary, graph.nodes.size, graph.edges.size), style = MaterialTheme.typography.labelLarge)
+        Text(
+            stringResource(R.string.context_graph_summary, graph.nodes.size, graph.edges.size),
+            style = MaterialTheme.typography.labelLarge
+        )
         if (graph.edges.isEmpty()) {
             ContextNotice(stringResource(R.string.context_graph_empty))
             TextButton(onClick = onEditRules) { Text(stringResource(R.string.context_worldbook_edit_rules)) }
         }
         if (page.nodes.isNotEmpty()) {
             ContextGraphCanvas(page.nodes, page.edges.filter { it.targetId in page.nodes.map(ContextEntry::id) }
-                .take(24), onSelect)
-            ContextGraphPager(page.index, page.count, { nodePage = it }, stringResource(R.string.context_graph_node_pages))
+                .take(n = 24), onSelect)
+            ContextGraphPager(page.index, page.count, {
+                nodePage = it
+            }, stringResource(R.string.context_graph_node_pages))
             SettingsGroup {
                 Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     Text(stringResource(R.string.context_graph_nodes), style = MaterialTheme.typography.titleMedium)
@@ -71,7 +80,8 @@ internal fun ContextMemoryGraph(entries: List<ContextEntry>, onSelect: (ContextE
                                 Text(stringResource(R.string.context_graph_node_label, index + 1, entry.title))
                                 Text(stringResource(R.string.context_graph_source, stringResource(entry.scope.label()),
                                     stringResource(entry.category.label()), entry.sourceLabel),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -82,20 +92,29 @@ internal fun ContextMemoryGraph(entries: List<ContextEntry>, onSelect: (ContextE
         Text(stringResource(R.string.context_graph_page_help), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (page.edges.isEmpty()) Text(stringResource(R.string.context_graph_no_page_relations))
-        page.edges.drop(currentRelationPage * 12).take(12).forEach { edge ->
+        page.edges.drop(n = currentRelationPage * 12).take(n = 12).forEach { edge ->
             val source = byId.getValue(edge.sourceId)
             val target = edge.targetId?.let(byId::get)
             SettingsGroup {
                 Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Text(stringResource(R.string.context_graph_edge_label, source.title, stringResource(edge.type.graphLabel()),
+                    Text(
+                        stringResource(
+                            R.string.context_graph_edge_label,
+                            source.title,
+                            stringResource(edge.type.graphLabel()),
                         target?.title ?: edge.target), style = MaterialTheme.typography.bodyMedium)
                     Text(stringResource(when (edge.resolution) {
                         ContextMemoryResolution.RESOLVED -> R.string.context_graph_resolved
                         ContextMemoryResolution.AMBIGUOUS -> R.string.context_graph_ambiguous
                         ContextMemoryResolution.MISSING -> R.string.context_graph_missing
                     }), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(R.string.context_graph_target_value, edge.target), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { onSelect(source) }) { Text(stringResource(R.string.context_graph_edit_source)) }
+                    Text(
+                        stringResource(R.string.context_graph_target_value, edge.target),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(onClick = {
+                        onSelect(source)
+                    }) { Text(stringResource(R.string.context_graph_edit_source)) }
                     if (target != null) TextButton(onClick = { onSelect(target) }) {
                         Text(stringResource(R.string.context_graph_open_target))
                     }
@@ -108,7 +127,11 @@ internal fun ContextMemoryGraph(entries: List<ContextEntry>, onSelect: (ContextE
 }
 
 @Composable
-private fun ContextGraphCanvas(nodes: List<ContextEntry>, links: List<ContextMemoryEdge>, onSelect: (ContextEntry) -> Unit) {
+private fun ContextGraphCanvas(
+    nodes: List<ContextEntry>,
+    links: List<ContextMemoryEdge>,
+    onSelect: (ContextEntry) -> Unit
+) {
     val measurer = rememberTextMeasurer()
     val textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onPrimaryContainer)
     val fill = MaterialTheme.colorScheme.primaryContainer
@@ -119,7 +142,13 @@ private fun ContextGraphCanvas(nodes: List<ContextEntry>, links: List<ContextMem
     val rows = (nodes.size + 1) / 2
     val height = (96.dp * rows) * density.fontScale.coerceAtLeast(1f)
     val description = stringResource(R.string.context_graph_canvas_help)
-    val labels = nodes.mapIndexed { index, entry -> stringResource(R.string.context_graph_node_label, index + 1, entry.title) }
+    val labels = nodes.mapIndexed { index, entry ->
+        stringResource(
+            R.string.context_graph_node_label,
+            index + 1,
+            entry.title
+        )
+    }
     val edgeLabels = links.groupBy { it.sourceId to it.targetId }.map { (pair, edges) ->
         pair to edges.map { stringResource(it.type.graphLabel()) }.distinct().joinToString(" / ")
     }
@@ -134,7 +163,7 @@ private fun ContextGraphCanvas(nodes: List<ContextEntry>, links: List<ContextMem
         }) {
         val width = size.width / 2f
         val cellHeight = size.height / rows
-        fun center(index: Int) = Offset((index % 2 + 0.5f) * width, (index / 2 + 0.5f) * cellHeight)
+        fun center(index: Int) = Offset(x = (index % 2 + 0.5f) * width, y = (index / 2 + 0.5f) * cellHeight)
         val indices = nodes.mapIndexed { index, entry -> entry.id to index }.toMap()
         val boxWidth = width * 0.76f
         val boxHeight = cellHeight - gap * 2
@@ -144,7 +173,12 @@ private fun ContextGraphCanvas(nodes: List<ContextEntry>, links: List<ContextMem
             val source = center(from)
             val target = center(to)
             if (from == to) {
-                drawCircle(line, gap, source + Offset(0f, -boxHeight / 2), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                drawCircle(
+                    line,
+                    gap,
+                    source + Offset(0f, -boxHeight / 2),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx())
+                )
             } else {
                 val delta = target - source
                 val horizontal = from % 2 != to % 2
@@ -163,7 +197,9 @@ private fun ContextGraphCanvas(nodes: List<ContextEntry>, links: List<ContextMem
                     close()
                 }, line)
                 val text = measurer.measure(label, edgeStyle, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = (width - gap).toInt().coerceAtLeast(1)))
+                    overflow = TextOverflow.Ellipsis,
+                    constraints = Constraints(maxWidth = (width - gap).toInt().coerceAtLeast(1))
+                )
                 val middle = (source + target) / 2f
                 drawText(text, topLeft = middle - Offset(text.size.width / 2f, text.size.height.toFloat()))
             }
@@ -181,10 +217,17 @@ private fun ContextGraphCanvas(nodes: List<ContextEntry>, links: List<ContextMem
 @Composable
 private fun ContextGraphPager(index: Int, count: Int, onPage: (Int) -> Unit, label: String) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Text(stringResource(R.string.context_graph_page, label, index + 1, count), style = MaterialTheme.typography.labelLarge)
+        Text(
+            stringResource(R.string.context_graph_page, label, index + 1, count),
+            style = MaterialTheme.typography.labelLarge
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            TextButton(enabled = index > 0, onClick = { onPage(index - 1) }) { Text(stringResource(R.string.context_graph_previous)) }
-            TextButton(enabled = index + 1 < count, onClick = { onPage(index + 1) }) { Text(stringResource(R.string.common_next)) }
+            TextButton(enabled = index > 0, onClick = {
+                onPage(index - 1)
+            }) { Text(stringResource(R.string.context_graph_previous)) }
+            TextButton(enabled = index + 1 < count, onClick = {
+                onPage(index + 1)
+            }) { Text(stringResource(R.string.common_next)) }
         }
     }
 }

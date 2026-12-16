@@ -1,7 +1,9 @@
 package com.aharou.feature.agent.presentation
 
 import com.aharou.feature.agent.data.local.entity.AgentMessageEntity
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExecutionHistoryProjectionTest {
@@ -10,7 +12,15 @@ class ExecutionHistoryProjectionTest {
             AgentMessageEntity("u", "s", "USER", "work", 1),
             AgentMessageEntity("a", "s", "ASSISTANT", "", 2,
                 toolCallsJson = "[{\"id\":\"c\",\"name\":\"readFile\",\"arguments\":{\"path\":\"a.kt\"}}]"),
-            AgentMessageEntity("t", "s", "TOOL", "{\"status\":\"success\"}", 3, toolCallId = "c", toolName = "readFile"),
+            AgentMessageEntity(
+                "t",
+                "s",
+                "TOOL",
+                "{\"status\":\"success\"}",
+                3,
+                toolCallId = "c",
+                toolName = "readFile"
+            ),
             AgentMessageEntity("other", "other", "TOOL", "private", 4, toolCallId = "x", toolName = "Bash"))
         val projection = projectSessionExecutionHistory("s", rows, true)
         val event = projection.tree.events.single()

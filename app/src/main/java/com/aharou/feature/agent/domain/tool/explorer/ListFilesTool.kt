@@ -45,7 +45,10 @@ class ListFilesTool @Inject constructor(
         "args" to ToolParameter(
             name = "args",
             type = ParameterType.STRING,
-            description = "ls 风格参数。不填等同 ~/workspace。支持 -a -A -l -R -d -1 -h -r -t -S -v -f --。支持末尾追加 `| head [-n N]` 截断输出；其它管道命令不支持。",
+            description = (
+                "ls 风格参数。不填等同 ~/workspace。支持 -a -A -l -R -d -1 -h -r -t -S -v -f --。支持末尾追加 `| head [-n N]` 截断输出；" +
+                "其它管道命令不支持。"
+            ),
             required = false
         )
     )
@@ -67,7 +70,8 @@ class ListFilesTool @Inject constructor(
                     ?: return ToolResult.Error("list 仅支持 | head [-n N] 截断输出，不支持其它管道命令", "INVALID_PIPE")
             }
             val options = parseLsOptions(lsTokens)
-                ?: return ToolResult.Error("不支持的 ls 参数。支持：-a, -A, -l, -R, -d, -1, -h, -r, -t, -f, --", "UNSUPPORTED_OPTION")
+                ?: return ToolResult.Error("不支持的 ls 参数。支持：-a, -A, -l, -R, -d, -1, -h, -r, -t, -f, --",
+                    "UNSUPPORTED_OPTION")
             options.maxLines = headLimits.minOrNull()
 
             FileLogger.d(TAG, "list args=$rawArgs paths=${options.paths}")
@@ -208,7 +212,16 @@ class ListFilesTool @Inject constructor(
         }
         val children = access.listFiles(dirPath)
             .filter { options.showAll || options.showAlmostAll || !it.name.startsWith(".") }
-            .map { LsEntry(it.name, "$dirPath/${it.name}".trimEnd('/'), it.isDirectory, it.size, it.lastModified, it.permissions) }
+            .map {
+                LsEntry(
+                    it.name,
+                    "$dirPath/${it.name}".trimEnd('/'),
+                    it.isDirectory,
+                    it.size,
+                    it.lastModified,
+                    it.permissions
+                )
+            }
         entries.addAll(children)
 
         if (!options.noSort) {
@@ -244,7 +257,7 @@ class ListFilesTool @Inject constructor(
         val other = "---"
         val size = if (options.humanReadable) humanSize(entry.size) else entry.size.toString()
         val time = SimpleDateFormat("MMM dd HH:mm", Locale.US).format(Date(entry.lastModified))
-        return "$type$owner$group$other 1 user group ${size.padStart(8)} $time ${entry.name}"
+        return "$type$owner$group$other 1 user group ${size.padStart(length = 8)} $time ${entry.name}"
     }
 
     private fun naturalOrderKey(s: String): String {
@@ -255,7 +268,7 @@ class ListFilesTool @Inject constructor(
                 val start = i
                 while (i < s.length && s[i].isDigit()) i++
                 // 数字段补零到固定宽度，使字典序等价数值序；不 toInt 以避免超长数字段溢出崩溃。
-                sb.append(s.substring(start, i).padStart(20, '0'))
+                sb.append(s.substring(start, i).padStart(length = 20, '0'))
             } else {
                 sb.append(s[i])
                 i++

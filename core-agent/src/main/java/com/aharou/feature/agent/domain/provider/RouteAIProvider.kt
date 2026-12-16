@@ -95,16 +95,19 @@ class RouteAIProvider(
                 val event = events.receive()
                 when (event) {
                     is CandidateEvent.Chunk -> {
-                        if (event.index == 0 && event.chunk is AIStreamChunk.Retrying && retryAlternativesOnRetry && selectedIndex == null) {
+                        if (event.index == 0 && event.chunk is AIStreamChunk.Retrying && retryAlternativesOnRetry &&
+                            selectedIndex == null) {
                             startNextAlternative()
                         }
                         val selected = selectedIndex
                         if (selected == event.index) {
                             send(event.chunk)
-                            if (event.chunk is AIStreamChunk.Final && !event.chunk.response.isAborted && !event.chunk.response.isTruncated) {
+                            if (event.chunk is AIStreamChunk.Final && !event.chunk.response.isAborted &&
+                                !event.chunk.response.isTruncated) {
                                 completed += event.index
                             }
-                        } else if (selected == null && event.chunk is AIStreamChunk.Final && event.chunk.response.isAborted) {
+                        } else if (selected == null && event.chunk is AIStreamChunk.Final &&
+                            event.chunk.response.isAborted) {
                             controlFinals[event.index] = event.chunk
                         } else if (selected == null && event.chunk.isUsableRouteOutput()) {
                             selectedIndex = event.index
@@ -113,10 +116,12 @@ class RouteAIProvider(
                             jobs.filterKeys { it != event.index }.values.forEach(Job::cancel)
                             onWinner(selectedProvider)
                             send(event.chunk)
-                            if (event.chunk is AIStreamChunk.Final && !event.chunk.response.isAborted && !event.chunk.response.isTruncated) {
+                            if (event.chunk is AIStreamChunk.Final && !event.chunk.response.isAborted &&
+                                !event.chunk.response.isTruncated) {
                                 completed += event.index
                             }
-                        } else if (selected == null && event.chunk is AIStreamChunk.Final && event.chunk.response.isTruncated) {
+                        } else if (selected == null && event.chunk is AIStreamChunk.Final &&
+                            event.chunk.response.isTruncated) {
                             controlFinals[event.index] = event.chunk
                         }
                     }
@@ -135,16 +140,19 @@ class RouteAIProvider(
                                 winner.set(selectedProvider)
                                 onWinner(selectedProvider)
                                 send(final)
-                                if (!final.response.isAborted && !final.response.isTruncated) onSuccess(selectedProvider)
+                                if (!final.response.isAborted &&
+                                    !final.response.isTruncated) onSuccess(selectedProvider)
                                 return@channelFlow
                             }
                             if (failures.isNotEmpty()) {
                                 val orderedFailures = failures.toSortedMap().values
                                 val first = orderedFailures.first()
-                                val detail = orderedFailures.joinToString("; ") { it.message ?: it.javaClass.simpleName }
+                                val detail = orderedFailures.joinToString(
+                                    "; "
+                                ) { it.message ?: it.javaClass.simpleName }
                                 throw RouteCandidatesFailedException(detail, first)
                             }
-                            throw IllegalStateException("MODEL_ROUTE_NO_VALID_OUTPUT")
+                            error("MODEL_ROUTE_NO_VALID_OUTPUT")
                         }
                     }
                 }
@@ -241,7 +249,8 @@ class RequestRoutingAIProvider(
         var completed = false
         route.provider.completeStream(systemPrompt, messages, tools, reasoningEffort).collect { chunk ->
             send(chunk)
-            if (chunk is AIStreamChunk.Final && !chunk.response.isAborted && !chunk.response.isTruncated) completed = true
+            if (chunk is AIStreamChunk.Final && !chunk.response.isAborted && !chunk.response.isTruncated) completed =
+                true
         }
         if (completed) route.onSuccess(route.provider)
     }

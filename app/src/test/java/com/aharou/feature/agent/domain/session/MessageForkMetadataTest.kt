@@ -60,7 +60,14 @@ class MessageForkMetadataTest {
 
         assertEquals("fork", forkId)
         coVerify(exactly = 1) {
-            persistence.persistFork(any(), match { entities -> entities.any { it.id != "anchor" && it.content == "hello" } })
+            persistence.persistFork(
+                any(),
+                match { entities ->
+                    entities.any {
+                        it.id != "anchor" && it.content == "hello"
+                    }
+                }
+            )
         }
     }
 

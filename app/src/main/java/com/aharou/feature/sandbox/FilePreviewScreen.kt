@@ -93,6 +93,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.OutputStream
 
+private const val PDF_PAGE_LIMIT = 50
+private const val PDF_WIDTH_PX = 1600
+private const val CSV_ROW_LIMIT = 200
+private const val ARCHIVE_ENTRY_LIMIT = 2000
+
 private const val MAX_TEXT_PREVIEW_BYTES = 512_000 // 500 KB
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -176,7 +181,8 @@ fun FilePreviewScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back))
                     }
                 },
                 actions = {
@@ -204,17 +210,20 @@ fun FilePreviewScreen(
                                 val ok = saveImageToGallery(context, item.file)
                                 Toast.makeText(
                                     context,
-                                    context.getString(if (ok) R.string.image_saved_to_album_toast else R.string.image_save_failed_toast),
+                                    context.getString(if (ok) R.string.image_saved_to_album_toast else R.string
+                                        .image_save_failed_toast),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
                         }) {
-                            Icon(Icons.Default.Download, contentDescription = stringResource(R.string.filepreview_save_to_gallery))
+                            Icon(Icons.Default.Download,
+                                contentDescription = stringResource(R.string.filepreview_save_to_gallery))
                         }
                     } else {
                         // T144 non-image → SAF Save-As (user picks location).
                         IconButton(onClick = { saveAsLauncher.launch(item.name) }) {
-                            Icon(Icons.Default.Download, contentDescription = stringResource(R.string.filepreview_save_as))
+                            Icon(Icons.Default.Download,
+                                contentDescription = stringResource(R.string.filepreview_save_as))
                         }
                     }
                 },
@@ -538,10 +547,10 @@ private fun PdfPreview(item: FileItem) {
                 ParcelFileDescriptor.open(item.file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                     PdfRenderer(pfd).use { renderer ->
                         val out = ArrayList<Bitmap>(renderer.pageCount)
-                        val limit = minOf(renderer.pageCount, 50)
+                        val limit = minOf(renderer.pageCount, PDF_PAGE_LIMIT)
                         for (i in 0 until limit) {
                             renderer.openPage(i).use { page ->
-                                val targetW = 1600
+                                val targetW = PDF_WIDTH_PX
                                 val targetH = (targetW.toFloat() * page.height / page.width).toInt()
                                 val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
                                 bmp.eraseColor(android.graphics.Color.WHITE)
@@ -639,7 +648,7 @@ private fun CsvPreview(item: FileItem) {
                     var read = 0
                     var line: String?
                     while (br.readLine().also { line = it } != null) {
-                        if (read >= 200) { truncated = true; break }
+                        if (read >= CSV_ROW_LIMIT) { truncated = true; break }
                         parsed.add(parseCsvLine(line!!, sep))
                         read++
                     }
@@ -693,27 +702,6 @@ private fun CsvPreview(item: FileItem) {
             }
         }
     }
-}
-
-private fun parseCsvLine(line: String, sep: Char): List<String> {
-    val out = mutableListOf<String>()
-    val cur = StringBuilder()
-    var inQuotes = false
-    var i = 0
-    while (i < line.length) {
-        val c = line[i]
-        when {
-            inQuotes && c == '"' && i + 1 < line.length && line[i + 1] == '"' -> {
-                cur.append('"'); i += 2; continue
-            }
-            c == '"' -> inQuotes = !inQuotes
-            c == sep && !inQuotes -> { out.add(cur.toString()); cur.clear() }
-            else -> cur.append(c)
-        }
-        i++
-    }
-    out.add(cur.toString())
-    return out
 }
 
 // ==================== JSON pretty-print ====================
@@ -841,7 +829,8 @@ private fun ApkPreview(item: FileItem) {
                         app.publicSourceDir = item.file.absolutePath
                     }
                     ApkInfo(
-                        label = pkg.applicationInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() },
+                        label = pkg.applicationInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }
+                            .getOrNull() },
                         packageName = pkg.packageName,
                         versionName = pkg.versionName,
                         versionCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
@@ -967,7 +956,7 @@ private fun ArchivePreview(item: FileItem) {
                     while (it.hasMoreElements()) {
                         val e = it.nextElement()
                         out.add(Entry(e.name, e.size, e.isDirectory))
-                        if (out.size >= 2000) break
+                        if (out.size >= ARCHIVE_ENTRY_LIMIT) break
                     }
                 }
                 entries = out.sortedBy { it.name }
@@ -982,7 +971,8 @@ private fun ArchivePreview(item: FileItem) {
             Text(error!!, color = MaterialTheme.colorScheme.error)
         }
         entries == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.filepreview_loading_archive), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.filepreview_loading_archive),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         else -> {
             val list = entries!!
@@ -1206,7 +1196,8 @@ private fun shareFile(context: Context, item: FileItem) {
         context.startActivity(Intent.createChooser(intent, context.getString(R.string.file_share_chooser_title)))
     } catch (e: Exception) {
         FileLogger.w("FilePreview", "share failed for ${item.name}: ${e.message}")
-        Toast.makeText(context, context.getString(R.string.file_share_failed_toast, e.message ?: ""), Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.file_share_failed_toast, e.message ?: ""),
+            Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -1245,7 +1236,8 @@ private fun printFile(context: Context, item: FileItem) {
                 )
             } catch (e: Exception) {
                 FileLogger.w("FilePreview", "print failed for ${item.name}: ${e.message}")
-                Toast.makeText(appContext, appContext.getString(R.string.file_print_failed_toast, e.message ?: ""), Toast.LENGTH_SHORT).show()
+                Toast.makeText(appContext, appContext.getString(R.string.file_print_failed_toast, e.message ?: ""),
+                    Toast.LENGTH_SHORT).show()
                 webView.destroy()
             }
         }
@@ -1260,7 +1252,10 @@ private fun printFile(context: Context, item: FileItem) {
             }
             val html = buildString {
                 append("<html><head><meta charset=\"utf-8\">")
-                append("<style>body{font-family:monospace;font-size:12px;white-space:pre-wrap;word-wrap:break-word;}</style>")
+                append((
+                    "<style>body{font-family:monospace;font-size:12px;" +
+                    "white-space:pre-wrap;word-wrap:break-word;}</style>"
+                ))
                 append("</head><body><pre>")
                 append(escapeHtml(raw))
                 append("</pre></body></html>")
@@ -1269,7 +1264,8 @@ private fun printFile(context: Context, item: FileItem) {
         }
     } catch (e: Exception) {
         FileLogger.w("FilePreview", "print failed for ${item.name}: ${e.message}")
-        Toast.makeText(appContext, appContext.getString(R.string.file_print_failed_toast, e.message ?: ""), Toast.LENGTH_SHORT).show()
+        Toast.makeText(appContext, appContext.getString(R.string.file_print_failed_toast, e.message ?: ""),
+            Toast.LENGTH_SHORT).show()
         webView.destroy()
     }
 }

@@ -77,6 +77,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.OutputStream
 
+private const val PNG_QUALITY = 100
+
 /**
  * Full-screen immersive image preview with pinch-to-zoom, pan, tap-to-toggle chrome,
  * and Copy / Share / Save action buttons.
@@ -205,7 +207,7 @@ fun FullscreenImageViewer(
                     )
                     .pointerInput(Unit) {
                         detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 8f)
+                            scale = (scale * zoom).coerceIn(1f, maximumValue = 8f)
                             if (scale > 1f) {
                                 offsetX += pan.x
                                 offsetY += pan.y
@@ -271,7 +273,7 @@ fun FullscreenImageViewer(
                     modifier = Modifier
                         .navigationBarsPadding()
                         .padding(bottom = 24.dp)
-                        .background(color = Color(0xFF3A3A3C), shape = pillShape)
+                        .background(color = Color(color = 0xFF3A3A3C), shape = pillShape)
                         .border(
                             width = 1.dp,
                             color = Color.White.copy(alpha = 0.15f),
@@ -411,7 +413,7 @@ internal fun copyBitmapToClipboard(
             // IllegalArgumentException at getUriForFile.
             val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
             val file = File(shareDir, "clipboard_img_${System.currentTimeMillis()}.png")
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
             val uri = androidx.core.content.FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -430,7 +432,11 @@ internal fun copyBitmapToClipboard(
             }
         } catch (e: Exception) {
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, context.getString(R.string.image_copy_failed_toast, e.message ?: ""), Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.image_copy_failed_toast, e.message ?: ""),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
@@ -454,7 +460,7 @@ internal suspend fun shareImage(context: Context, model: Any) {
             // for FileProvider to resolve the URI.
             val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
             val file = File(shareDir, "share_img_${System.currentTimeMillis()}.png")
-            file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
             val uri = androidx.core.content.FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -475,7 +481,11 @@ internal suspend fun shareImage(context: Context, model: Any) {
         }
     } catch (e: Exception) {
         withContext(Dispatchers.Main) {
-            Toast.makeText(context, context.getString(R.string.image_share_failed_toast, e.message ?: ""), Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                context.getString(R.string.image_share_failed_toast, e.message ?: ""),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 }
@@ -495,7 +505,7 @@ internal suspend fun saveToGallery(context: Context, bitmap: Bitmap): Boolean =
                 val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: return@withContext false
                 stream = context.contentResolver.openOutputStream(uri)
-                stream?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                stream?.use { bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 context.contentResolver.update(uri, values, null, null)
@@ -505,7 +515,7 @@ internal suspend fun saveToGallery(context: Context, bitmap: Bitmap): Boolean =
                 val minisDir = File(dir, "Minis").also { it.mkdirs() }
                 val file = File(minisDir, filename)
                 stream = file.outputStream()
-                stream.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                stream.use { bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it) }
             }
             true
         } catch (e: Exception) {

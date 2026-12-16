@@ -11,7 +11,11 @@ import com.aharou.feature.agent.domain.subagent.InjectPart
 import io.mockk.every
 import io.mockk.mockk
 import java.io.File
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -29,17 +33,21 @@ class ContextLibraryRepositoryTest {
         project = temp.newFolder("project")
         every { memories.listMemoriesInScope(any(), any()) } answers {
             val scope = firstArg<MemoryScope>()
-            directory(scope).listFiles().orEmpty().filter { it.extension == "md" }.mapNotNull { MemoryParser.parse(it, scope) }
+            directory(scope).listFiles().orEmpty().filter {
+                it.extension == "md"
+            }.mapNotNull { MemoryParser.parse(it, scope) }
         }
         every { memories.writeMemory(any(), any(), any(), any(), any(), expectedVersion = any(),
-            contextKind = any(), contextLoad = any(), contextCategory = any(), contextFolder = any(), contextSessionId = any(), contextRequest = any(), worldbook = any()) } answers {
+            contextKind = any(), contextLoad = any(), contextCategory = any(), contextFolder = any(),
+                contextSessionId = any(), contextRequest = any(), worldbook = any()) } answers {
             MemoryFileStorage.saveChecked(directory(arg(3)), arg(3), arg(0), arg(1), arg(2),
                 arg(5), arg(6), arg(7), arg(8), arg(9), arg(10), arg(11), arg(12), arg(13), arg(14), arg(15), arg(16))
         }
         library = ContextLibraryRepository(memories)
     }
 
-    private fun directory(scope: MemoryScope) = if (scope == MemoryScope.GLOBAL) global else File(project, ".aharou/memory").also { it.mkdirs() }
+    private fun directory(scope: MemoryScope) = if (scope == MemoryScope.GLOBAL) global else File(project,
+        ".aharou/memory").also { it.mkdirs() }
     private fun memory(name: String, text: String, mode: ContextLoad, scope: MemoryScope = MemoryScope.GLOBAL,
                        category: ContextCategory = ContextCategory.LONG_TERM, session: String? = null) {
         File(directory(scope), "$name.md").writeText(MemoryParser.format(name, name, text, MemoryType.FACT,
@@ -98,12 +106,24 @@ class ContextLibraryRepositoryTest {
         val entry = library.list(project.path).first { it.title == "same" }
         val other = temp.newFolder("other-project")
         assertFalse(library.save(entry.copy(content = "wrong-project-change"), other.path))
-        assertEquals("same-body", MemoryParser.parse(File(project, ".aharou/memory/same.md"), MemoryScope.PROJECT)!!.content)
+        assertEquals(
+            "same-body",
+            MemoryParser.parse(
+                File(project, ".aharou/memory/same.md"),
+                MemoryScope.PROJECT
+            )!!.content
+        )
         assertEquals(project.path, entry.workspaceRoot)
     }
 
     @Test fun temporaryTextOnlyAppearsInItsBoundSession() {
-        memory("temporary", "private-session-payload", ContextLoad.FULL, category = ContextCategory.TEMPORARY, session = "s1")
+        memory(
+            "temporary",
+            "private-session-payload",
+            ContextLoad.FULL,
+            category = ContextCategory.TEMPORARY,
+            session = "s1"
+        )
         assertTrue(rendered("s1").contains("private-session-payload"))
         assertFalse(rendered("s2").contains("private-session-payload"))
     }
@@ -131,10 +151,14 @@ class ContextLibraryRepositoryTest {
         every { member.name } returns "fixture-role"
         every { member.inject } returns emptySet()
         val memberContext = ctx().copy(agentDefinition = member)
-        val denied = library.withPromptSnapshot(memberContext) { library.render(project.path, "s1", ContextOrigin.MEMORY) }
+        val denied = library.withPromptSnapshot(memberContext) {
+            library.render(project.path, "s1", ContextOrigin.MEMORY)
+        }
         assertEquals("", denied)
         every { member.inject } returns setOf(InjectPart.MEMORY)
-        val allowed = library.withPromptSnapshot(memberContext) { library.render(project.path, "s1", ContextOrigin.MEMORY) }
+        val allowed = library.withPromptSnapshot(memberContext) {
+            library.render(project.path, "s1", ContextOrigin.MEMORY)
+        }
         assertTrue(allowed.contains("private-native-body"))
         assertTrue(rendered().contains("private-native-body"))
     }
@@ -212,7 +236,15 @@ class ContextLibraryRepositoryTest {
             assertFalse(disabled.contains("role-payload"))
             assertFalse(disabled.contains("ordinary-payload"))
             assertTrue(library.render(project.path, "s1", ContextOrigin.MEMORY).contains("ordinary-payload"))
-            assertEquals(disabled, library.render(project.path, "s1", ContextOrigin.MEMORY, ordinaryMemoryEnabled = false))
+            assertEquals(
+                disabled,
+                library.render(
+                    project.path,
+                    "s1",
+                    ContextOrigin.MEMORY,
+                    ordinaryMemoryEnabled = false
+                )
+            )
             ""
         }
     }
@@ -234,7 +266,7 @@ class ContextLibraryRepositoryTest {
                     assertTrue(preview.contains("next-main-payload"))
                     assertFalse(preview.contains("first-role-payload"))
                     assertTrue(library.render(project.path, "s1", ContextOrigin.MEMORY).contains("first-role-payload"))
-                    throw IllegalStateException("test-snapshot-restoration")
+                    error("test-snapshot-restoration")
                 }
             } catch (e: IllegalStateException) { assertEquals("test-snapshot-restoration", e.message) }
             assertEquals(initial, library.render(project.path, "s1", ContextOrigin.MEMORY))
@@ -249,7 +281,13 @@ class ContextLibraryRepositoryTest {
         memory("off-role", "off-private", ContextLoad.OFF, category = ContextCategory.ROLE_INJECTED)
         File(global, "expired.md").writeText(MemoryParser.format("expired", "expired", "expired-private",
             expiresAt = 1L, contextLoad = ContextLoad.FULL, contextCategory = ContextCategory.ROLE_INJECTED))
-        memory("project-main", "project-main-private", ContextLoad.FULL, MemoryScope.PROJECT, ContextCategory.MAIN_INJECTED)
+        memory(
+            "project-main",
+            "project-main-private",
+            ContextLoad.FULL,
+            MemoryScope.PROJECT,
+            ContextCategory.MAIN_INJECTED
+        )
         File(global, "legacy.md").writeText(MemoryParser.format("legacy", "legacy", "legacy-main-private",
             contextLoad = ContextLoad.FULL, contextCategory = ContextCategory.MAIN_INJECTED)
             .replace("context_category: MAIN_INJECTED", "context_category: INJECTED"))
@@ -292,7 +330,7 @@ class ContextLibraryRepositoryTest {
         try {
             library.withPromptSnapshot(ctx().copy(agentDefinition = member)) {
                 assertTrue(library.render(project.path, "s1", ContextOrigin.MEMORY).contains("role-only-payload"))
-                throw IllegalStateException("top-level-snapshot-test")
+                error("top-level-snapshot-test")
             }
         } catch (e: IllegalStateException) { assertEquals("top-level-snapshot-test", e.message) }
         val direct = library.render(project.path, "s1", ContextOrigin.MEMORY)
@@ -327,9 +365,11 @@ class ContextLibraryRepositoryTest {
         val before = library.list(project.path)
         var markerRemoved = false
         put("nested", MemoryScope.PROJECT, ContextCategory.RULE, "资料/子/孙/新")
-        assertFalse(library.deleteFolder(ContextCategory.RULE, "资料/子", MemoryScope.PROJECT, project.path, before) { markerRemoved = true; true })
+        assertFalse(library.deleteFolder(ContextCategory.RULE, "资料/子", MemoryScope.PROJECT, project.path,
+            before) { markerRemoved = true; true })
         assertFalse(markerRemoved)
-        assertTrue(library.deleteFolder(ContextCategory.RULE, "资料/子", MemoryScope.PROJECT, project.path, library.list(project.path)) { markerRemoved = true; true })
+        assertTrue(library.deleteFolder(ContextCategory.RULE, "资料/子", MemoryScope.PROJECT, project.path,
+            library.list(project.path)) { markerRemoved = true; true })
         assertTrue(markerRemoved)
         val after = library.list(project.path)
         assertEquals("资料", after.single { it.title == "nested" }.folder)
@@ -346,9 +386,29 @@ class ContextLibraryRepositoryTest {
         val file = File(global, "entry.md")
         file.writeText(file.readText().replace("---\nbody", "context_folder: \"目录/子\"\n---\nbody"))
         val before = file.readText()
-        assertFalse(library.deleteFolder(ContextCategory.LONG_TERM, "目录", MemoryScope.GLOBAL, project.path, library.list(project.path)) { false })
+        assertFalse(
+            library.deleteFolder(
+                ContextCategory.LONG_TERM,
+                "目录",
+                MemoryScope.GLOBAL,
+                project.path,
+                library.list(project.path)
+            ) {
+                false
+            }
+        )
         assertEquals(before, file.readText())
-        assertTrue(library.deleteFolder(ContextCategory.RULE, "空目录", MemoryScope.GLOBAL, project.path, library.list(project.path)) { true })
+        assertTrue(
+            library.deleteFolder(
+                ContextCategory.RULE,
+                "空目录",
+                MemoryScope.GLOBAL,
+                project.path,
+                library.list(project.path)
+            ) {
+                true
+            }
+        )
     }
 
 }

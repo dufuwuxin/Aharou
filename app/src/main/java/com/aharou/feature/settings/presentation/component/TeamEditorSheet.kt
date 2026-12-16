@@ -124,11 +124,18 @@ internal fun TeamEditorSheet(
     fun updateStages(updated: List<AgentTeamStageForm>) {
         val previousStages = stages
         stages = updated.mapIndexed { index, stage ->
-            if (stage.rejectTo.isNotBlank() && updated.take(index).none { it.title.trim().equals(stage.rejectTo.trim(), ignoreCase = true) }) {
+            if (stage.rejectTo.isNotBlank() && updated.take(index).none {
+                    it.title.trim().equals(stage.rejectTo.trim(), ignoreCase = true)
+                }
+            ) {
                 stage.copy(rejectTo = "")
             } else stage
         }
-        val nodes = stages.flatMap { stage -> stage.tasks.filter { it.prompt.isNotBlank() }.map { TeamFlowNode(stage.id, it.id) } }.toSet()
+        val nodes = stages.flatMap { stage ->
+            stage.tasks.filter {
+                it.prompt.isNotBlank()
+            }.map { TeamFlowNode(stage.id, it.id) }
+        }.toSet()
         stages = removeDeletedTeamNodeReferences(previousStages, stages)
         val kept = routes.filter { it.from in nodes && it.to in nodes }
         if (kept.size != routes.size) routesRemoved = true
@@ -149,7 +156,9 @@ internal fun TeamEditorSheet(
         members = members,
         stages = stages.map { stage -> TeamStage(
             title = stage.title,
-            tasks = stage.tasks.filter { it.prompt.isNotBlank() }.map { TeamTask(agent = it.agent, prompt = it.prompt, id = it.id) },
+            tasks = stage.tasks.filter {
+                it.prompt.isNotBlank()
+            }.map { TeamTask(agent = it.agent, prompt = it.prompt, id = it.id) },
             id = stage.id,
             isReview = stage.isReview
         ) },
@@ -157,7 +166,8 @@ internal fun TeamEditorSheet(
     ))
     val canSave = flowError == null && name.isNotBlank() && stages.any { stage ->
         stage.members.isNotEmpty() || stage.prompt.isNotBlank() || stage.tasks.any { task ->
-            task.prompt.isNotBlank() && (task.agent.isNotBlank() || task.department.isNotBlank() || task.agentQuery.isNotBlank())
+            task.prompt.isNotBlank() && (task.agent.isNotBlank() || task.department.isNotBlank() ||
+                task.agentQuery.isNotBlank())
         }
     }
 
@@ -228,9 +238,24 @@ internal fun TeamEditorSheet(
                                 updateStages(stages.map { stage -> stage.copy(
                                     members = stage.members.filterNot { it.equals(member.name, ignoreCase = true) },
                                     tasks = stage.tasks.filterNot { it.agent.equals(member.name, ignoreCase = true) },
-                                    interfaces = stage.interfaces.filterNot { it.from.equals(member.name, ignoreCase = true) }
+                                    interfaces = stage.interfaces.filterNot {
+                                        it.from.equals(
+                                            member.name,
+                                            ignoreCase = true
+                                        )
+                                    }
                                 ) })
-                            }, label = { Text(member.name) }, trailingIcon = { Icon(Icons.Default.Close, stringResource(R.string.common_remove), Modifier.size(16.dp)) },
+                            },
+                            label = {
+                                Text(member.name)
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    Icons.Default.Close,
+                                    stringResource(R.string.common_remove),
+                                    Modifier.size(16.dp)
+                                )
+                            },
                                 modifier = Modifier.testTag("team-member-remove-${member.name}"))
                         }
                     }
@@ -275,7 +300,11 @@ internal fun TeamEditorSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            val adminCandidates = (listOf(com.aharou.feature.agent.domain.subagent.MAIN_AGENT_ADMIN) + members.map { it.name } + availableMembers).distinct()
+            val adminCandidates = (
+                listOf(com.aharou.feature.agent.domain.subagent.MAIN_AGENT_ADMIN) + members.map {
+                    it.name
+                } + availableMembers
+                ).distinct()
             if (adminCandidates.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     adminCandidates.forEach { memberName ->
@@ -283,10 +312,12 @@ internal fun TeamEditorSheet(
                         FilterChip(
                             selected = picked,
                             onClick = {
-                                if (memberName != com.aharou.feature.agent.domain.subagent.MAIN_AGENT_ADMIN && members.none { it.name == memberName }) members = members + TeamMemberRef(memberName)
+                                if (memberName != com.aharou.feature.agent.domain.subagent.MAIN_AGENT_ADMIN && members
+                                    .none { it.name == memberName }) members = members + TeamMemberRef(memberName)
                                 admins = listOf(memberName)
                             },
-                            label = { Text(if (memberName == com.aharou.feature.agent.domain.subagent.MAIN_AGENT_ADMIN) stringResource(R.string.team_main_agent) else memberName) },
+                            label = { Text(if (memberName == com.aharou.feature.agent.domain.subagent
+                                .MAIN_AGENT_ADMIN) stringResource(R.string.team_main_agent) else memberName) },
                             modifier = Modifier.testTag("team_admin_$memberName")
                         )
                     }
@@ -304,7 +335,9 @@ internal fun TeamEditorSheet(
                     if (hadSource) relationshipDialog = true
                 }
             }
-            TextButton(onClick = { relationshipDialog = true }, modifier = Modifier.fillMaxWidth().testTag("team_relationship_edit")) {
+            TextButton(onClick = {
+                relationshipDialog = true
+            }, modifier = Modifier.fillMaxWidth().testTag("team_relationship_edit")) {
                 Text(stringResource(R.string.team_relationship_edit))
             }
             if (relationshipDialog) TeamRelationshipDialog(stages, routes, selectedNodes, onDismiss = {
@@ -321,7 +354,9 @@ internal fun TeamEditorSheet(
                 })
 
             var stageSettingsExpanded by remember { mutableStateOf(false) }
-            TextButton(onClick = { stageSettingsExpanded = !stageSettingsExpanded }, modifier = Modifier.testTag("team_stage_settings")) {
+            TextButton(onClick = {
+                stageSettingsExpanded = !stageSettingsExpanded
+            }, modifier = Modifier.testTag("team_stage_settings")) {
                 Text(stringResource(R.string.team_editor_process))
             }
             if (stageSettingsExpanded) {
@@ -330,7 +365,8 @@ internal fun TeamEditorSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            TextButton(onClick = { stages = standardFiveStages(members).map { it.withFlowTasks() }; routes = emptyList() }) {
+            TextButton(onClick = { stages = standardFiveStages(members).map { it.withFlowTasks() }; routes =
+                emptyList() }) {
                 Text(stringResource(R.string.team_editor_preset_standard))
             }
 
@@ -356,7 +392,8 @@ internal fun TeamEditorSheet(
                         updateStages(stages.mapIndexed { i, current ->
                             when {
                                 i == index -> updated
-                                stage.title.isNotBlank() && current.rejectTo.trim().equals(stage.title.trim(), ignoreCase = true) -> current.copy(rejectTo = updated.title.trim())
+                                stage.title.isNotBlank() && current.rejectTo.trim().equals(stage.title.trim(),
+                                    ignoreCase = true) -> current.copy(rejectTo = updated.title.trim())
                                 else -> current
                             }
                         })
@@ -379,7 +416,9 @@ internal fun TeamEditorSheet(
 
             }
             var routesExpanded by rememberSaveable { mutableStateOf(false) }
-            TextButton(onClick = { routesExpanded = !routesExpanded }, modifier = Modifier.testTag("team_routes_advanced")) {
+            TextButton(onClick = {
+                routesExpanded = !routesExpanded
+            }, modifier = Modifier.testTag("team_routes_advanced")) {
                 Text(stringResource(R.string.team_routes_advanced))
             }
             if (routesExpanded) TeamRouteEditor(stages, routes) { routes = it }
@@ -483,12 +522,19 @@ private fun StageEditor(
                         onChange(stage.copy(
                             members = next,
                             tasks = stage.tasks.filterNot { picked && it.agent.equals(memberName, true) }.let { tasks ->
-                                if (!picked && stage.prompt.isNotBlank() && tasks.none { it.agent.equals(memberName, true) }) tasks + com.aharou.feature.agent.domain.subagent.AgentTeamTaskForm(agent = memberName, prompt = stage.prompt) else tasks
+                                if (!picked && stage.prompt.isNotBlank() && tasks.none { it.agent.equals(memberName,
+                                    true) }) tasks + com.aharou.feature.agent.domain.subagent.AgentTeamTaskForm(agent =
+                                    memberName, prompt = stage.prompt) else tasks
                             },
-                            interfaces = stage.interfaces.filter { edge -> next.any { it.equals(edge.from, ignoreCase = true) } }
+                            interfaces = stage.interfaces.filter { edge ->
+                                next.any {
+                                    it.equals(edge.from, ignoreCase = true)
+                                }
+                            }
                         ))
                     },
-                    label = { Text(if (memberName == com.aharou.feature.agent.domain.subagent.MAIN_AGENT_ADMIN) stringResource(R.string.team_main_agent) else memberName) }
+                    label = { Text(if (memberName == com.aharou.feature.agent.domain.subagent
+                        .MAIN_AGENT_ADMIN) stringResource(R.string.team_main_agent) else memberName) }
                 )
             }
         }
@@ -517,7 +563,10 @@ private fun StageEditor(
             onChange(changed.copy(tasks = stage.tasks.map { task ->
                 task.copy(interfaces = task.interfaces.filterNot { edge ->
                     removed.any { it.from.equals(task.agent, true) && it.with == edge.with && it.about == edge.about }
-                } + added.filter { it.from.equals(task.agent, true) }.map { com.aharou.feature.agent.domain.subagent.TeamInterface(it.with, it.about) })
+                } + added.filter {
+                    it.from.equals(task.agent, true)
+                }.map { com.aharou.feature.agent.domain.subagent.TeamInterface(it.with, it.about) }
+            )
             }))
         })
         Text(stringResource(R.string.team_communication_title), style = MaterialTheme.typography.bodyMedium)
@@ -526,17 +575,24 @@ private fun StageEditor(
                 FilterChip(selected = stage.communication == policy,
                     onClick = { onChange(stage.copy(communication = policy)) },
                     label = { Text(stringResource(when (policy) {
-                        com.aharou.feature.agent.domain.subagent.TeamCommunication.SAME_STAGE -> R.string.team_communication_stage
-                        com.aharou.feature.agent.domain.subagent.TeamCommunication.PARENT_ONLY -> R.string.team_communication_parent
-                        com.aharou.feature.agent.domain.subagent.TeamCommunication.RUN -> R.string.team_communication_run
+                        com.aharou.feature.agent.domain.subagent.TeamCommunication.SAME_STAGE -> R.string
+                            .team_communication_stage
+                        com.aharou.feature.agent.domain.subagent.TeamCommunication.PARENT_ONLY -> R.string
+                            .team_communication_parent
+                        com.aharou.feature.agent.domain.subagent.TeamCommunication.RUN -> R.string
+                            .team_communication_run
                     })) })
             }
         }
         Text(stringResource(R.string.team_communication_hint), style = MaterialTheme.typography.bodySmall)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.team_message_limit, stage.messageLimit), Modifier.weight(1f))
-            TextButton(enabled = stage.messageLimit > 1, onClick = { onChange(stage.copy(messageLimit = stage.messageLimit - 1)) }) { Text("−") }
-            TextButton(enabled = stage.messageLimit < 100, onClick = { onChange(stage.copy(messageLimit = stage.messageLimit + 1)) }) { Text("+") }
+            TextButton(enabled = stage.messageLimit > 1, onClick = {
+                onChange(stage.copy(messageLimit = stage.messageLimit - 1))
+            }) { Text("−") }
+            TextButton(enabled = stage.messageLimit < 100, onClick = {
+                onChange(stage.copy(messageLimit = stage.messageLimit + 1))
+            }) { Text("+") }
         }
         AppTextField(value = stage.communicationGuide,
             onValueChange = { onChange(stage.copy(communicationGuide = it)) },
@@ -606,7 +662,9 @@ internal fun MemberPickerSheet(
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             Text(
-                text = stringResource(if (singleSelection) R.string.team_task_role_choose else R.string.team_select_members_title),
+                text = stringResource(
+                    if (singleSelection) R.string.team_task_role_choose else R.string.team_select_members_title
+                ),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -693,7 +751,14 @@ private fun standardFiveStages(members: List<TeamMemberRef>): List<AgentTeamStag
         AgentTeamStageForm(title = "问题拆解", level = 1, members = levelOne, prompt = "把目标拆成可独立验收的子问题，列出边界与验收标准。"),
         AgentTeamStageForm(title = "方案设计", level = 1, members = levelOne, prompt = "针对拆解结果给出方案，标明关键取舍与风险。"),
         AgentTeamStageForm(title = "任务分配", level = 1, members = emptyList(), prompt = "把方案落成可执行的分配表：谁做、做什么、交付什么。"),
-        AgentTeamStageForm(title = "成员执行", level = 2, members = levelTwo.ifEmpty { levelOne }, prompt = "按分配表完成你负责的部分，交回产物与自测结论。"),
+        AgentTeamStageForm(
+            title = "成员执行",
+            level = 2,
+            members = levelTwo.ifEmpty {
+                levelOne
+            },
+            prompt = "按分配表完成你负责的部分，交回产物与自测结论。"
+        ),
         AgentTeamStageForm(
             title = "任务审核",
             level = 1,
@@ -775,7 +840,9 @@ private fun ProcessNodeCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = stage.title.takeIf { it.isNotBlank() } ?: stringResource(R.string.team_editor_stage_title_hint, index),
+                        text = stage.title.takeIf {
+                            it.isNotBlank()
+                        } ?: stringResource(R.string.team_editor_stage_title_hint, index),
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -845,7 +912,12 @@ private fun ProcessNodeCard(
             stage.tasks.filter { it.prompt.isNotBlank() }.forEach { task ->
                 Text(
                     text = stringResource(R.string.team_task_summary,
-                        task.agent.ifBlank { listOf(task.department, task.agentQuery).filter { it.isNotBlank() }.joinToString(" · ") },
+                        task.agent.ifBlank {
+                            listOf(
+                                task.department,
+                                task.agentQuery
+                            ).filter { it.isNotBlank() }.joinToString(" · ")
+                        },
                         task.prompt),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -54,7 +54,7 @@ private val ConnectorStubOffset = Spacing.xl
 private val StatusDotSize = Spacing.md
 
 /** 状态徽标底色的透明度，避免纯色块压过正文。 */
-private const val StatusContainerAlpha = 0.12f
+private const val STATUS_CONTAINER_ALPHA = 0.12f
 
 /**
  * 工作流分支的状态。
@@ -368,7 +368,7 @@ private fun WorkflowStatusBadge(status: WorkflowNodeStatus) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(Radius.sm))
-            .background(color.copy(alpha = StatusContainerAlpha))
+            .background(color.copy(alpha = STATUS_CONTAINER_ALPHA))
             .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
     ) {
         Text(

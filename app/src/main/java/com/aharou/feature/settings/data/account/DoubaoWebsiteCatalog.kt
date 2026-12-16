@@ -6,6 +6,8 @@ import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import java.io.StringReader
 
+private const val MAX_CATALOG_JSON_NESTING_DEPTH = 128
+
 internal object DoubaoWebsiteCatalog {
     fun config(html: String, expectedUserId: String, expectedBotId: String): JsonObject {
         if (html.length > AccountProviderManager.MAX_JSON) failure("format")
@@ -62,7 +64,7 @@ internal object DoubaoWebsiteCatalog {
                 else if (char == '"') quoted = false
             } else when (char) {
                 '"' -> quoted = true
-                '{', '[' -> { depth++; if (depth > 128) failure("format") }
+                '{', '[' -> { depth++; if (depth > MAX_CATALOG_JSON_NESTING_DEPTH) failure("format") }
                 '}', ']' -> {
                     depth--
                     if (depth == 0) {
@@ -77,6 +79,6 @@ internal object DoubaoWebsiteCatalog {
     }
 
     private fun failure(reason: String): Nothing = throw AccountProviderException(
-        "web_catalog_$reason", "Doubao authenticated website directory could not be verified", 502,
+        "web_catalog_$reason", "Doubao authenticated website directory could not be verified", httpStatus = 502,
     )
 }

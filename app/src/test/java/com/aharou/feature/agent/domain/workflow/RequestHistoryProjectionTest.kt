@@ -4,7 +4,10 @@ import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.model.AgentMessage
 import com.aharou.feature.agent.domain.tool.ToolCall
 import com.aharou.feature.settings.data.repository.ContextPreferences
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RequestHistoryProjectionTest {
@@ -15,12 +18,25 @@ class RequestHistoryProjectionTest {
     @Test fun emptyRetryDoesNotAppendAnInputButRealMessagesAndModeChangesStillDo() {
         assertSame(context.history, initialRequestMessages("", context, null))
         assertEquals(2, initialRequestMessages("continue", context, null).size)
-        assertEquals("\n\nnew mode", (initialRequestMessages("", context, "new mode").last() as AgentMessage.UserMessage).content)
+        assertEquals(
+            "\n\nnew mode",
+            (
+                initialRequestMessages(
+                    "",
+                    context,
+                    "new mode"
+                ).last() as AgentMessage.UserMessage
+                ).content
+        )
         assertEquals(2, initialRequestMessages("", context.copy(currentInputCountsAsRound = true), null).size)
     }
 
     private fun batch(index: Int) = listOf(
-        AgentMessage.AssistantMessage(id = "assistant-$index", content = "", toolCalls = listOf(ToolCall("call-$index", "Bash", emptyMap()))),
+        AgentMessage.AssistantMessage(
+            id = "assistant-$index",
+            content = "",
+            toolCalls = listOf(ToolCall("call-$index", "Bash", emptyMap()))
+        ),
         AgentMessage.ToolResultMessage(id = "call-$index", toolName = "Bash",
             result = "{\"output_path\":\"/workspace/$index.log\",\"preview\":\"${"x".repeat(1000)}\"}")
     )
@@ -45,7 +61,10 @@ class RequestHistoryProjectionTest {
         val preferences = ContextPreferences(keepTools = 2)
         val first = projector.project(original, true, preferences, true)
         val next = projector.project(original + batch(10), true, preferences, true)
-        assertEquals(first.filterIsInstance<AgentMessage.ToolResultMessage>(), next.filterIsInstance<AgentMessage.ToolResultMessage>().take(10))
+        assertEquals(
+            first.filterIsInstance<AgentMessage.ToolResultMessage>(),
+            next.filterIsInstance<AgentMessage.ToolResultMessage>().take(10)
+        )
         assertTrue(first.filterIsInstance<AgentMessage.ToolResultMessage>().first().result.length < 300)
         assertTrue(first.filterIsInstance<AgentMessage.ToolResultMessage>().last().result.contains("preview"))
         assertTrue(original.filterIsInstance<AgentMessage.ToolResultMessage>().first().result.contains("preview"))
@@ -68,8 +87,12 @@ class RequestHistoryProjectionTest {
         val projector = RequestHistoryProjector()
         val history = context.history + (0..9).flatMap(::batch)
         projector.project(history, true, ContextPreferences(keepTools = 2), true)
-        val changed = history.map { if (it is AgentMessage.ToolResultMessage && it.id == "call-0") it.copy(result = "new compacted content") else it }
+        val changed = history.map { if (it is AgentMessage.ToolResultMessage && it.id == "call-0") it.copy(result =
+            "new compacted content") else it }
         val projected = projector.project(changed, true, ContextPreferences(keepTools = 2), false)
-        assertEquals("new compacted content", projected.filterIsInstance<AgentMessage.ToolResultMessage>().first().result)
+        assertEquals(
+            "new compacted content",
+            projected.filterIsInstance<AgentMessage.ToolResultMessage>().first().result
+        )
     }
 }

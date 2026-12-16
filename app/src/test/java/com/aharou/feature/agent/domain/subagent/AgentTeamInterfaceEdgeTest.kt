@@ -40,10 +40,16 @@ class AgentTeamInterfaceEdgeTest {
 
     @Test
     fun save_rejectsMissingOrMultipleAdministratorsWithoutWriting() {
-        val form = AgentTeamForm(name = "invalid-admin", members = listOf(TeamMemberRef("designer"), TeamMemberRef("engineer")),
+        val form =
+            AgentTeamForm(
+                name = "invalid-admin",
+                members = listOf(TeamMemberRef("designer"), TeamMemberRef("engineer")),
             stages = listOf(AgentTeamStageForm(title = "build", members = listOf("designer"), prompt = "deliver")))
         assertEquals(AgentTeamSaveError.INVALID_FLOW, repository.save(form))
-        assertEquals(AgentTeamSaveError.INVALID_FLOW, repository.save(form.copy(admins = listOf("designer", "engineer"))))
+        assertEquals(
+            AgentTeamSaveError.INVALID_FLOW,
+            repository.save(form.copy(admins = listOf("designer", "engineer")))
+        )
         assertNull(writtenContent)
     }
 
@@ -120,8 +126,16 @@ class AgentTeamInterfaceEdgeTest {
                 TeamStage(
                     title = "build",
                     tasks = listOf(
-                        TeamTask(agent = "designer", prompt = "deliver", interfaces = listOf(TeamInterface("engineer", "contract"))),
-                        TeamTask(agent = "engineer", prompt = "deliver", interfaces = listOf(TeamInterface("designer", "")))
+                        TeamTask(
+                            agent = "designer",
+                            prompt = "deliver",
+                            interfaces = listOf(TeamInterface("engineer", "contract"))
+                        ),
+                        TeamTask(
+                            agent = "engineer",
+                            prompt = "deliver",
+                            interfaces = listOf(TeamInterface("designer", ""))
+                        )
                     )
                 )
             )
@@ -148,8 +162,16 @@ class AgentTeamInterfaceEdgeTest {
                 TeamStage(
                     title = "build",
                     tasks = listOf(
-                        TeamTask(agent = "designer", prompt = "a", interfaces = listOf(TeamInterface("engineer", "contract"))),
-                        TeamTask(agent = "designer", prompt = "b", interfaces = listOf(TeamInterface("engineer", "contract"))),
+                        TeamTask(
+                            agent = "designer",
+                            prompt = "a",
+                            interfaces = listOf(TeamInterface("engineer", "contract"))
+                        ),
+                        TeamTask(
+                            agent = "designer",
+                            prompt = "b",
+                            interfaces = listOf(TeamInterface("engineer", "contract"))
+                        ),
                         TeamTask(agent = "engineer", prompt = "c")
                     )
                 )

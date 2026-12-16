@@ -36,6 +36,9 @@ import com.aharou.feature.workspace.presentation.WorkspaceViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+internal fun readySessionWorkspacePaths(indexedPaths: Set<String>, usablePaths: Set<String>,
+    failedPaths: Set<String>): Set<String> = indexedPaths.intersect(usablePaths) - failedPaths
+
 @Composable
 internal fun WorkspaceSessionBrowser(
     agent: AIAgentViewModel,
@@ -43,7 +46,7 @@ internal fun WorkspaceSessionBrowser(
     workspaces: WorkspaceViewModel,
     createRequested: Boolean,
     onCreateConsumed: () -> Unit,
-    onOpenProject: (String) -> Unit,
+    onOpenProject: (String, String) -> Unit,
     onOpenTask: (String) -> Unit,
     onOpenChat: () -> Unit,
     newSessionRequested: Boolean = false,
@@ -83,7 +86,7 @@ internal fun WorkspaceSessionBrowser(
                     operationError = true
                     return@launch
                 }
-                agent.setWorkspace(workspace.path)
+                agent.setWorkspace(workspace.path, force = true)
                 val creation = agent.newSession()
                 creation.join()
                 if (creation.isCancelled) {
@@ -123,9 +126,10 @@ internal fun WorkspaceSessionBrowser(
     val defaultPath = current?.path.orEmpty().takeIf { path -> selectableWorkspaces.any { it.path == path } }
         ?: selectableWorkspaces.firstOrNull()?.path.orEmpty()
     val usablePaths = selectableWorkspaces.mapTo(mutableSetOf()) { it.path }
-    val readyPaths = projectState.indexedSessionWorkspaces.intersect(usablePaths) - projectState.failedSessionWorkspaces
+    val readyPaths = readySessionWorkspacePaths(projectState.indexedSessionWorkspaces, usablePaths,
+        projectState.failedSessionWorkspaces)
     val visibleGroups = sessions.filterKeys { it in readyPaths }
-        .mapValues { (_, items) -> items.filterNot { it.id in projectState.projectSessionIds } }
+        .mapValues { (workspace, items) -> items.filterNot { (workspace to it.id) in projectState.projectSessionIds } }
         .filterValues { it.isNotEmpty() }
     val workspaceStatuses = (sessions.keys + usablePaths).filter { it !in readyPaths }.associateWith { path ->
         stringResource(when {
@@ -192,7 +196,11 @@ internal fun WorkspaceSessionBrowser(
                                     role = Role.RadioButton, onClick = { selectedWorkspace = workspace.path })
                                 .testTag("new_session_workspace_${workspace.path}"),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(selected = selectedWorkspace == workspace.path, onClick = null, enabled = !saving)
+                                RadioButton(
+                                    selected = selectedWorkspace == workspace.path,
+                                    onClick = null,
+                                    enabled = !saving
+                                )
                                 Text(workspace.name, modifier = Modifier.padding(start = Spacing.sm))
                             }
                         }
@@ -220,7 +228,9 @@ internal fun WorkspaceSessionBrowser(
                 }
             },
             dismissButton = {
-                TextButton(enabled = !saving, onClick = { showNewSession = false }) { Text(stringResource(R.string.common_cancel)) }
+                TextButton(enabled = !saving, onClick = {
+                    showNewSession = false
+                }) { Text(stringResource(R.string.common_cancel)) }
             }
         )
     }

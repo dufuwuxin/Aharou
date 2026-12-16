@@ -7,10 +7,16 @@ import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.agent.domain.tool.config.teamCapabilityRequest
 import com.aharou.feature.workspace.domain.FileAccessProvider
 import com.aharou.feature.workspace.domain.FileEntry
-import io.mockk.*
-import kotlinx.serialization.json.*
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TeamCapabilityWorkspaceTest {
@@ -45,7 +51,9 @@ stages:
         val teams = AgentTeamRepository(global)
         val fields = ConfigTeamControlFields(teams, TeamWorkflowRepository(global, teams))
         val address = TeamEditCapability.issue("/a")
-        val path = "team.stages.project:" + "Fixture".toByteArray().joinToString("") { "%02x".format(it.toInt() and 255) } + ":1.message_limit"
+        val path = "team.stages.project:" + "Fixture".toByteArray().joinToString("") {
+            "%02x".format(it.toInt() and 255)
+        } + ":1.message_limit"
         val scopedAddress = TeamEditCapability.childAddress(address, path)
         val read = teamCapabilityRequest(mockk(), "get", scopedAddress, null, "/a", fields) as ToolResult.Success
         val revision = read.data.jsonObject.getValue("revision").jsonPrimitive.content
@@ -54,6 +62,11 @@ stages:
         assertTrue(result is ToolResult.Success)
         assertNotEquals(source, files.getValue("/a"))
         assertEquals(source, files.getValue("/b"))
-        assertEquals(ConfigValue.Int(7), ConfigRegistry.isolated().also { fields.forWorkspace("/a").registerInto(it) }.resolveField(path)!!.read())
+        assertEquals(
+            ConfigValue.Int(7),
+            ConfigRegistry.isolated().also {
+                fields.forWorkspace("/a").registerInto(it)
+            }.resolveField(path)!!.read()
+        )
     }
 }

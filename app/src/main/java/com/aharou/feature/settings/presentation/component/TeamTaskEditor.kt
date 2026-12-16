@@ -63,7 +63,9 @@ internal fun TeamTaskEditor(
         Text(stringResource(R.string.team_task_editor_title), style = MaterialTheme.typography.labelLarge)
         Text(stringResource(R.string.team_task_editor_hint), style = MaterialTheme.typography.bodySmall)
         tasks.forEachIndexed { index, task -> key(task.id) {
-            fun update(value: AgentTeamTaskForm) { onChange(tasks.mapIndexed { i, old -> if (i == index) value else old }) }
+            fun update(
+                value: AgentTeamTaskForm
+            ) { onChange(tasks.mapIndexed { i, old -> if (i == index) value else old }) }
             var expanded by rememberSaveable(task.id) { mutableStateOf(false) }
             var advanced by rememberSaveable(task.id) { mutableStateOf(false) }
             var choosing by rememberSaveable(task.id) { mutableStateOf(false) }
@@ -93,13 +95,25 @@ internal fun TeamTaskEditor(
                     }
                     if (expanded) {
                         Row(Modifier.fillMaxWidth()) {
-                            IconButton(onClick = { onChange(moveTeamTask(tasks, index, -1)) }, enabled = index > 0, modifier = Modifier.testTag("team_task_up_${task.id}")) {
+                            IconButton(
+                                onClick = {
+                                    onChange(moveTeamTask(tasks, index, -1))
+                                },
+                                enabled = index > 0,
+                                modifier = Modifier.testTag(
+                                    "team_task_up_${task.id}"
+                                )
+                            ) {
                                 Icon(Icons.Default.ArrowUpward, stringResource(R.string.team_workflow_move_up))
                             }
-                            IconButton(onClick = { onChange(moveTeamTask(tasks, index, 1)) }, enabled = index < tasks.lastIndex) {
+                            IconButton(onClick = {
+                                onChange(moveTeamTask(tasks, index, 1))
+                            }, enabled = index < tasks.lastIndex) {
                                 Icon(Icons.Default.ArrowDownward, stringResource(R.string.team_workflow_move_down))
                             }
-                            IconButton(onClick = { onChange(tasks.filterIndexed { i, _ -> i != index }) }, modifier = Modifier.testTag("team_task_delete_${task.id}")) {
+                            IconButton(onClick = {
+                                onChange(tasks.filterIndexed { i, _ -> i != index })
+                            }, modifier = Modifier.testTag("team_task_delete_${task.id}")) {
                                 Icon(Icons.Default.Delete, stringResource(R.string.common_delete))
                             }
                         }
@@ -110,7 +124,11 @@ internal fun TeamTaskEditor(
                         }
                         // Selector tasks remain untouched unless the user explicitly picks a named role.
                         AppTextField(value = task.prompt, onValueChange = { update(task.copy(prompt = it)) },
-                            label = stringResource(R.string.team_task_prompt), singleLine = false, minLines = 2, maxLines = 6)
+                            label = stringResource(R.string.team_task_prompt),
+                            singleLine = false,
+                            minLines = 2,
+                            maxLines = 6
+                        )
                         TextButton(onClick = { advanced = !advanced },
                             modifier = Modifier.testTag("team_task_advanced_${task.id}")) {
                             Text(stringResource(R.string.team_task_advanced))

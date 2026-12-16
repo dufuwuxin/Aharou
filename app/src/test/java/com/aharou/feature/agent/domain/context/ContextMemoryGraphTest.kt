@@ -71,7 +71,15 @@ class ContextMemoryGraphTest {
         assertEquals(graph.nodes, pages.flatMap { it.nodes })
         assertEquals(graph.edges.toSet(), pages.flatMap { it.edges }.toSet())
         assertEquals(graph.edges.size, pages.sumOf { it.edges.size })
-        assertTrue(pages.any { page -> page.edges.any { edge -> edge.targetId != null && page.nodes.none { it.id == edge.targetId } } })
+        assertTrue(
+            pages.any { page ->
+                page.edges.any { edge ->
+                    edge.targetId != null && page.nodes.none {
+                        it.id == edge.targetId
+                    }
+                }
+            }
+        )
         assertEquals(0, graph.page(-1).index)
         assertEquals(pages.last().index, graph.page(Int.MAX_VALUE).index)
         assertTrue(runCatching { graph.page(0, ContextMemoryGraph.MAX_NODE_LIMIT + 1) }.isFailure)

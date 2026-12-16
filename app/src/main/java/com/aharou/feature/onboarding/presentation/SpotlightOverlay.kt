@@ -74,6 +74,15 @@ import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+private const val LIGHT_BACKGROUND = 0.5f
+private const val VISIBLE_ALPHA = 0.3f
+private const val POSITION_ALPHA = 0.1f
+private const val CENTER_X = 0.5f
+private const val BOTTOM_HALF_Y = 0.52f
+private const val TOP_INSET_RATIO = 0.10f
+private const val CARD_BOTTOM_RATIO = 0.38f
+private const val SLIDE_DIVISOR = 8
+
 /**
  * 全屏聚光灯新手引导遮罩层（Spotlight Overlay）。
  *
@@ -116,7 +125,13 @@ fun SpotlightOverlay(
             currentStep == OnboardingStep.SIMULATE_CHOOSE_MODEL
 
         // 针对目标形态（图标小按钮 vs 宽组件）自适应计算最佳聚焦尺寸与安全边距，杜绝出界切边
-        val (optimalTargetRect, holeRadiusPx) = remember(targetRect, screenWidthPx, screenHeightPx, density, isSheetStep) {
+        val (optimalTargetRect, holeRadiusPx) = remember(
+            targetRect,
+            screenWidthPx,
+            screenHeightPx,
+            density,
+            isSheetStep
+        ) {
             if (targetRect != null && !isSheetStep) {
                 calculateOptimalHoleBounds(targetRect, screenWidthPx, screenHeightPx, density)
             } else {
@@ -135,7 +150,7 @@ fun SpotlightOverlay(
 
         LaunchedEffect(optimalTargetRect, targetRect, isSheetStep) {
             if (isSheetStep || targetRect == null) {
-                spotlightAlpha.animateTo(0f, animationSpec = tween(200))
+                spotlightAlpha.animateTo(0f, animationSpec = tween(durationMillis = 200))
             } else {
                 val last = lastTargetRect
                 val isBigJump = last == null ||
@@ -152,22 +167,27 @@ fun SpotlightOverlay(
                     holeRight.snapTo(optimalTargetRect.right)
                     holeBottom.snapTo(optimalTargetRect.bottom)
                     isFirstTarget = false
-                    spotlightAlpha.animateTo(1f, animationSpec = tween(260, easing = FastOutSlowInEasing))
+                    spotlightAlpha.animateTo(1f, animationSpec = tween(durationMillis = 260,
+                        easing = FastOutSlowInEasing))
                 } else {
                     // 同一区域内的近距离切换：平滑过渡到位
-                    launch { holeLeft.animateTo(optimalTargetRect.left, tween(300, easing = FastOutSlowInEasing)) }
-                    launch { holeTop.animateTo(optimalTargetRect.top, tween(300, easing = FastOutSlowInEasing)) }
-                    launch { holeRight.animateTo(optimalTargetRect.right, tween(300, easing = FastOutSlowInEasing)) }
-                    launch { holeBottom.animateTo(optimalTargetRect.bottom, tween(300, easing = FastOutSlowInEasing)) }
+                    launch { holeLeft.animateTo(optimalTargetRect.left, tween(durationMillis = 300,
+                        easing = FastOutSlowInEasing)) }
+                    launch { holeTop.animateTo(optimalTargetRect.top, tween(durationMillis = 300,
+                        easing = FastOutSlowInEasing)) }
+                    launch { holeRight.animateTo(optimalTargetRect.right, tween(durationMillis = 300,
+                        easing = FastOutSlowInEasing)) }
+                    launch { holeBottom.animateTo(optimalTargetRect.bottom, tween(durationMillis = 300,
+                        easing = FastOutSlowInEasing)) }
                     if (spotlightAlpha.value < 1f) {
-                        launch { spotlightAlpha.animateTo(1f, tween(200)) }
+                        launch { spotlightAlpha.animateTo(1f, tween(durationMillis = 200)) }
                     }
                 }
                 lastTargetRect = optimalTargetRect
             }
         }
 
-        val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+        val isLight = MaterialTheme.colorScheme.background.luminance() > LIGHT_BACKGROUND
         val scrimColor = if (isLight) {
             Color.Black.copy(alpha = 0.40f)
         } else {
@@ -184,7 +204,7 @@ fun SpotlightOverlay(
                 .pointerInput(targetRect, optimalTargetRect, onTargetClick) {
                     detectTapGestures { offset ->
                         // 如果点击落在当前高亮区域内，优先响应高亮目标行为
-                        if (targetRect != null && spotlightAlpha.value > 0.3f) {
+                        if (targetRect != null && spotlightAlpha.value > VISIBLE_ALPHA) {
                             val inHole = offset.x in optimalTargetRect.left..optimalTargetRect.right &&
                                 offset.y in optimalTargetRect.top..optimalTargetRect.bottom
                             if (inHole) {
@@ -241,10 +261,10 @@ fun SpotlightOverlay(
         val cardWidthPx = with(density) { cardWidthDp.toPx() }
         var actualCardHeightPx by remember { mutableFloatStateOf(with(density) { 210.dp.toPx() }) }
 
-        val targetCenterX = if (targetRect != null && spotlightAlpha.value > 0.1f) {
+        val targetCenterX = if (targetRect != null && spotlightAlpha.value > POSITION_ALPHA) {
             (holeLeft.value + holeRight.value) / 2f
         } else {
-            screenWidthPx * 0.5f
+            screenWidthPx * CENTER_X
         }
 
         val cardLeftPx = if (isSheetStep) {
@@ -256,15 +276,20 @@ fun SpotlightOverlay(
             )
         }
 
-        val isBottomHalf = targetRect != null && ((holeTop.value + holeBottom.value) / 2f > screenHeightPx * 0.52f)
+        val isBottomHalf = targetRect != null && ((holeTop.value + holeBottom.value) / 2f > screenHeightPx *
+            BOTTOM_HALF_Y)
         val cardTopPx = if (isSheetStep) {
             // 底部弹窗步骤：弹窗占据下半屏，卡片稳稳居中悬浮在屏幕上半区安全区域，绝不被弹窗遮挡
-            (screenHeightPx * 0.10f).coerceIn(
+            (screenHeightPx * TOP_INSET_RATIO).coerceIn(
                 cardMarginPx + with(density) { 36.dp.toPx() },
-                (screenHeightPx * 0.38f - actualCardHeightPx).coerceAtLeast(cardMarginPx + with(density) { 36.dp.toPx() })
+                (screenHeightPx * CARD_BOTTOM_RATIO - actualCardHeightPx).coerceAtLeast(
+                    cardMarginPx + with(density) {
+                        36.dp.toPx()
+                    }
+                )
             )
-        } else if (targetRect == null || spotlightAlpha.value < 0.1f) {
-            screenHeightPx * 0.38f
+        } else if (targetRect == null || spotlightAlpha.value < POSITION_ALPHA) {
+            screenHeightPx * CARD_BOTTOM_RATIO
         } else if (isBottomHalf) {
             // 目标处于屏幕下半区：卡片居于目标上方，卡片底边距离高亮顶边严格保留 cardGapPx
             (holeTop.value - cardGapPx - actualCardHeightPx).coerceAtLeast(cardMarginPx)
@@ -275,12 +300,12 @@ fun SpotlightOverlay(
 
         val animCardX by animateFloatAsState(
             targetValue = cardLeftPx,
-            animationSpec = tween(280, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
             label = "CardX"
         )
         val animCardY by animateFloatAsState(
             targetValue = cardTopPx,
-            animationSpec = tween(280, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
             label = "CardY"
         )
 
@@ -296,8 +321,9 @@ fun SpotlightOverlay(
             AnimatedContent(
                 targetState = currentStep,
                 transitionSpec = {
-                    (fadeIn(tween(200, delayMillis = 40)) + slideInVertically(tween(200)) { it / 8 })
-                        .togetherWith(fadeOut(tween(130)))
+                    (fadeIn(tween(durationMillis = 200,
+                        delayMillis = 40)) + slideInVertically(tween(durationMillis = 200)) { it / SLIDE_DIVISOR })
+                        .togetherWith(fadeOut(tween(durationMillis = 130)))
                 },
                 label = "CardContentTransition"
             ) { step ->
@@ -409,7 +435,9 @@ private fun SpotlightCard(
                     contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = 0.dp)
                 ) {
                     Text(
-                        text = stringResource(if (step.isLastStep) R.string.onboarding_done else R.string.onboarding_next),
+                        text = stringResource(
+                            if (step.isLastStep) R.string.onboarding_done else R.string.onboarding_next
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Medium
                     )
@@ -445,8 +473,14 @@ private fun calculateOptimalHoleBounds(
         val centerY = target.center.y
 
         // 确保不会超出屏幕边缘，保留 minEdgeMarginPx
-        val left = (centerX - halfSize).coerceIn(minEdgeMarginPx, (screenWidth - minEdgeMarginPx - targetSizePx).coerceAtLeast(minEdgeMarginPx))
-        val top = (centerY - halfSize).coerceIn(minEdgeMarginPx, (screenHeight - minEdgeMarginPx - targetSizePx).coerceAtLeast(minEdgeMarginPx))
+        val left = (centerX - halfSize).coerceIn(
+            minEdgeMarginPx,
+            (screenWidth - minEdgeMarginPx - targetSizePx).coerceAtLeast(minEdgeMarginPx)
+        )
+        val top = (centerY - halfSize).coerceIn(
+            minEdgeMarginPx,
+            (screenHeight - minEdgeMarginPx - targetSizePx).coerceAtLeast(minEdgeMarginPx)
+        )
         val rect = Rect(left, top, left + targetSizePx, top + targetSizePx)
         val cornerRadiusPx = with(density) { 10.dp.toPx() }
         rect to cornerRadiusPx

@@ -43,11 +43,11 @@ class MemoryTopicOrganizer @Inject constructor(
      * @param projectRoots 要整理的工作区；全局作用域总会跑。
      * @return 真跑了返回本次统计，否则 null。
      */
-    suspend fun organizeIfDue(projectRoots: List<String>, force: Boolean = false): MemoryOrganizeReport? {
-        if (!settings.autoOrganize) return null
-        if (!force && System.currentTimeMillis() - settings.lastOrganizeAt < COOLDOWN_MILLIS) return null
-        if (!running.tryLock()) return null
-        return try {
+    suspend fun organizeIfDue(projectRoots: List<String>, force: Boolean = false): MemoryOrganizeReport? = when {
+        !settings.autoOrganize -> null
+        !force && System.currentTimeMillis() - settings.lastOrganizeAt < COOLDOWN_MILLIS -> null
+        !running.tryLock() -> null
+        else -> try {
             var total = organize(null, MemoryScope.GLOBAL)
             projectRoots.filter { it.isNotBlank() }.forEach { root ->
                 val r = organize(root, MemoryScope.PROJECT)
@@ -64,10 +64,14 @@ class MemoryTopicOrganizer @Inject constructor(
 
     private suspend fun organize(projectRoot: String?, scope: MemoryScope): MemoryOrganizeReport {
         val merged = runCatching { mergeByTopic(projectRoot, scope) }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; FileLogger.w(TAG, "主题归拢失败（$scope）：${it.message}", it) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
+                FileLogger.w(TAG,
+                "主题归拢失败（$scope）：${it.message}", it) }
             .getOrDefault(0)
         val described = runCatching { rewriteDescriptions(projectRoot, scope) }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; FileLogger.w(TAG, "摘要重写失败（$scope）：${it.message}", it) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
+                FileLogger.w(TAG,
+                "摘要重写失败（$scope）：${it.message}", it) }
             .getOrDefault(0)
         return MemoryOrganizeReport(merged, described)
     }
@@ -170,11 +174,15 @@ class MemoryTopicOrganizer @Inject constructor(
         }
 
     private suspend fun completeJson(prompt: String, input: String): JsonObject? {
-        val raw = runCatching { agentWorkflow.completeOnce(prompt, input) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull() ?: return null
+        val raw = runCatching {
+            agentWorkflow.completeOnce(prompt, input)
+        }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+        }.getOrNull() ?: return null
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return runCatching { Json.parseToJsonElement(raw.substring(start, end + 1)).jsonObject }.getOrNull()
+        return if (start < 0 || end <= start) null
+        else runCatching { Json.parseToJsonElement(raw.substring(start, end + 1)).jsonObject }.getOrNull()
     }
 
     private companion object {

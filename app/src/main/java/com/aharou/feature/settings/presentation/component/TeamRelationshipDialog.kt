@@ -40,7 +40,11 @@ internal fun TeamRelationshipDialog(
     onCollaboration: (Set<TeamFlowNode>, Set<TeamFlowNode>, Boolean, String, Boolean) -> Unit,
     onRoute: (Set<TeamFlowNode>, Set<TeamFlowNode>, TeamRouteAction, Boolean, Boolean) -> Boolean
 ) {
-    val nodes = stages.flatMap { stage -> stage.tasks.filter { it.prompt.isNotBlank() }.map { TeamFlowNode(stage.id, it.id) } }
+    val nodes = stages.flatMap { stage ->
+        stage.tasks.filter {
+            it.prompt.isNotBlank()
+        }.map { TeamFlowNode(stage.id, it.id) }
+    }
     fun label(node: TeamFlowNode): String {
         val stage = stages.first { it.id == node.stageId }
         val task = stage.tasks.first { it.id == node.taskId }
@@ -76,8 +80,15 @@ internal fun TeamRelationshipDialog(
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    FilterChip(collaboration, { collaboration = true }, { Text(stringResource(R.string.team_relationship_collaboration)) })
-                    FilterChip(!collaboration, { collaboration = false }, { Text(stringResource(R.string.team_relationship_flow)) },
+                    FilterChip(collaboration, {
+                        collaboration = true
+                    }, { Text(stringResource(R.string.team_relationship_collaboration)) })
+                    FilterChip(
+                        !collaboration,
+                        {
+                            collaboration = false
+                        },
+                        { Text(stringResource(R.string.team_relationship_flow)) },
                         modifier = Modifier.testTag("team_relation_flow"))
                 }
                 Text(stringResource(R.string.team_relationship_sources), style = MaterialTheme.typography.labelLarge)
@@ -87,7 +98,15 @@ internal fun TeamRelationshipDialog(
                             sources = sources + node
                             targets = targets - node
                         }
-                    }, { Text(label(node)) }, modifier = Modifier.testTag("team_relation_source_${teamNodeReference(node)}")) }
+                    },
+                    {
+                        Text(label(node))
+                    },
+                    modifier = Modifier.testTag(
+                        "team_relation_source_${teamNodeReference(node)}"
+                    )
+                )
+            }
                 }
                 Text(stringResource(R.string.team_relationship_targets), style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -96,29 +115,60 @@ internal fun TeamRelationshipDialog(
                             targets = targets + node
                             sources = sources - node
                         }
-                    }, { Text(label(node)) }, modifier = Modifier.testTag("team_relation_target_${teamNodeReference(node)}")) }
+                    },
+                    {
+                        Text(label(node))
+                    },
+                    modifier = Modifier.testTag(
+                        "team_relation_target_${teamNodeReference(node)}"
+                    )
+                )
+            }
                 }
                 if (collaboration) {
-                    FilterChip(bidirectional, { bidirectional = !bidirectional }, { Text(stringResource(R.string.team_relationship_bidirectional)) })
+                    FilterChip(bidirectional, {
+                        bidirectional = !bidirectional
+                    }, { Text(stringResource(R.string.team_relationship_bidirectional)) })
                     AppTextField(value = about, onValueChange = { about = it },
-                        label = stringResource(R.string.team_relationship_about), singleLine = false, minLines = 1, maxLines = 3)
+                        label = stringResource(R.string.team_relationship_about),
+                        singleLine = false,
+                        minLines = 1,
+                        maxLines = 3
+                    )
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                        FilterChip(!feedback, { feedback = false; if (action == TeamRouteAction.REJECT) action = TeamRouteAction.EXECUTE },
-                            { Text(stringResource(R.string.team_relationship_forward)) }, modifier = Modifier.testTag("team_relation_forward"))
-                        FilterChip(feedback, { feedback = true; if (action == TeamRouteAction.EXECUTE) action = TeamRouteAction.REVIEW },
-                            { Text(stringResource(R.string.team_relationship_feedback)) }, modifier = Modifier.testTag("team_relation_feedback"))
+                        FilterChip(!feedback, { feedback = false; if (action == TeamRouteAction.REJECT) action =
+                            TeamRouteAction.EXECUTE },
+                            {
+                                Text(stringResource(R.string.team_relationship_forward))
+                            },
+                            modifier = Modifier.testTag("team_relation_forward")
+                        )
+                        FilterChip(feedback,
+                            { feedback = true; if (action == TeamRouteAction.EXECUTE) action = TeamRouteAction.REVIEW },
+                            {
+                                Text(stringResource(R.string.team_relationship_feedback))
+                            },
+                            modifier = Modifier.testTag("team_relation_feedback")
+                        )
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                        TeamRouteAction.entries.filter { if (feedback) it != TeamRouteAction.EXECUTE else it != TeamRouteAction.REJECT }
-                            .forEach { item -> FilterChip(action == item, { action = item }, { Text(teamRouteActionLabel(item)) },
+                        TeamRouteAction.entries.filter {
+                            if (feedback) it != TeamRouteAction.EXECUTE else it != TeamRouteAction.REJECT
+                        }
+                            .forEach { item ->
+                                FilterChip(
+                                    action == item,
+                                    { action = item },
+                                    { Text(teamRouteActionLabel(item)) },
                                 modifier = Modifier.testTag("team_relation_action_${item.name}")) }
                     }
                 }
                 TextButton(onClick = { apply(true) }, modifier = Modifier.testTag("team_relation_remove")) {
                     Text(stringResource(R.string.team_relationship_remove), color = MaterialTheme.colorScheme.error)
                 }
-                if (error) Text(stringResource(R.string.team_relationship_invalid), color = MaterialTheme.colorScheme.error)
+                if (error) Text(stringResource(R.string.team_relationship_invalid),
+                    color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {

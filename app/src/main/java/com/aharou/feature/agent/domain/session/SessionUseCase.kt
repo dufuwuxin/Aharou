@@ -27,7 +27,8 @@ class SessionUseCase @Inject constructor(
     @Inject lateinit var contextLibrary: javax.inject.Provider<ContextLibraryRepository>
     @Inject lateinit var projectTasks: javax.inject.Provider<com.aharou.feature.agent.data.task.ProjectTaskRepository>
 
-    private val workspaceBindings = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Unit>>()
+    private val workspaceBindings = java.util.concurrent.ConcurrentHashMap<String,
+        kotlinx.coroutines.CompletableDeferred<Unit>>()
 
     suspend fun awaitWorkspaceBinding(sessionId: String) {
         while (true) (workspaceBindings[sessionId] ?: return).await()
@@ -44,7 +45,8 @@ class SessionUseCase @Inject constructor(
             val store = if (session.workspacePath.isBlank()) com.aharou.feature.agent.data.task.ProjectTaskSnapshot()
                 else projectTasks.get().load(session.workspacePath)
             check(store.projects.none { sessionId in it.flowSessionIds } &&
-                store.tasks.none { sessionId in it.sessionIds || sessionId in it.processSessionIds }) { "SESSION_WORKSPACE_FIXED" }
+                store.tasks.none { sessionId in it.sessionIds || sessionId in it.processSessionIds }
+        ) { "SESSION_WORKSPACE_FIXED" }
             check(canBind()) { "SESSION_BUSY" }
             check(chatSessionDao.bindWorkspacePath(sessionId, session.workspacePath, path) == 1) { "SESSION_CHANGED" }
         } finally {
@@ -132,7 +134,13 @@ class SessionUseCase @Inject constructor(
     private suspend fun deleteTemporaryContext(sessions: List<ChatSessionEntity>) {
         if (!::contextLibrary.isInitialized) return
         val repository = contextLibrary.get()
-        sessions.distinctBy { it.id }.groupBy { it.workspacePath.takeIf(String::isNotBlank) }.forEach { (root, scopedSessions) ->
+        sessions.distinctBy {
+            it.id
+        }.groupBy {
+            it.workspacePath.takeIf(
+                String::isNotBlank
+            )
+        }.forEach { (root, scopedSessions) ->
             val sessionIds = scopedSessions.mapTo(mutableSetOf()) { it.id }
             repository.list(root, null).filter { entry ->
                 entry.category == ContextCategory.TEMPORARY && entry.sessionId in sessionIds && when (entry.scope) {

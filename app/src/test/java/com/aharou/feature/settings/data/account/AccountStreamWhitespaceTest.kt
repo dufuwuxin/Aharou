@@ -10,7 +10,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -40,7 +41,44 @@ class AccountStreamWhitespaceTest {
 
     @Test fun deepSeekFragmentArraysPreserveTextAndReasoningWhitespace() {
         val wire = pieces.joinToString("") { part ->
-            "data: {\"v\":{\"response\":{\"fragments\":[{\"type\":\"THINK\",\"content\":${quoted(part)}},{\"type\":\"RESPONSE\",\"content\":${quoted(part)}}]}}}\n\n"
+            (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                "data: {\"v\":{\"response\":{\"fragments\":[{\"type\":\"THINK\"," +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                "\"content\":${quoted(part)}},{\"type\":\"RESPONSE\"," +
+                "\"content\":${quoted(part)}}]}}}\n\n"
+            )
         } + "data: [DONE]\n\n"
         val converted = DeepSeekAccountSse.body(body(wire), "fixture-model").use { it.string() }
         assertEquals(expected, field(converted, true, "content"))
@@ -49,10 +87,47 @@ class AccountStreamWhitespaceTest {
 
     @Test fun doubaoPreservesNativeAndAggregatedTextAndReasoning() {
         val wire = event("SSE_ACK", "{}") + pieces.joinToString("") { part ->
-            event("STREAM_CHUNK", """{"patch_op":[{"patch_value":{"content_block":[{"block_type":10000,"content":{"text_block":{"text":${quoted(part)}}}},{"block_type":10040,"content":{"thinking_block":{"content":${quoted(part)}}}}]}}]}""")
+            event("STREAM_CHUNK",
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                """{"patch_op":[{"patch_value":{"content_block":[{"block_type":10000,""" +
+                """"""
+            ) +
+                """"""
+            ) +
+                """"""
+            ) +
+                """"""
+            ) +
+                """"""
+            ) +
+                """"""
+            ) +
+                """"""
+            ) +
+                """"""
+            ) +
+                """"""
+            ) +
+                """"""
+            ) +
+                """"content":{"text_block":{"text":${quoted(part)}}}},""" +
+                """{"block_type":10040,""" +
+                """"content":{"thinking_block":{"content":${quoted(part)}}}}]}}]}"""
+            ))
         } + event("SSE_REPLY_END", """{"end_type":3}""")
         for (streaming in listOf(true, false)) {
-            val converted = DoubaoAccountProtocol.responseBody(body(wire), "fixture-model", streaming).use { it.string() }
+            val converted = DoubaoAccountProtocol.responseBody(body(wire), "fixture-model",
+                streaming).use { it.string() }
             assertEquals(expected, field(converted, streaming, "content"))
             assertEquals(expected, field(converted, streaming, "reasoning_content"))
         }
@@ -66,7 +141,8 @@ class AccountStreamWhitespaceTest {
                 event("output", "{$content,\"reasoning_content\":${quoted(part)}}")
             } + event("done", "{}")
             for (streaming in listOf(true, false)) {
-                val converted = TraeAccountProtocol.responseBody(body(wire), "fixture-model", streaming).use { it.string() }
+                val converted = TraeAccountProtocol.responseBody(body(wire), "fixture-model",
+                    streaming).use { it.string() }
                 assertEquals("shape=$shape streaming=$streaming", expected, field(converted, streaming, "content"))
                 assertEquals(expected, field(converted, streaming, "reasoning_content"))
             }
@@ -76,7 +152,12 @@ class AccountStreamWhitespaceTest {
     @Test fun traeToolArgumentsPreserveWhitespaceInsideStringValues() {
         val args = listOf("{\"code\":\"a", " ", "b\"}", "\n")
         val wire = args.joinToString("") { part ->
-            event("output", """{"tool_calls":[{"index":0,"id":"fixture-call","function":{"name":"fixture_tool","arguments":${quoted(part)}}}]}""")
+            event("output",
+                (
+                """{"tool_calls":[{"index":0,"id":"fixture-call",""" +
+                """"function":{"name":"fixture_tool","arguments":${quoted(part)}}""" +
+                """}]}"""
+            ))
         } + event("done", "{}")
         val converted = TraeAccountProtocol.responseBody(body(wire), "fixture-model", false).use { it.string() }
         val call = JsonParser.parseString(converted).asJsonObject.getAsJsonArray("choices")[0].asJsonObject
@@ -92,22 +173,65 @@ class AccountStreamWhitespaceTest {
         val toolFrames = args.mapIndexed { index, part ->
             val identity = if (index == 0) "\"id\":\"fixture-call\",\"type\":\"function\"," else ""
             val name = if (index == 0) "\"name\":\"fixture_tool\"," else ""
-            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{${identity}\"index\":0,\"function\":{${name}\"arguments\":${quoted(part)}}}]}}]}\n\n"
+            (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{${identity}\"index\":0," +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                "\"function\":{${name}\"arguments\":${quoted(part)}}}]}}]}\n\n"
+            )
         }.joinToString("")
         for (streaming in listOf(true, false)) MockWebServer().use { server ->
             val storage = ConcurrentHashMap<String, String>()
             val vault = object : AccountCredentialVault {
                 override fun read(id: String) = storage[id]
-                override fun write(id: String, value: String?) { if (value == null) storage.remove(id) else storage[id] = value }
+                override fun write(id: String,
+                    value: String?) { if (value == null) storage.remove(id) else storage[id] = value }
             }
-            val transport = OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.CLEARTEXT)).callTimeout(5, TimeUnit.SECONDS).build()
-            val manager = AccountProviderManager(vault, transport, AccountEndpoints(raccoon = server.url("/").toString().trimEnd('/')))
+            val transport = OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.CLEARTEXT)).callTimeout(5,
+                TimeUnit.SECONDS).build()
+            val manager = AccountProviderManager(vault, transport,
+                AccountEndpoints(raccoon = server.url("/").toString().trimEnd('/')))
             manager.importCredentials("id", AccountProviderKind.RACCOON, """{"accessToken":"fixture-access"}""")
-            server.enqueue(MockResponse().setBody("""{"data":{"categories":[{"type":"chat","models":[{"name":"fixture-model"}]}]}}"""))
-            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(textFrames + toolFrames + "data: [DONE]\n\n"))
+            server.enqueue(MockResponse()
+                .setBody("""{"data":{"categories":[{"type":"chat","models":[{"name":"fixture-model"}]}]}}"""))
+            server.enqueue(MockResponse().setHeader("Content-Type",
+                "text/event-stream").setBody(textFrames + toolFrames + "data: [DONE]\n\n"))
             val client = transport.newBuilder().addInterceptor(manager.interceptor()).build()
-            val request = Request.Builder().url(manager.baseUrl(AccountProviderKind.RACCOON, "id") + "/chat/completions").post(
-                """{"model":"fixture-model","stream":$streaming,"messages":[{"role":"user","content":"fixture"}]}""".toRequestBody()).build()
+            val request = Request.Builder().url(manager.baseUrl(AccountProviderKind.RACCOON,
+                "id") + "/chat/completions").post(
+                """{"model":"fixture-model","stream":$streaming,"messages":[{"role":"user","content":"fixture"}]}"""
+                    .toRequestBody()).build()
             val converted = client.newCall(request).execute().use { response ->
                 val value = response.body!!.string()
                 assertEquals(value, 200, response.code)
@@ -115,12 +239,14 @@ class AccountStreamWhitespaceTest {
             }
             assertEquals(expected, field(converted, streaming, "content"))
             assertEquals(expected, field(converted, streaming, "reasoning_content"))
-            val arguments = if (streaming) converted.lineSequence().filter { it.startsWith("data: {") }.joinToString("") {
+            val arguments =
+                if (streaming) converted.lineSequence().filter { it.startsWith("data: {") }.joinToString("") {
                 JsonParser.parseString(it.substring(6)).asJsonObject.getAsJsonArray("choices")[0].asJsonObject
                     .getAsJsonObject("delta").getAsJsonArray("tool_calls")?.firstOrNull()?.asJsonObject
                     ?.getAsJsonObject("function")?.get("arguments")?.asString.orEmpty()
             } else JsonParser.parseString(converted).asJsonObject.getAsJsonArray("choices")[0].asJsonObject
-                .getAsJsonObject("message").getAsJsonArray("tool_calls")[0].asJsonObject.getAsJsonObject("function").get("arguments").asString
+                .getAsJsonObject("message").getAsJsonArray("tool_calls")[0].asJsonObject.getAsJsonObject("function")
+                    .get("arguments").asString
             assertEquals(args.joinToString(""), arguments)
         }
     }

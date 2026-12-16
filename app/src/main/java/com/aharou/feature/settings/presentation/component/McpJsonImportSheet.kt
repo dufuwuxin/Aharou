@@ -98,7 +98,10 @@ fun McpJsonImportSheet(
                 is McpImportOutcome.Imported -> {
                     ImportNote(stringResource(R.string.mcp_import_json_success, result.names.size))
                     if (result.skipped.isNotEmpty()) {
-                        ImportNote(stringResource(R.string.mcp_import_json_skipped, result.skipped.size), isError = true)
+                        ImportNote(
+                            stringResource(R.string.mcp_import_json_skipped, result.skipped.size),
+                            isError = true
+                        )
                     }
                 }
                 is McpImportOutcome.Failed ->
@@ -108,7 +111,8 @@ fun McpJsonImportSheet(
                         ?: if (note.valid.isNotEmpty()) {
                             ImportNote(stringResource(R.string.mcp_import_json_preview, note.valid.size))
                             if (note.skipped.isNotEmpty()) {
-                                ImportNote(stringResource(R.string.mcp_import_json_skipped, note.skipped.size), isError = true)
+                                ImportNote(stringResource(R.string.mcp_import_json_skipped, note.skipped.size),
+                                    isError = true)
                             } else Unit
                         } else Unit
                 }
@@ -122,7 +126,10 @@ fun McpJsonImportSheet(
                     .height(44.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text(stringResource(R.string.mcp_import_json_action), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text(
+                    stringResource(R.string.mcp_import_json_action),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
             }
         }
     }

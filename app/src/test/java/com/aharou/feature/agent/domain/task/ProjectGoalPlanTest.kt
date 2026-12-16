@@ -1,13 +1,18 @@
 package com.aharou.feature.agent.domain.task
 
 import kotlinx.serialization.json.Json
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectGoalPlanTest {
     private val task = ProjectTask(workspace = "w", title = "t", requirement = "r")
     @Test fun legacyRecordsKeepDefaultsAndOriginalRequirements() {
-        val old = Json.decodeFromString(ProjectPlan.serializer(), """{"workspace":"w","title":"old","requirements":"keep"}""")
+        val old = Json.decodeFromString(
+            ProjectPlan.serializer(),
+            """{"workspace":"w","title":"old","requirements":"keep"}"""
+        )
         assertEquals("short", old.horizon)
         assertEquals("", old.overallGoal)
         assertEquals("", old.goalAcceptance)

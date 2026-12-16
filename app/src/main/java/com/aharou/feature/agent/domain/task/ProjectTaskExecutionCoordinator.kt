@@ -17,8 +17,12 @@ class ProjectTaskExecutionCoordinator @Inject constructor() {
     private val outcomes = mutableMapOf<Pair<String, String>, ProjectTaskExecutionOutcome>()
 
     fun executionWorkspace(requested: String, bound: String?, selected: String): String =
-        requested.takeIf { it.isNotBlank() } ?: bound?.takeIf { it.isNotBlank() } ?: selected.ifBlank { "unbound-root-sessions" }
-    fun workspaceKey(workspace: String): String = Paths.get(workspace).normalize().toString().trimEnd('/').ifBlank { "/" }
+        requested.takeIf {
+            it.isNotBlank()
+        } ?: bound?.takeIf { it.isNotBlank() } ?: selected.ifBlank { "unbound-root-sessions" }
+    fun workspaceKey(
+        workspace: String
+    ): String = Paths.get(workspace).normalize().toString().trimEnd('/').ifBlank { "/" }
     suspend fun <T> withWorkspace(workspace: String, action: suspend () -> T): T {
         require(workspace.isNotBlank()) { "WORKSPACE_REQUIRED" }
         return locks.computeIfAbsent(workspaceKey(workspace)) { Mutex() }.withLock { action() }

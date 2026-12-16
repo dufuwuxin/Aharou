@@ -46,7 +46,10 @@ internal fun ProviderEditorOptionsGroup(
     sectionId: String = "options",
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val state = stringResource(if (expanded) R.string.provider_detail_state_expanded else R.string.provider_detail_state_collapsed)
+    val state =
+        stringResource(
+            if (expanded) R.string.provider_detail_state_expanded else R.string.provider_detail_state_collapsed
+        )
     SettingsGroup {
         SettingsRow(
             title = title,
@@ -58,7 +61,9 @@ internal fun ProviderEditorOptionsGroup(
             trailing = {
                 Icon(
                     imageVector = if (expanded) FeatherIcons.ChevronDown else FeatherIcons.ChevronRight,
-                    contentDescription = stringResource(if (expanded) R.string.provider_section_collapse else R.string.provider_section_expand)
+                    contentDescription = stringResource(
+                        if (expanded) R.string.provider_section_collapse else R.string.provider_section_expand
+                    )
                 )
             }
         )
@@ -105,7 +110,8 @@ internal fun ProviderMiddlewareOptionsGroup(
         onToggle = { expanded = !expanded },
         title = stringResource(R.string.provider_section_middleware),
         sectionId = "middleware",
-        summary = stringResource(if (supported) R.string.provider_section_middleware_summary else R.string.provider_section_middleware_unavailable)
+        summary = stringResource(if (supported) R.string.provider_section_middleware_summary else R.string
+            .provider_section_middleware_unavailable)
     ) {
         if (supported) {
             Column {
@@ -144,7 +150,9 @@ internal fun ProviderMiddlewareOptionsGroup(
                                 .clickable(enabled = root != null, role = Role.Button) { parallelMenuOpen = true },
                             trailing = { Icon(FeatherIcons.ChevronDown, contentDescription = null) }
                         )
-                        DropdownMenu(expanded = parallelMenuOpen && root != null, onDismissRequest = { parallelMenuOpen = false }) {
+                        DropdownMenu(expanded = parallelMenuOpen && root != null, onDismissRequest = {
+                            parallelMenuOpen = false
+                        }) {
                             choices.forEach { (value, label) ->
                                 DropdownMenuItem(
                                     text = { Text(label) },
@@ -163,7 +171,8 @@ internal fun ProviderMiddlewareOptionsGroup(
                     )
                     SettingsDivider()
                 }
-                if (root == null && (shortcutProtocol == ProviderType.ANTHROPIC || shortcutProtocol == ProviderType.OPENAI)) {
+                if (root == null && (shortcutProtocol == ProviderType.ANTHROPIC || shortcutProtocol ==
+                    ProviderType.OPENAI)) {
                     Text(
                         stringResource(R.string.provider_middleware_shortcut_invalid),
                         color = MaterialTheme.colorScheme.error,

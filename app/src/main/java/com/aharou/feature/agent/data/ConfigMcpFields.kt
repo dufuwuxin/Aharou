@@ -85,7 +85,9 @@ class ConfigMcpFields @Inject constructor(
         override val basePath = "mcp.servers"
         override val displayName = "MCP 服务器"
         override val description =
-            "全局 mcp.json 里的 server。子字段：url / transport / headers / command / args / env / enabled / keep_alive / disabled_tools / oauth（只读：status / client_id / authorization_server / 授权与令牌端点 / scope / expires_at，以及存在时才出现的 access_token / refresh_token / client_secret）。"
+            "全局 mcp.json 里的 server。子字段：url / transport / headers / command / args / env / enabled / keep_alive / " +
+                "disabled_tools / oauth（只读：status / client_id / authorization_server / 授权与令牌端点 / scope / expires_at，" +
+                "以及存在时才出现的 access_token / refresh_token / client_secret）。"
 
         override fun childIds(): List<String> = servers().map { it.name }
 
@@ -148,17 +150,45 @@ class ConfigMcpFields @Inject constructor(
                     ),
                 )
                 val o = oauthSnapshot ?: return@buildList
-                add(readonly("oauth.client_id", "OAuth 客户端 ID", "授权服务器分配的 client_id（非机密）。", read = { it.oauth?.clientId.orEmpty() }))
-                add(readonly("oauth.authorization_server", "授权服务器", "OAuth 授权服务器标识/地址（非机密）。", read = { it.oauth?.authorizationServer.orEmpty() }))
-                add(readonly("oauth.authorization_endpoint", "授权端点", "authorization_endpoint（非机密）。", read = { it.oauth?.authorizationEndpoint.orEmpty() }))
-                add(readonly("oauth.token_endpoint", "令牌端点", "token_endpoint（非机密）。", read = { it.oauth?.tokenEndpoint.orEmpty() }))
-                add(readonly("oauth.redirect_uri", "回调地址", "OAuth 回调 URI（非机密）。", read = { it.oauth?.redirectUri.orEmpty() }))
+                add(
+                    readonly("oauth.client_id", "OAuth 客户端 ID", "授权服务器分配的 client_id（非机密）。", read = {
+                        it.oauth?.clientId.orEmpty()
+                    })
+                )
+                add(
+                    readonly("oauth.authorization_server", "授权服务器", "OAuth 授权服务器标识/地址（非机密）。", read = {
+                        it.oauth?.authorizationServer.orEmpty()
+                    })
+                )
+                add(
+                    readonly("oauth.authorization_endpoint", "授权端点", "authorization_endpoint（非机密）。", read = {
+                        it.oauth?.authorizationEndpoint.orEmpty()
+                    })
+                )
+                add(
+                    readonly("oauth.token_endpoint", "令牌端点", "token_endpoint（非机密）。", read = {
+                        it.oauth?.tokenEndpoint.orEmpty()
+                    })
+                )
+                add(
+                    readonly("oauth.redirect_uri", "回调地址", "OAuth 回调 URI（非机密）。", read = {
+                        it.oauth?.redirectUri.orEmpty()
+                    })
+                )
                 add(readonly("oauth.scope", "授权范围", "申请的 scope（非机密）。", read = { it.oauth?.scope.orEmpty() }))
-                add(readonly("oauth.expires_at", "过期时间", "访问令牌过期时刻（epoch 毫秒）；0 表示未知。", read = { it.oauth?.expiresAt?.toString().orEmpty() }))
+                add(
+                    readonly("oauth.expires_at", "过期时间", "访问令牌过期时刻（epoch 毫秒）；0 表示未知。", read = {
+                        it.oauth?.expiresAt?.toString().orEmpty()
+                    })
+                )
                 // 令牌字段仅在确实存在时出现（避免空值时被遮成「已隐藏」而误导），且一律 SENSITIVE。
-                if (o.hasAccessToken) add(readonly("oauth.access_token", "访问令牌", "accessToken（密文/密钥），展示面已打码。", risk = ConfigRisk.SENSITIVE, read = { it.oauth?.accessToken.orEmpty() }))
-                if (o.hasRefreshToken) add(readonly("oauth.refresh_token", "刷新令牌", "refreshToken（密文/密钥），展示面已打码。", risk = ConfigRisk.SENSITIVE, read = { it.oauth?.refreshToken.orEmpty() }))
-                if (o.clientSecret.isNotBlank()) add(readonly("oauth.client_secret", "客户端密钥", "clientSecret（密文/密钥），展示面已打码。", risk = ConfigRisk.SENSITIVE, read = { it.oauth?.clientSecret.orEmpty() }))
+                if (o.hasAccessToken) add(readonly("oauth.access_token", "访问令牌", "accessToken（密文/密钥），展示面已打码。",
+                    risk = ConfigRisk.SENSITIVE, read = { it.oauth?.accessToken.orEmpty() }))
+                if (o.hasRefreshToken) add(readonly("oauth.refresh_token", "刷新令牌", "refreshToken（密文/密钥），展示面已打码。",
+                    risk = ConfigRisk.SENSITIVE, read = { it.oauth?.refreshToken.orEmpty() }))
+                if (o.clientSecret.isNotBlank()) add(readonly("oauth.client_secret", "客户端密钥",
+                    "clientSecret（密文/密钥），展示面已打码。", risk = ConfigRisk.SENSITIVE,
+                    read = { it.oauth?.clientSecret.orEmpty() }))
             }
 
             return (listOf(

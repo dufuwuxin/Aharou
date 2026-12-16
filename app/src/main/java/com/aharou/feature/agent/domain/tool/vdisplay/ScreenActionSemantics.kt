@@ -50,10 +50,9 @@ object ScreenActionSemantics {
             )
         }
         val hits = matchSensitive(text)
-        if (hits.isEmpty()) return Assessment(emptyList(), null)
-        return Assessment(
+        return if (hits.isEmpty()) Assessment(emptyList(), null) else Assessment(
             sensitiveHits = hits,
-            warning = "目标「${text.take(60)}」命中敏感词：${hits.joinToString("、")}。" +
+            warning = "目标「${text.take(n = 60)}」命中敏感词：${hits.joinToString("、")}。" +
                 "付款、转账、发送、删除这类动作按下后退不回来，已按敏感档处理，本次必须逐次确认且不会被记忆。",
         )
     }

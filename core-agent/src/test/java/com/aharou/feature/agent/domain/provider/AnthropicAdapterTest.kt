@@ -57,16 +57,16 @@ class AnthropicAdapterTest {
         content: List<AnthropicContentBlock> = listOf(AnthropicContentBlock(type = "text", text = "ok")),
         stopReason: String? = "end_turn",
         stopDetails: AnthropicStopDetails? = null,
-        usage: AnthropicUsage = AnthropicUsage(input_tokens = 10, output_tokens = 5)
+        usage: AnthropicUsage = AnthropicUsage(inputTokens = 10, outputTokens = 5)
     ) = AnthropicMessageResponse(
         id = "msg_1",
         type = "message",
         role = "assistant",
         content = content,
         model = "claude-3-5-sonnet-20241022",
-        stop_reason = stopReason,
-        stop_sequence = null,
-        stop_details = stopDetails,
+        stopReason = stopReason,
+        stopSequence = null,
+        stopDetails = stopDetails,
         usage = usage
     )
 
@@ -116,19 +116,19 @@ class AnthropicAdapterTest {
         val api = FakeApi(response())
         adapter(api, maxOutput = 64000).complete("sys", listOf(AgentMessage.UserMessage(content = "hi")))
 
-        assertEquals(64000, api.lastRequest?.max_tokens)
+        assertEquals(64000, api.lastRequest?.maxTokens)
     }
 
     @Test
     fun topP_isSentWithoutThinkingAndOmittedWithThinking() = runTest {
         val api = FakeApi(response())
         adapter(api).apply { topP = 0.6f }.complete("sys", listOf(AgentMessage.UserMessage(content = "hi")))
-        assertEquals(0.6f, api.lastRequest?.top_p)
+        assertEquals(0.6f, api.lastRequest?.topP)
 
         adapter(api).apply { topP = 0.6f }.complete(
             "sys", listOf(AgentMessage.UserMessage(content = "hi")), reasoningEffort = "high"
         )
-        assertEquals(null, api.lastRequest?.top_p)
+        assertEquals(null, api.lastRequest?.topP)
     }
 
     @Test
@@ -136,7 +136,7 @@ class AnthropicAdapterTest {
         val api = FakeApi(response())
         adapter(api, maxOutput = null).complete("sys", listOf(AgentMessage.UserMessage(content = "hi")))
 
-        assertEquals(16384, api.lastRequest?.max_tokens)
+        assertEquals(16384, api.lastRequest?.maxTokens)
     }
 
     @Test
@@ -149,8 +149,8 @@ class AnthropicAdapterTest {
             reasoningEffort = "high"
         )
 
-        assertEquals(8192, api.lastRequest?.thinking?.budget_tokens)
-        assertEquals(8192 + 4096, api.lastRequest?.max_tokens)
+        assertEquals(8192, api.lastRequest?.thinking?.budgetTokens)
+        assertEquals(8192 + 4096, api.lastRequest?.maxTokens)
     }
 
     @Test
@@ -179,12 +179,18 @@ class AnthropicAdapterTest {
     }
 
     @Test fun missingCacheUsageIsUnknownAndNeverReducesTotalInput() = runTest {
-        val api = FakeApi(response(usage = AnthropicUsage(input_tokens = 100, output_tokens = 5)))
+        val api = FakeApi(response(usage = AnthropicUsage(inputTokens = 100, outputTokens = 5)))
         val missing = adapter(api).complete("sys", listOf(AgentMessage.UserMessage(content = "hi")))
         assertEquals(100, missing.inputTokens)
         assertEquals(-1, missing.cachedInputTokens)
-        api.response = response(usage = AnthropicUsage(input_tokens = 100, output_tokens = 5, cache_read_input_tokens = 0))
-        assertEquals(0, adapter(api).complete("sys", listOf(AgentMessage.UserMessage(content = "hi"))).cachedInputTokens)
+        api.response = response(usage = AnthropicUsage(inputTokens = 100, outputTokens = 5,
+            cacheReadInputTokens = 0))
+        assertEquals(
+            0,
+            adapter(
+                api
+            ).complete("sys", listOf(AgentMessage.UserMessage(content = "hi"))).cachedInputTokens
+        )
     }
 
     @Test
@@ -195,10 +201,10 @@ class AnthropicAdapterTest {
                 stopReason = "refusal",
                 stopDetails = AnthropicStopDetails(type = "refusal", explanation = "违反使用政策"),
                 usage = AnthropicUsage(
-                    input_tokens = 10,
-                    output_tokens = 0,
-                    cache_read_input_tokens = 7,
-                    cache_creation_input_tokens = 3
+                    inputTokens = 10,
+                    outputTokens = 0,
+                    cacheReadInputTokens = 7,
+                    cacheCreationInputTokens = 3
                 )
             )
         )
@@ -295,7 +301,7 @@ class AnthropicAdapterTest {
         @Suppress("UNCHECKED_CAST")
         val resultBlocks = messages.last().content as List<AnthropicContentBlock>
         assertEquals(listOf("tool_result", "tool_result"), resultBlocks.map { it.type })
-        assertEquals(listOf("c1", "c2"), resultBlocks.map { it.tool_use_id })
+        assertEquals(listOf("c1", "c2"), resultBlocks.map { it.toolUseId })
     }
 
     @Test
@@ -306,6 +312,19 @@ class AnthropicAdapterTest {
         val user: AnthropicMessage = api.lastRequest!!.messages.last { it.role == "user" }
         @Suppress("UNCHECKED_CAST")
         val blocks = user.content as List<AnthropicContentBlock>
-        assertEquals("ephemeral", blocks.last().cache_control?.get("type"))
+        assertEquals("ephemeral", blocks.last().cacheControl?.get("type"))
+    }
+
+    @Test
+    fun gson_tool_result_round_trip_preserves_wire_keys() {
+        val gson = com.google.gson.Gson()
+        val input = """{"type":"tool_result","tool_use_id":"call_123","content":"done","is_error":true}"""
+        val decoded = gson.fromJson(input, AnthropicContentBlock::class.java)
+        val output = gson.toJsonTree(decoded).asJsonObject
+
+        assertTrue(output.has("tool_use_id"))
+        assertEquals("call_123", output.get("tool_use_id").asString)
+        assertTrue(output.has("is_error"))
+        assertEquals(true, output.get("is_error").asBoolean)
     }
 }

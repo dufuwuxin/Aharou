@@ -19,7 +19,11 @@ class EditorWorkspaceIdentity @Inject constructor(
 
     fun observe(workspaces: Flow<Workspace?>): Flow<Scope> = combine(
         workspaces,
-        combine(settings.activeProfileIdFlow, settings.customProfilesFlow, settings.workspaceProfilesFlow) { active, profiles, overrides ->
+        combine(
+            settings.activeProfileIdFlow,
+            settings.customProfilesFlow,
+            settings.workspaceProfilesFlow
+        ) { active, profiles, overrides ->
             Triple(active, profiles, overrides)
         },
         connection.connectionState
@@ -33,13 +37,24 @@ class EditorWorkspaceIdentity @Inject constructor(
     }
 
     companion object {
-        internal fun resolve(active: String, profiles: List<ContainerProfile>, overrides: Map<String, String>, path: String): ContainerProfile {
-            fun configured(id: String): ContainerProfile? = profiles.firstOrNull { it.id == ContainerProfile.normalizeId(id) }
+        internal fun resolve(
+            active: String,
+            profiles: List<ContainerProfile>,
+            overrides: Map<String, String>,
+            path: String
+        ): ContainerProfile {
+            fun configured(
+                id: String
+            ): ContainerProfile? = profiles.firstOrNull { it.id == ContainerProfile.normalizeId(id) }
                 ?: ContainerProfile.BUILTIN_UBUNTU.takeIf { it.id == ContainerProfile.normalizeId(id) }
             val default = configured(active) ?: profiles.firstOrNull() ?: ContainerProfile.BUILTIN_UBUNTU
             return ContainerWorkspaceKeys.overrideFor(overrides, path)?.let(::configured) ?: default
         }
 
-        fun key(path: String, profile: String, endpoint: String): String = listOf(profile, endpoint, path).joinToString("\u0000")
+        fun key(path: String, profile: String, endpoint: String): String = listOf(
+            profile,
+            endpoint,
+            path
+        ).joinToString("\u0000")
     }
 }

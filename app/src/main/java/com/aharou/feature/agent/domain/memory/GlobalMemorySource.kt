@@ -1,6 +1,9 @@
 package com.aharou.feature.agent.domain.memory
 
-import com.aharou.feature.agent.domain.context.*
+import com.aharou.feature.agent.domain.context.ContextCategory
+import com.aharou.feature.agent.domain.context.ContextKind
+import com.aharou.feature.agent.domain.context.ContextLoad
+import com.aharou.feature.agent.domain.context.WorldbookRules
 import com.aharou.core.memory.AharouMemoryStore
 import java.io.File
 import javax.inject.Inject
@@ -52,7 +55,8 @@ class GlobalMemorySource @Inject constructor(
         worldbook: WorldbookRules?,
     ): MemoryWriteResult = MemoryFileStorage.saveChecked(
         memoryRoot, MemoryScope.GLOBAL, name, description, content, type, expiresAt, pending,
-        keywords, expectedVersion, contextKind, contextLoad, contextCategory, contextFolder, contextSessionId, contextRequest, worldbook
+        keywords, expectedVersion, contextKind, contextLoad, contextCategory, contextFolder, contextSessionId,
+            contextRequest, worldbook
     )
 
     override fun archiveContent(

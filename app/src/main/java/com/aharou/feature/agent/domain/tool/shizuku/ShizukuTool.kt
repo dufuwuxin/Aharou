@@ -89,15 +89,13 @@ class ShizukuTool @Inject constructor(
         val command = args["command"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult.Error("缺少必需参数: command")
 
-        if (hostShell.ensureMode() == HostShellMode.UNAVAILABLE) {
+        return if (hostShell.ensureMode() == HostShellMode.UNAVAILABLE) {
             val state = hostShell.shizukuState.value
-            return ToolResult.Error(
+            ToolResult.Error(
                 "宿主命令通道不可用：${stateHint(state)}；请检查 Shizuku 的安装、运行和授权状态",
                 code = "SHIZUKU_NOT_READY"
             )
-        }
-
-        return try {
+        } else try {
             val timeoutMs = resolveTimeoutMs(args)
             FileLogger.d(TAG, "Shizuku exec (timeout=${timeoutMs}ms): $command")
             val result = hostShell.run(command, timeoutMs)

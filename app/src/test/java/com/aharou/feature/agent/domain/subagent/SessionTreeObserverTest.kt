@@ -141,7 +141,8 @@ class SessionTreeObserverTest {
                     "a",
                     MessageRole.ASSISTANT,
                     longText,
-                    toolCallsJson = """[{"id":"c1","name":"readFile","arguments":{"path":"app/Main.kt","content":"$longArg"}}]"""
+                    toolCallsJson =
+                        """[{"id":"c1","name":"readFile","arguments":{"path":"app/Main.kt","content":"$longArg"}}]"""
                 ),
                 message("a", MessageRole.TOOL, "文件读取成功", toolName = "readFile")
             )

@@ -69,7 +69,12 @@ class FileCredentialRepositoryEncodingTest {
             .reverse().toString()
 
     private fun decode(text: String): String =
-        String(java.util.Base64.getMimeDecoder().decode(StringBuilder(text.trim()).reverse().toString()), Charsets.UTF_8)
+        String(
+            java.util.Base64.getMimeDecoder().decode(
+                StringBuilder(text.trim()).reverse().toString()
+            ),
+            Charsets.UTF_8
+        )
 
     @Test
     fun encoded_file_decodes_to_credentials() = runTest {

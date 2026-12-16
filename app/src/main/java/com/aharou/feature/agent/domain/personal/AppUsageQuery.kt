@@ -34,6 +34,7 @@ class AppUsageQuery @Inject constructor(
 
     private companion object {
         const val TAG = "AppUsageQuery"
+        private const val MILLISECONDS_PER_SECOND = 1_000L
 
         const val SUMMARY_NOTE = "系统按天分桶汇总，单条时长可能覆盖窗外部分时间，不要当成精确区间。"
         const val EMPTY_NOTE =
@@ -91,7 +92,7 @@ class AppUsageQuery @Inject constructor(
                 buildJsonObject {
                     put("package", entry.key)
                     put("label", appLabel(entry.key))
-                    put("foregroundSeconds", (stats.totalTimeInForeground.coerceAtLeast(0L)) / 1000)
+                    put("foregroundSeconds", (stats.totalTimeInForeground.coerceAtLeast(0L)) / MILLISECONDS_PER_SECOND)
                     put("lastUsed", formatEpoch(stats.lastTimeUsed))
                 }
             }

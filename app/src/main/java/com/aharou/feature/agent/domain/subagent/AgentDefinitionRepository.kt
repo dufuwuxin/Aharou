@@ -23,7 +23,12 @@ class AgentDefinitionRepository @Inject constructor(
 ) {
     fun forWorkspace(workspace: String): AgentDefinitionRepository {
         val access = fileAccess.forWorkspace(workspace).checked()
-        return AgentDefinitionRepository(GlobalDirectoryAgentSource(access), ProjectDirectoryAgentSource(access), configRepository, access)
+        return AgentDefinitionRepository(
+            GlobalDirectoryAgentSource(access),
+            ProjectDirectoryAgentSource(access),
+            configRepository,
+            access
+        )
     }
 
     /** Retain shadowed global definitions for explicit scope-qualified edits. */
@@ -77,13 +82,19 @@ class AgentDefinitionRepository @Inject constructor(
                 val effective = linkedMapOf<String, com.aharou.feature.agent.domain.skill.Skill>()
                 AgentDefinitionScope.entries.forEach { sourceScope ->
                     val root = agentsRoot(sourceScope).trimEnd('/').removeSuffix("/agents") + "/skills"
-                    if (fileAccess.isDirectory(root)) fileAccess.listFiles(root).filter { it.isDirectory }.forEach { dir ->
-                        com.aharou.feature.agent.domain.skill.SkillParser.parse(fileAccess, "$root/${dir.name}", "en")?.let {
+                    if (fileAccess.isDirectory(root)) fileAccess.listFiles(root).filter { it.isDirectory }
+                        .forEach { dir ->
+                        com.aharou.feature.agent.domain.skill.SkillParser.parse(
+                            fileAccess,
+                            "$root/${dir.name}",
+                            "en"
+                        )?.let {
                             effective[it.name.lowercase()] = it
                         }
                     }
                 }
-                if (form.skills.any { effective[it.lowercase()]?.keywordEnabled == true }) return@synchronized AgentSaveError.IO_FAILED
+                if (form.skills.any { effective[it.lowercase()]?.keywordEnabled ==
+                    true }) return@synchronized AgentSaveError.IO_FAILED
             } catch (e: Exception) {
                 FileLogger.e(TAG, "校验技能绑定失败", e)
                 return@synchronized AgentSaveError.IO_FAILED
@@ -144,11 +155,13 @@ class AgentDefinitionRepository @Inject constructor(
     }
 
     fun setTags(name: String, tags: List<String>, expectedScope: AgentDefinitionScope,
-                expectedPath: String?): AgentSaveError? = synchronized(com.aharou.feature.agent.domain.skill.SkillParser) {
+                expectedPath: String?
+            ): AgentSaveError? = synchronized(com.aharou.feature.agent.domain.skill.SkillParser) {
         val current = listAll().firstOrNull { it.definition.name == name }
             ?: return@synchronized AgentSaveError.IO_FAILED
         val role = current.definition
-        if (current.scope != expectedScope || role.filePath != expectedPath) return@synchronized AgentSaveError.IO_FAILED
+        if (current.scope != expectedScope || role.filePath !=
+            expectedPath) return@synchronized AgentSaveError.IO_FAILED
         save(AgentDefinitionForm(
             name = role.name, description = role.description, providerId = role.providerId,
             model = role.model, reasoningEffort = role.reasoningEffort, mode = role.mode,
@@ -195,7 +208,10 @@ class AgentDefinitionRepository @Inject constructor(
     }
 
     /** 删除指定作用域的定义文件，不可恢复。返回是否成功。 */
-    fun delete(name: String, scope: AgentDefinitionScope): Boolean = synchronized(com.aharou.feature.agent.domain.skill.SkillParser) {
+    fun delete(
+        name: String,
+        scope: AgentDefinitionScope
+    ): Boolean = synchronized(com.aharou.feature.agent.domain.skill.SkillParser) {
         val entry = listInScope(scope).firstOrNull { it.name.equals(name, ignoreCase = true) }
             ?: return@synchronized false
         val filePath = entry.filePath ?: return@synchronized false

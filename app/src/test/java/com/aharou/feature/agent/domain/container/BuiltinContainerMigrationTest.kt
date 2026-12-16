@@ -97,7 +97,8 @@ class BuiltinContainerMigrationTest {
         val migration = BuiltinContainerMigration(temp.root)
         File(migration.legacy, "root").mkdirs(); File(migration.legacy, "root/keep").writeText("original")
         stage(migration)
-        try { migration.commit(version) { throw IOException("probe failure") }; fail("must fail") } catch (_: IOException) { }
+        try { migration
+            .commit(version) { throw IOException("probe failure") }; fail("must fail") } catch (_: IOException) { }
         assertEquals("original", File(migration.legacy, "root/keep").readText())
         assertFalse(migration.destination.exists())
         stage(migration); commit(migration)
@@ -126,6 +127,8 @@ class BuiltinContainerMigrationTest {
         val ownerPermissions = setOf(OWNER_READ, OWNER_WRITE, OWNER_EXECUTE)
         Files.setPosixFilePermissions(sourcePath, noPermissions)
         try {
+            org.junit.Assume.assumeTrue("filesystem does not preserve POSIX permission modes",
+                Files.getPosixFilePermissions(sourcePath, NOFOLLOW_LINKS) == noPermissions)
             var validations = 0
             try {
                 migration.commit(version) {
@@ -152,8 +155,10 @@ class BuiltinContainerMigrationTest {
             assertEquals("original", File(finalArchive, "keep.txt").readText())
         } finally {
             if (Files.exists(sourcePath, NOFOLLOW_LINKS)) Files.setPosixFilePermissions(sourcePath, ownerPermissions)
-            if (Files.exists(stageArchive.toPath(), NOFOLLOW_LINKS)) Files.setPosixFilePermissions(stageArchive.toPath(), ownerPermissions)
-            if (Files.exists(finalArchive.toPath(), NOFOLLOW_LINKS)) Files.setPosixFilePermissions(finalArchive.toPath(), ownerPermissions)
+            if (Files.exists(stageArchive.toPath(),
+                NOFOLLOW_LINKS)) Files.setPosixFilePermissions(stageArchive.toPath(), ownerPermissions)
+            if (Files.exists(finalArchive.toPath(),
+                NOFOLLOW_LINKS)) Files.setPosixFilePermissions(finalArchive.toPath(), ownerPermissions)
         }
     }
 
@@ -189,6 +194,10 @@ class BuiltinContainerMigrationTest {
         Files.setPosixFilePermissions(child, ownerPermissions)
         val original = IOException("delete failed")
         try {
+            Files.setPosixFilePermissions(child, noPermissions)
+            org.junit.Assume.assumeTrue("filesystem does not preserve POSIX permission modes",
+                Files.getPosixFilePermissions(child, NOFOLLOW_LINKS) == noPermissions)
+            Files.setPosixFilePermissions(child, ownerPermissions)
             try {
                 migration.restoreAfterDeleteFailure(adjusted, original)
                 fail("must rethrow")

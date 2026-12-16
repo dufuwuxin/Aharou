@@ -10,7 +10,17 @@ import com.aharou.feature.agent.domain.tool.ToolResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 class HostPluginTool(
     override val name: String,
@@ -52,6 +62,13 @@ class HostPluginTool(
         withContext(Dispatchers.IO) {
             try { ToolResult.Success(Json.parseToJsonElement(invoke(JsonObject(args), context))) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Throwable) { ToolResult.Error("Plugin execution failed: ${failure.javaClass.simpleName}", "HOST_PLUGIN_ERROR") }
+            catch (
+                failure: Throwable
+            ) {
+                ToolResult.Error(
+                    "Plugin execution failed: ${failure.javaClass.simpleName}",
+                    "HOST_PLUGIN_ERROR"
+                )
+            }
         }
 }

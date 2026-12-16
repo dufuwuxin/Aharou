@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.core.theme.AIEditorTheme
 import com.aharou.core.translation.OfflineTranslation
@@ -56,7 +59,13 @@ class ProviderEditorOptionsGroupTest {
         assertEquals(true, FetchOwner("openai", 2).belongsTo("openai"))
         assertEquals(false, FetchOwner("openai", 2).belongsTo("anthropic"))
         assertEquals(false, (null as FetchOwner?).belongsTo("openai"))
-        assertEquals(FetchState.Idle, FetchState.Success(listOf("old"), owner = FetchOwner("openai", 1)).forProvider("anthropic"))
+        assertEquals(
+            FetchState.Idle,
+            FetchState.Success(
+                listOf("old"),
+                owner = FetchOwner("openai", 1)
+            ).forProvider("anthropic")
+        )
         assertEquals(FetchState.Idle, FetchState.Error("old", owner = FetchOwner("openai", 1)).forProvider("anthropic"))
     }
 
@@ -119,7 +128,9 @@ class ProviderEditorOptionsGroupTest {
         compose.onNode(hasSetTextAction()).performClick()
         compose.onNode(hasSetTextAction()).performTextInput("not-a-model")
         compose.onNodeWithText("deepseek-v4-flash").assertDoesNotExist()
-        compose.onNodeWithText(compose.activity.getString(com.aharou.R.string.provider_no_matching_models)).assertExists()
+        compose.onNodeWithText(
+            compose.activity.getString(com.aharou.R.string.provider_no_matching_models)
+        ).assertExists()
     }
 
     @Test fun optionsAreCollapsedInitiallyAndToggleWithoutDroppingContent() {

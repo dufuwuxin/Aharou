@@ -23,21 +23,34 @@ internal data class ExecutionHistorySource(val message: AgentUIMessage, val call
 private val historyJson = Json { ignoreUnknownKeys = true }
 
 /** Uses raw paged records, not the bubble list which deliberately hides tool-call-only assistants. */
-internal fun projectSessionExecutionHistory(sessionId: String, rows: List<AgentMessageEntity>, hasMore: Boolean): SessionExecutionHistory {
+internal fun projectSessionExecutionHistory(
+    sessionId: String,
+    rows: List<AgentMessageEntity>,
+    hasMore: Boolean
+): SessionExecutionHistory {
     val messages = rows.filter { it.sessionId == sessionId }.mapNotNull { row ->
         when (row.role) {
             "USER" -> AgentMessage.UserMessage(row.id, row.content, countsAsRound =
                 !row.isCompactionMarker && !row.isContextSummary && !row.toUIMessage().isBackgroundNotification)
             "ASSISTANT" -> AgentMessage.AssistantMessage(id = row.id, content = "", toolCalls =
-                row.toolCallsJson?.let { runCatching { historyJson.decodeFromString<List<ToolCall>>(it) }.getOrNull() }.orEmpty())
+                row.toolCallsJson?.let {
+                    runCatching { historyJson.decodeFromString<List<ToolCall>>(it) }.getOrNull()
+                }.orEmpty()
+            )
             "TOOL" -> AgentMessage.ToolResultMessage(id = row.toolCallId ?: row.id,
-                toolName = row.toolName.orEmpty(), result = if (row.isError) "{\"status\":\"error\"}" else row.content, messageId = row.id)
+                toolName = row.toolName.orEmpty(),
+                result = if (row.isError) "{\"status\":\"error\"}" else row.content,
+                messageId = row.id
+            )
             else -> null
         }
     }
     return SessionExecutionHistory(sessionId, projectExecutionHistory(messages), loaded = true, hasMore = hasMore,
         timestamps = rows.filter { it.sessionId == sessionId }.associate { it.id to it.timestamp },
-        sources = rows.filter { it.sessionId == sessionId }.associate { it.id to ExecutionHistorySource(it.toUIMessage(), it.toolCallsJson) })
+        sources = rows.filter {
+            it.sessionId == sessionId
+        }.associate { it.id to ExecutionHistorySource(it.toUIMessage(), it.toolCallsJson) }
+    )
 }
 
 internal fun filterExecutionEvents(events: List<ExecutionHistoryEvent>, query: String): List<ExecutionHistoryEvent> {
@@ -45,10 +58,14 @@ internal fun filterExecutionEvents(events: List<ExecutionHistoryEvent>, query: S
     if (needle.isEmpty()) return events
     return events.filter { event ->
         listOfNotNull(event.path, event.action, event.category, event.status, event.callId,
-            event.userMessageId, event.assistantMessageId, event.toolMessageId).any { it.contains(needle, ignoreCase = true) }
+            event.userMessageId,
+            event.assistantMessageId,
+            event.toolMessageId
+        ).any { it.contains(needle, ignoreCase = true) }
     }
 }
 
 internal fun executionTreeJumpAllowed(sessionId: String?, sourceSessionId: String?, loaded: Boolean,
                                      bodyVisible: Boolean, anchor: String?, canLocate: (String) -> Boolean): Boolean =
-    !sessionId.isNullOrBlank() && sessionId == sourceSessionId && loaded && bodyVisible && anchor != null && canLocate(anchor)
+    !sessionId.isNullOrBlank() && sessionId == sourceSessionId && loaded && bodyVisible && anchor != null &&
+        canLocate(anchor)

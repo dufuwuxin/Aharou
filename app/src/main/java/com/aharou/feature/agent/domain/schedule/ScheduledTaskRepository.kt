@@ -8,6 +8,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 
+private const val DEFAULT_DAILY_HOUR = 9
+private const val MINUTES_PER_HOUR = 60
+
 /**
  * 定时任务的读写入口（设置页与调度层共用）。
  *
@@ -48,7 +51,7 @@ class ScheduledTaskRepository @Inject constructor(
         maxRuns: Int,
         enabled: Boolean,
         scheduleType: String = ScheduledTaskEntity.TYPE_INTERVAL,
-        dailyMinuteOfDay: Int = 9 * 60,
+        dailyMinuteOfDay: Int = DEFAULT_DAILY_HOUR * MINUTES_PER_HOUR,
         onceAtMillis: Long = 0L,
         triggerType: String = ScheduledTaskEntity.TYPE_TIME,
         triggerPackage: String = "",
@@ -81,17 +84,17 @@ class ScheduledTaskRepository @Inject constructor(
             workspacePath = workspacePath,
             intervalMinutes = interval,
             scheduleType = scheduleType,
-            dailyMinuteOfDay = dailyMinuteOfDay.coerceIn(0, 24 * 60 - 1),
+            dailyMinuteOfDay = dailyMinuteOfDay.coerceIn(0, maximumValue = 24 * 60 - 1),
             onceAtMillis = if (scheduleType == ScheduledTaskEntity.TYPE_ONCE) onceAtMillis else 0L,
             triggerType = triggerType,
             triggerPackage = triggerPackage,
-            triggerBatteryBelow = triggerBatteryBelow.coerceIn(-1, 100),
+            triggerBatteryBelow = triggerBatteryBelow.coerceIn(-1, maximumValue = 100),
             triggerOnCharging = triggerOnCharging,
             triggerSsid = triggerSsid,
             conditionWindowFrom = if (unlimitedWindow) -1 else windowBound(conditionWindowFrom),
             conditionWindowTo = if (unlimitedWindow) -1 else windowBound(conditionWindowTo),
             condRequireCharging = condRequireCharging,
-            condMinBattery = condMinBattery.takeIf { it > 0 }?.coerceIn(1, 100) ?: -1,
+            condMinBattery = condMinBattery.takeIf { it > 0 }?.coerceIn(1, maximumValue = 100) ?: -1,
             debounceMinutes = debounceMinutes.coerceAtLeast(0),
             runMode = existing?.runMode ?: ScheduledTaskEntity.RUN_SINGLE,
             enabled = enabled,
@@ -143,7 +146,7 @@ class ScheduledTaskRepository @Inject constructor(
 
     /** 时段边界：-1 表示不限，其余收敛到当天分钟数范围。 */
     private fun windowBound(minuteOfDay: Int): Int =
-        if (minuteOfDay < 0) -1 else minuteOfDay.coerceIn(0, 24 * 60 - 1)
+        if (minuteOfDay < 0) -1 else minuteOfDay.coerceIn(0, maximumValue = 24 * 60 - 1)
 
     private companion object {
         /** 事件类任务静息时的 nextRunAt：远期值，等下一次事件再来改写。 */

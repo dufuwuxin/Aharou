@@ -3,6 +3,8 @@ package com.aharou.feature.terminal.domain.model
 import androidx.annotation.StringRes
 import com.aharou.R
 
+private const val ANSI_COLOR_COUNT = 16
+
 /**
  * 终端预设配色主题（精选 5 套热门主题，含默认 Termius Dark 与亮白主题）。
  *
@@ -19,7 +21,7 @@ data class TerminalThemePreset(
     val background: Int,
     val foreground: Int,
     val cursor: Int,
-    val ansiColors: IntArray = IntArray(16)
+    val ansiColors: IntArray = IntArray(ANSI_COLOR_COUNT)
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

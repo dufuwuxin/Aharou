@@ -27,7 +27,8 @@ class BuiltinAssetUpgradeCoordinator internal constructor(
     private val receipt = File(configDir, ".builtin-asset-upgrade-v1")
     private val completedDirectories = runCatching {
         val lines = receipt.readLines()
-        if (lines.firstOrNull() == versionCode.toString()) lines.drop(2).filter { it in setOf("docs", "skills", "agents", "teams") }.toMutableSet()
+        if (lines.firstOrNull() == versionCode.toString()) lines.drop(2).filter { it in setOf("docs", "skills",
+            "agents", "teams") }.toMutableSet()
         else mutableSetOf()
     }.getOrElse { mutableSetOf() }
     private val initialChoice = run {
@@ -98,7 +99,8 @@ class BuiltinAssetUpgradeCoordinator internal constructor(
     internal fun selectedFiles(directory: String): Map<String, ByteArray> {
         require(directory in setOf("docs", "agents", "teams", "skills"))
         val root = File(configDir, if (directory == "skills") "builtin-skills" else directory)
-        if (!root.isDirectory || Files.isSymbolicLink(configDir.toPath()) || Files.isSymbolicLink(root.toPath())) return emptyMap()
+        if (!root.isDirectory || Files.isSymbolicLink(configDir.toPath()) ||
+            Files.isSymbolicLink(root.toPath())) return emptyMap()
         val files = linkedMapOf<String, ByteArray>()
         root.walkTopDown().onEnter { !Files.isSymbolicLink(it.toPath()) }.filter {
             it.isFile && !Files.isSymbolicLink(it.toPath())
@@ -112,7 +114,11 @@ class BuiltinAssetUpgradeCoordinator internal constructor(
     internal fun historicalHashes(directory: String): Map<String, Set<String>> {
         require(directory in setOf("agents", "teams", "skills"))
         val local = File(configDir, "builtin-seed-state/$directory.json")
-        val sources = listOfNotNull(historicalSeeds().takeIf { it.isNotBlank() }, local.takeIf { it.isFile }?.readText())
+        val sources =
+            listOfNotNull(
+                historicalSeeds().takeIf { it.isNotBlank() },
+                local.takeIf { it.isFile }?.readText()
+            )
         val result = linkedMapOf<String, Set<String>>()
         for (text in sources) {
             val files = kotlinx.serialization.json.Json.parseToJsonElement(text).let {
@@ -121,7 +127,11 @@ class BuiltinAssetUpgradeCoordinator internal constructor(
             for ((name, hashes) in files) if (name.startsWith("$directory/")) {
                 val key = name.removePrefix("$directory/")
                 val values = (hashes as kotlinx.serialization.json.JsonArray).map {
-                    (it as kotlinx.serialization.json.JsonPrimitive).content.also { value -> require(value.matches(Regex("[0-9a-f]{64}"))) }
+                    (it as kotlinx.serialization.json.JsonPrimitive).content.also { value ->
+                        require(
+                            value.matches(Regex("[0-9a-f]{64}"))
+                        )
+                    }
                 }.toSet()
                 result[key] = result[key].orEmpty() + values
             }
@@ -135,10 +145,17 @@ class BuiltinAssetUpgradeCoordinator internal constructor(
         val temporary = File.createTempFile(".builtin-upgrade-", ".tmp", configDir)
         try {
             FileOutputStream(temporary).use { output ->
-                output.write(("$versionCode\n${choice.name}\n" + completedDirectories.sorted().joinToString("\n")).toByteArray())
+                output.write(
+                    ("$versionCode\n${choice.name}\n" + completedDirectories.sorted().joinToString("\n")).toByteArray()
+                )
                 output.fd.sync()
             }
-            Files.move(temporary.toPath(), receipt.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            Files.move(
+                temporary.toPath(),
+                receipt.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
         } finally { temporary.delete() }
     }
 
@@ -167,7 +184,10 @@ class BuiltinAssetUpgradeCoordinator internal constructor(
                 })
             instance = coordinator
             if (coordinator.state.value.missingPreviousSkills) {
-                FileLogger.w("BuiltinAssetUpgrade", "Previous builtin skills are missing; current APK is not used as a fallback")
+                FileLogger.w(
+                    "BuiltinAssetUpgrade",
+                    "Previous builtin skills are missing; current APK is not used as a fallback"
+                )
             }
             return coordinator
         }

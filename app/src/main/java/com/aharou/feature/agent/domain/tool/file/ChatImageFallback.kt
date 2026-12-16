@@ -82,12 +82,12 @@ class ChatImageFallback @Inject constructor(
             if (url.isEmpty() || !seen.add(url)) return
             val base64 = dataUrlBase64(url)
             when {
-                base64 != null -> results.add(ImageGenerationResult(b64_json = base64))
+                base64 != null -> results.add(ImageGenerationResult(b64Json = base64))
                 url.startsWith("http", ignoreCase = true) -> results.add(ImageGenerationResult(url = url))
             }
         }
 
-        message.images?.forEach { add(it.image_url?.url) }
+        message.images?.forEach { add(it.imageUrl?.url) }
 
         when (val content = message.content) {
             is List<*> -> content.forEach { part ->
@@ -112,8 +112,7 @@ class ChatImageFallback @Inject constructor(
     private fun dataUrlBase64(url: String): String? {
         if (!url.startsWith("data:", ignoreCase = true)) return null
         val marker = url.indexOf(";base64,", ignoreCase = true)
-        if (marker < 0) return null
-        return url.substring(marker + ";base64,".length).takeIf { it.isNotBlank() }
+        return if (marker < 0) null else url.substring(marker + ";base64,".length).takeIf { it.isNotBlank() }
     }
 
     private companion object {

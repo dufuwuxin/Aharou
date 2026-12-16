@@ -23,14 +23,14 @@ internal object Frontmatter {
             return Diagnostic(line = null, column = null, message = "Frontmatter closing delimiter is missing")
         }
 
-        val block = normalized.substring(4, end)
+        val block = normalized.substring(startIndex = 4, end)
         return try {
             Yaml().load<Map<String, Any>>(block)
             null
         } catch (e: Exception) {
             val mark = (e as? org.yaml.snakeyaml.error.MarkedYAMLException)?.problemMark
             Diagnostic(
-                line = mark?.line?.plus(normalized.substring(0, 4).count { it == '\n' } + 1),
+                line = mark?.line?.plus(normalized.substring(0, endIndex = 4).count { it == '\n' } + 1),
                 column = mark?.column?.plus(1),
                 message = e.message.orEmpty()
             )
@@ -49,8 +49,8 @@ internal object Frontmatter {
         val end = normalized.indexOf("\n---", startIndex = 3)
         if (end < 0) return emptyMap<String, Any>() to normalized
 
-        val block = normalized.substring(4, end)
-        val rest = normalized.substring(end + 4).removePrefix("\n")
+        val block = normalized.substring(startIndex = 4, end)
+        val rest = normalized.substring(startIndex = end + 4).removePrefix("\n")
 
         val map = try {
             Yaml().load<Map<String, Any>>(block) ?: emptyMap()

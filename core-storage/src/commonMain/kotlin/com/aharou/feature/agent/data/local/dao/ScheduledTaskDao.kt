@@ -85,6 +85,9 @@ interface ScheduledTaskDao {
     suspend fun clearPendingRun(id: String, now: Long): Int
 
     /** 还有多少挂起任务（日志观测用）。 */
-    @Query("SELECT COUNT(*) FROM scheduled_tasks WHERE pendingRunPrompt IS NOT NULL AND pendingRunPrompt != '' AND enabled = 1")
+    @Query(
+        "SELECT COUNT(*) FROM scheduled_tasks WHERE pendingRunPrompt IS NOT NULL AND " +
+            "pendingRunPrompt != '' AND enabled = 1"
+    )
     suspend fun pendingRunsCount(): Int
 }

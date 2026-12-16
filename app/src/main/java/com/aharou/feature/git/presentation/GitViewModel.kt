@@ -1,7 +1,6 @@
 package com.aharou.feature.git.presentation
 
 import android.content.Context
-import android.content.res.Configuration
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -26,8 +25,6 @@ import com.aharou.feature.git.presentation.component.DiffRow
 import com.aharou.feature.git.presentation.component.highlightCode
 import com.aharou.feature.git.presentation.component.inferSyntaxLanguage
 import com.aharou.feature.workspace.data.repository.WorkspaceRepository
-import com.aharou.feature.settings.data.repository.AppThemeMode
-import com.aharou.feature.settings.data.repository.ThemeSettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -60,7 +57,6 @@ private fun GitGraph.toGitCommits() =
 class GitViewModel @Inject constructor(
     private val repository: GitRepository,
     @param:ApplicationContext private val context: Context,
-    private val themeSettings: ThemeSettingsRepository,
     private val agentWorkflow: AgentWorkflow,
     private val workspaceRepository: WorkspaceRepository,
     private val sessionUseCase: SessionUseCase,
@@ -198,12 +194,14 @@ class GitViewModel @Inject constructor(
                 val graph = repository.graphAppend(_state.value.graph.commits, allRefs.refsByCommit)
                 val commits = graph.toGitCommits()
                 _state.update {
-                    it.copy(branches = allRefs.branches, tags = allRefs.tags, graph = graph, commits = commits, branchesLoading = false, branchesLoaded = true)
+                    it.copy(branches = allRefs.branches, tags = allRefs.tags, graph = graph, commits = commits,
+                        branchesLoading = false, branchesLoaded = true)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "加载分支列表失败", e)
-                _state.update { it.copy(branchesLoading = false, toast = context.getString(R.string.git_toast_load_branches_failed, e.message)) }
+                _state.update { it.copy(branchesLoading = false,
+                    toast = context.getString(R.string.git_toast_load_branches_failed, e.message)) }
             }
         }
     }
@@ -246,14 +244,19 @@ class GitViewModel @Inject constructor(
                 repository.setRepoPath(effectiveRepo)
                 if (effectiveRepo == null) {
                     _state.update {
-                        it.copy(loading = false, notARepo = true, repos = repos, subdirs = subdirs, workspaceRoot = root, currentRepo = null)
+                        it.copy(loading = false, notARepo = true, repos = repos, subdirs = subdirs,
+                            workspaceRoot = root, currentRepo = null)
                     }
                     return@launch
                 }
                 val snap = loadSnapshot(includeIdentity = true)
                 val commits = snap.graph.toGitCommits()
                 _state.update {
-                    it.copy(loading = false, notARepo = false, status = snap.status, commits = commits, graph = snap.graph, hasRemote = snap.hasRemote, hasIdentity = snap.hasIdentity, untrackedDirFiles = snap.untrackedDirFiles, branchesLoaded = false, branchesLoading = false, branches = emptyList(), tags = emptyList(), repos = repos, subdirs = subdirs, workspaceRoot = root, currentRepo = effectiveRepo)
+                    it.copy(loading = false, notARepo = false, status = snap.status, commits = commits,
+                        graph = snap.graph, hasRemote = snap.hasRemote, hasIdentity = snap.hasIdentity,
+                        untrackedDirFiles = snap.untrackedDirFiles, branchesLoaded = false, branchesLoading = false,
+                        branches = emptyList(), tags = emptyList(), repos = repos, subdirs = subdirs,
+                        workspaceRoot = root, currentRepo = effectiveRepo)
                 }
                 // 页面已打开：后台拉取全量分支/标签，用户切到 BRANCHES tab 时无需再等。
                 loadBranches()
@@ -262,7 +265,8 @@ class GitViewModel @Inject constructor(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "刷新失败", e)
-                _state.update { it.copy(loading = false, toast = context.getString(R.string.git_toast_refresh_failed, e.message)) }
+                _state.update { it.copy(loading = false, toast = context.getString(R.string.git_toast_refresh_failed,
+                    e.message)) }
             }
         }
     }
@@ -318,15 +322,19 @@ class GitViewModel @Inject constructor(
                 if (repository.isRepo()) {
                     val snap = loadSnapshot(includeIdentity = false)
                     val commits = snap.graph.toGitCommits()
-                    _state.update { it.copy(busy = false, cloneProgress = null, status = snap.status, commits = commits, graph = snap.graph, hasRemote = snap.hasRemote, untrackedDirFiles = snap.untrackedDirFiles, notARepo = false, toast = msg, setupGuide = guideKind ?: it.setupGuide) }
+                    _state.update { it.copy(busy = false, cloneProgress = null, status = snap.status, commits = commits,
+                        graph = snap.graph, hasRemote = snap.hasRemote, untrackedDirFiles = snap.untrackedDirFiles,
+                        notARepo = false, toast = msg, setupGuide = guideKind ?: it.setupGuide) }
                     refreshBranchesIfLoaded()
                     onComplete?.invoke()
                 } else {
-                    _state.update { it.copy(busy = false, cloneProgress = null, notARepo = true, toast = msg, setupGuide = guideKind ?: it.setupGuide) }
+                    _state.update { it.copy(busy = false, cloneProgress = null, notARepo = true, toast = msg,
+                        setupGuide = guideKind ?: it.setupGuide) }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _state.update { it.copy(busy = false, cloneProgress = null, toast = context.getString(R.string.git_toast_action_refresh_failed, msg)) }
+                _state.update { it.copy(busy = false, cloneProgress = null,
+                    toast = context.getString(R.string.git_toast_action_refresh_failed, msg)) }
             }
         }
     }
@@ -398,7 +406,8 @@ class GitViewModel @Inject constructor(
             try {
                 val diff = repository.diffForCommitMessage()
                 if (diff.isBlank()) {
-                    _state.update { it.copy(generatingCommitMessage = false, toast = context.getString(R.string.git_toast_no_diff_for_commit)) }
+                    _state.update { it.copy(generatingCommitMessage = false,
+                        toast = context.getString(R.string.git_toast_no_diff_for_commit)) }
                     return@launch
                 }
                 val message = agentWorkflow.generateCommitMessage(diff)
@@ -411,7 +420,8 @@ class GitViewModel @Inject constructor(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "生成提交信息异常", e)
-                _state.update { it.copy(generatingCommitMessage = false, toast = context.getString(R.string.git_toast_generate_commit_failed)) }
+                _state.update { it.copy(generatingCommitMessage = false,
+                    toast = context.getString(R.string.git_toast_generate_commit_failed)) }
             }
         }
     }
@@ -463,7 +473,8 @@ class GitViewModel @Inject constructor(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "切换仓库失败", e)
-                _state.update { it.copy(toast = context.getString(R.string.git_toast_switch_repo_failed, e.message ?: "")) }
+                _state.update { it.copy(toast = context.getString(R.string.git_toast_switch_repo_failed,
+                    e.message ?: "")) }
             }
         }
     }
@@ -588,7 +599,8 @@ class GitViewModel @Inject constructor(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 FileLogger.e(TAG, "加载更多提交失败", e)
-                _state.update { it.copy(graphLoadingMore = false, toast = context.getString(R.string.git_toast_load_more_failed, e.message)) }
+                _state.update { it.copy(graphLoadingMore = false,
+                    toast = context.getString(R.string.git_toast_load_more_failed, e.message)) }
             }
         }
     }
@@ -613,7 +625,8 @@ class GitViewModel @Inject constructor(
                 if (repository.isRepo()) {
                     val snap = loadSnapshot(includeIdentity = false)
                     val commits = snap.graph.toGitCommits()
-                    _state.update { it.copy(checkoutLoading = null, status = snap.status, commits = commits, graph = snap.graph, hasRemote = snap.hasRemote, notARepo = false, toast = msg) }
+                    _state.update { it.copy(checkoutLoading = null, status = snap.status, commits = commits,
+                        graph = snap.graph, hasRemote = snap.hasRemote, notARepo = false, toast = msg) }
                     // 切换分支后分支列表可能变化，若已加载过则刷新。
                     refreshBranchesIfLoaded()
                 } else {
@@ -621,7 +634,8 @@ class GitViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _state.update { it.copy(checkoutLoading = null, toast = context.getString(R.string.git_toast_action_refresh_failed, msg)) }
+                _state.update { it.copy(checkoutLoading = null,
+                    toast = context.getString(R.string.git_toast_action_refresh_failed, msg)) }
             }
         }
     }
@@ -848,7 +862,8 @@ class GitViewModel @Inject constructor(
     /** diff 计算完成：成功填数据，失败关闭 diff 页并 toast。 */
     private fun finishDiff(data: DiffData?) {
         if (data == null) {
-            _state.update { it.copy(diffVisible = false, diffData = null, toast = context.getString(R.string.git_toast_diff_failed)) }
+            _state.update { it.copy(diffVisible = false, diffData = null,
+                toast = context.getString(R.string.git_toast_diff_failed)) }
         } else {
             _state.update { it.copy(diffData = data) }
         }
@@ -895,7 +910,7 @@ class GitViewModel @Inject constructor(
         // 对旧/新文件整体各跑一次高亮，拿到全文的 token 区间；渲染时按行偏移截取对应 SpanStyle。
         // 语法主题跟随当前 UI 主题，避免深色模式下 light 主题的 token 色（如 = 和 {}）看不清。
         // 两侧并行算（高亮是 diff 耗时主体），整体已在 Default 线程池，不碰主线程。
-        val darkMode = currentDarkMode()
+        val darkMode = false
         val (oldHighlighted, newHighlighted) = coroutineScope {
             val old = async { highlightCode(oldContent, language, darkMode) }
             val new = async { highlightCode(newContent, language, darkMode) }
@@ -929,20 +944,6 @@ class GitViewModel @Inject constructor(
     }
 
     /**
-     * 当前实际深色模式：AUTO 跟随系统，与 MainActivity 里 AIEditorTheme 的 darkTheme 判定保持一致。
-     */
-    private suspend fun currentDarkMode(): Boolean {
-        val themeMode = themeSettings.themeModeFlow.first()
-        val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        return when (themeMode) {
-            AppThemeMode.AUTO -> systemDark
-            AppThemeMode.DARK -> true
-            AppThemeMode.LIGHT -> false
-        }
-    }
-
-    /**
      * 从全文高亮 AnnotatedString 中截取某行的 SpanStyle，返回只含该行文本+样式的新 AnnotatedString。
  * lineIndex 超出范围或高亮为 null 时返回 null（降级纯文本）。
  */
@@ -954,8 +955,7 @@ class GitViewModel @Inject constructor(
         if (highlighted == null || lineIndex == null || lineIndex < 0 || lineIndex >= offsets.size) return null
         val start = offsets[lineIndex]
         val end = if (lineIndex + 1 < offsets.size) offsets[lineIndex + 1] - 1 else highlighted.length
-        if (start >= highlighted.length || end <= start) return null
-        return highlighted.subSequence(start, end)
+        return if (start >= highlighted.length || end <= start) null else highlighted.subSequence(start, end)
     }
 
     /** 计算每行在全文中的起始偏移（含末行后的虚拟偏移 = 全文长度）。 */

@@ -2,11 +2,30 @@ package com.aharou.feature.agent.presentation.component
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -20,21 +39,36 @@ import com.aharou.feature.agent.presentation.AgentUIMessage
 import com.aharou.feature.agent.presentation.MessageRole
 import kotlinx.coroutines.CancellationException
 
-private data class ProcessMessages(val messages: List<AgentUIMessage> = emptyList(), val loading: Boolean = true, val error: String? = null)
+private const val MESSAGE_PAGE_SIZE = 30
+
+private data class ProcessMessages(val messages: List<AgentUIMessage> = emptyList(), val loading: Boolean = true,
+    val error: String? = null)
 
 @Composable
-fun ProjectTaskConversation(sessionId: String, agentViewModel: AIAgentViewModel, onToolDetail: (AgentUIMessage) -> Unit) {
+fun ProjectTaskConversation(
+    sessionId: String,
+    agentViewModel: AIAgentViewModel,
+    onToolDetail: (AgentUIMessage) -> Unit
+) {
     key(sessionId) {
-    var limit by rememberSaveable(sessionId) { mutableIntStateOf(30) }
+    var limit by rememberSaveable(sessionId) { mutableIntStateOf(MESSAGE_PAGE_SIZE) }
     val state by produceState(ProcessMessages(), sessionId, limit) {
         value = ProcessMessages()
         try { agentViewModel.processMessages(sessionId, limit).collect { value = ProcessMessages(it, false) } }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { value = ProcessMessages(loading = false, error = failure.message ?: "PROCESS_READ_FAILED") }
+        catch (
+            failure: Exception
+        ) { value = ProcessMessages(loading = false, error = failure.message ?: "PROCESS_READ_FAILED") }
     }
-    val text by remember(sessionId) { agentViewModel.processText(sessionId) }.collectAsStateWithLifecycle(initialValue = null)
-    val reasoning by remember(sessionId) { agentViewModel.processReasoning(sessionId) }.collectAsStateWithLifecycle(initialValue = null)
-    val tools by remember(sessionId) { agentViewModel.processTools(sessionId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val text by remember(sessionId) {
+        agentViewModel.processText(sessionId)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val reasoning by remember(sessionId) {
+        agentViewModel.processReasoning(sessionId)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val tools by remember(sessionId) {
+        agentViewModel.processTools(sessionId)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val cache = remember(sessionId) { MarkdownRenderCache() }
     val activeSessions by agentViewModel.activeAgentSessions.collectAsStateWithLifecycle()
     var previousRounds by remember(sessionId) { mutableStateOf(emptyList<ProjectConversationRound>()) }
@@ -48,22 +82,38 @@ fun ProjectTaskConversation(sessionId: String, agentViewModel: AIAgentViewModel,
     var expandedRounds by rememberSaveable(sessionId) { mutableStateOf(emptyMap<String, Boolean>()) }
     var reasoningExpanded by rememberSaveable(sessionId) { mutableStateOf(emptyMap<String, Boolean>()) }
     var toolsExpanded by rememberSaveable(sessionId) { mutableStateOf(emptyMap<String, Boolean>()) }
-    CompositionLocalProvider(LocalToolPreviewOpener provides onToolDetail, LocalSubAgentCardBridge provides agentViewModel.subAgentCardBridge) {
-        LazyColumn(Modifier.fillMaxSize().testTag("task_process_messages"), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    CompositionLocalProvider(
+        LocalToolPreviewOpener provides onToolDetail,
+        LocalSubAgentCardBridge provides agentViewModel.subAgentCardBridge
+    ) {
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("task_process_messages"),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
             item(key = "summary") {
-                TextButton(onClick = { summaryExpanded = !summaryExpanded }) { Text(stringResource(R.string.project_process_summary)) }
+                TextButton(onClick = {
+                    summaryExpanded = !summaryExpanded
+                }) { Text(stringResource(R.string.project_process_summary)) }
                 if (summaryExpanded) {
                     if (finalReply == null) Text(stringResource(R.string.project_process_no_summary))
                     else {
                         AgentMessageItem(finalReply, markdownCache = cache, reasoningVisible = false)
-                        if (!live) TextButton(onClick = { agentViewModel.regenerateMessage(finalReply.id, sessionId) }) {
+                        if (!live) TextButton(onClick = { agentViewModel.regenerateMessage(finalReply.id,
+                            sessionId) }) {
                             Text(stringResource(R.string.chat_action_regenerate))
                         }
                     }
                 }
             }
             if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            state.error?.let { error -> item { Text(stringResource(R.string.project_task_error, error), color = MaterialTheme.colorScheme.error) } }
+            state.error?.let { error ->
+                item {
+                    Text(
+                        stringResource(R.string.project_task_error, error),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
             if (!state.loading && state.error == null && state.messages.isEmpty() && !live) item {
                 Text(stringResource(R.string.project_process_no_output), style = MaterialTheme.typography.bodySmall)
             }
@@ -76,7 +126,8 @@ fun ProjectTaskConversation(sessionId: String, agentViewModel: AIAgentViewModel,
                     AgentMessageItem(AgentUIMessage(id = "live:$sessionId", role = MessageRole.ASSISTANT,
                         content = text.orEmpty(), reasoning = reasoning), markdownCache = cache,
                         reasoningExpandedOverride = reasoningExpanded["live:$sessionId"] ?: true,
-                        onReasoningExpandedChange = { reasoningExpanded = reasoningExpanded + ("live:$sessionId" to it) })
+                        onReasoningExpandedChange = { reasoningExpanded = reasoningExpanded + ("live:$sessionId" to
+                            it) })
             }
             items(liveTools, key = { "live-tool:${it.id}" }) { tool ->
                 AgentMessageItem(tool, markdownCache = cache, liveOutput = tool.content,
@@ -86,15 +137,25 @@ fun ProjectTaskConversation(sessionId: String, agentViewModel: AIAgentViewModel,
             rounds.forEachIndexed { index, round ->
                 item(key = "round:${round.id}") {
                     TextButton(onClick = {
-                        expandedRounds = expandedRounds + (round.id to !(expandedRounds[round.id] ?: (index == rounds.lastIndex)))
+                        expandedRounds = expandedRounds + (round.id to !(expandedRounds[round.id] ?: (index ==
+                            rounds.lastIndex)))
                     }) { Text(stringResource(R.string.project_process_round, index + 1)) }
                 }
                 if (expandedRounds[round.id] ?: (index == rounds.lastIndex)) {
                     item(key = "reasoning:${round.id}") {
-                        Text(stringResource(R.string.project_process_reasoning), style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            stringResource(R.string.project_process_reasoning),
+                            style = MaterialTheme.typography.labelMedium
+                        )
                         if (round.messages.none { it.role == MessageRole.ASSISTANT && !it.reasoning.isNullOrBlank() })
-                            Text(stringResource(R.string.project_process_no_reasoning), style = MaterialTheme.typography.bodySmall)
-                        Text(stringResource(R.string.project_process_reply), style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                stringResource(R.string.project_process_no_reasoning),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        Text(
+                            stringResource(R.string.project_process_reply),
+                            style = MaterialTheme.typography.labelMedium
+                        )
                     }
                     items(round.messages.filterNot { it.id in liveToolIds }, key = { "message:${it.id}" }) { message ->
                         AgentMessageItem(message, markdownCache = cache, showActions = false,
@@ -118,17 +179,18 @@ internal fun ProjectRootConversation(records: List<String>, agentViewModel: AIAg
     val recordState = rememberSaveableStateHolder()
     val populated = records.filter { id ->
         key(id) {
-            var probeLimit by remember(id) { mutableIntStateOf(30) }
+            var probeLimit by remember(id) { mutableIntStateOf(MESSAGE_PAGE_SIZE) }
             val messages by produceState<List<AgentUIMessage>>(emptyList(), id, probeLimit) {
                 try { agentViewModel.processMessages(id, probeLimit).collect { value = it } }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { value = emptyList() }
             }
-            val hasOutput = messages.any { !it.isBackgroundNotification && !it.isContextSummary && !it.isCompactionMarker &&
+            val hasOutput = messages.any {
+                !it.isBackgroundNotification && !it.isContextSummary && !it.isCompactionMarker &&
                 (it.role == MessageRole.TOOL || it.role == MessageRole.ASSISTANT &&
                     (it.content.isNotBlank() || !it.reasoning.isNullOrBlank())) }
             LaunchedEffect(messages, probeLimit) {
-                if (!hasOutput && messages.size >= probeLimit) probeLimit += 30
+                if (!hasOutput && messages.size >= probeLimit) probeLimit += MESSAGE_PAGE_SIZE
             }
             hasOutput
         }

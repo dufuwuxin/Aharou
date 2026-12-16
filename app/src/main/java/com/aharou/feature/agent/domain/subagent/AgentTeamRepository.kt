@@ -6,6 +6,9 @@ import com.aharou.feature.workspace.domain.WorkspacePathMapper
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MAX_TEAM_SCAN_DEPTH = 32
+private const val MAX_TEAM_SCAN_ENTRIES = 20000
+
 /**
  * 团队预设仓库，聚合全局与项目级两级目录；同名预设项目级覆盖全局（与子代理定义、技能一致）。
  *
@@ -16,7 +19,9 @@ import javax.inject.Singleton
 class AgentTeamRepository @Inject constructor(
     private val fileAccess: FileAccessProvider
 ) {
-    fun forWorkspace(workspace: String): AgentTeamRepository = AgentTeamRepository(fileAccess.forWorkspace(workspace).checked())
+    fun forWorkspace(
+        workspace: String
+    ): AgentTeamRepository = AgentTeamRepository(fileAccess.forWorkspace(workspace).checked())
 
     fun projectFiles(): Set<String>? = try {
         val provider = fileAccess.checked()
@@ -26,9 +31,9 @@ class AgentTeamRepository @Inject constructor(
             val excluded = setOf(".git", ".aharou", ".venv", "venv", "node_modules", "target", "build")
             var visited = 0
             fun scan(path: String, depth: Int) {
-                check(depth <= 32) { "TEAM_SCAN_INCOMPLETE" }
+                check(depth <= MAX_TEAM_SCAN_DEPTH) { "TEAM_SCAN_INCOMPLETE" }
                 for (entry in provider.listFiles(path)) {
-                    check(++visited <= 20000) { "TEAM_SCAN_INCOMPLETE" }
+                    check(++visited <= MAX_TEAM_SCAN_ENTRIES) { "TEAM_SCAN_INCOMPLETE" }
                     check(entry.name.isNotBlank() && '/' !in entry.name && entry.name !in setOf(".", ".."))
                     if (entry.name in excluded) continue
                     val next = "$path/${entry.name}"
@@ -72,7 +77,11 @@ class AgentTeamRepository @Inject constructor(
      * 写入预设文件（新建或编辑）。[originalName] 为编辑前的名称，新建时传 null；
      * 改了名就写新文件再删旧文件，等价于重命名。返回 null 表示成功。
      */
-    fun save(form: AgentTeamForm, originalName: String? = null): AgentTeamSaveError? { return synchronized(com.aharou.feature.agent.domain.skill.SkillParser) {
+    fun save(
+        form: AgentTeamForm,
+        originalName: String? = null
+    ): AgentTeamSaveError? {
+        return synchronized(com.aharou.feature.agent.domain.skill.SkillParser) {
         val name = form.name.trim()
         if (!AgentDefinitionRepository.isValidName(name)) return AgentTeamSaveError.INVALID_NAME
 
@@ -83,7 +92,8 @@ class AgentTeamRepository @Inject constructor(
         if (roster.any { it.equals(MAIN_AGENT_ADMIN, ignoreCase = true) }) return AgentTeamSaveError.UNKNOWN_MEMBER
         val rosterLower = roster.map { it.lowercase() }.toSet()
         form.admins.map { it.trim() }.filter { it.isNotEmpty() }.forEach { admin ->
-            if (admin != MAIN_AGENT_ADMIN && admin.lowercase() !in rosterLower) return AgentTeamSaveError.ADMIN_NOT_MEMBER
+            if (admin != MAIN_AGENT_ADMIN && admin.lowercase() !in
+                rosterLower) return AgentTeamSaveError.ADMIN_NOT_MEMBER
         }
         form.stages.forEach { stage ->
             stage.members.map { it.trim() }.filter { it.isNotEmpty() }.forEach { member ->
@@ -124,7 +134,8 @@ class AgentTeamRepository @Inject constructor(
         })
 
         val validStages = normalized.stages.filter { it.tasks.isNotEmpty() }
-        if (validStages.isEmpty() || normalized.stages.any { it.tasks.isEmpty() }) return AgentTeamSaveError.EMPTY_STAGES
+        if (validStages.isEmpty() ||
+            normalized.stages.any { it.tasks.isEmpty() }) return AgentTeamSaveError.EMPTY_STAGES
         normalized.stages.forEach { stage ->
             stage.tasks.forEach { task ->
                 val hasMember = task.agent.isNotBlank() || task.department.isNotBlank() || task.agentQuery.isNotBlank()
@@ -133,7 +144,15 @@ class AgentTeamRepository @Inject constructor(
         }
 
         val flowTeam = AgentTeam(name, normalized.description, normalized.stages.map { stage ->
-            TeamStage(stage.title, stage.tasks.map { task -> TeamTask(agent = task.agent, prompt = task.prompt, id = task.id) },
+            TeamStage(
+                stage.title,
+                stage.tasks.map { task ->
+                    TeamTask(
+                        agent = task.agent,
+                        prompt = task.prompt,
+                        id = task.id
+                    )
+                },
                 isReview = stage.isReview, id = stage.id, condition = stage.condition)
         }, normalized.charter, normalized.admins, normalized.members, routes = normalized.routes)
         if (TeamFlowGraph.validate(flowTeam) != null) return AgentTeamSaveError.INVALID_FLOW

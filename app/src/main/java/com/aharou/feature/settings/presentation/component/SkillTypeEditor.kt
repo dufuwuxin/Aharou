@@ -87,13 +87,15 @@ internal fun SkillTypeSelector(scope: SkillScope, typeIds: List<String>, onTypeC
         }
         types.forEach { type ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                if (onTypeChange != null) FilterChip(selected = type.id in typeIds, onClick = { onTypeChange(com.aharou.feature.settings.presentation.toggleSkillType(typeIds, type.id)) },
+                if (onTypeChange != null) FilterChip(selected = type.id in typeIds, onClick =
+                    { onTypeChange(com.aharou.feature.settings.presentation.toggleSkillType(typeIds, type.id)) },
                     modifier = Modifier.weight(1f), label = { Text(type.name) })
                 else Text(type.name, modifier = Modifier.weight(1f))
                 TextButton(onClick = { editing = type }) { Text(stringResource(R.string.common_edit)) }
             }
         }
-        TextButton(onClick = { creating = true }, enabled = !loading) { Text(stringResource(R.string.skills_type_create)) }
+        TextButton(onClick = { creating = true },
+            enabled = !loading) { Text(stringResource(R.string.skills_type_create)) }
     }
     if (creating || editing != null) {
         SkillTypeEditor(initial = editing, scope = scope, controller = controller,
@@ -111,10 +113,13 @@ internal fun SkillTypeManager() {
         onDismissRequest = { open = false },
         title = { Text(stringResource(R.string.skills_type_manage)) },
         text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    FilterChip(scope == SkillScope.GLOBAL, { scope = SkillScope.GLOBAL }, label = { Text(stringResource(R.string.skills_scope_global)) })
-                    FilterChip(scope == SkillScope.PROJECT, { scope = SkillScope.PROJECT }, label = { Text(stringResource(R.string.skills_scope_project)) })
+                    FilterChip(scope == SkillScope.GLOBAL, { scope = SkillScope.GLOBAL },
+                        label = { Text(stringResource(R.string.skills_scope_global)) })
+                    FilterChip(scope == SkillScope.PROJECT, { scope = SkillScope.PROJECT },
+                        label = { Text(stringResource(R.string.skills_scope_project)) })
                 }
                 SkillTypeSelector(scope, emptyList(), null)
             }
@@ -139,22 +144,31 @@ internal fun SkillTypeEditor(
     val coroutineScope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(stringResource(if (initial == null) R.string.skills_type_create else R.string.skills_type_edit)) },
+        title = { Text(stringResource(if (initial ==
+            null) R.string.skills_type_create else R.string.skills_type_edit)) },
         text = {
-            Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                AppTextField(name, { name = it }, label = stringResource(R.string.common_name), singleLine = true, colors = dialogTextFieldColors())
-                AppTextField(semantics, { semantics = it }, label = stringResource(R.string.skills_type_semantics), singleLine = false, minLines = 3, colors = dialogTextFieldColors())
-                AppTextField(functions, { functions = it }, label = stringResource(R.string.skills_type_functions), singleLine = false, minLines = 3, colors = dialogTextFieldColors())
-                AppTextField(tags, { tags = it }, label = stringResource(R.string.skills_tags), placeholder = stringResource(R.string.skills_tags_hint), singleLine = false, colors = dialogTextFieldColors())
-                if (failed) Text(stringResource(R.string.skills_type_save_failed), color = MaterialTheme.colorScheme.error)
+            Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                AppTextField(name, { name = it }, label = stringResource(R.string.common_name), singleLine = true,
+                    colors = dialogTextFieldColors())
+                AppTextField(semantics, { semantics = it }, label = stringResource(R.string.skills_type_semantics),
+                    singleLine = false, minLines = 3, colors = dialogTextFieldColors())
+                AppTextField(functions, { functions = it }, label = stringResource(R.string.skills_type_functions),
+                    singleLine = false, minLines = 3, colors = dialogTextFieldColors())
+                AppTextField(tags, { tags = it }, label = stringResource(R.string.skills_tags), placeholder =
+                    stringResource(R.string.skills_tags_hint), singleLine = false, colors = dialogTextFieldColors())
+                if (failed) Text(stringResource(R.string.skills_type_save_failed),
+                    color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
-            TextButton(enabled = !saving && name.isNotBlank() && (semantics.isNotBlank() || functions.isNotBlank()), onClick = {
+            TextButton(enabled = !saving && name.isNotBlank() && (semantics.isNotBlank() || functions.isNotBlank()),
+                onClick = {
                 saving = true
                 coroutineScope.launch {
                     try {
-                        controller.saveSkillType(SkillType(id, name, semantics, functions, tags.lines().map { it.trim() }.filter { it.isNotEmpty() }), scope, expectedWorkspace)
+                        controller.saveSkillType(SkillType(id, name, semantics, functions,
+                            tags.lines().map { it.trim() }.filter { it.isNotEmpty() }), scope, expectedWorkspace)
                         onSaved()
                     } catch (failure: Exception) {
                         if (failure is CancellationException) throw failure
@@ -163,6 +177,7 @@ internal fun SkillTypeEditor(
                 }
             }) { Text(stringResource(R.string.common_save)) }
         },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
+        dismissButton = { TextButton(enabled = !saving,
+            onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
     )
 }

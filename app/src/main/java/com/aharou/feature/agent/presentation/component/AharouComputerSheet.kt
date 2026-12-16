@@ -73,12 +73,12 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 // ── 终端卡配色（与 原版 ChatToolDetailUI 的「黑色终端卡」对齐）──
-private val ComputerCardBg = Color(0xFF141414)
-private val ComputerCardBorder = Color(0xFF404040)
-private val ComputerGreen = Color(0xFF34C759)
-private val ComputerRed = Color(0xFFFF6666)
-private val ComputerWhite = Color(0xFFE6E6E6)
-private val ComputerBlue = Color(0xFF7CC4FF)
+private val ComputerCardBg = Color(color = 0xFF141414)
+private val ComputerCardBorder = Color(color = 0xFF404040)
+private val ComputerGreen = Color(color = 0xFF34C759)
+private val ComputerRed = Color(color = 0xFFFF6666)
+private val ComputerWhite = Color(color = 0xFFE6E6E6)
+private val ComputerBlue = Color(color = 0xFF7CC4FF)
 
 /** 等宽字体：与终端/浏览器一致（fusion 内置 JetBrains Mono）。 */
 private val ComputerMono = FontFamily(Font(R.font.jetbrains_mono_nl))
@@ -123,7 +123,7 @@ internal fun AharouComputerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.85f),
+                .fillMaxHeight(fraction = 0.85f),
         ) {
             // ── 顶栏：✕ + "Aharou Computer" + 动作钮 ──
             Row(
@@ -342,7 +342,7 @@ private fun VdCard(
         while (true) {
             val shot = capture?.let { runCatching { it(VD_FRAME_SAMPLE) }.getOrNull() }
             if (shot != null) frame = shot
-            delay(1500)
+            delay(timeMillis = 1500)
         }
     }
     val bmp = frame
@@ -458,7 +458,7 @@ private fun BrowserLivePreview(pool: BrowserTabPool?, running: Boolean) {
                 }.getOrNull()
                 if (shot != null) frame = shot
             }
-            delay(2500)
+            delay(timeMillis = 2500)
         }
     }
     val bmp = frame

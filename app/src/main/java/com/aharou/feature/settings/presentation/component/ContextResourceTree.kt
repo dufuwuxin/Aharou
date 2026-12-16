@@ -26,7 +26,8 @@ import com.aharou.feature.agent.domain.context.ContextEntry
 internal data class ContextResourceRow(val key: String, val depth: Int, val entries: List<ContextEntry>,
                                       val folder: String? = null, val entry: ContextEntry? = null)
 
-internal fun contextResourceRows(entries: List<ContextEntry>, expanded: Set<String>, query: String): List<ContextResourceRow> {
+internal fun contextResourceRows(entries: List<ContextEntry>, expanded: Set<String>,
+    query: String): List<ContextResourceRow> {
     val selected = entries.distinctBy { it.id }.filter { query.isBlank() ||
         listOf(it.title, it.description, it.folder).any { text -> text.contains(query.trim(), true) } }
     val rows = mutableListOf<ContextResourceRow>()
@@ -43,10 +44,14 @@ internal fun contextResourceRows(entries: List<ContextEntry>, expanded: Set<Stri
             }
         }
         val visibleFolders = folders.keys.sorted().filter { path ->
-            val parents = path.split('/').dropLast(1).indices.map { index -> path.split('/').take(index + 1).joinToString("/") }
+            val parents = path.split(
+                '/'
+            ).dropLast(1).indices.map { index -> path.split('/').take(index + 1).joinToString("/") }
             query.isNotBlank() || parents.all { "$root/folder:$it" in expanded }
         }
-        for (entry in scoped.filter { it.folder.isEmpty() }) rows += ContextResourceRow("entry:${entry.id}", 1, listOf(entry), entry = entry)
+        for (entry in scoped.filter {
+            it.folder.isEmpty()
+        }) rows += ContextResourceRow("entry:${entry.id}", 1, listOf(entry), entry = entry)
         for (path in visibleFolders) {
             val key = "$root/folder:$path"
             val depth = path.count { it == '/' } + 1
@@ -68,7 +73,8 @@ internal fun ContextResourceTree(entries: List<ContextEntry>, onSelect: (Context
     val rows = remember(entries, expanded, query) { contextResourceRows(entries, expanded, query) }
     Column(Modifier.height(480.dp)) {
         Text(stringResource(R.string.context_resource_tree_note), style = MaterialTheme.typography.bodySmall)
-        AppTextField(query, { query = it.take(160) }, placeholder = stringResource(R.string.context_search_placeholder))
+        AppTextField(query, { query = it.take(n = 160) },
+            placeholder = stringResource(R.string.context_search_placeholder))
         LazyColumn(Modifier.weight(1f)) {
             if (rows.isEmpty()) item { Text(stringResource(R.string.context_folder_empty)) }
             items(rows, key = { it.key }) { row ->
@@ -79,11 +85,17 @@ internal fun ContextResourceTree(entries: List<ContextEntry>, onSelect: (Context
                     val entry = row.entry
                     if (entry != null) onSelect(entry)
                     else expanded = if (row.key in expanded) expanded - row.key else expanded + row.key
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = Spacing.md * row.depth.coerceAtMost(5))) {
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(
+                    min = 48.dp
+                ).padding(start = Spacing.md * row.depth.coerceAtMost(maximumValue = 5))
+            ) {
                     Column(Modifier.fillMaxWidth()) {
-                        Text((if (row.entry != null) "· " else if (row.key in expanded || query.isNotBlank()) "− " else "+ ") + label,
+                        Text((if (row.entry != null) "· " else if (row.key in expanded ||
+                            query.isNotBlank()) "− " else "+ ") + label,
                             style = MaterialTheme.typography.bodyLarge)
-                        if (row.entry != null) Text(stringResource(row.entry.loading.label()), style = MaterialTheme.typography.labelSmall)
+                        if (row.entry != null) Text(stringResource(row.entry.loading.label()),
+                            style = MaterialTheme.typography.labelSmall)
                         else Text(row.entries.size.toString(), style = MaterialTheme.typography.labelSmall)
                     }
                 }

@@ -7,7 +7,10 @@ import com.aharou.feature.agent.presentation.component.projectRecordSelection
 import com.aharou.feature.agent.presentation.component.projectProcessRecords
 import com.aharou.feature.agent.domain.task.ProjectTask
 import com.aharou.feature.agent.domain.task.ProjectTaskMemberRun
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectTaskConversationContentTest {

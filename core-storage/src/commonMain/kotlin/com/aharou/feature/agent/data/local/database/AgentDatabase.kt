@@ -30,7 +30,22 @@ import com.aharou.feature.workspace.data.local.entity.RemoteConnectionEntity
 import com.aharou.feature.workspace.data.local.entity.RemoteMountEntity
 
 @Database(
-    entities = [AgentMessageEntity::class, ChatSessionEntity::class, AgentTaskEntity::class, ScheduledTaskEntity::class, AIProviderEntity::class, RemoteConnectionEntity::class, RemoteMountEntity::class, TodoItemEntity::class, CheckpointEntity::class, CheckpointFileSnapshotEntity::class, LlmCallRecordEntity::class, BackupTargetEntity::class, PendingUserQuestionEntity::class, ToolCallReceiptEntity::class],
+    entities = [
+        AgentMessageEntity::class,
+        ChatSessionEntity::class,
+        AgentTaskEntity::class,
+        ScheduledTaskEntity::class,
+        AIProviderEntity::class,
+        RemoteConnectionEntity::class,
+        RemoteMountEntity::class,
+        TodoItemEntity::class,
+        CheckpointEntity::class,
+        CheckpointFileSnapshotEntity::class,
+        LlmCallRecordEntity::class,
+        BackupTargetEntity::class,
+        PendingUserQuestionEntity::class,
+        ToolCallReceiptEntity::class,
+    ],
     version = AgentDatabase.SCHEMA_VERSION,
     exportSchema = true
 )

@@ -277,6 +277,29 @@ object SoulStore {
         }
     }
 
+    private const val CJK_UNIFIED_IDEOGRAPHS_START_CP = 0x4E00
+    private const val CJK_UNIFIED_IDEOGRAPHS_END_CP = 0x9FFF
+    private const val CJK_EXTENSION_A_START_CP = 0x3400
+    private const val CJK_EXTENSION_A_END_CP = 0x4DBF
+    private const val CJK_EXTENSION_B_START_CP = 0x20000
+    private const val CJK_EXTENSION_B_END_CP = 0x2A6DF
+    private const val CJK_EXTENSIONS_C_TO_F_START_CP = 0x2A700
+    private const val CJK_EXTENSIONS_C_TO_F_END_CP = 0x2EBEF
+    private const val CJK_EXTENSIONS_G_TO_H_START_CP = 0x30000
+    private const val CJK_EXTENSIONS_G_TO_H_END_CP = 0x323AF
+    private const val HIRAGANA_START_CP = 0x3040
+    private const val HIRAGANA_END_CP = 0x309F
+    private const val KATAKANA_START_CP = 0x30A0
+    private const val KATAKANA_END_CP = 0x30FF
+    private const val KATAKANA_PHONETIC_START_CP = 0x31F0
+    private const val KATAKANA_PHONETIC_END_CP = 0x31FF
+    private const val HANGUL_SYLLABLES_START_CP = 0xAC00
+    private const val HANGUL_SYLLABLES_END_CP = 0xD7AF
+    private const val HANGUL_JAMO_START_CP = 0x1100
+    private const val HANGUL_JAMO_END_CP = 0x11FF
+    private const val HANGUL_COMPATIBILITY_JAMO_START_CP = 0x3130
+    private const val HANGUL_COMPATIBILITY_JAMO_END_CP = 0x318F
+
     /**
      * True if [cp] belongs to any CJK Unified Ideograph or Kana / Hangul
      * range. Covers Chinese (Simplified + Traditional), Japanese
@@ -286,20 +309,20 @@ object SoulStore {
      */
     private fun isCJKCodePoint(cp: Int): Boolean {
         // CJK Unified Ideographs + Ext A
-        if (cp in 0x4E00..0x9FFF) return true
-        if (cp in 0x3400..0x4DBF) return true
+        if (cp in CJK_UNIFIED_IDEOGRAPHS_START_CP..CJK_UNIFIED_IDEOGRAPHS_END_CP) return true
+        if (cp in CJK_EXTENSION_A_START_CP..CJK_EXTENSION_A_END_CP) return true
         // CJK Unified Ideographs Ext B, C/D/E/F, G/H
-        if (cp in 0x20000..0x2A6DF) return true
-        if (cp in 0x2A700..0x2EBEF) return true
-        if (cp in 0x30000..0x323AF) return true
+        if (cp in CJK_EXTENSION_B_START_CP..CJK_EXTENSION_B_END_CP) return true
+        if (cp in CJK_EXTENSIONS_C_TO_F_START_CP..CJK_EXTENSIONS_C_TO_F_END_CP) return true
+        if (cp in CJK_EXTENSIONS_G_TO_H_START_CP..CJK_EXTENSIONS_G_TO_H_END_CP) return true
         // Hiragana, Katakana, Katakana Phonetic Extensions
-        if (cp in 0x3040..0x309F) return true
-        if (cp in 0x30A0..0x30FF) return true
-        if (cp in 0x31F0..0x31FF) return true
+        if (cp in HIRAGANA_START_CP..HIRAGANA_END_CP) return true
+        if (cp in KATAKANA_START_CP..KATAKANA_END_CP) return true
+        if (cp in KATAKANA_PHONETIC_START_CP..KATAKANA_PHONETIC_END_CP) return true
         // Hangul Syllables, Jamo, Compatibility Jamo
-        if (cp in 0xAC00..0xD7AF) return true
-        if (cp in 0x1100..0x11FF) return true
-        if (cp in 0x3130..0x318F) return true
+        if (cp in HANGUL_SYLLABLES_START_CP..HANGUL_SYLLABLES_END_CP) return true
+        if (cp in HANGUL_JAMO_START_CP..HANGUL_JAMO_END_CP) return true
+        if (cp in HANGUL_COMPATIBILITY_JAMO_START_CP..HANGUL_COMPATIBILITY_JAMO_END_CP) return true
         return false
     }
 
@@ -320,7 +343,7 @@ object SoulStore {
      * user's display language; users extend from there. Mirrors iOS
      * `SoulStore.defaultContent` byte-for-byte (74c0daf).
      */
-    val DEFAULT_CONTENT: String = """---
+    const val DEFAULT_CONTENT: String = """---
 name: "Aharou"
 style: ""
 lang: "auto"
@@ -454,7 +477,12 @@ object SystemPromptBuilder {
      * Android chat hits this line.
      */
     private const val IDENTITY_TEMPLATE =
-        "You are {name}, an AI assistant running on Android. Commands run in the session's configured Linux container or remote SSH environment; verify the actual distribution, architecture and installed tools before relying on them. "
+        (
+            "You are {name}, an AI assistant running on Android. Commands " +
+            "run in the session's configured Linux container or remote SSH " +
+            "environment; verify the actual distribution, architecture and " +
+            "installed tools before relying on them. "
+        )
 
     /**
      * `soul.lang` 到模型指令的映射：`zh` / `en` 各自给一条硬约束，`auto`（或任何未知值）
@@ -528,7 +556,13 @@ object SystemPromptBuilder {
             // [T-agent-prompt-consistency-pass] Mirrors iOS SoulStore: a user-authored
             // style that prescribes a reply language is the more specific preference
             // and wins over the base prompt's match-the-user's-language default.
-            return "\n\nResponse style (from SOUL.md `style` — apply to every reply unless the user explicitly asks otherwise; if it prescribes a reply language, it overrides the default match-the-user's-language rule):\n${SecretMasker.mask(TextSanitizer.sanitize(s))}"
+            return (
+                "\n\nResponse style (from SOUL.md `style` — apply to every " +
+                "reply unless the user explicitly asks otherwise; if it " +
+                "prescribes a reply language, it overrides the default " +
+                "match-the-user's-language rule)" +
+                ":\n${SecretMasker.mask(TextSanitizer.sanitize(s))}"
+            )
         }
 
         // [T-soul-lang-injection 2026-09-28] 与 style 同一类问题的另一半：`lang` 一直被解析、
@@ -537,7 +571,11 @@ object SystemPromptBuilder {
         fun langBlock(l: String): String {
             val line = languageDirective(l)
             if (line.isEmpty()) return ""
-            return "\n\nResponse language (from SOUL.md `lang` — an explicit user request, or a `style` that prescribes a different language, wins over this):\n$line"
+            return (
+                "\n\nResponse language (from SOUL.md `lang` — an explicit user " +
+                "request, or a `style` that prescribes a different language, " +
+                "wins over this):\n$line"
+            )
         }
 
         val extraBlocks = styleBlock(style) + langBlock(lang)
@@ -558,7 +596,11 @@ object SystemPromptBuilder {
         // this rule existed (or via shell / another device).
         val check = SoulStore.isOverLimit(trimmed)
         if (check.isOverLimit) {
-            FileLogger.w(TAG, "personality body is over the language-aware limit ($check) — falling back to identity-only system prompt.")
+            FileLogger.w(TAG,
+                (
+                "personality body is over the language-aware limit ($check) — " +
+                "falling back to identity-only system prompt."
+            ))
             return identityTrimmed + extraBlocks + "\n\n" + soulEditHint + "\n\n"
         }
 
@@ -567,7 +609,11 @@ object SystemPromptBuilder {
         // Strip the trailing space we'd otherwise leave hanging at the
         // end of the first paragraph when a personality block follows.
         return identityTrimmed +
-            "\n\nPersonality (from SOUL.md — your character and voice; defer to the user's latest message when it conflicts with anything here):\n" +
+            (
+                "\n\nPersonality (from SOUL.md — your character and voice; " +
+                "defer to the user's latest message when it conflicts with " +
+                "anything here):\n"
+            ) +
             personality +
             extraBlocks +
             "\n\n" +

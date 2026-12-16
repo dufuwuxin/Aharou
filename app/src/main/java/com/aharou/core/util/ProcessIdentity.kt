@@ -145,8 +145,7 @@ object ProcessIdentity {
      */
     private fun isSameGeneration(pid: Int, ticks: Long?): Boolean {
         val fields = readStat(pid) ?: return true
-        if (ticks == null) return true
-        return fields.getOrNull(START_TIME_INDEX)?.toLongOrNull() == ticks
+        return if (ticks == null) true else fields.getOrNull(START_TIME_INDEX)?.toLongOrNull() == ticks
     }
 
     /** 自 [rootPid] 按 /proc 父链收集后代，深的在前——先杀子孙再杀父，避免父先死让子树被 reparent 走。 */

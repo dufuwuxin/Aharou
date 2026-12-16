@@ -79,6 +79,10 @@ import java.io.OutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val LINE_INITIAL_KIB = 16
+private const val BYTES_PER_KIB = 1024
+private const val PATH_SEGMENTS = 3
+
 @Singleton
 class BackupManagerImpl @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -179,9 +183,11 @@ class BackupManagerImpl @Inject constructor(
                                 var lastTs = 0L
                                 var lastId = ""
                                 while (true) {
-                                    val batch = agentMessageDao.getPageBySessionAfter(sessionId, lastTs, lastId, PAGE_SIZE)
+                                    val batch = agentMessageDao.getPageBySessionAfter(sessionId, lastTs, lastId,
+                                        PAGE_SIZE)
                                     if (batch.isEmpty()) break
-                                    messageArchiveStore.restoreAll(batch).forEach { writer.writeLine(json.encodeToString(AgentMessageDto.serializer(), it.toDto())) }
+                                    messageArchiveStore.restoreAll(batch).forEach { writer.writeLine(json
+                                        .encodeToString(AgentMessageDto.serializer(), it.toDto())) }
                                     lastTs = batch.last().timestamp
                                     lastId = batch.last().id
                                 }
@@ -192,7 +198,8 @@ class BackupManagerImpl @Inject constructor(
                                 while (true) {
                                     val batch = todoItemDao.getBySessionPageAfter(sessionId, lastTs, lastId, PAGE_SIZE)
                                     if (batch.isEmpty()) break
-                                    batch.forEach { writer.writeLine(json.encodeToString(TodoItemDto.serializer(), it.toDto())) }
+                                    batch.forEach { writer.writeLine(json.encodeToString(TodoItemDto.serializer(),
+                                        it.toDto())) }
                                     lastTs = batch.last().createdAt
                                     lastId = batch.last().id
                                 }
@@ -236,7 +243,8 @@ class BackupManagerImpl @Inject constructor(
         }
     }
 
-    override suspend fun previewImport(input: InputStream, password: CharArray?, sourceAlreadyDecrypted: Boolean): Result<ImportPreview> {
+    override suspend fun previewImport(input: InputStream, password: CharArray?,
+        sourceAlreadyDecrypted: Boolean): Result<ImportPreview> {
         val pw = password?.takeIf { it.isNotEmpty() }
         return withContext(Dispatchers.IO) {
             FileLogger.i(TAG, "导入预览开始（${if (pw != null) "加密" else "明文"}）")
@@ -321,7 +329,8 @@ class BackupManagerImpl @Inject constructor(
                             while (true) {
                                 val batch = chatSessionDao.getPageAfter(lastTs, lastId, PAGE_SIZE)
                                 if (batch.isEmpty()) break
-                                batch.forEach { writer.writeLine(json.encodeToString(ChatSessionDto.serializer(), it.toDto())) }
+                                batch.forEach { writer.writeLine(json.encodeToString(ChatSessionDto.serializer(),
+                                    it.toDto())) }
                                 lastTs = batch.last().updatedAt
                                 lastId = batch.last().id
                             }
@@ -332,7 +341,8 @@ class BackupManagerImpl @Inject constructor(
                             while (true) {
                                 val batch = agentMessageDao.getPageAfter(lastTs, lastId, PAGE_SIZE)
                                 if (batch.isEmpty()) break
-                                messageArchiveStore.restoreAll(batch).forEach { writer.writeLine(json.encodeToString(AgentMessageDto.serializer(), it.toDto())) }
+                                messageArchiveStore.restoreAll(batch).forEach { writer.writeLine(json
+                                    .encodeToString(AgentMessageDto.serializer(), it.toDto())) }
                                 lastTs = batch.last().timestamp
                                 lastId = batch.last().id
                             }
@@ -343,7 +353,8 @@ class BackupManagerImpl @Inject constructor(
                             while (true) {
                                 val batch = todoItemDao.getPageAfter(lastTs, lastId, PAGE_SIZE)
                                 if (batch.isEmpty()) break
-                                batch.forEach { writer.writeLine(json.encodeToString(TodoItemDto.serializer(), it.toDto())) }
+                                batch.forEach { writer.writeLine(json.encodeToString(TodoItemDto.serializer(),
+                                    it.toDto())) }
                                 lastTs = batch.last().createdAt
                                 lastId = batch.last().id
                             }
@@ -359,30 +370,38 @@ class BackupManagerImpl @Inject constructor(
         appVersion = appVersionName(),
         createdAt = System.currentTimeMillis(),
         providers = if (options.providers) aiProviderDao.getAllProvidersOnce().map { it.toDto() } else emptyList(),
-        remoteConnections = if (options.remoteConnections) remoteConnectionDao.getAllConnectionsOnce().map { it.toDto() } else emptyList(),
-        remoteMounts = if (options.remoteConnections) remoteConnectionDao.getAllMountsOnce().map { it.toDto() } else emptyList(),
+        remoteConnections = if (options.remoteConnections) remoteConnectionDao.getAllConnectionsOnce().map { it
+            .toDto() } else emptyList(),
+        remoteMounts =
+            if (options.remoteConnections) remoteConnectionDao.getAllMountsOnce().map { it.toDto() } else emptyList(),
         mcpServers = if (options.mcpServers) mcpConfigRepository.getGlobalServers() else emptyList(),
-        globalPermissionRules = if (options.permissionRules) permissionRulesRepository.getGlobalRulesOnce() else emptyList(),
+        globalPermissionRules =
+            if (options.permissionRules) permissionRulesRepository.getGlobalRulesOnce() else emptyList(),
         themeMode = if (options.appSettings) themeSettingsRepository.snapshot() else null,
         themePresetId = if (options.appSettings) themeSettingsRepository.presetSnapshot() else null,
         dynamicColorEnabled = if (options.appSettings) themeSettingsRepository.dynamicColorSnapshot() else false,
         keepaliveEnabled = if (options.appSettings) keepaliveSettingsRepository.snapshot() else false,
         screenOnEnabled = if (options.appSettings) screenOnSettingsRepository.snapshot() else false,
         agentSoundEnabled = if (options.appSettings) agentSoundSettingsRepository.snapshot() else false,
-        autoRemoveStaleModels = if (options.appSettings) generalSettingsRepository.autoRemoveStaleModelsSnapshot() else true,
+        autoRemoveStaleModels =
+            if (options.appSettings) generalSettingsRepository.autoRemoveStaleModelsSnapshot() else true,
         startupSessionMode = if (options.appSettings) generalSettingsRepository.startupSessionModeSnapshot() else null,
         firstByteTimeoutSec = if (options.appSettings) generalSettingsRepository.firstByteTimeoutSecSnapshot() else 300,
         streamIdleTimeoutSec = if (options.appSettings) generalSettingsRepository.streamIdleTimeoutSecSnapshot() else 0,
         maxNetworkRetries = if (options.appSettings) generalSettingsRepository.maxNetworkRetriesSnapshot() else 6,
         enterToSend = if (options.appSettings) generalSettingsRepository.enterToSendSnapshot() else false,
-        compactionThresholdPercent = if (options.appSettings) generalSettingsRepository.compactionThresholdPercentSnapshot() else 90,
-        softCompactionThresholdPercent = if (options.appSettings) generalSettingsRepository.softCompactionThresholdPercentSnapshot() else 55,
+        compactionThresholdPercent =
+            if (options.appSettings) generalSettingsRepository.compactionThresholdPercentSnapshot() else 90,
+        softCompactionThresholdPercent =
+            if (options.appSettings) generalSettingsRepository.softCompactionThresholdPercentSnapshot() else 55,
         sendFileMaxSizeMb = if (options.appSettings) generalSettingsRepository.sendFileMaxSizeMbSnapshot() else 100,
-        deleteExternalWorkspaceSessions = if (options.appSettings) generalSettingsRepository.deleteExternalWorkspaceSessionsSnapshot() else false,
+        deleteExternalWorkspaceSessions =
+            if (options.appSettings) generalSettingsRepository.deleteExternalWorkspaceSessionsSnapshot() else false,
         logLevel = if (options.appSettings) logSettingsRepository.snapshot() else null,
         visionProviderId = if (options.appSettings) visionModelSettingsRepository.getVisionProviderId() else "",
         visionModel = if (options.appSettings) visionModelSettingsRepository.getVisionModel() else "",
-        compactionProviderId = if (options.appSettings) compactionModelSettingsRepository.getCompactionProviderId() else "",
+        compactionProviderId =
+            if (options.appSettings) compactionModelSettingsRepository.getCompactionProviderId() else "",
         compactionModel = if (options.appSettings) compactionModelSettingsRepository.getCompactionModel() else "",
         syncSettings = if (options.appSettings) syncSettingsRepository.snapshot() else null,
         workspaces = if (options.workspaceFiles) collectWorkspaceMetas() else emptyList(),
@@ -566,9 +585,10 @@ class BackupManagerImpl @Inject constructor(
     }
 
     /** 逐行解析 jsonl 条目，每 [PAGE_SIZE] 条回调一次批量插入；返回该文件的总条数。 */
-    private suspend fun <T> restoreJsonl(tar: TarArchiveInputStream, serializer: KSerializer<T>, insert: suspend (List<T>) -> Unit): Int {
-        val buffer = ByteArray(64 * 1024)
-        val line = ByteArrayOutputStream(16 * 1024)
+    private suspend fun <T> restoreJsonl(tar: TarArchiveInputStream, serializer: KSerializer<T>,
+        insert: suspend (List<T>) -> Unit): Int {
+        val buffer = ByteArray(size = 64 * 1024)
+        val line = ByteArrayOutputStream(LINE_INITIAL_KIB * BYTES_PER_KIB)
         val batch = ArrayList<T>(PAGE_SIZE)
         var count = 0
         while (true) {
@@ -625,7 +645,8 @@ class BackupManagerImpl @Inject constructor(
             )
         }
         if (snapshot.agentMessages.isNotEmpty()) {
-            agentMessageDao.insertAll(snapshot.agentMessages.map { messageArchiveStore.prepareForStorage(it.toEntity()) })
+            agentMessageDao.insertAll(snapshot.agentMessages.map { messageArchiveStore.prepareForStorage(it
+                .toEntity()) })
         }
         if (snapshot.todoItems.isNotEmpty()) {
             todoItemDao.upsertAll(snapshot.todoItems.map { it.toEntity() })
@@ -745,7 +766,7 @@ class BackupManagerImpl @Inject constructor(
         restoreMapping: MutableMap<String, Workspace>
     ): RestoreStats {
         val segments = entryName.split("/", limit = 3)
-        if (segments.size != 3) return RestoreStats()
+        if (segments.size != PATH_SEGMENTS) return RestoreStats()
         val wsName = segments[1]
         if (selectedWorkspaces != null && wsName !in selectedWorkspaces) return RestoreStats()
 
@@ -890,7 +911,8 @@ class BackupManagerImpl @Inject constructor(
         keySwitchStatusCodes = keySwitchStatusCodes ?: "",
         customIcon = customIcon ?: "",
         fallbackProviderId = fallbackProviderId ?: "", fallbackModel = fallbackModel ?: "",
-        fallbackChain = fallbackChain ?: "", maxConcurrentRequests = maxConcurrentRequests?.takeIf { it in 0..com.aharou.feature.settings.domain.model.PROVIDER_MAX_CONCURRENT_REQUESTS } ?: 0,
+        fallbackChain = fallbackChain ?: "", maxConcurrentRequests = maxConcurrentRequests?.takeIf { it in 0..
+            com.aharou.feature.settings.domain.model.PROVIDER_MAX_CONCURRENT_REQUESTS } ?: 0,
         pluginProviderRef = pluginProviderRef
     )
 
@@ -913,11 +935,14 @@ class BackupManagerImpl @Inject constructor(
         )
     }
 
-    private fun RemoteMountEntity.toDto() = RemoteMountDto(id, connectionId, remotePath, localMountPath, isActive, autoConnect)
-    private fun RemoteMountDto.toEntity() = RemoteMountEntity(id, connectionId, remotePath, localMountPath, isActive, autoConnect)
+    private fun RemoteMountEntity.toDto() = RemoteMountDto(id, connectionId, remotePath, localMountPath, isActive,
+        autoConnect)
+    private fun RemoteMountDto.toEntity() = RemoteMountEntity(id, connectionId, remotePath, localMountPath, isActive,
+        autoConnect)
 
     private fun ChatSessionEntity.toDto() = ChatSessionDto(
-        id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath, mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD).name,
+        id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
+            mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD).name,
         modeBeforePlan = AgentMode.fromStored(modeBeforePlan)?.name, reasoningEffort = reasoningEffort,
         providerId = providerId, model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
         forkParentSessionId = forkParentSessionId, forkAnchorMessageId = forkAnchorMessageId
@@ -932,7 +957,8 @@ class BackupManagerImpl @Inject constructor(
 
     private fun AgentMessageEntity.toDto() = AgentMessageDto(
         id, sessionId, role, content, timestamp, toolCallsJson, toolCallId, toolName, toolArgs,
-        isError, reasoning, signature, attachmentsJson, isCompacted, isContextSummary, isCompactionMarker, thinkingBlocksJson, isContextExcluded, compactedBySummaryId,
+        isError, reasoning, signature, attachmentsJson, isCompacted, isContextSummary, isCompactionMarker,
+            thinkingBlocksJson, isContextExcluded, compactedBySummaryId,
         error, variantGroupId, variantIndex
     )
 
@@ -953,24 +979,10 @@ class BackupManagerImpl @Inject constructor(
         )
     }
 
-    private fun isLegacyUsageTable(content: String): Boolean {
-        val lines = content.split('\n')
-        if (lines.size != 7 || lines[0] != "| 项目 | 今日 | 累计 |" || lines[1] != "|---|---|---|") {
-            return false
-        }
-        val labels = listOf("调用次数", "输入 tokens", "输出 tokens", "缓存命中 tokens", "预估费用")
-        return labels.indices.all { index ->
-            val line = lines[index + 2]
-            line.startsWith("| ${labels[index]} | ") && line.endsWith(" |") &&
-                line.count { it == '|' } == 4 && line.split('|').let { columns ->
-                    columns[2].startsWith(" ") && columns[2].endsWith(" ") &&
-                        columns[3].startsWith(" ") && columns[3].endsWith(" ")
-                }
-        }
-    }
-
-    private fun TodoItemEntity.toDto() = TodoItemDto(id, sessionId, subject, description, status, priority, order, createdAt, updatedAt)
-    private fun TodoItemDto.toEntity() = TodoItemEntity(id, sessionId, subject, description, status, priority, order, createdAt, updatedAt)
+    private fun TodoItemEntity.toDto() = TodoItemDto(id, sessionId, subject, description, status, priority, order,
+        createdAt, updatedAt)
+    private fun TodoItemDto.toEntity() = TodoItemEntity(id, sessionId, subject, description, status, priority, order,
+        createdAt, updatedAt)
 
     private companion object {
         const val TAG = "BackupManager"
@@ -981,21 +993,5 @@ class BackupManagerImpl @Inject constructor(
         const val FILE_TODOS = "todoItems.jsonl"
         const val FILE_LEGACY_SNAPSHOT = "snapshot.json"
         const val WORKSPACE_PREFIX = "workspaces/"
-    }
-}
-
-/** 带内部缓冲的 jsonl 写入器：行缓冲满 64KB 时刷入 tar 流，避免逐行写系统调用。 */
-private class JsonlWriter(private val out: OutputStream) {
-    private val buffer = ByteArrayOutputStream(64 * 1024)
-
-    fun writeLine(line: String) {
-        buffer.write(line.toByteArray(Charsets.UTF_8))
-        buffer.write('\n'.code)
-        if (buffer.size() >= 64 * 1024) flush()
-    }
-
-    fun flush() {
-        buffer.writeTo(out)
-        buffer.reset()
     }
 }

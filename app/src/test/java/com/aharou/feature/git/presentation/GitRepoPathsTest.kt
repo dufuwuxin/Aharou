@@ -1,5 +1,8 @@
-package com.aharou.feature.git.presentation.component
+package com.aharou.feature.git.presentation
 
+import com.aharou.feature.git.presentation.component.repoDisplayName
+import com.aharou.feature.git.presentation.component.repoDisplayPath
+import com.aharou.feature.git.presentation.component.repoRelativeToWorkspace
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

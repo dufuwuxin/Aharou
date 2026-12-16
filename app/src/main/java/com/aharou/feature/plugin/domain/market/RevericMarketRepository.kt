@@ -32,6 +32,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+private const val MAX_JSON_DEPTH = 128
+private const val HTTPS_PORT = 443
+private const val CONNECT_SECONDS = 20L
+private const val READ_SECONDS = 30L
+private const val CALL_SECONDS = 120L
+private const val REDIRECT_MIN = 300
+private const val REDIRECT_MAX = 399
+
 internal data class RevericVersion(
     val version: String, val pluginApiVersion: String, val platforms: List<String>,
     val url: String, val fallbackUrl: String, val size: Long, val sha256: String,
@@ -48,7 +56,8 @@ internal data class RevericEntry(
         values[language] ?: values[language.substringBefore('-')] ?: values["en"] ?: values.values.first()
 }
 
-internal enum class RevericFailure { INVALID_CATALOG, UNKNOWN_SCHEMA, TOO_LARGE, SIZE_MISMATCH, HASH_MISMATCH, UNSAFE_URL, REDIRECT, HTTP, DOCUMENT }
+internal enum class RevericFailure { INVALID_CATALOG, UNKNOWN_SCHEMA, TOO_LARGE, SIZE_MISMATCH, HASH_MISMATCH,
+    UNSAFE_URL, REDIRECT, HTTP, DOCUMENT }
 internal class RevericMarketException(val reason: RevericFailure) : Exception(reason.name)
 
 /** Public catalog metadata conveys no Aharou host capabilities or installation authority. */
@@ -121,7 +130,7 @@ internal object RevericCatalog {
                 else if (char == '"') quoted = false
             } else when (char) {
                 '"' -> quoted = true
-                '{', '[' -> { depth++; if (depth > 128) fail(RevericFailure.INVALID_CATALOG) }
+                '{', '[' -> { depth++; if (depth > MAX_JSON_DEPTH) fail(RevericFailure.INVALID_CATALOG) }
                 '}', ']' -> { depth--; if (depth < 0) fail(RevericFailure.INVALID_CATALOG) }
             }
         }
@@ -132,7 +141,7 @@ internal object RevericCatalog {
         if (version.size !in 1..MAX_DOWNLOAD) fail(RevericFailure.TOO_LARGE)
         if (!Regex("[a-fA-F0-9]{64}").matches(version.sha256)) fail(RevericFailure.INVALID_CATALOG)
         val url = try { version.url.toHttpUrl() } catch (_: Exception) { fail(RevericFailure.UNSAFE_URL) }
-        if (url.scheme != "https" || url.host != "downloads.reveric.app" || url.port != 443 ||
+        if (url.scheme != "https" || url.host != "downloads.reveric.app" || url.port != HTTPS_PORT ||
             url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null ||
             !url.encodedPath.startsWith("/plugins/") || !url.encodedPath.endsWith(".zip") ||
             url.encodedPath.contains('%') || url.encodedPath.contains('\\') ||
@@ -152,8 +161,9 @@ internal object RevericCatalog {
         if (!actual.equals(version.sha256, true)) fail(RevericFailure.HASH_MISMATCH)
     }
 
-    suspend fun copyBounded(input: InputStream, output: OutputStream, limit: Long, digest: MessageDigest? = null): Long {
-        val buffer = ByteArray(8192)
+    suspend fun copyBounded(input: InputStream, output: OutputStream, limit: Long,
+        digest: MessageDigest? = null): Long {
+        val buffer = ByteArray(size = 8192)
         var count = 0L
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -183,8 +193,8 @@ internal class RevericMarketRepository internal constructor(
         internal fun newClient(builder: OkHttpClient.Builder): OkHttpClient = builder
             .proxySelector(AppProxy.selector).proxyAuthenticator(AppProxy.okHttpAuthenticator)
             .authenticator(Authenticator.NONE).cookieJar(CookieJar.NO_COOKIES)
-            .followRedirects(false).followSslRedirects(false).connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS).callTimeout(120, TimeUnit.SECONDS).build()
+            .followRedirects(false).followSslRedirects(false).connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(READ_SECONDS, TimeUnit.SECONDS).callTimeout(CALL_SECONDS, TimeUnit.SECONDS).build()
     }
 
     suspend fun load(): List<RevericEntry> = withContext(catalogDispatcher) {
@@ -248,7 +258,7 @@ internal class RevericMarketRepository internal constructor(
         }
         try {
             call.execute().use { response ->
-                if (response.code in 300..399) RevericCatalog.fail(RevericFailure.REDIRECT)
+                if (response.code in REDIRECT_MIN..REDIRECT_MAX) RevericCatalog.fail(RevericFailure.REDIRECT)
                 if (!response.isSuccessful) RevericCatalog.fail(RevericFailure.HTTP)
                 val body = response.body ?: RevericCatalog.fail(RevericFailure.HTTP)
                 body.byteStream().use { consume(it) }

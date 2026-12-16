@@ -14,8 +14,14 @@ class ContextSearchTest {
     )
 
     @Test fun explicitTagsAreExactAndCombinedWithText() {
-        val exact = entry("exact", title = "Kotlin").copy(worldbook = WorldbookRules(tags = listOf("Android", "API Design")))
-        val partial = entry("partial", title = "Android Kotlin").copy(worldbook = WorldbookRules(tags = listOf("AndroidX")))
+        val exact = entry(
+            "exact",
+            title = "Kotlin"
+        ).copy(worldbook = WorldbookRules(tags = listOf("Android", "API Design")))
+        val partial = entry(
+            "partial",
+            title = "Android Kotlin"
+        ).copy(worldbook = WorldbookRules(tags = listOf("AndroidX")))
         assertEquals(listOf(exact), ContextSearch.search(listOf(partial, exact), "tag:android"))
         assertEquals(listOf(exact), ContextSearch.search(listOf(exact), "tag:ANDROID tag:\"API Design\" kotlin"))
         assertTrue(ContextSearch.search(listOf(exact), "tag:missing kotlin").isEmpty())
@@ -37,7 +43,10 @@ class ContextSearchTest {
         assertEquals(listOf(tag, keyword), ContextSearch.search(listOf(keyword, tag), "needle"))
         val disabledWeight = keyword.copy(worldbook = WorldbookRules(keywordWeight = 0.0))
         assertTrue(ContextSearch.search(listOf(disabledWeight), "needle").isEmpty())
-        val highImportance = keyword.copy(id = "important", worldbook = WorldbookRules(importance = 100, confidence = 0.1))
+        val highImportance = keyword.copy(
+            id = "important",
+            worldbook = WorldbookRules(importance = 100, confidence = 0.1)
+        )
         assertEquals(listOf(highImportance, keyword), ContextSearch.search(listOf(keyword, highImportance), "needle"))
     }
 

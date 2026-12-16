@@ -32,7 +32,7 @@ private val Context.logDataStore by preferencesDataStore(
 class LogSettingsRepository @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) {
-    private val LEVEL_KEY = stringPreferencesKey("log_min_level")
+    private val levelKey = stringPreferencesKey("log_min_level")
 
     /** 默认等级：debug 全量记录，release 过滤调试噪音。 */
     private val defaultLevel: LogLevel =
@@ -44,12 +44,12 @@ class LogSettingsRepository @Inject constructor(
 
     /** 当前持久化的日志等级流；解析失败/未设置时回退到默认等级。 */
     val levelFlow: Flow<LogLevel> = context.logDataStore.data.map { prefs ->
-        prefs[LEVEL_KEY]?.let { runCatching { LogLevel.valueOf(it) }.getOrNull() } ?: defaultLevel
+        prefs[levelKey]?.let { runCatching { LogLevel.valueOf(it) }.getOrNull() } ?: defaultLevel
     }
 
     /** 写入新的日志等级。 */
     suspend fun setLevel(level: LogLevel) {
-        context.logDataStore.edit { it[LEVEL_KEY] = level.name }
+        context.logDataStore.edit { it[levelKey] = level.name }
     }
 
     /** 备份快照：当前日志等级名。 */

@@ -62,15 +62,23 @@ internal fun ProviderPresetSheet(
             name = accountProviderName(kind),
             type = "OPENAI",
             baseUrl = "https://accounts.aharou.invalid/${kind.wireId}/preset/v1",
-            badge = stringResource(if (kind.isWebSession) R.string.provider_account_dumate_pending else if (kind == com.aharou.feature.settings.data.account.AccountProviderKind.LOOMY) R.string.provider_account_import_session else R.string.provider_account_login_badge),
+            badge = stringResource(if (kind.isWebSession) R.string.provider_account_dumate_pending else if (kind ==
+                com.aharou.feature.settings.data.account.AccountProviderKind.LOOMY) R.string
+                .provider_account_import_session else R.string.provider_account_login_badge),
         )
     }
     val officialPresets = accountPresets + remember { ProviderPresetLibrary.loadOfficial(context) }
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val sheetContentHeight = screenHeight * 0.85f
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false
+        )
+    ) {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(0.94f).imePadding()) {
+            modifier = Modifier.fillMaxWidth(fraction = 0.94f).imePadding()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -179,7 +187,9 @@ internal fun ProviderPresetSheet(
                                             McpPill(
                                                 text = preset.badge,
                                                 textColor = MaterialTheme.colorScheme.primary,
-                                                backgroundColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                                backgroundColor = MaterialTheme.colorScheme.primaryContainer.copy(
+                                                    alpha = 0.5f
+                                                )
                                             )
                                         }
                                     }
@@ -191,13 +201,19 @@ internal fun ProviderPresetSheet(
                                         McpPill(
                                             text = preset.type.lowercase(),
                                             textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            backgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                            backgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha =
+                                                0.6f)
                                         )
                                         preset.tags.forEach { tag ->
                                             Box(
                                                 modifier = Modifier
                                                     .border(
-                                                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                                        BorderStroke(
+                                                            1.dp,
+                                                            MaterialTheme.colorScheme.primary.copy(
+                                                                alpha = 0.45f
+                                                            )
+                                                        ),
                                                         RoundedCornerShape(com.aharou.core.theme.Radius.pill)
                                                     )
                                                     .background(
@@ -236,7 +252,9 @@ internal fun ProviderPresetSheet(
                                             )
                                             Text(
                                                 text = stringResource(R.string.provider_register_now),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Medium
+                                                ),
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                         }

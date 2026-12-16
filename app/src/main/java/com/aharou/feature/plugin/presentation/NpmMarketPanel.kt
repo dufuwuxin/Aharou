@@ -40,6 +40,8 @@ import com.aharou.feature.plugin.domain.npm.NpmPackageMetadata
 import com.aharou.feature.plugin.domain.npm.NpmRegistryError
 import com.aharou.feature.settings.presentation.component.SettingsGroup
 
+private const val PAGE_SIZE = 20
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NpmMarketPanel(viewModel: NpmMarketViewModel, modifier: Modifier = Modifier) {
@@ -100,7 +102,7 @@ internal fun NpmMarketPanel(viewModel: NpmMarketViewModel, modifier: Modifier = 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(
-                        stringResource(R.string.npm_market_page, page.from / 20 + 1,
+                        stringResource(R.string.npm_market_page, page.from / PAGE_SIZE + 1,
                             page.total?.toString() ?: stringResource(R.string.npm_market_unknown)),
                         style = MaterialTheme.typography.labelMedium,
                     )
@@ -134,10 +136,16 @@ internal fun NpmMarketPanel(viewModel: NpmMarketViewModel, modifier: Modifier = 
                     NpmLoadStatus.ERROR -> NpmError(state.detailError, viewModel::retryDetails)
                     NpmLoadStatus.READY -> state.detail?.let { metadata ->
                         SettingsGroup {
-                            Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                            Column(
+                                Modifier.padding(Spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                            ) {
                                 npmMetadataFields(metadata).forEach { (field, value) ->
                                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                        Text(stringResource(npmFieldLabel(field)), style = MaterialTheme.typography.labelMedium)
+                                        Text(
+                                            stringResource(npmFieldLabel(field)),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
                                         Text(value ?: stringResource(R.string.npm_market_unknown),
                                             style = MaterialTheme.typography.bodyMedium)
                                     }

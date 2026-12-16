@@ -44,7 +44,11 @@ internal fun HostKeyGlobalAlert(verifier: SshHostKeyVerifier) {
                 TextButton(
                     onClick = {
                         verifier.confirmGlobalPending()
-                        Toast.makeText(context, context.getString(R.string.ssh_host_key_trusted_toast), Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.ssh_host_key_trusted_toast),
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 ) {
                     Text(stringResource(R.string.ssh_host_key_trust))

@@ -83,9 +83,11 @@ class BrowserHistoryStore private constructor(private val context: Context) {
             cal.timeInMillis = entry.timestamp
             when {
                 cal.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR) &&
-                    cal.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR) -> HistoryDayGroup.Today
+                    cal.get(java.util.Calendar.DAY_OF_YEAR) ==
+                        today.get(java.util.Calendar.DAY_OF_YEAR) -> HistoryDayGroup.Today
                 cal.get(java.util.Calendar.YEAR) == yesterday.get(java.util.Calendar.YEAR) &&
-                    cal.get(java.util.Calendar.DAY_OF_YEAR) == yesterday.get(java.util.Calendar.DAY_OF_YEAR) -> HistoryDayGroup.Yesterday
+                    cal.get(java.util.Calendar.DAY_OF_YEAR) ==
+                        yesterday.get(java.util.Calendar.DAY_OF_YEAR) -> HistoryDayGroup.Yesterday
                 else -> HistoryDayGroup.Date(
                     month = cal.get(java.util.Calendar.MONTH) + 1,
                     day = cal.get(java.util.Calendar.DAY_OF_MONTH)

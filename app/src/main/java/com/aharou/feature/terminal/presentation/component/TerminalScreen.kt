@@ -92,14 +92,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
+private const val CTRL_L = 0x0C
+private const val ANSI_COLOR_COUNT = 16
+private const val CTRL_C = 0x03
+private const val CTRL_D = 0x04
+private const val CTRL_Z = 0x1A
+
 // ── 原版 风格终端配色（chrome 层；画布配色仍由主题预设控制）──
-private val TerminalBg = Color(0xFF000000)
-private val TerminalFg = Color(0xFFD4D4D4)
-private val TerminalGreen = Color(0xFF34C759)
-private val AccentBlue = Color(0xFF007AFF)
-private val TopButtonBg = Color(0xFF2C2C2E)
-private val AccessoryBg = Color(0xFF1F1F1F)
-private val AccButtonBg = Color(0xFF404040)
+private val TerminalBg = Color(color = 0xFF000000)
+private val TerminalFg = Color(color = 0xFFD4D4D4)
+private val TerminalGreen = Color(color = 0xFF34C759)
+private val AccentBlue = Color(color = 0xFF007AFF)
+private val TopButtonBg = Color(color = 0xFF2C2C2E)
+private val AccessoryBg = Color(color = 0xFF1F1F1F)
+private val AccButtonBg = Color(color = 0xFF404040)
 
 /** chrome 文本统一走 JetBrains Mono（fusion 内置字体，与画布同族）。 */
 private val TerminalMono = FontFamily(Font(R.font.jetbrains_mono_nl))
@@ -131,7 +137,7 @@ fun TerminalScreen(
     LaunchedEffect(initCommand, prepareState) {
         if (initCommand.isNullOrBlank()) return@LaunchedEffect
         if (prepareState !is TerminalViewModel.PrepareState.Ready) return@LaunchedEffect
-        delay(500)
+        delay(timeMillis = 500)
         viewModel.write(initCommand)
         onInitCommandConsumed()
     }
@@ -151,7 +157,7 @@ fun TerminalScreen(
             TerminalTopBar(
                 embedded = embedded,
                 onClose = onNavigateBack,
-                onClear = { viewModel.writeBytes(0x0C) },
+                onClear = { viewModel.writeBytes(CTRL_L) },
                 onTools = { showToolsSheet = true },
             )
         }
@@ -384,7 +390,7 @@ private fun applyTerminalColors(
     TerminalColors.COLOR_SCHEME.mDefaultColors[TextStyle.COLOR_INDEX_BACKGROUND] = preset.background
     TerminalColors.COLOR_SCHEME.mDefaultColors[TextStyle.COLOR_INDEX_FOREGROUND] = preset.foreground
     TerminalColors.COLOR_SCHEME.mDefaultColors[TextStyle.COLOR_INDEX_CURSOR] = preset.cursor
-    for (i in 0 until minOf(16, preset.ansiColors.size)) {
+    for (i in 0 until minOf(ANSI_COLOR_COUNT, preset.ansiColors.size)) {
         TerminalColors.COLOR_SCHEME.mDefaultColors[i] = preset.ansiColors[i]
     }
 
@@ -392,7 +398,7 @@ private fun applyTerminalColors(
         colors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = preset.background
         colors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND] = preset.foreground
         colors.mCurrentColors[TextStyle.COLOR_INDEX_CURSOR] = preset.cursor
-        for (i in 0 until minOf(16, preset.ansiColors.size)) {
+        for (i in 0 until minOf(ANSI_COLOR_COUNT, preset.ansiColors.size)) {
             colors.mCurrentColors[i] = preset.ansiColors[i]
         }
     }
@@ -456,7 +462,9 @@ private fun TerminalSurface(
             val targetFontKey = targetTextSize to settings.fontPath
             if (view.tag != targetFontKey) {
                 view.setTextSize(targetTextSize)
-                view.setTypeface(TerminalFontManager.loadTypeface(view.context, settings.fontPath) ?: Typeface.MONOSPACE)
+                view.setTypeface(
+                    TerminalFontManager.loadTypeface(view.context, settings.fontPath) ?: Typeface.MONOSPACE
+                )
                 view.tag = targetFontKey
             }
 
@@ -642,10 +650,10 @@ private fun KeyboardAccessoryBar(
             AccChip("↓", repeatOnHold = true) { viewModel.write("\u001b[B") }
             AccChip("←", repeatOnHold = true) { viewModel.write("\u001b[D") }
             AccChip("→", repeatOnHold = true) { viewModel.write("\u001b[C") }
-            AccChip("C-c") { viewModel.writeBytes(0x03) }
-            AccChip("C-d") { viewModel.writeBytes(0x04) }
-            AccChip("C-z") { viewModel.writeBytes(0x1A) }
-            AccChip("C-l") { viewModel.writeBytes(0x0C) }
+            AccChip("C-c") { viewModel.writeBytes(CTRL_C) }
+            AccChip("C-d") { viewModel.writeBytes(CTRL_D) }
+            AccChip("C-z") { viewModel.writeBytes(CTRL_Z) }
+            AccChip("C-l") { viewModel.writeBytes(CTRL_L) }
             AccChip("|") { viewModel.write("|") }
             AccChip("~") { viewModel.write("~") }
             AccChip("/") { viewModel.write("/") }

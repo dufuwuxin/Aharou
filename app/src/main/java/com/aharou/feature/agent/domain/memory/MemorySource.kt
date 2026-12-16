@@ -1,12 +1,20 @@
 package com.aharou.feature.agent.domain.memory
 
-import com.aharou.feature.agent.domain.context.*
+import com.aharou.feature.agent.domain.context.ContextCategory
+import com.aharou.feature.agent.domain.context.ContextKind
+import com.aharou.feature.agent.domain.context.ContextLoad
+import com.aharou.feature.agent.domain.context.WorldbookRules
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.domain.common.Frontmatter
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private const val HOURS_PER_DAY = 24L
+private const val MINUTES_PER_HOUR = 60L
+private const val SECONDS_PER_MINUTE = 60L
+private const val MILLIS_PER_SECOND = 1_000L
 
 /** 单个编辑项，语义与 editFile 的 edits 一致。 */
 data class MemoryEdit(
@@ -86,7 +94,15 @@ interface MemorySource {
     fun loadContent(name: String): String?
 
     /** 保存一条记忆（创建或覆盖） */
-    fun saveMemory(name: String, description: String, content: String, type: MemoryType? = null, expiresAt: Long? = null, pending: Boolean? = null, keywords: List<String>? = null): Boolean
+    fun saveMemory(
+        name: String,
+        description: String,
+        content: String,
+        type: MemoryType? = null,
+        expiresAt: Long? = null,
+        pending: Boolean? = null,
+        keywords: List<String>? = null
+    ): Boolean
 
     /**
      * 带乐观锁的保存：语义同 [saveMemory]，但把「版本冲突」与「写盘失败」分开回报。
@@ -173,7 +189,8 @@ interface MemorySource {
             }
             val payload = MemoryParser.format(
                 memory.name, memory.description, content, memory.type, memory.keywords,
-                memory.expiresAt, memory.pending, memory.contextKind, memory.contextLoad, memory.contextCategory, memory.contextFolder, memory.contextSessionId, memory.contextRequest, memory.worldbook,
+                memory.expiresAt, memory.pending, memory.contextKind, memory.contextLoad, memory.contextCategory,
+                    memory.contextFolder, memory.contextSessionId, memory.contextRequest, memory.worldbook,
                 memory.graphId, memory.graphAliases
             )
             if (MemoryFileStorage.write(file, payload)) MemoryEditResult.Success
@@ -198,8 +215,7 @@ interface MemorySource {
     /** 归档目录下的旧版本，最新在前。 */
     fun listArchive(): List<MemoryArchiveInfo> {
         val dir = root?.let { File(it, ARCHIVE_DIR) } ?: return emptyList()
-        if (!dir.isDirectory) return emptyList()
-        return (dir.listFiles() ?: emptyArray())
+        return if (!dir.isDirectory) emptyList() else (dir.listFiles() ?: emptyArray())
             .filter { it.isFile }
             .map { MemoryArchiveInfo(it.name, it.length(), it.lastModified()) }
             .sortedByDescending { it.modifiedAt }
@@ -289,7 +305,8 @@ interface MemorySource {
                 val dir = archiveDir(root, mkdirs = false) ?: return@synchronized 0
                 val files = dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }
                     ?: return@synchronized 0
-                val cutoff = System.currentTimeMillis() - keepDays * 24L * 60L * 60L * 1_000L
+                val cutoff = System.currentTimeMillis() -
+                    keepDays * HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MILLIS_PER_SECOND
                 var removed = 0
                 files.forEachIndexed { index, file ->
                     if (index >= keepFiles && file.lastModified() < cutoff && file.delete()) removed++
@@ -348,7 +365,15 @@ interface MemorySource {
         ): File? = synchronized(MemoryFileStorage.lock) {
             val target = uniqueArchiveFile(root, name) ?: return null
             return try {
-                val payload = MemoryParser.format(sanitizeName(name), description, content, type, keywords, expiresAt, pending)
+                val payload = MemoryParser.format(
+                    sanitizeName(name),
+                    description,
+                    content,
+                    type,
+                    keywords,
+                    expiresAt,
+                    pending
+                )
                 if (MemoryFileStorage.write(target, payload)) target else null
             } catch (e: Exception) {
                 FileLogger.w(tag, "写入归档记忆失败: $name", e)

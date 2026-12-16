@@ -1,20 +1,20 @@
 ---
 layout: home
-title: Aharou Fork - AI Coding Tool & Linux Terminal on Android
+title: Codebench - Android Coding Workspace
 titleTemplate: false
-description: Aharou Fork is an open-source AI coding tool for Android that needs no computer. It ships a built-in Linux container and terminal so the AI Agent can read/write code and run builds on its own, with Git version control, the MCP protocol and remote SSH support.
+description: Codebench is a local Android coding workspace for projects, AI sessions, the editor, Git, terminal work and remote SSH.
 head:
   - - meta
     - name: keywords
-      content: Aharou Fork, Android AI coding, mobile development, Linux terminal, PRoot, Termux, AI Agent, MCP, code editor, Git client, mobile workstation, remote SSH
+      content: Codebench, Android coding workspace, mobile development, Linux terminal, PRoot, Termux, AI agent, MCP, code editor, Git, remote SSH
 
 hero:
-  name: Aharou Fork
+  name: Codebench
   text: AI Coding Tool & Mobile Workstation on Your Phone
   tagline: No computer needed — write, debug and commit entirely from your phone. A built-in Linux container and terminal let the AI Agent read/write files, run shell commands and execute builds on its own, with Git, MCP, remote SSH and a full model ecosystem.
   image:
     src: /logo.png
-    alt: Aharou Fork
+    alt: Codebench
   actions:
     - theme: brand
       text: Quick Start

@@ -61,5 +61,5 @@ class ModelSceneViewModel @Inject constructor(
 
     val resolutions: StateFlow<Map<ModelScene, SceneResolution>> = invalidations
         .mapLatest { resolver.resolveAll() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), emptyMap())
 }

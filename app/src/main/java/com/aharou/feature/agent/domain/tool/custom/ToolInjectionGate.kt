@@ -85,8 +85,7 @@ class ToolInjectionGate @Inject constructor(
         val override = description?.trim()?.takeIf { it.isNotEmpty() }
             ?: (ToolSchemaOverride.apply(tool.toJsonSchema(), schemaJson)["description"] as? String)
             ?: tool.description
-        if (override == tool.description && schemaJson == null) return tool
-        return if (tool is StreamingAgentTool) {
+        return if (override == tool.description && schemaJson == null) tool else if (tool is StreamingAgentTool) {
             DescriptionOverrideStreamingTool(tool, override, schemaJson)
         } else {
             DescriptionOverrideTool(tool, override, schemaJson)
@@ -115,7 +114,8 @@ private class DescriptionOverrideTool(
     override val acceptsSecrets: Boolean get() = delegate.acceptsSecrets
     override val deferredLoading: Boolean get() = delegate.deferredLoading
 
-    override fun toJsonSchema(): Map<String, Any> = withDescription(ToolSchemaOverride.apply(delegate.toJsonSchema(), schemaJson), overrideDescription)
+    override fun toJsonSchema(): Map<String, Any> = withDescription(ToolSchemaOverride.apply(delegate.toJsonSchema(),
+        schemaJson), overrideDescription)
 
     override fun effectivePermissionPolicy(mode: AgentMode): ToolPermissionPolicy =
         delegate.effectivePermissionPolicy(mode)
@@ -160,7 +160,8 @@ private class DescriptionOverrideStreamingTool(
     override val acceptsSecrets: Boolean get() = delegate.acceptsSecrets
     override val deferredLoading: Boolean get() = delegate.deferredLoading
 
-    override fun toJsonSchema(): Map<String, Any> = withDescription(ToolSchemaOverride.apply(delegate.toJsonSchema(), schemaJson), overrideDescription)
+    override fun toJsonSchema(): Map<String, Any> = withDescription(ToolSchemaOverride.apply(delegate.toJsonSchema(),
+        schemaJson), overrideDescription)
 
     override fun effectivePermissionPolicy(mode: AgentMode): ToolPermissionPolicy =
         delegate.effectivePermissionPolicy(mode)

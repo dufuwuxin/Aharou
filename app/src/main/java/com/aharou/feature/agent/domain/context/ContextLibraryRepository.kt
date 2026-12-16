@@ -28,17 +28,27 @@ class ContextLibraryRepository @Inject constructor(
     }
     private val snapshot = ThreadLocal<Snapshot?>()
 
-    fun <T> withPromptSnapshot(ctx: AgentContext, roleSession: Boolean = ctx.agentDefinition != null, block: () -> T): T {
+    fun <T> withPromptSnapshot(ctx: AgentContext, roleSession: Boolean = ctx.agentDefinition != null,
+        block: () -> T): T {
         val previous = snapshot.get()
         snapshot.set(Snapshot(ctx.projectRoot.takeIf { it.isNotBlank() }, ctx.sessionId,
-            (ctx.agentDefinition?.let { InjectPart.MEMORY in it.inject } ?: true) && memoryStore?.isMemoryEnabled() != false,
+            (
+                ctx.agentDefinition?.let {
+                    InjectPart.MEMORY in it.inject
+                } ?: true
+                ) && memoryStore?.isMemoryEnabled() != false,
             if (roleSession) ContextCategory.ROLE_INJECTED else ContextCategory.MAIN_INJECTED,
             ctx.currentUserText, ctx.agentDefinition?.name, ctx.agentDefinition?.tags.orEmpty()))
         return try { block() } finally { if (previous == null) snapshot.remove() else snapshot.set(previous) }
     }
 
     private fun memoryEntry(m: Memory, projectRoot: String?) = ContextEntry(
-        ContextIdentity.id(ContextOrigin.MEMORY, m.scope, if (m.scope == MemoryScope.PROJECT) "$projectRoot/${m.name}" else m.name), m.name, m.description, m.content,
+        ContextIdentity.id(
+            ContextOrigin.MEMORY,
+            m.scope,
+            if (m.scope == MemoryScope.PROJECT) "$projectRoot/${m.name}" else m.name
+        ),
+        m.name, m.description, m.content,
         m.scope, m.contextKind, m.contextLoad, ContextOrigin.MEMORY, m.file?.absolutePath ?: m.name,
         m.version, pending = m.pending, enabled = m.expiresAt?.let { it > System.currentTimeMillis() } ?: true,
         category = m.contextCategory, folder = m.contextFolder, sessionId = m.contextSessionId,
@@ -60,7 +70,9 @@ class ContextLibraryRepository @Inject constructor(
     fun list(projectRoot: String?, sessionId: String? = null): List<ContextEntry> {
         val active = snapshot.get()?.takeIf { it.root == projectRoot?.takeIf(String::isNotBlank) }
         val entries = active?.entries ?: sources(projectRoot).also { active?.entries = it }
-        return entries.filter { sessionId == null || it.category != ContextCategory.TEMPORARY || it.sessionId == sessionId }
+        return entries.filter {
+            sessionId == null || it.category != ContextCategory.TEMPORARY || it.sessionId == sessionId
+        }
     }
 
     /** Named requests are explicit retrieval, not a second prompt storage channel. OFF always wins. */
@@ -95,9 +107,11 @@ class ContextLibraryRepository @Inject constructor(
         val source = entries.firstOrNull { it.id == entry.id } ?: return@synchronized false
         val rules = ContextGraphIdentity.normalize(entry.worldbook, entries)
         if (!source.editable || source.scope != entry.scope || source.origin != entry.origin) return@synchronized false
-        if (source.scope == MemoryScope.PROJECT && (entry.workspaceRoot != projectRoot || source.workspaceRoot != projectRoot)) return@synchronized false
+        if (source.scope == MemoryScope.PROJECT && (entry.workspaceRoot != projectRoot || source.workspaceRoot !=
+            projectRoot)) return@synchronized false
         if (entry.category == ContextCategory.TEMPORARY && entry.sessionId.isNullOrBlank()) return@synchronized false
-        if (entry.version.isBlank() || entry.title.isBlank() || !ContextFolderPath.valid(entry.folder)) return@synchronized false
+        if (entry.version.isBlank() || entry.title.isBlank() ||
+            !ContextFolderPath.valid(entry.folder)) return@synchronized false
         if (entry.title != source.title) {
             val original = com.aharou.feature.agent.domain.memory.MemoryParser.parse(
                 java.io.File(source.sourceLabel), source.scope
@@ -112,7 +126,8 @@ class ContextLibraryRepository @Inject constructor(
         memories.writeMemory(source.title, entry.description, entry.content, source.scope, projectRoot,
             expectedVersion = entry.version, contextKind = entry.kind, contextLoad = entry.loading,
             contextCategory = entry.category, contextFolder = entry.folder, contextSessionId = entry.sessionId,
-            contextRequest = source.requestKey, worldbook = rules.takeUnless { it == source.worldbook }) == MemoryWriteResult.Success
+            contextRequest = source.requestKey, worldbook = rules.takeUnless { it == source.worldbook }
+        ) == MemoryWriteResult.Success
     }
 
     fun create(name: String, description: String, content: String, scope: MemoryScope, kind: ContextKind,
@@ -123,7 +138,10 @@ class ContextLibraryRepository @Inject constructor(
         return memories.writeMemory(name, description, content, scope, projectRoot,
             expectedVersion = MemorySource.VERSION_NEW, contextKind = kind, contextLoad = loading,
             contextCategory = category, contextFolder = folder, contextSessionId = sessionId,
-            worldbook = ContextGraphIdentity.normalize(worldbook, sources(projectRoot)).takeUnless { it == WorldbookRules() }) == MemoryWriteResult.Success
+            worldbook = ContextGraphIdentity.normalize(worldbook, sources(projectRoot)).takeUnless {
+                it == WorldbookRules()
+            }
+        ) == MemoryWriteResult.Success
     }
 
     fun delete(entry: ContextEntry, projectRoot: String?): Boolean = synchronized(MemoryFileStorage.lock) {
@@ -135,7 +153,9 @@ class ContextLibraryRepository @Inject constructor(
 
     /** The confirmation snapshot must still describe every affected native entry, including descendants. */
     fun deleteFolder(category: ContextCategory, folder: String, scope: MemoryScope, projectRoot: String?,
-                     expectedEntries: List<ContextEntry>, removeMarkers: () -> Boolean): Boolean = synchronized(MemoryFileStorage.lock) {
+                     expectedEntries: List<ContextEntry>,
+                     removeMarkers: () -> Boolean
+                 ): Boolean = synchronized(MemoryFileStorage.lock) {
         if (folder.isEmpty() || !ContextFolderPath.valid(folder) ||
             (scope == MemoryScope.PROJECT && projectRoot.isNullOrBlank())) return@synchronized false
         fun affected(entry: ContextEntry) = entry.category == category && entry.scope == scope &&
@@ -144,10 +164,12 @@ class ContextLibraryRepository @Inject constructor(
         if (expected.any { !it.editable || it.version.isBlank() ||
                 (scope == MemoryScope.PROJECT && it.workspaceRoot != projectRoot) }) return@synchronized false
         val current = sources(projectRoot).filter(::affected)
-        if (expected.associate { it.id to it.version } != current.associate { it.id to it.version }) return@synchronized false
+        if (expected.associate { it.id to it.version } != current.associate { it.id to
+            it.version }) return@synchronized false
         val parent = folder.substringBeforeLast('/', "")
         val updates = current.map { entry ->
-            val memory = com.aharou.feature.agent.domain.memory.MemoryParser.parse(java.io.File(entry.sourceLabel), scope)
+            val memory = com.aharou.feature.agent.domain.memory.MemoryParser.parse(java.io.File(entry.sourceLabel),
+                scope)
                 ?: return@synchronized false
             if (memory.version != entry.version) return@synchronized false
             memory.copy(contextFolder = parent)
@@ -156,32 +178,49 @@ class ContextLibraryRepository @Inject constructor(
     }
 
     fun preview(projectRoot: String?, query: String, sessionId: String? = null,
-                roleName: String? = null, memoryAllowed: Boolean = true, roleTags: List<String> = emptyList()): ContextPreview {
+                roleName: String? = null,
+                memoryAllowed: Boolean = true,
+                roleTags: List<String> = emptyList()
+            ): ContextPreview {
         val previous = snapshot.get()
         snapshot.set(Snapshot(projectRoot?.takeIf(String::isNotBlank), sessionId, memoryAllowed,
-            if (roleName == null) ContextCategory.MAIN_INJECTED else ContextCategory.ROLE_INJECTED, query, roleName, roleTags))
-        return try { plan(projectRoot, sessionId) } finally { if (previous == null) snapshot.remove() else snapshot.set(previous) }
+            if (roleName == null) ContextCategory.MAIN_INJECTED else ContextCategory.ROLE_INJECTED,
+            query,
+            roleName,
+            roleTags
+        )
+    )
+        return try {
+            plan(projectRoot, sessionId)
+        } finally { if (previous == null) snapshot.remove() else snapshot.set(previous) }
     }
 
     private fun plan(root: String?, sessionId: String?, ordinaryMemoryEnabled: Boolean = true,
                      memberName: String? = null, query: String = ""): ContextPreview {
         val normalizedRoot = root?.takeIf(String::isNotBlank)
         val active = snapshot.get()?.takeIf { it.root == normalizedRoot && it.sessionId == sessionId }
-        val memoryAllowed = ordinaryMemoryEnabled && active?.memoryAllowed != false && memoryStore?.isMemoryEnabled() != false
+        val memoryAllowed = ordinaryMemoryEnabled && active?.memoryAllowed != false && memoryStore?.isMemoryEnabled() !=
+            false
         active?.plans?.get(memoryAllowed)?.let { return it }
-        val audience = active?.injectionCategory ?: if (memberName == null) ContextCategory.MAIN_INJECTED else ContextCategory.ROLE_INJECTED
+        val audience = active?.injectionCategory ?: if (memberName ==
+            null) ContextCategory.MAIN_INJECTED else ContextCategory.ROLE_INJECTED
         return ContextLibraryPlanner.plan(list(normalizedRoot), sessionId,
             injectionCategory = audience, memoryAllowed = memoryAllowed,
-            userText = active?.userText ?: query, roleName = active?.roleName ?: memberName, roleTags = active?.roleTags.orEmpty()).also { active?.plans?.set(memoryAllowed, it) }
+            userText = active?.userText ?: query,
+            roleName = active?.roleName ?: memberName,
+            roleTags = active?.roleTags.orEmpty()
+        ).also { active?.plans?.set(memoryAllowed, it) }
     }
 
     fun requestParts(projectRoot: String?, sessionId: String?, memberName: String? = null,
                      expand: (String) -> String, stableExpansion: (String) -> String): ContextPromptParts {
         val active = snapshot.get()
-        val audience = active?.injectionCategory ?: if (memberName == null) ContextCategory.MAIN_INJECTED else ContextCategory.ROLE_INJECTED
+        val audience = active?.injectionCategory ?: if (memberName ==
+            null) ContextCategory.MAIN_INJECTED else ContextCategory.ROLE_INJECTED
         val originals = list(projectRoot)
         val expanded = originals.mapNotNull { entry ->
-            if (entry.category.isInjection && entry.category != audience || !entry.enabled || entry.loading != ContextLoad.FULL) entry
+            if (entry.category.isInjection && entry.category != audience || !entry.enabled || entry.loading !=
+                ContextLoad.FULL) entry
             else {
                 val content = expand(entry.content)
                 if (entry.content.contains("{{AICODE_") && content.isBlank()) null
@@ -201,9 +240,11 @@ class ContextLibraryRepository @Inject constructor(
         if (!enabled) return ""
         if (expand != null) {
             val active = snapshot.get()
-            val audience = active?.injectionCategory ?: if (memberName == null) ContextCategory.MAIN_INJECTED else ContextCategory.ROLE_INJECTED
+            val audience = active?.injectionCategory ?: if (memberName ==
+                null) ContextCategory.MAIN_INJECTED else ContextCategory.ROLE_INJECTED
             val entries = list(projectRoot).mapNotNull { entry ->
-                if (entry.category.isInjection && entry.category != audience || !entry.enabled || entry.loading != ContextLoad.FULL) entry
+                if (entry.category.isInjection && entry.category != audience || !entry.enabled || entry.loading !=
+                    ContextLoad.FULL) entry
                 else {
                     val content = expand(entry.content)
                     if (entry.content.contains("{{AICODE_") && content.isBlank()) null

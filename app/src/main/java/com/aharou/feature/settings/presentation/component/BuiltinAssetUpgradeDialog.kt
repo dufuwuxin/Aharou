@@ -48,7 +48,8 @@ internal fun BuiltinAssetUpgradeDialog() {
         title = { Text(stringResource(R.string.builtin_asset_upgrade_title)) },
         text = {
             val message = stringResource(R.string.builtin_asset_upgrade_message)
-            val missing = if (state.missingPreviousSkills) stringResource(R.string.builtin_asset_upgrade_missing_previous) else ""
+            val missing =
+                if (state.missingPreviousSkills) stringResource(R.string.builtin_asset_upgrade_missing_previous) else ""
             val error = if (failed) stringResource(R.string.builtin_asset_upgrade_error) else ""
             Text(listOf(message, missing, error).filter { it.isNotBlank() }.joinToString("\n\n"))
         },

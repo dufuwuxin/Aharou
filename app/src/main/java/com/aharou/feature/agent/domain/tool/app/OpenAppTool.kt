@@ -117,7 +117,7 @@ class OpenAppTool @Inject constructor(
         return if (result.exitCode == 0 && !result.output.contains("No activities found")) {
             ToolResult.Success(buildJsonObject { put("message", "已打开 $pkg") })
         } else {
-            ToolResult.Error("打开 $pkg 失败：${result.output.take(300)}", "OPEN_FAILED")
+            ToolResult.Error("打开 $pkg 失败：${result.output.take(n = 300)}", "OPEN_FAILED")
         }
     }
 
@@ -149,7 +149,7 @@ class OpenAppTool @Inject constructor(
             SHELL_TIMEOUT_MS,
         )
         if (result.exitCode != 0 || result.output.contains("Error", ignoreCase = true)) {
-            return ToolResult.Error("唤起${via}失败：${result.output.take(300)}", "NAVIGATE_FAILED")
+            return ToolResult.Error("唤起${via}失败：${result.output.take(n = 300)}", "NAVIGATE_FAILED")
         }
 
         val note = if (via == "系统地图") {

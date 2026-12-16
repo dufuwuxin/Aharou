@@ -69,16 +69,19 @@ class ToolPermissionPolicyEngineTest {
     fun homeAliasesAreClassifiedAfterNormalizationBeforeTaintTracking() = runTest {
         val e = engine()
         val reader = tool(ToolCapability.READ_WORKSPACE)
-        listOf("~/.aharou/settings.json", "~/workspace/../.aharou/settings.json", "\$HOME/.aharou/settings.json", "\${HOME}/.aharou/settings.json").forEachIndexed { index, path ->
+        listOf("~/.aharou/settings.json", "~/workspace/../.aharou/settings.json", "\$HOME/.aharou/settings.json",
+            "\${HOME}/.aharou/settings.json").forEachIndexed { index, path ->
             val sid = "private-alias-$index"
             try {
-                e.evaluate(reader, "readFile", mapOf("path" to JsonPrimitive(path)), AgentMode.BUILD, TEST_WORKSPACE, sid)
+                e.evaluate(reader, "readFile", mapOf("path" to JsonPrimitive(path)), AgentMode.BUILD, TEST_WORKSPACE,
+                    sid)
                 assertTrue(path, TaintTracker.isTainted(sid))
             } finally { TaintTracker.clear(sid) }
         }
         val sid = "workspace-alias"
         try {
-            e.evaluate(reader, "readFile", mapOf("path" to JsonPrimitive("~/workspace/app.kt")), AgentMode.BUILD, TEST_WORKSPACE, sid)
+            e.evaluate(reader, "readFile", mapOf("path" to JsonPrimitive("~/workspace/app.kt")), AgentMode.BUILD,
+                TEST_WORKSPACE, sid)
             assertFalse(TaintTracker.isTainted(sid))
         } finally { TaintTracker.clear(sid) }
     }
@@ -127,7 +130,8 @@ class ToolPermissionPolicyEngineTest {
         for ((index, path) in listOf("/etc/private.so", "~/workspace/lib.so", "~/workspace/../secret.so").withIndex()) {
             val session = "elf-file-$index"
             try {
-                policy.evaluate(reader, "elf_analyze", mapOf("path" to JsonPrimitive(path)), AgentMode.BUILD, TEST_WORKSPACE, session)
+                policy.evaluate(reader, "elf_analyze", mapOf("path" to JsonPrimitive(path)), AgentMode.BUILD,
+                    TEST_WORKSPACE, session)
                 assertEquals(path, index != 1, TaintTracker.isTainted(session))
             } finally { TaintTracker.clear(session) }
         }
@@ -142,7 +146,8 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun planMode_deniesWorkspaceWriteTool() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.PLAN, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.PLAN,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
         assertNotNull(r.denyReason)
     }
@@ -150,14 +155,16 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun planMode_deniesBash() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la"), AgentMode.PLAN, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la"), AgentMode.PLAN,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
     @Test
     fun planMode_deniesTerminalStart() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "terminal", terminal("start"), AgentMode.PLAN, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "terminal", terminal("start"), AgentMode.PLAN,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
@@ -171,7 +178,8 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun planMode_allowsTerminalRead() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.READ_WORKSPACE), "terminal", terminal("read"), AgentMode.PLAN, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.READ_WORKSPACE), "terminal", terminal("read"), AgentMode.PLAN,
+            TEST_WORKSPACE)
         // 无任何规则时按整工具 ASK（可记忆），而非 DENY
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
     }
@@ -181,21 +189,24 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun autoMode_allowsAnyTool() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.AUTO, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.AUTO,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
     }
 
     @Test
     fun autoMode_allowsBash() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la"), AgentMode.AUTO, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la"), AgentMode.AUTO,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
     }
 
     @Test
     fun autoMode_stillBlocksCatastrophicRm() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.AUTO, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.AUTO,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
         assertTrue(r.denyReason?.startsWith("安全防护：禁止执行高危删除操作（根目录删除）") == true)
     }
@@ -203,21 +214,24 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun autoMode_stillBlocksWorkspaceRm() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf ~/workspace/*"), AgentMode.AUTO, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf ~/workspace/*"), AgentMode.AUTO,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
     @Test
     fun autoMode_disabledSafety_allowsCatastrophicRm() = runTest {
         val e = engine(safetyDisabled = true)
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.AUTO, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.AUTO,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
     }
 
     @Test
     fun disabledSafety_buildMode_stillBlocksCatastrophicRm() = runTest {
         val e = engine(safetyDisabled = true)
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
@@ -226,7 +240,8 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun readAgentConfig_capabilityAutoAllow() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.READ_AGENT_CONFIG), "customTool", emptyMap(), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.READ_AGENT_CONFIG), "customTool", emptyMap(), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
     }
 
@@ -235,7 +250,8 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun taskReadAction_allowsWithoutRules() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXTERNAL_TOOL), "task", terminal("read"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXTERNAL_TOOL), "task", terminal("read"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
     }
 
@@ -244,7 +260,8 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(
             PermissionRule("task", PermissionRule.WHOLE_TOOL, PermissionDecision.DENY)
         )
-        val r = e.evaluate(tool(ToolCapability.EXTERNAL_TOOL), "task", terminal("read"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXTERNAL_TOOL), "task", terminal("read"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
@@ -255,7 +272,8 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(
             PermissionRule("Bash", "ls", PermissionDecision.DENY)
         )
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
@@ -264,7 +282,8 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun unanalyzableCommand_asksWithoutRememberable() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("echo $(whoami)"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("echo $(whoami)"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
         assertTrue(r.rememberablePatterns.isEmpty())
     }
@@ -274,14 +293,16 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun safeCommand_autoAllowed() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
     }
 
     @Test
     fun mixOfSafeAndUnsafe_asks() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la && rm x"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("ls -la && rm x"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
     }
 
@@ -292,7 +313,8 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(
             PermissionRule("Bash", "git pull", PermissionDecision.ALLOW)
         )
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("git pull origin main"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("git pull origin main"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
     }
 
@@ -301,7 +323,8 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(
             PermissionRule("Bash", "git pull", PermissionDecision.ALLOW)
         )
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("git clone https://x"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("git clone https://x"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
     }
 
@@ -312,7 +335,8 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(
             PermissionRule("Bash", "rm", PermissionDecision.ALLOW)
         )
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm file.txt"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm file.txt"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         // 规则无目标路径 → 不匹配；且 rm 单文件可记忆为完整前缀
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
         assertEquals(listOf("rm file.txt"), r.rememberablePatterns)
@@ -323,7 +347,8 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(
             PermissionRule("Bash", "rm file.txt", PermissionDecision.ALLOW)
         )
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /some/dir"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /some/dir"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
         assertTrue(r.rememberablePatterns.isEmpty()) // 递归删除不可记忆
         assertNotNull(r.rememberDisabledReason)
@@ -334,7 +359,8 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(
             PermissionRule("Bash", "rm -rf /tmp/build", PermissionDecision.ALLOW)
         )
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /tmp/build"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /tmp/build"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
     }
 
@@ -345,14 +371,16 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(
             PermissionRule("Bash", "rm -rf", PermissionDecision.ALLOW)
         )
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
     @Test
     fun systemDirRm_denied() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /etc"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /etc"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
@@ -376,7 +404,8 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun catastrophicRm_denyReasonHintsElevate() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf /"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
         assertTrue(r.denyReason?.contains("elevate") == true)
     }
@@ -397,7 +426,8 @@ class ToolPermissionPolicyEngineTest {
     // ── 路径归一化：多种等价写法均需拦截，工作区子目录放行 ─────────────
 
     private suspend fun denied(command: String): Boolean =
-        engine().evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash(command), AgentMode.BUILD, TEST_WORKSPACE).verdict ==
+        engine().evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash(command), AgentMode.BUILD,
+            TEST_WORKSPACE).verdict ==
             ToolPermissionPolicyEngine.Verdict.DENY
 
     @Test
@@ -436,11 +466,13 @@ class ToolPermissionPolicyEngineTest {
         val e = engine()
         assertEquals(
             ToolPermissionPolicyEngine.Verdict.DENY,
-            e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf \$(echo /etc)"), AgentMode.AUTO, TEST_WORKSPACE).verdict
+            e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("rm -rf \$(echo /etc)"), AgentMode.AUTO,
+                TEST_WORKSPACE).verdict
         )
         assertEquals(
             ToolPermissionPolicyEngine.Verdict.DENY,
-            e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("cat > /etc/passwd"), AgentMode.AUTO, TEST_WORKSPACE).verdict
+            e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("cat > /etc/passwd"), AgentMode.AUTO,
+                TEST_WORKSPACE).verdict
         )
     }
 
@@ -449,7 +481,8 @@ class ToolPermissionPolicyEngineTest {
         val e = engine()
         assertEquals(
             ToolPermissionPolicyEngine.Verdict.ALLOW,
-            e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("echo \$(date)"), AgentMode.AUTO, TEST_WORKSPACE).verdict
+            e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("echo \$(date)"), AgentMode.AUTO,
+                TEST_WORKSPACE).verdict
         )
     }
 
@@ -458,7 +491,8 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(safetyDisabled = true)
         assertEquals(
             ToolPermissionPolicyEngine.Verdict.ALLOW,
-            e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("cat > /etc/passwd"), AgentMode.AUTO, TEST_WORKSPACE).verdict
+            e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Bash", bash("cat > /etc/passwd"), AgentMode.AUTO,
+                TEST_WORKSPACE).verdict
         )
     }
 
@@ -469,7 +503,8 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun shizuku_buildMode_asksWithoutRememberable() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"),
+            AgentMode.BUILD, TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
         assertTrue(r.rememberablePatterns.isEmpty())
         assertNotNull(r.rememberDisabledReason)
@@ -479,7 +514,8 @@ class ToolPermissionPolicyEngineTest {
     fun shizuku_safeCommandStillAsks() = runTest {
         val e = engine()
         // 内置安全白名单（ls）对 Shizuku 不适用，仍需弹窗
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("ls -la /sdcard"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("ls -la /sdcard"), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
         assertTrue(r.rememberablePatterns.isEmpty())
     }
@@ -487,7 +523,8 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun shizuku_rememberedAllowRuleIgnored() = runTest {
         val e = engine(PermissionRule("Shizuku", "pm", PermissionDecision.ALLOW))
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"),
+            AgentMode.BUILD, TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
         assertTrue(r.rememberablePatterns.isEmpty())
     }
@@ -495,14 +532,16 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun shizuku_denyRuleStillDenies() = runTest {
         val e = engine(PermissionRule("Shizuku", "pm", PermissionDecision.DENY))
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"),
+            AgentMode.BUILD, TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
     @Test
     fun shizuku_autoMode_asks() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"), AgentMode.AUTO, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"),
+            AgentMode.AUTO, TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
         assertTrue(r.rememberablePatterns.isEmpty())
         assertNotNull(r.rememberDisabledReason)
@@ -511,7 +550,8 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun shizuku_autoMode_safetyDisabled_allows() = runTest {
         val e = engine(safetyDisabled = true)
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"), AgentMode.AUTO, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"),
+            AgentMode.AUTO, TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
     }
 
@@ -519,7 +559,8 @@ class ToolPermissionPolicyEngineTest {
     fun shizuku_buildMode_safetyDisabled_stillAsksWithoutRememberable() = runTest {
         val e = engine(safetyDisabled = true)
         // 开关仅解除 AUTO 豁免，不可记忆在 BUILD 下始终生效
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"),
+            AgentMode.BUILD, TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
         assertTrue(r.rememberablePatterns.isEmpty())
     }
@@ -527,7 +568,8 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun shizuku_planMode_denied() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"), AgentMode.PLAN, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.EXECUTE_COMMANDS), "Shizuku", shizuku("pm list packages"),
+            AgentMode.PLAN, TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
@@ -538,14 +580,16 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(
             PermissionRule("writeFile", PermissionRule.WHOLE_TOOL, PermissionDecision.ALLOW)
         )
-        val r = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
     }
 
     @Test
     fun genericTool_unrememberableCapability_asksOnce() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.MODIFY_AGENT_CONFIG), "editFile", emptyMap(), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.MODIFY_AGENT_CONFIG), "editFile", emptyMap(), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, r.verdict)
         assertTrue(r.rememberablePatterns.isEmpty())
         assertNotNull(r.rememberDisabledReason)
@@ -556,7 +600,8 @@ class ToolPermissionPolicyEngineTest {
         val e = engine(
             PermissionRule("writeFile", PermissionRule.WHOLE_TOOL, PermissionDecision.DENY)
         )
-        val r = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.BUILD, TEST_WORKSPACE)
+        val r = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.BUILD,
+            TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
     }
 
@@ -571,7 +616,8 @@ class ToolPermissionPolicyEngineTest {
         e.remember("Bash", listOf("git pull", "git pull", "ls"), PermissionScope.PROJECT, TEST_WORKSPACE)
 
         coVerify(exactly = 2) { repo.add(PermissionScope.PROJECT, any(), any()) }
-        coVerify { repo.add(PermissionScope.PROJECT, PermissionRule("Bash", "git pull", PermissionDecision.ALLOW), any()) }
+        coVerify { repo.add(PermissionScope.PROJECT, PermissionRule("Bash", "git pull", PermissionDecision.ALLOW),
+            any()) }
         coVerify { repo.add(PermissionScope.PROJECT, PermissionRule("Bash", "ls", PermissionDecision.ALLOW), any()) }
     }
 
@@ -579,7 +625,8 @@ class ToolPermissionPolicyEngineTest {
     fun workspaceScope_readsRulesOfItsOwnWorkspace() = runTest {
         val repo = mockk<PermissionRulesRepository>(relaxed = true)
         // 刻意避开 ls/pwd 这类内置安全命令：它们在读规则之前就自动放行，任何工作区都是 ALLOW，测不出作用域。
-        coEvery { repo.loadEffectiveFor("/ws/a") } returns listOf(PermissionRule("Bash", "npm install", PermissionDecision.ALLOW))
+        coEvery { repo.loadEffectiveFor("/ws/a") } returns listOf(PermissionRule("Bash", "npm install",
+            PermissionDecision.ALLOW))
         coEvery { repo.loadEffectiveFor("/ws/b") } returns emptyList()
         val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true))
 

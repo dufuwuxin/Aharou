@@ -47,7 +47,7 @@ class VaultViewModel @Inject constructor(
         catch (_: Exception) { _privacyError.value = true }
     }
     val outboundMasking = generalSettings.privacyMaskingEnabledFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), false)
     private val _outboundError = MutableStateFlow(false)
     val outboundError = _outboundError.asStateFlow()
 

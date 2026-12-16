@@ -3,12 +3,36 @@ package com.aharou.feature.agent.domain.tool.subagent
 import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.session.SessionUseCase
-import com.aharou.feature.agent.domain.subagent.*
+import com.aharou.feature.agent.domain.subagent.AgentDefinition
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionEntry
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionScope
+import com.aharou.feature.agent.domain.subagent.CommunicationEnabledSource
+import com.aharou.feature.agent.domain.subagent.MaxRunningSource
+import com.aharou.feature.agent.domain.subagent.SubAgentEvent
+import com.aharou.feature.agent.domain.subagent.SubAgentEventBus
+import com.aharou.feature.agent.domain.subagent.SubAgentEventType
+import com.aharou.feature.agent.domain.subagent.SubAgentWriteLease
 import com.aharou.feature.agent.domain.tool.ToolResult
-import io.mockk.*
-import kotlinx.coroutines.*
-import kotlinx.serialization.json.*
-import org.junit.Assert.*
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,7 +51,8 @@ class ProjectMemberBoundaryTest {
     private val definitions = mockk<AgentDefinitionRepository>()
     private val registry = TeamRunRegistry()
     private val bus = SubAgentEventBus(MaxRunningSource { 1 }, CommunicationEnabledSource { true }, registry)
-    private val tool = TaskTool(sessions, mockk(), mockk(), bus, definitions, mockk(), mockk(), SubAgentWriteLease(), mockk(), registry)
+    private val tool = TaskTool(sessions, mockk(), mockk(), bus, definitions, mockk(), mockk(), SubAgentWriteLease(),
+        mockk(), registry)
     private val parent = ChatSessionEntity("root", "project", 1, 1, "workspace")
     private val child = parent.copy(id = "child", parentId = parent.id, subagentType = "coder")
     private val context = AgentContext(null, null, "workspace", null, sessionId = parent.id)
@@ -47,7 +72,15 @@ class ProjectMemberBoundaryTest {
         coVerify(exactly = 1) { sessions.upsertSession(child) }
         verify { sessions.newSubSessionEntity("task", parent.id, parent, "coder", null, null, null, null) }
         assertTrue(child.id in bus.activeSubSessionIds.value)
-        assertEquals("NOT_YOUR_SUBAGENT", (tool.stopProjectMember(child.id, context.copy(sessionId = "other")) as ToolResult.Error).code)
+        assertEquals(
+            "NOT_YOUR_SUBAGENT",
+            (
+                tool.stopProjectMember(
+                    child.id,
+                    context.copy(sessionId = "other")
+                ) as ToolResult.Error
+                ).code
+        )
         assertTrue(child.id in bus.activeSubSessionIds.value)
         assertTrue(tool.stopProjectMember(child.id, context) is ToolResult.Success)
         assertEquals(SubAgentEventType.STOPPED, bus.terminalEvent(child.id)?.type)
@@ -56,13 +89,29 @@ class ProjectMemberBoundaryTest {
 
     @Test fun internalCreationKeepsDepthCapacityAndRoleValidation() = runBlocking {
         prepare()
-        assertEquals("AGENT_NOT_FOUND", (tool.createProjectMember("task", "work", "missing", context) as ToolResult.Error).code)
+        assertEquals(
+            "AGENT_NOT_FOUND",
+            (tool.createProjectMember("task", "work", "missing", context) as ToolResult.Error).code
+        )
         bus.emit(SubAgentEvent("busy", parent.id, SubAgentEventType.SPAWNED))
-        assertEquals("MAX_SUBAGENTS_REACHED", (tool.createProjectMember("task", "work", null, context) as ToolResult.Error).code)
+        assertEquals(
+            "MAX_SUBAGENTS_REACHED",
+            (tool.createProjectMember("task", "work", null, context) as ToolResult.Error).code
+        )
         bus.emit(SubAgentEvent("busy", parent.id, SubAgentEventType.STOPPED))
         val nested = child.copy(id = "nested", parentId = child.id)
         coEvery { sessions.getSessionById(nested.id) } returns nested
-        assertEquals("MAX_SUBAGENT_DEPTH_EXCEEDED", (tool.createProjectMember("task", "work", null, context.copy(sessionId = nested.id)) as ToolResult.Error).code)
+        assertEquals(
+            "MAX_SUBAGENT_DEPTH_EXCEEDED",
+            (
+                tool.createProjectMember(
+                    "task",
+                    "work",
+                    null,
+                    context.copy(sessionId = nested.id)
+                ) as ToolResult.Error
+                ).code
+        )
         coVerify(exactly = 0) { sessions.upsertSession(any()) }
     }
 
@@ -74,8 +123,28 @@ class ProjectMemberBoundaryTest {
             assertEquals("INVALID_ARGS", (tool.executeWithContext(args, context) as ToolResult.Error).code)
         }
         assertTrue(child.id in bus.activeSubSessionIds.value)
-        assertEquals(setOf("action", "team", "goal", "stageId", "taskId", "member", "sharedGoal", "taskBriefs"), tool.parameters.keys)
-        assertEquals("NO_SESSION", (tool.stopProjectMember(child.id, context.copy(sessionId = null)) as ToolResult.Error).code)
+        assertEquals(
+            setOf(
+                "action",
+                "team",
+                "goal",
+                "stageId",
+                "taskId",
+                "member",
+                "sharedGoal",
+                "taskBriefs"
+            ),
+            tool.parameters.keys
+        )
+        assertEquals(
+            "NO_SESSION",
+            (
+                tool.stopProjectMember(
+                    child.id,
+                    context.copy(sessionId = null)
+                ) as ToolResult.Error
+                ).code
+        )
     }
     @Test fun cancellationUsesTheRealOwnedStopBoundary() = runBlocking {
         prepare()

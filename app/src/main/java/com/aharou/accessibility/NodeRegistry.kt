@@ -4,6 +4,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
+private const val NODE_ID_MASK = 0xFFFFFL
+private const val ID_RADIX = 36
+
 /**
  * 短生命周期节点注册表（自 上游项目 的 NodeRegistry 移植）。
  *
@@ -26,11 +29,10 @@ class NodeRegistry {
 
     fun get(id: String): AccessibilityNodeInfo? {
         val entry = map[id] ?: return null
-        if (System.currentTimeMillis() - entry.createdAt > TTL_MS) {
+        return if (System.currentTimeMillis() - entry.createdAt > TTL_MS) {
             map.remove(id)
-            return null
-        }
-        return entry.node
+            null
+        } else entry.node
     }
 
     fun clear() {
@@ -46,7 +48,7 @@ class NodeRegistry {
     }
 
     private fun nextId(): String =
-        java.lang.Long.toString(seq.incrementAndGet() and 0xFFFFFL, 36).padStart(4, '0')
+        java.lang.Long.toString(seq.incrementAndGet() and NODE_ID_MASK, ID_RADIX).padStart(length = 4, '0')
 
     companion object {
         const val TTL_MS = 60_000L

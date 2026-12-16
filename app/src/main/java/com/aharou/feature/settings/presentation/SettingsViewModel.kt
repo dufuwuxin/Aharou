@@ -50,7 +50,6 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import dagger.hilt.android.qualifiers.ApplicationContext
-import com.aharou.feature.settings.data.repository.AppThemeMode
 import com.aharou.feature.agent.domain.shizuku.ShizukuManager
 import com.aharou.feature.settings.data.repository.ContainerSettingsRepository
 import com.aharou.feature.settings.data.repository.DownloadedImageRecord
@@ -69,7 +68,6 @@ import com.aharou.feature.settings.data.repository.ProxyConfig
 import com.aharou.feature.settings.data.repository.ProxySettingsRepository
 import com.aharou.feature.settings.data.repository.ScreenOnSettingsRepository
 import com.aharou.feature.settings.data.repository.StartupSessionMode
-import com.aharou.feature.settings.data.repository.ThemeSettingsRepository
 import com.aharou.feature.settings.data.repository.ToolSafetySettingsRepository
 import com.aharou.feature.settings.data.repository.BackgroundSettingsRepository
 import com.aharou.feature.settings.data.repository.ImageGenModelSettingsRepository
@@ -156,7 +154,6 @@ class SettingsViewModel @Inject constructor(
     private val modelApiService: ModelApiService,
     private val modelMetadataService: ModelMetadataService,
     private val logSettingsRepository: LogSettingsRepository,
-    private val themeSettingsRepository: ThemeSettingsRepository,
     private val backgroundSettingsRepository: BackgroundSettingsRepository,
     private val keepaliveSettingsRepository: KeepaliveSettingsRepository,
     private val screenOnSettingsRepository: ScreenOnSettingsRepository,
@@ -453,9 +450,6 @@ class SettingsViewModel @Inject constructor(
     private val _deleteExternalWorkspaceSessions = MutableStateFlow(false)
     val deleteExternalWorkspaceSessions: StateFlow<Boolean> = _deleteExternalWorkspaceSessions.asStateFlow()
 
-    private val _themeMode = MutableStateFlow(AppThemeMode.AUTO)
-    val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
-
 
 
     /** 全局自定义背景图文件路径（null=未设置），供设置弹窗展示与预览。 */
@@ -643,7 +637,6 @@ class SettingsViewModel @Inject constructor(
         syncFlow(generalSettingsRepository.softCompactionThresholdPercentFlow, _softCompactionThresholdPercent)
         syncFlow(generalSettingsRepository.sendFileMaxSizeMbFlow, _sendFileMaxSizeMb)
         syncFlow(generalSettingsRepository.deleteExternalWorkspaceSessionsFlow, _deleteExternalWorkspaceSessions)
-        syncFlow(themeSettingsRepository.themeModeFlow, _themeMode)
         syncFlow(backgroundSettingsRepository.imagePathFlow, _backgroundImagePath)
         syncFlow(backgroundSettingsRepository.alphaFlow, _backgroundAlpha)
         syncFlow(languageSettingsRepository.languageFlow, _languageTag)
@@ -1192,12 +1185,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun setThemeMode(mode: AppThemeMode) {
-        viewModelScope.launch {
-            themeSettingsRepository.setThemeMode(mode)
-        }
-    }
-
 
     /** 选择新背景图（拷贝到私有目录后替换）。 */
     fun setBackgroundImage(uri: Uri) {
@@ -1702,8 +1689,7 @@ class SettingsViewModel @Inject constructor(
             return
         }
         val current = _providerDashboards.value[provider.id]
-        if (!force && current is ProviderDashboardState.Success) return
-        if (current is ProviderDashboardState.Loading) return
+        if ((!force && current is ProviderDashboardState.Success) || (current is ProviderDashboardState.Loading)) return
 
         // 已有 Success 时不切 Loading，避免 UI 高度塌缩再恢复（收起→展开闪烁）
         val showLoading = current !is ProviderDashboardState.Success

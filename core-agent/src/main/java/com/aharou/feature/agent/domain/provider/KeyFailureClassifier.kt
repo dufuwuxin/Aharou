@@ -3,6 +3,8 @@ package com.aharou.feature.agent.domain.provider
 import com.aharou.feature.settings.domain.model.DEFAULT_KEY_SWITCH_STATUS_CODES
 import retrofit2.HttpException
 
+private const val HTTP_PAYMENT_REQUIRED = 402
+
 /**
  * 判断一次 LLM 调用失败是否可归因于当前使用的 API Key——即是否应触发多 Key 自动切换。
  *
@@ -40,7 +42,7 @@ fun Throwable.isQuotaExhausted(): Boolean {
     var current: Throwable? = this
     var depth = 0
     while (current != null && depth < MAX_CAUSE_DEPTH) {
-        if (current is HttpException && current.code() == 402) return true
+        if (current is HttpException && current.code() == HTTP_PAYMENT_REQUIRED) return true
         if (current is StreamApiException && current.code?.lowercase() in QUOTA_STREAM_CODES) return true
         current = current.cause
         depth++

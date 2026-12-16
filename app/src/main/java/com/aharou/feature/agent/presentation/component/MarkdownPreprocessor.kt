@@ -3,6 +3,9 @@ package com.aharou.feature.agent.presentation.component
 import org.jsoup.parser.Parser
 import java.util.Base64
 
+private const val BUILDER_HEADROOM = 32
+private const val MIN_FENCE_LENGTH = 3
+
 /**
  * 在把文本交给 Markdown 渲染器前做的轻量预处理：
  *
@@ -36,7 +39,7 @@ internal object MarkdownPreprocessor {
             cache.get(raw)?.let { return it }
         }
 
-        val sb = StringBuilder(raw.length + 32)
+        val sb = StringBuilder(raw.length + BUILDER_HEADROOM)
         for (seg in splitPreservingCode(raw)) {
             when (seg.kind) {
                 SegmentKind.NORMAL -> sb.append(processNormal(seg.text))
@@ -79,7 +82,7 @@ internal object MarkdownPreprocessor {
             if (atLineStart && (c == '`' || c == '~')) {
                 var j = i
                 while (j < n && text[j] == c) j++
-                if (j - i >= 3) {
+                if (j - i >= MIN_FENCE_LENGTH) {
                     val fenceLen = j - i
                     var lineEnd = j
                     while (lineEnd < n && text[lineEnd] != '\n') lineEnd++

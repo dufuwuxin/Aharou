@@ -1,5 +1,9 @@
 package com.aharou.core.util
 
+private const val PLAIN_VALUE_GROUP = 3
+private const val QUOTE_GROUP = 3
+private const val QUOTED_VALUE_GROUP = 4
+
 /**
  * 注入给模型的记忆正文脱敏。
  *
@@ -17,7 +21,7 @@ internal object SecretMasker {
         if (text.isEmpty()) return text
         var out = PRIVATE_KEY_BLOCK.replace(text) { m -> "[已脱敏: 私钥块 ${m.value.length} 字符]" }
         out = BEARER_TOKEN.replace(out) { m ->
-            "${m.groupValues[1]}${m.groupValues[2]}${maskValue(m.groupValues[3])}"
+            "${m.groupValues[1]}${m.groupValues[2]}${maskValue(m.groupValues[PLAIN_VALUE_GROUP])}"
         }
         out = ASSIGNED_SECRET.replace(out, ::maskAssigned)
         out = ASSIGNED_SECRET_CN.replace(out, ::maskAssigned)
@@ -26,13 +30,13 @@ internal object SecretMasker {
     }
 
     private fun maskAssigned(m: MatchResult): String {
-        val quote = m.groupValues[3]
-        return "${m.groupValues[1]}${m.groupValues[2]}$quote${maskValue(m.groupValues[4])}$quote"
+        val quote = m.groupValues[QUOTE_GROUP]
+        return "${m.groupValues[1]}${m.groupValues[2]}$quote${maskValue(m.groupValues[QUOTED_VALUE_GROUP])}$quote"
     }
 
     /** 保留前 4 位与长度：主人问「是哪个令牌」时分得清，又不给出可用信息。 */
     private fun maskValue(value: String): String =
-        "[已脱敏: ${value.take(4)}…共 ${value.length} 位]"
+        "[已脱敏: ${value.take(n = 4)}…共 ${value.length} 位]"
 
     private val PRIVATE_KEY_BLOCK =
         Regex("-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----")
@@ -41,7 +45,12 @@ internal object SecretMasker {
         Regex("(?i)\\b(bearer)(\\s+)([A-Za-z0-9._~+/=-]{12,})")
 
     private val ASSIGNED_SECRET = Regex(
-        "(?i)\\b(password|passwd|token|api[_-]?key|apikey|secret|access[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret)\\b(\\s*[=:：＝]\\s*)([\"']?)([A-Za-z0-9._~+/=@#$%^&*-]{8,})\\3"
+        (
+            "(?i)\\b(password|passwd|token|api[_-]?key|apikey|secret|" +
+            "access[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]" +
+            "?secret)\\b(\\s*[=:：＝]\\s*)([\"']?)([A-Za-z0-9._~+/=@#$%^&*-]" +
+            "{8,})\\3"
+        )
     )
 
     /**

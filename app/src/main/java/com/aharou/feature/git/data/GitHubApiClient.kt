@@ -22,6 +22,17 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val CONNECT_SECONDS = 15L
+private const val READ_SECONDS = 20L
+private const val WRITE_SECONDS = 15L
+private const val CALL_SECONDS = 25L
+private const val HTTP_UNAUTHORIZED = 401
+private const val HTTP_NOT_FOUND = 404
+private const val HTTP_FORBIDDEN = 403
+private const val HTTP_TOO_MANY_REQUESTS = 429
+private const val SERVER_ERROR_MIN = 500
+private const val SERVER_ERROR_MAX = 599
+
 /** GitHub REST 调用的失败类别，供 UI 映射为人话提示。 */
 enum class PrErrorKind { UNAUTHORIZED, FORBIDDEN, RATE_LIMITED, NOT_FOUND, SERVER, NETWORK, UNKNOWN }
 
@@ -56,10 +67,10 @@ class GitHubApiClient @Inject constructor() {
     }
 
     private val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(WRITE_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(CALL_SECONDS, TimeUnit.SECONDS)
         .proxyAuthenticator(AppProxy.okHttpAuthenticator)
         .build()
 
@@ -112,7 +123,14 @@ class GitHubApiClient @Inject constructor() {
             }
             statuses.add(status)
             if (status == CiStatus.FAILURE) {
-                failed.add(FailedCheck(run.optString("name").ifBlank { "check" }, run.optString("html_url").ifBlank { null }))
+                failed.add(
+                    FailedCheck(
+                        run.optString("name").ifBlank {
+                            "check"
+                        },
+                        run.optString("html_url").ifBlank { null }
+                    )
+                )
             }
         }
         return PrChecks(aggregateCi(statuses), statuses.size, failed)
@@ -128,7 +146,14 @@ class GitHubApiClient @Inject constructor() {
         for (i in 0 until arr.length()) {
             val s = arr.optJSONObject(i) ?: continue
             if (s.optString("state") == "failure" || s.optString("state") == "error") {
-                failed.add(FailedCheck(s.optString("context").ifBlank { "status" }, s.optString("target_url").ifBlank { null }))
+                failed.add(
+                    FailedCheck(
+                        s.optString("context").ifBlank {
+                            "status"
+                        },
+                        s.optString("target_url").ifBlank { null }
+                    )
+                )
             }
         }
         val status = when (root.optString("state")) {
@@ -197,11 +222,11 @@ class GitHubApiClient @Inject constructor() {
         val remaining = resp.header("X-RateLimit-Remaining")?.toIntOrNull()
         val reset = resp.header("X-RateLimit-Reset")?.toLongOrNull()
         val kind = when {
-            code == 401 -> PrErrorKind.UNAUTHORIZED
-            code == 404 -> PrErrorKind.NOT_FOUND
-            (code == 403 && remaining == 0) || code == 429 -> PrErrorKind.RATE_LIMITED
-            code == 403 -> PrErrorKind.FORBIDDEN
-            code in 500..599 -> PrErrorKind.SERVER
+            code == HTTP_UNAUTHORIZED -> PrErrorKind.UNAUTHORIZED
+            code == HTTP_NOT_FOUND -> PrErrorKind.NOT_FOUND
+            (code == HTTP_FORBIDDEN && remaining == 0) || code == HTTP_TOO_MANY_REQUESTS -> PrErrorKind.RATE_LIMITED
+            code == HTTP_FORBIDDEN -> PrErrorKind.FORBIDDEN
+            code in SERVER_ERROR_MIN..SERVER_ERROR_MAX -> PrErrorKind.SERVER
             else -> PrErrorKind.UNKNOWN
         }
         FileLogger.i(TAG, "GitHub 返回异常码 code=$code kind=${kind.name} remaining=$remaining")

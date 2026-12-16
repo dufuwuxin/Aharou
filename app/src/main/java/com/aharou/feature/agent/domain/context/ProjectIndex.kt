@@ -6,6 +6,8 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MIN_INDEX_PARTS = 3
+
 /**
  * 项目上下文分层索引：给模型一份「哪个模块在哪、细节去哪读」的目录，省掉每轮 `ls` 与盲搜。
  *
@@ -43,7 +45,7 @@ class ProjectIndex @Inject constructor(
     private fun degrade(body: String): String {
         val compact = body.lines().map { line ->
             val parts = line.split(SEPARATOR)
-            if (line.startsWith("- ") && parts.size >= 3) {
+            if (line.startsWith("- ") && parts.size >= MIN_INDEX_PARTS) {
                 "- ${parts.first().removePrefix("- ").trim()} → ${parts.last().trim()}"
             } else {
                 line

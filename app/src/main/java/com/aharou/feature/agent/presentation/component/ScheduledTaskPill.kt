@@ -34,6 +34,8 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.Clock
 import kotlinx.coroutines.delay
 
+private const val MILLIS_PER_MINUTE = 60_000L
+
 /** 倒计时刷新间隔：粒度为分钟，30 秒足够，且不会让顶栏跟着每次流式重组。 */
 private const val PILL_REFRESH_MS = 30_000L
 
@@ -70,7 +72,7 @@ internal fun ScheduledTaskPill(
         }
     }
 
-    val remainMinutes = (task.nextRunAt - nowMs) / 60_000L
+    val remainMinutes = (task.nextRunAt - nowMs) / MILLIS_PER_MINUTE
     val countdown = when {
         // 事件类任务静息时 nextRunAt 停在远期值，没有倒计时可言。
         !TriggerType.isTimeTrigger(task) && task.nextRunAt > nowMs ->

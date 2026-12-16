@@ -15,6 +15,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.aharou.R
 import kotlinx.coroutines.delay
 
+private const val MILLIS_PER_SECOND = 1000.0
+
 /**
  * 思考耗时文案（折叠行那一段）。
  *
@@ -57,7 +59,10 @@ internal fun ThinkingDurationLabel(
     val effectiveDurationMs = durationMs?.takeIf { it > 0 } ?: elapsedMillis.takeIf { it > 0 }
     val label = when {
         live -> stringResource(R.string.chat_thinking_running_time, thinkingSecondsText(effectiveDurationMs))
-        effectiveDurationMs != null -> stringResource(R.string.chat_thinking_done_time, thinkingSecondsText(effectiveDurationMs))
+        effectiveDurationMs != null -> stringResource(
+            R.string.chat_thinking_done_time,
+            thinkingSecondsText(effectiveDurationMs)
+        )
         else -> stringResource(R.string.chat_thinking_done)
     }
     Text(
@@ -74,4 +79,5 @@ private const val TIMER_TICK_MS = 100L
 
 /** 耗时秒数文本，保留一位小数；取不到时至少显示 0.1（刚起跳的瞬间别闪一下 0.0）。 */
 private fun thinkingSecondsText(ms: Long?): String =
-    ms?.let { String.format(java.util.Locale.US, "%.1f", (it / 1000.0).coerceAtLeast(0.1)) } ?: "0.1"
+    ms?.let { String.format(java.util.Locale.US, "%.1f",
+        (it / MILLIS_PER_SECOND).coerceAtLeast(minimumValue = 0.1)) } ?: "0.1"

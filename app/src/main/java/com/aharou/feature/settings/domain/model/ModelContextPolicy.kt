@@ -29,9 +29,10 @@ object ModelContextPolicy {
     fun outputReserveTokens(metadata: ModelMetadata): Int {
         val context = metadata.contextTokens.takeIf { it > 0 } ?: DEFAULT_CONTEXT_TOKENS
         val configured = metadata.compactionOutputReserveTokens?.takeIf { it > 0 }
-            ?.coerceAtMost(context / 4)
+            ?.coerceAtMost(maximumValue = context / 4)
         if (configured != null) return configured
-        val reserve = (context / 10).coerceIn(1_024, 8_192).coerceAtMost(context / 4)
+        val reserve = (context / 10).coerceIn(minimumValue = 1_024,
+            maximumValue = 8_192).coerceAtMost(maximumValue = context / 4)
         return metadata.outputTokens?.takeIf { it > 0 }?.coerceAtMost(reserve) ?: reserve
     }
 

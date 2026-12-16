@@ -6,6 +6,8 @@ import com.aharou.core.ui.decodeSampledBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val BYTES_PER_PIXEL = 4
+
 /**
  * 本地图片解码结果的进程级 LRU。
  *
@@ -23,7 +25,7 @@ internal object ThumbnailCache {
     private fun key(path: String, maxEdge: Int): String = "$path|$maxEdge"
 
     private val cache = object : LruCache<String, ImageBitmap>(MAX_BYTES) {
-        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * BYTES_PER_PIXEL
     }
 
     fun get(path: String, maxEdge: Int): ImageBitmap? = cache.get(key(path, maxEdge))

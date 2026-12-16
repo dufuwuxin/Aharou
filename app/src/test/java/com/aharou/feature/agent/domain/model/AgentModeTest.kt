@@ -28,7 +28,11 @@ class AgentModeTest {
         val modesInIncreasingStrictness = listOf(AgentMode.AUTO, AgentMode.BUILD, AgentMode.PLAN)
         for ((i, child) in modesInIncreasingStrictness.withIndex()) {
             for ((j, parent) in modesInIncreasingStrictness.withIndex()) {
-                assertSame("child=$child, parent=$parent", modesInIncreasingStrictness[maxOf(i, j)], child.limitedBy(parent))
+                assertSame(
+                    "child=$child, parent=$parent",
+                    modesInIncreasingStrictness[maxOf(i, j)],
+                    child.limitedBy(parent)
+                )
             }
         }
     }

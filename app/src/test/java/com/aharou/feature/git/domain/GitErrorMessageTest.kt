@@ -195,7 +195,12 @@ class GitErrorMessageTest {
 
     @Test
     fun pleaseTellMeWhoYouAre_returnsIdentityHint() {
-        val raw = "*** Please tell me who you are.\n\nRun\n\n  git config --global user.email \"you@example.com\"\n  git config --global user.name \"Your Name\""
+        val raw =
+            (
+            "*** Please tell me who you are.\n\nRun\n\n  git config " +
+            "--global user.email \"you@example.com\"\n  git config " +
+            "--global user.name \"Your Name\""
+        )
         assertEquals(R.string.git_error_identity_missing, GitErrorMessage.friendlyRes(raw))
     }
 
@@ -302,7 +307,12 @@ class GitErrorMessageTest {
 
     @Test
     fun couldNotReadFromRemote_returnsRemoteUnavailable() {
-        val raw = "fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights and the repository exists."
+        val raw =
+            (
+            "fatal: Could not read from remote repository.\n\nPlease make " +
+            "sure you have the correct access rights and the repository " +
+            "exists."
+        )
         assertEquals(R.string.git_error_remote_unavailable, GitErrorMessage.friendlyRes(raw))
     }
 

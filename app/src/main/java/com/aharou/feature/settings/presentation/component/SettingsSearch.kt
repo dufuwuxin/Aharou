@@ -96,8 +96,8 @@ internal fun filterSettingsDestinations(
     val exactMatches = sections.filter { section ->
         matches(section) { it.trim().equals(needle, ignoreCase = true) }
     }
-    if (exactMatches.isNotEmpty()) return exactMatches
-    return sections.filter { section -> matches(section) { it.contains(needle, ignoreCase = true) } }
+    return if (exactMatches.isNotEmpty()) exactMatches
+    else sections.filter { section -> matches(section) { it.contains(needle, ignoreCase = true) } }
 }
 
 internal fun openVisibleSettingsDestination(

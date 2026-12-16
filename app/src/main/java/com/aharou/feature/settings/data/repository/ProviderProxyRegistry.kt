@@ -77,8 +77,7 @@ class ProviderProxyRegistry @Inject constructor(
             val base = e.basePath
             base.isEmpty() || reqPath == base || reqPath.startsWith("$base/")
         }
-        if (matched.size <= 1) return matched.firstOrNull()
-        return matched.maxByOrNull { it.basePath.length }
+        return if (matched.size <= 1) matched.firstOrNull() else matched.maxByOrNull { it.basePath.length }
     }
 
     /** 按代理服务器地址（而非目标 host）查找：SOCKS5 握手认证时按连接所用的代理匹配凭据。 */

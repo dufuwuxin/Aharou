@@ -40,7 +40,8 @@ object ToolSchemaOverride {
         val result = JsonObject()
         for ((key, value) in schema.asJsonObject.entrySet()) {
             if (key in annotations) {
-                require(if (key == "examples") value.isJsonArray else value.isJsonPrimitive && value.asJsonPrimitive.isString)
+                require(if (key == "examples") value.isJsonArray else value.isJsonPrimitive &&
+                    value.asJsonPrimitive.isString)
                 continue
             }
             result.add(key, when {

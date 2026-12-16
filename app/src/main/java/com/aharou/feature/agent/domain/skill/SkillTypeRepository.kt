@@ -65,7 +65,8 @@ class SkillTypeRepository @Inject constructor(
 
     @Synchronized
     fun save(type: SkillType, scope: SkillScope, expectedWorkspace: String? = workspaceKey()) {
-        if (scope == SkillScope.PROJECT) require(expectedWorkspace == workspaceKey()) { "Workspace changed; reopen the type editor" }
+        if (scope == SkillScope.PROJECT) require(expectedWorkspace ==
+            workspaceKey()) { "Workspace changed; reopen the type editor" }
         require(scope != SkillScope.BUILTIN) { "Builtin types are read-only" }
         require(type.id.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { "Invalid skill type id" }
         require(type.name.isNotBlank()) { "Type name is required" }
@@ -75,7 +76,12 @@ class SkillTypeRepository @Inject constructor(
         val original = if (provider.isFile(target)) provider.readFile(target) else null
         // Strict parsing before mutation prevents overwriting an unreadable user configuration.
         val existing = if (original == null) emptyList() else decode(original)
-        val normalized = type.copy(name = type.name.trim(), tags = type.tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct())
+        val normalized = type.copy(
+            name = type.name.trim(),
+            tags = type.tags.map {
+                it.trim()
+            }.filter { it.isNotEmpty() }.distinct()
+        )
         val types = existing.filterNot { it.id == type.id } + normalized
         try {
             provider.writeFile(target, encode(types), overwrite = true)
@@ -99,7 +105,10 @@ class SkillTypeRepository @Inject constructor(
         val id = string("id")
         require(id.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { "Invalid skill type id" }
         SkillType(id, string("name"), string("semantics"), string("functions"),
-            fields["tags"]?.jsonArray?.map { it.jsonPrimitive.also { item -> require(item.isString) }.content }.orEmpty())
+            fields["tags"]?.jsonArray?.map {
+                it.jsonPrimitive.also { item -> require(item.isString) }.content
+            }.orEmpty()
+        )
             .also { require(it.name.isNotBlank() && (it.semantics.isNotBlank() || it.functions.isNotBlank())) }
     }.also { types -> require(types.map { it.id }.distinct().size == types.size) { "Duplicate skill type id" } }
 

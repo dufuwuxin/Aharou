@@ -147,8 +147,8 @@ class ScheduledTaskDispatcher @Inject constructor(
      * 提醒类任务晚了半天才响没有意义，宁可不跑。
      */
     private fun graceMillis(task: ScheduledTaskEntity): Long = when (task.scheduleType) {
-        ScheduledTaskEntity.TYPE_DAILY, ScheduledTaskEntity.TYPE_ONCE -> 2 * 60 * 60 * 1000L
-        else -> ScheduledTaskScheduler.normalizeInterval(task.intervalMinutes) * 60_000L
+        ScheduledTaskEntity.TYPE_DAILY, ScheduledTaskEntity.TYPE_ONCE -> ONE_TIME_GRACE_PERIOD_MILLIS
+        else -> ScheduledTaskScheduler.normalizeInterval(task.intervalMinutes) * MILLIS_PER_MINUTE
     }
 
     /**
@@ -157,7 +157,7 @@ class ScheduledTaskDispatcher @Inject constructor(
      */
     private fun withinDebounce(task: ScheduledTaskEntity, now: Long): Boolean {
         if (!TriggerType.isEventTrigger(task)) return false
-        val window = task.debounceMinutes * 60_000L
+        val window = task.debounceMinutes * MILLIS_PER_MINUTE
         if (window <= 0L) return false
         val last = task.lastRunAt ?: return false
         return now - last < window
@@ -170,7 +170,7 @@ class ScheduledTaskDispatcher @Inject constructor(
     private fun stillRunning(task: ScheduledTaskEntity, now: Long): Boolean {
         if (task.runMode != ScheduledTaskEntity.RUN_SINGLE) return false
         val last = task.lastRunAt ?: return false
-        return now - last < RUNNING_GUARD_MINUTES * 60_000L
+        return now - last < RUNNING_GUARD_MINUTES * MILLIS_PER_MINUTE
     }
 
     /** 事件现场：优先用事件总线带进来的那份，缺的用本轮快照补；时间类任务走的就是补全这条路。 */
@@ -198,6 +198,8 @@ class ScheduledTaskDispatcher @Inject constructor(
 
     private companion object {
         const val TAG = "ScheduledTaskDispatch"
+        private const val MILLIS_PER_MINUTE = 60_000L
+        private const val ONE_TIME_GRACE_PERIOD_MILLIS = 2 * 60 * MILLIS_PER_MINUTE
         const val OUTCOME_DISPATCHED = "dispatched"
         const val OUTCOME_SKIPPED_MISSED = "skipped_missed"
         const val OUTCOME_SKIPPED_DEBOUNCE = "skipped_debounce"

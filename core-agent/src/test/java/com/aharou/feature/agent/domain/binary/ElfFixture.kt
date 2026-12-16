@@ -23,7 +23,8 @@ internal object ElfFixture {
         fun program(at: Int, type: Int, offset: Int, size: Int) {
             int(at, type)
             if (wide) { int(at + 4, 5); word(at + 8, offset.toLong()); word(at + 16, 0x1000L + offset)
-                word(at + 24, 0x1000L + offset); word(at + 32, size.toLong()); word(at + 40, size.toLong()); word(at + 48, 4096) }
+                word(at + 24, 0x1000L + offset); word(at + 32, size.toLong()); word(at + 40,
+                    size.toLong()); word(at + 48, 4096) }
             else { word(at + 4, offset.toLong()); word(at + 8, 0x1000L + offset); word(at + 12, 0x1000L + offset)
                 word(at + 16, size.toLong()); word(at + 20, size.toLong()); int(at + 24, 5); word(at + 28, 4096) }
         }

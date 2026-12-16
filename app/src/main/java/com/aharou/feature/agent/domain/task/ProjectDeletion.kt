@@ -9,9 +9,19 @@ object ProjectDeletion {
         val retainedProjects = projects.filterNot { it.id == projectId }
         val retainedTasks = tasks.filterNot { it.projectId == projectId }
         require(ProjectTaskGraph.validate(retainedTasks) == null) { "INVALID_TASK_GRAPH" }
-        require(retainedTasks.all { task -> task.projectId == null || retainedProjects.any { it.id == task.projectId } }) {
+        require(
+            retainedTasks.all { task ->
+                task.projectId == null || retainedProjects.any {
+                    it.id == task.projectId
+                }
+            }
+        ) {
             "PROJECT_NOT_FOUND"
         }
-        return Plan(retainedProjects, retainedTasks, retainedProjects.size != projects.size || retainedTasks.size != tasks.size)
+        return Plan(
+            retainedProjects,
+            retainedTasks,
+            retainedProjects.size != projects.size || retainedTasks.size != tasks.size
+        )
     }
 }

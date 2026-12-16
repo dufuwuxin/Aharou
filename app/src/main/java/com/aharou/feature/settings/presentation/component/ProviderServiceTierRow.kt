@@ -35,7 +35,9 @@ internal fun ProviderServiceTierRow(
     }
     SettingsDivider()
     SettingsRow(
-        title = stringResource(if (type == ProviderType.GEMINI) R.string.provider_interactions_api else R.string.provider_response_api),
+        title = stringResource(
+            if (type == ProviderType.GEMINI) R.string.provider_interactions_api else R.string.provider_response_api
+        ),
         trailing = {
             AppSwitch(checked = useResponseApi || ultra, onCheckedChange = {
                 if (!it && ultra) select(null)

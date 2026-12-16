@@ -94,7 +94,8 @@ class ConfigPetFields @Inject constructor(
             ClosureField(
                 path = "pet.role",
                 displayName = "小染角色",
-                description = "角色素材 id：内置的在 assets/pet/<id>/（可选值见 assets/pet/roles.json），用户自建的在 files/pet/<id>/。默认 xiaoran。",
+                description =
+                    "角色素材 id：内置的在 assets/pet/<id>/（可选值见 assets/pet/roles.json），用户自建的在 files/pet/<id>/。默认 xiaoran。",
                 valueSchema = ConfigSchema.Str(maxLength = 64),
                 revertable = true,
                 reader = { ConfigValue.Str(PetOverlay.readRole(context)) },

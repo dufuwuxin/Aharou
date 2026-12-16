@@ -73,13 +73,13 @@ object GrantKey {
     }
 
     /** 该工具是否为「按程序名绑定」的 shell 类工具（与策略引擎的 shell 判定一致）。 */
-    private fun isShellTool(toolName: String, args: Map<String, JsonElement>): Boolean {
-        if (toolName in SHELL_TOOLS) return true
-        if (toolName == TERMINAL_TOOL) {
+    private fun isShellTool(toolName: String, args: Map<String, JsonElement>): Boolean = when {
+        toolName in SHELL_TOOLS -> true
+        toolName == TERMINAL_TOOL -> {
             val action = (args["action"] as? JsonPrimitive)?.content?.trim()?.lowercase()
-            return action == "start" || action == "send"
+            action == "start" || action == "send"
         }
-        return false
+        else -> false
     }
 
     /** 从 url 参数解析主机名（小写、去尾部点）；解析不出返回 null。 */

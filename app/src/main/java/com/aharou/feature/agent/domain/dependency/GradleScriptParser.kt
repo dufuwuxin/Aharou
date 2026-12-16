@@ -1,5 +1,7 @@
 package com.aharou.feature.agent.domain.dependency
 
+private const val MIN_COORDINATE_PARTS = 3
+
 /**
  * `build.gradle(.kts)` / `settings.gradle(.kts)` 的依赖声明解析器（手写行级）。
  *
@@ -74,7 +76,8 @@ class GradleScriptParser {
             val configuration = configMatch.groupValues[1]
 
             val strings = STRING_LITERAL.findAll(stripped).map { it.groupValues[1] }.toList()
-            val coordinate = strings.firstOrNull { it.split(':').size >= 3 && !it.startsWith("project:") }
+            val coordinate = strings.firstOrNull { it.split(':').size >= MIN_COORDINATE_PARTS &&
+                !it.startsWith("project:") }
             if (coordinate != null) {
                 val parts = coordinate.split(':')
                 val rawVersion = parts.last()
@@ -250,7 +253,10 @@ class GradleScriptParser {
     }
 
     private companion object {
-        val VAR_DEF = Regex("""(?:\bval|\bdef)\s+([A-Za-z_]\w*)\s*(?::\s*[A-Za-z_][\w<>?., ]*)?=\s*\x22([^\x22]*)\x22""")
+        val VAR_DEF =
+            Regex(
+                """(?:\bval|\bdef)\s+([A-Za-z_]\w*)\s*(?::\s*[A-Za-z_][\w<>?., ]*)?=\s*\x22([^\x22]*)\x22"""
+            )
         val EXTRA_ASSIGN = Regex("""extra(?:s)?\s*\[\s*\x22([^\x22]+)\x22\s*\]\s*=\s*\x22([^\x22]*)\x22""")
         val EXTRA_SET = Regex("""extra(?:s)?\.set\s*\(\s*\x22([^\x22]+)\x22\s*,\s*\x22([^\x22]*)\x22""")
         val EXTRA_BY = Regex("""\bval\s+([A-Za-z_]\w*)\s+by\s+extra\s*\(\s*\x22([^\x22]*)\x22""")

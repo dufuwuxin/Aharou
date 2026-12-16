@@ -29,6 +29,15 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.min
 import kotlin.math.pow
 
+private const val INITIAL_DELAY_MS = 500L
+private const val MAX_DELAY_MS = 10000L
+private const val HTTP_REQUEST_TIMEOUT = 408
+private const val SERVER_ERROR_MIN = 500
+private const val MAX_CAUSE_DEPTH = 5
+private const val HTTP_TOO_MANY_REQUESTS = 429
+private const val HTTP_UNAVAILABLE = 503
+private const val MILLIS_PER_SECOND = 1000L
+
 /**
  * 参考 opencode 的网络请求重试策略：指数退避，仅针对瞬时故障。
  */
@@ -184,9 +193,9 @@ private val TRANSIENT_MESSAGES = listOf(
  * 对应 opencode 的 delay=500, factor=2, maxDelay=10000
  */
 fun exponentialDelayMillis(retryIndex: Int): Long {
-    val delay = 500L
+    val delay = INITIAL_DELAY_MS
     val factor = 2.0
-    val maxDelay = 10000L
+    val maxDelay = MAX_DELAY_MS
     val wait = (delay * factor.pow(retryIndex)).toLong()
     return min(wait, maxDelay)
 }
@@ -198,7 +207,7 @@ fun exponentialDelayMillis(retryIndex: Int): Long {
 private suspend fun awaitNetworkIfOffline() {
     if (NetworkStatus.isOnline) return
     withTimeoutOrNull(NETWORK_WAIT_TIMEOUT_MS) {
-        while (!NetworkStatus.isOnline) delay(500)
+        while (!NetworkStatus.isOnline) delay(timeMillis = 500)
     }
 }
 
@@ -260,7 +269,7 @@ fun isRetriableNetworkError(t: Throwable): Boolean {
     // HTTP 状态码感知：408/5xx 视为瞬时故障可重试；429 归多 Key 切换
     if (t is HttpException) {
         val code = t.code()
-        return code == 408 || code >= 500
+        return code == HTTP_REQUEST_TIMEOUT || code >= SERVER_ERROR_MIN
     }
 
     val message = t.message?.lowercase() ?: t.toString().lowercase()
@@ -277,8 +286,8 @@ fun isRetriableNetworkError(t: Throwable): Boolean {
 fun isRateLimitError(e: Throwable): Boolean {
     var t: Throwable? = e
     var depth = 0
-    while (t != null && depth < 5) {
-        if (t is HttpException && t.code() == 429) return true
+    while (t != null && depth < MAX_CAUSE_DEPTH) {
+        if (t is HttpException && t.code() == HTTP_TOO_MANY_REQUESTS) return true
         val m = t.message?.lowercase().orEmpty()
         if (m.contains("429") || m.contains("rate_limit") || m.contains("rate limit") ||
             m.contains("too many requests") || m.contains("限流") || m.contains("请求过于频繁")
@@ -325,9 +334,9 @@ data class RetryErrorInfo(
 /** 把触发重试的异常归类为 UI 可展示的错误摘要。 */
 fun Throwable.toRetryErrorInfo(): RetryErrorInfo = when {
     this is HttpException -> when {
-        code() == 429 -> RetryErrorInfo(RetryErrorKind.RATE_LIMIT, code())
-        code() == 503 -> RetryErrorInfo(RetryErrorKind.SERVER_OVERLOADED, code())
-        code() >= 500 -> RetryErrorInfo(RetryErrorKind.SERVER_ERROR, code())
+        code() == HTTP_TOO_MANY_REQUESTS -> RetryErrorInfo(RetryErrorKind.RATE_LIMIT, code())
+        code() == HTTP_UNAVAILABLE -> RetryErrorInfo(RetryErrorKind.SERVER_OVERLOADED, code())
+        code() >= SERVER_ERROR_MIN -> RetryErrorInfo(RetryErrorKind.SERVER_ERROR, code())
         else -> RetryErrorInfo(RetryErrorKind.UNKNOWN, code())
     }
     this is StreamApiException -> when (code) {
@@ -383,7 +392,7 @@ fun extractRetryAfterMillis(t: Throwable): Long? {
 
     // 格式 1：纯秒数
     header.toLongOrNull()?.let { seconds ->
-        return seconds * 1000L
+        return seconds * MILLIS_PER_SECOND
     }
 
     // 格式 2：HTTP 日期（RFC 1123）

@@ -50,6 +50,10 @@ import com.aharou.feature.settings.presentation.component.SettingsRow
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Upload
 
+private const val NPM_TAB = 3
+private const val REVERIC_TAB = 4
+private const val OFFICIAL_TAB = 5
+
 /**
  * 插件二级页：导入 `.txplugin` 包、查看已安装插件、启停常驻服务、卸载。
  *
@@ -88,7 +92,8 @@ internal fun PluginSettingsSection(
 
     // 回调读取实时值而非上一帧的 enabled，文件选择返回也走同一个门禁。
     fun runIfIdle(action: () -> Unit) {
-        if (!choosingImport && viewModel.busyId.value == null && marketViewModel.busyId.value == null && !operitViewModel.state.value.busy && !dshViewModel.state.value.busy) action()
+        if (!choosingImport && viewModel.busyId.value == null && marketViewModel.busyId.value == null &&
+            !operitViewModel.state.value.busy && !dshViewModel.state.value.busy) action()
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         choosingImport = false
@@ -145,15 +150,15 @@ internal fun PluginSettingsSection(
             marketState.SaveableStateProvider("dsh") {
                 DshMarketPanel(dshViewModel, legacyBusy || operitState.busy, Modifier.weight(1f))
             }
-        } else if (selectedTab == 3) {
+        } else if (selectedTab == NPM_TAB) {
             marketState.SaveableStateProvider("npm") {
                 NpmMarketPanel(npmViewModel, Modifier.weight(1f))
             }
-        } else if (selectedTab == 4) {
+        } else if (selectedTab == REVERIC_TAB) {
             marketState.SaveableStateProvider("reveric") {
                 RevericSourcePanel(revericViewModel, Modifier.weight(1f))
             }
-        } else if (selectedTab == 5) {
+        } else if (selectedTab == OFFICIAL_TAB) {
             marketState.SaveableStateProvider("official") {
                 val entries = remember(pluginContext) { officialPluginEntries(pluginContext.assets) }
                 val installedVersions = remember(plugins) {
@@ -216,12 +221,20 @@ internal fun PluginSettingsSection(
                         onUninstall = { runIfIdle { pendingUninstall = plugin } },
                         onCompile = { runIfIdle { viewModel.compile(plugin.manifest.id) } },
                         onOpen = { runIfIdle { viewModel.openHostView(plugin.manifest.id, pluginContext) } },
-                        settingsPages = if (plugin.enabled) viewModel.hostSettingsPages(plugin.manifest.id) else emptyList(),
+                        settingsPages =
+                            if (plugin.enabled) viewModel.hostSettingsPages(plugin.manifest.id) else emptyList(),
                         onOpenPage = { pageId -> runIfIdle {
                             viewModel.openHostSettingsPage(plugin.manifest.id, pageId, pluginContext)
                         } },
                         onEditInjection = { runIfIdle { promptViewModel.open(plugin.manifest.id) } },
-                        onEnabledChange = { enabled -> runIfIdle { viewModel.setEnabled(plugin.manifest.id, enabled) } },
+                        onEnabledChange = { enabled ->
+                            runIfIdle {
+                                viewModel.setEnabled(
+                                    plugin.manifest.id,
+                                    enabled
+                                )
+                            }
+                        },
                         onCapabilityGranted = { capability, granted -> runIfIdle {
                             viewModel.setCapabilityGranted(plugin.manifest.id, capability, granted)
                         } }
@@ -349,7 +362,9 @@ private fun PluginCard(
 
             if (manifest.hostRuntime?.capabilityMode?.equals("SCOPED", ignoreCase = true) == true) {
                 Text(stringResource(R.string.plugin_capability_grants), style = MaterialTheme.typography.labelMedium)
-                manifest.permissions.map { it.trim().substringBefore(' ').uppercase() }.distinct().forEach { capability ->
+                manifest.permissions.map {
+                    it.trim().substringBefore(' ').uppercase()
+                }.distinct().forEach { capability ->
                     SettingsRow(
                         title = capability,
                         enabled = !anyBusy,

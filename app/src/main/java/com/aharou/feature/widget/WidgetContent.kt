@@ -1,13 +1,10 @@
 package com.aharou.feature.widget
 
 import android.content.Context
-import android.content.res.Configuration
 import androidx.compose.ui.graphics.toArgb
 import com.aharou.core.theme.AppThemeColors
 import com.aharou.core.theme.AppThemePreset
 import com.aharou.feature.agent.data.local.dao.ChatSessionDao
-import com.aharou.feature.settings.data.repository.AppThemeMode
-import com.aharou.feature.settings.data.repository.ThemeSettingsRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -54,13 +51,12 @@ internal data class WidgetPalette(
  * 小组件所需的 Hilt 依赖入口。
  *
  * AppWidgetProvider 由系统实例化，无法构造注入；这里用 EntryPoint 从 Application 容器里
- * 取 DAO 与主题仓库（两者均已由既有 Hilt 模块以 Singleton 提供）。
+ * 取会话 DAO（由既有 Hilt 模块以 Singleton 提供）。
  */
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 internal interface WidgetEntryPoint {
     fun chatSessionDao(): ChatSessionDao
-    fun themeSettingsRepository(): ThemeSettingsRepository
 }
 
 /** 小组件的数据与配色来源。所有读取失败都由调用方降级处理，不抛出。 */
@@ -88,20 +84,7 @@ internal object WidgetContent {
     /**
      * 解析当前主题配色。读取失败（DataStore 异常等）时回退到默认预设，保证组件仍能渲染。
      */
-    suspend fun palette(context: Context): WidgetPalette = runCatching {
-        val entry = EntryPointAccessors.fromApplication(context, WidgetEntryPoint::class.java)
-        val repo = entry.themeSettingsRepository()
-        val dark = when (repo.themeModeFlow.first()) {
-            AppThemeMode.DARK -> true
-            AppThemeMode.LIGHT -> false
-            AppThemeMode.AUTO -> isSystemDark(context)
-        }
-        val preset = AppThemePreset.DEFAULT
-        toPalette(if (dark) preset.dark else preset.light)
-    }.getOrElse {
-        val preset = AppThemePreset.DEFAULT
-        toPalette(if (isSystemDark(context)) preset.dark else preset.light)
-    }
+    fun palette(): WidgetPalette = toPalette(AppThemePreset.DEFAULT.light)
 
     private fun toPalette(colors: AppThemeColors): WidgetPalette {
         val cs = colors.colorScheme
@@ -116,8 +99,4 @@ internal object WidgetContent {
             divider = sc.subtleBorder.toArgb()
         )
     }
-
-    private fun isSystemDark(context: Context): Boolean =
-        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
 }

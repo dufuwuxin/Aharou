@@ -32,7 +32,11 @@ class PluginAIProviderTest {
             received = request
             assertTrue(context.contains("session-1"))
             flowOf("""{"type":"text","text":"plugin answer"}""",
-                """{"type":"final","response":{"content":"plugin answer","inputTokens":11,"outputTokens":3,"cachedInputTokens":4,"stopReason":"stop"}}""")
+                (
+                    """{"type":"final","response":{"content":"plugin answer",""" +
+                    """"inputTokens":11,"outputTokens":3,"cachedInputTokens":4,""" +
+                    """"stopReason":"stop"}}"""
+                ))
         }.apply { model = "model-a"; providerId = "saved-provider"; logSessionId = "session-1" }
         val response = provider.complete("system", listOf(AgentMessage.UserMessage(content = "hello")))
         val request = Json.parseToJsonElement(received).jsonObject
@@ -68,7 +72,10 @@ class PluginAIProviderTest {
     @Test
     fun completeRejectsToolCallThatWasNotInTheRequest() = runBlocking {
         val provider = PluginAIProvider("plugin-x:chat", capabilities) { _, _, _ ->
-            flowOf("""{"type":"final","response":{"content":"","toolCalls":[{"id":"c1","name":"writeFile","arguments":{}}]}}""")
+            flowOf((
+                """{"type":"final","response":{"content":"",""" +
+                """"toolCalls":[{"id":"c1","name":"writeFile","arguments":{}}]}}"""
+            ))
         }
         val failure = runCatching { provider.complete("", emptyList(), emptyList()) }.exceptionOrNull()
         assertTrue(failure is IllegalArgumentException)
@@ -87,6 +94,10 @@ class PluginAIProviderTest {
         val cancelled = PluginAIProvider("plugin-x:chat", capabilities) { _, _, _ ->
             throw CancellationException("cancel")
         }
-        assertTrue(runCatching { cancelled.completeStream("", emptyList()).toList() }.exceptionOrNull() is CancellationException)
+        assertTrue(
+            runCatching {
+                cancelled.completeStream("", emptyList()).toList()
+            }.exceptionOrNull() is CancellationException
+        )
     }
 }

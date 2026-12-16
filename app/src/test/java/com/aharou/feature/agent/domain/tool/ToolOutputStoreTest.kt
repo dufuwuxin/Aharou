@@ -306,7 +306,11 @@ class ToolOutputStoreTest {
     @Test
     fun errorMessageLinesDriveOutputTotalLines() {
         val message = numberedLines(count = 2_000, width = 8)
-        val processed = store.process("test", "error-lines", ToolResult.Error(message, "REMOTE_FAILED")) as ToolResult.Error
+        val processed = store.process(
+            "test",
+            "error-lines",
+            ToolResult.Error(message, "REMOTE_FAILED")
+        ) as ToolResult.Error
         assertBounded(processed)
         assertEquals("REMOTE_FAILED", processed.code)
         val metadata = Json.parseToJsonElement(processed.message.substringAfterLast('\n')).jsonObject
@@ -340,7 +344,11 @@ class ToolOutputStoreTest {
             "test", "partial-message-lines",
             ToolResult.Partial(JsonObject(mapOf("done" to JsonPrimitive(false))), message)
         ) as ToolResult.Partial
-        val error = store.process("test", "error-message-lines", ToolResult.Error(message, "FAILED")) as ToolResult.Error
+        val error = store.process(
+            "test",
+            "error-message-lines",
+            ToolResult.Error(message, "FAILED")
+        ) as ToolResult.Error
         val errorMetadata = Json.parseToJsonElement(error.message.substringAfterLast('\n')).jsonObject
         val expected = "message field lines; not output_path file lines"
         assertTrue(partial.message.contains(expected))
@@ -387,7 +395,11 @@ class ToolOutputStoreTest {
     @Test
     fun truncatedPreviewNamesTheOmittedLineRangeAndTotalLines() {
         val text = numberedLines(count = 4_000, width = 8)
-        val processed = store.process("test", "line-range", ToolResult.Success(JsonPrimitive(text))) as ToolResult.Success
+        val processed = store.process(
+            "test",
+            "line-range",
+            ToolResult.Success(JsonPrimitive(text))
+        ) as ToolResult.Success
         assertBounded(processed)
         assertArchive(ToolResult.Success(JsonPrimitive(text)), processed.data)
         assertEquals(JsonPrimitive(4_000), processed.data.jsonObject["output_total_lines"])
@@ -478,7 +490,11 @@ class ToolOutputStoreTest {
         assertTrue(preview.contains("Tests: 12 passed, 0 failed"))
         assertTrue(preview.endsWith("[退出码: 0]"))
         assertTrue(processed.toTransportString().length < original.toTransportString().length)
-        println("command fixture transport chars: ${original.toTransportString().length} -> ${processed.toTransportString().length}")
+        println((
+            "command fixture transport chars: " +
+            "${original.toTransportString().length} -> " +
+            "${processed.toTransportString().length}"
+        ))
     }
 
     @Test
@@ -632,7 +648,11 @@ class ToolOutputStoreTest {
     }
 
     private fun textTransport(result: ToolResult): String = when (result) {
-        is ToolResult.Success -> result.copy(images = result.images.map { it.copy(base64Data = "") }).toTransportString()
+        is ToolResult.Success -> result.copy(
+            images = result.images.map {
+                it.copy(base64Data = "")
+            }
+        ).toTransportString()
         else -> result.toTransportString()
     }
 

@@ -12,13 +12,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 
 /** 一轮交互对外推送的事件。 */
-sealed class TurnEvent {
-    data class Text(val delta: String) : TurnEvent()
-    data class ToolStart(val name: String, val args: String) : TurnEvent()
-    data class ToolDone(val name: String, val ok: Boolean, val summary: String) : TurnEvent()
-    data class Done(val assistant: AgentMessage.AssistantMessage) : TurnEvent()
-    data class Failed(val message: String) : TurnEvent()
-}
 
 /**
  * 桌面端的工具执行循环。
@@ -35,7 +28,7 @@ fun runAgentTurn(
     approve: suspend (name: String, args: String) -> Boolean,
     maxRounds: Int = 8
 ): Flow<TurnEvent> = channelFlow {
-    for (round in 0 until maxRounds) {
+    repeat(maxRounds.coerceAtLeast(0)) {
         val streamed = StringBuilder()
         var response: AIResponse? = null
 
@@ -55,14 +48,7 @@ fun runAgentTurn(
             return@channelFlow
         }
 
-        val assistant = AgentMessage.AssistantMessage(
-            content = result.content.ifEmpty { streamed.toString() },
-            toolCalls = result.toolCalls,
-            reasoning = result.reasoning ?: "",
-            signature = result.signature ?: "",
-            thinkingBlocksJson = result.thinkingBlocksJson ?: "",
-            inputTokens = result.inputTokens
-        )
+        val assistant = result.toAssistantMessage(streamed)
         history += assistant
 
         if (result.toolCalls.isEmpty()) {
@@ -96,10 +82,20 @@ fun runAgentTurn(
                 TurnEvent.ToolDone(
                     name = call.name,
                     ok = toolResult is ToolResult.Success,
-                    summary = toolResult.toTransportString().take(160)
+                    summary = toolResult.toTransportString().take(n = 160)
                 )
             )
         }
     }
     send(TurnEvent.Failed("工具调用超过 $maxRounds 轮，已停下"))
 }
+
+private fun AIResponse.toAssistantMessage(streamed: StringBuilder): AgentMessage.AssistantMessage =
+    AgentMessage.AssistantMessage(
+        content = content.ifEmpty { streamed.toString() },
+        toolCalls = toolCalls,
+        reasoning = reasoning ?: "",
+        signature = signature ?: "",
+        thinkingBlocksJson = thinkingBlocksJson ?: "",
+        inputTokens = inputTokens
+    )

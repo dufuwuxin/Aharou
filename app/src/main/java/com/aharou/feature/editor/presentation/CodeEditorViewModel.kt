@@ -36,10 +36,17 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val INITIAL_CAPACITY = 8
+private const val LOAD_FACTOR = 0.75f
+
 /** 编辑器页状态。 */
 sealed interface EditorUiState {
     data object Loading : EditorUiState
-    data class Success(val content: String, val scopeName: String?, val baselineContent: String = content) : EditorUiState
+    data class Success(
+        val content: String,
+        val scopeName: String?,
+        val baselineContent: String = content
+    ) : EditorUiState
     data class TooLarge(val sizeBytes: Long) : EditorUiState
     data object Binary : EditorUiState
     data class Error(val detail: String?) : EditorUiState
@@ -91,12 +98,19 @@ class CodeEditorViewModel @Inject constructor(
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
 
     val settings: StateFlow<EditorSettings> = editorSettings.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EditorSettings())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), EditorSettings())
 
     val workspace: StateFlow<Workspace?> = workspaceRepository?.current ?: MutableStateFlow(null)
     val documentScope = (workspaceIdentity?.observe(workspace)
-        ?: workspace.map { com.aharou.feature.editor.domain.EditorWorkspaceIdentity.Scope(it?.path.orEmpty(), it?.path.orEmpty()) })
-        .stateIn(viewModelScope, SharingStarted.Eagerly, com.aharou.feature.editor.domain.EditorWorkspaceIdentity.Scope("", ""))
+        ?: workspace.map {
+            com.aharou.feature.editor.domain.EditorWorkspaceIdentity.Scope(it?.path.orEmpty(), it?.path.orEmpty())
+        }
+    )
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            com.aharou.feature.editor.domain.EditorWorkspaceIdentity.Scope("", "")
+        )
     private var currentScope = ""
     private val scopePaths = java.util.concurrent.ConcurrentHashMap<String, String>()
     private fun cacheKey(scope: String, path: String) = "$scope\u0000$path"
@@ -127,7 +141,7 @@ class CodeEditorViewModel @Inject constructor(
         }
 
         /** accessOrder = true：命中即刷新，淘汰最久未用的那篇。 */
-        private val entries = LinkedHashMap<String, EditorUiState>(8, 0.75f, true)
+        private val entries = LinkedHashMap<String, EditorUiState>(INITIAL_CAPACITY, LOAD_FACTOR, true)
         private var chars = 0L
 
         @Synchronized
@@ -197,7 +211,8 @@ class CodeEditorViewModel @Inject constructor(
         loadJob = viewModelScope.launch {
             var baseline: Pair<ByteArray, FileAccessProvider>? = null
             val state = withContext(Dispatchers.IO) { runCatching {
-                val access = documents.accessFor(path, scope) ?: (if (scope.isBlank()) fileAccess else fileAccess.forWorkspace(scopePaths[scope].orEmpty())).checked()
+                val access = documents.accessFor(path, scope) ?: (if (scope.isBlank()) fileAccess else fileAccess
+                    .forWorkspace(scopePaths[scope].orEmpty())).checked()
                 if (!access.exists(path) || !access.isFile(path)) {
                     return@runCatching EditorUiState.Error(null)
                 }
@@ -292,7 +307,8 @@ class CodeEditorViewModel @Inject constructor(
     /** 真正写盘并刷新版本基线，避免紧接着的第二次保存被自己上一次的写入判成冲突。 */
     private suspend fun writeThrough(path: String, content: String, force: Boolean = false, scope: String): SaveResult =
         try {
-            val access = documents.accessFor(path, scope) ?: (if (scope.isBlank()) fileAccess else fileAccess.forWorkspace(scopePaths[scope].orEmpty())).checked()
+            val access = documents.accessFor(path, scope) ?:
+                (if (scope.isBlank()) fileAccess else fileAccess.forWorkspace(scopePaths[scope].orEmpty())).checked()
             when (val result = documents.save(path, content, access, force, scope)) {
                 EditorDocumentStore.WriteResult.Saved -> {
                     markSaved(path, content, scope)

@@ -25,6 +25,10 @@ class BuiltinSkillResourceDeployer @Inject constructor(
         val config = configs.configForProfile(profile.id) ?: error("SSH_CONFIGURATION_MISSING")
         val target = connection.connectTarget(config)
         connection.uploadBuiltinSkillResources(files, target)
-        check(connection.isCurrentBootstrap(target) && profiles.forWorkspace(workspace) == profile) { "SSH_CONNECTION_CHANGED" }
+        check(
+            connection.isCurrentBootstrap(target) && profiles.forWorkspace(workspace) == profile
+        ) {
+            "SSH_CONNECTION_CHANGED"
+        }
     }
 }

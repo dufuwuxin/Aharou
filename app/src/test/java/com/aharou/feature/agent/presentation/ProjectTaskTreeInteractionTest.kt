@@ -13,15 +13,25 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.feature.agent.presentation.ProjectTaskConversationTestApplication
-import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.*
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ProjectTaskConversationTestApplication::class, sdk = [35], qualifiers = "w411dp-h891dp")
@@ -30,12 +40,14 @@ import org.robolectric.annotation.*
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class ProjectTaskTreeInteractionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @Test fun defaultTreeExpandsTaskRecordsAndTogglesChildVisibility() {
+    @Test fun initialMapSwitchesToTreeWithExpandableRecordsAndChildren() {
         val task = ProjectTask(id = "parent", workspace = "w", projectId = "p", title = "Parent", requirement = "Build")
         val child = task.copy(id = "child", parentId = "parent", title = "Child")
         val vm = mockk<ProjectTaskViewModel>(relaxed = true)
         every { vm.state } returns MutableStateFlow(ProjectTaskUiState(loading = false, tasks = listOf(task, child)))
-        compose.setContent { MaterialTheme { ProjectTaskWorkbench("p", vm, {}, { _, _ -> }) } }
+        compose.setContent { MaterialTheme { ProjectTaskWorkbench("p", vm, { _, _ -> }) } }
+        compose.onNodeWithTag("project_map_body").assertIsDisplayed()
+        compose.onNodeWithTag("project_tree_body").assertDoesNotExist()
         compose.onNodeWithContentDescription("项目视图与操作").performClick()
         compose.onNodeWithTag("project_mode_toggle").performClick()
         compose.onNodeWithTag("project_tree_body").assertExists()

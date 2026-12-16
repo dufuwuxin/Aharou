@@ -91,7 +91,8 @@ internal fun RevericMarketPanel(viewModel: RevericMarketViewModel, modifier: Mod
                         Text(entry.title(language), style = MaterialTheme.typography.titleSmall)
                         Text(entry.summary(language), style = MaterialTheme.typography.bodyMedium,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(stringResource(R.string.reveric_author, entry.author), style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.reveric_author, entry.author),
+                            style = MaterialTheme.typography.labelMedium)
                         Text(stringResource(R.string.reveric_details), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary)
                     }
@@ -100,7 +101,8 @@ internal fun RevericMarketPanel(viewModel: RevericMarketViewModel, modifier: Mod
         }
     }
     if (selected != null) {
-        RevericDetails(selected, language, state, onDismiss = { selectedId = null }, onCancel = viewModel::cancel) { version ->
+        RevericDetails(selected, language, state, onDismiss = { selectedId = null },
+            onCancel = viewModel::cancel) { version ->
             viewModel.chooseDownload(selected, version)?.let { name ->
                 launcherToken = viewModel.state.value.requestToken
                 try {
@@ -142,22 +144,29 @@ private fun RevericDetails(
                 Text(entry.summary(language), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.reveric_plugin_id, entry.id), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.reveric_author, entry.author), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.reveric_repository, entry.repository), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.reveric_repository, entry.repository),
+                    style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.reveric_detail_scope), style = MaterialTheme.typography.bodySmall)
                 entry.versions.forEach { version ->
                     SettingsGroup {
                         Column(Modifier.fillMaxWidth().padding(Spacing.md),
                             verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                             Text(stringResource(R.string.reveric_version, version.version, version.pluginApiVersion,
-                                version.platforms.joinToString(", "), version.size), style = MaterialTheme.typography.labelMedium)
-                            Text(stringResource(R.string.reveric_sha256, version.sha256), style = MaterialTheme.typography.bodySmall)
-                            Text(stringResource(R.string.reveric_source_commit, version.sourceCommit), style = MaterialTheme.typography.bodySmall)
-                            Text(stringResource(R.string.reveric_release_url, version.releaseUrl), style = MaterialTheme.typography.bodySmall)
+                                version.platforms.joinToString(", "), version.size),
+                                    style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.reveric_sha256, version.sha256),
+                                style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.reveric_source_commit, version.sourceCommit),
+                                style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.reveric_release_url, version.releaseUrl),
+                                style = MaterialTheme.typography.bodySmall)
                             val canDownload = RevericCatalog.canDownload(version)
                             if (!canDownload) {
-                                Text(stringResource(R.string.reveric_unavailable), style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.reveric_unavailable),
+                                    style = MaterialTheme.typography.bodySmall)
                             }
-                            Button(enabled = !state.busy && !state.loading && canDownload, onClick = { onDownload(version) }) {
+                            Button(enabled = !state.busy && !state.loading && canDownload,
+                                onClick = { onDownload(version) }) {
                                 Text(stringResource(R.string.reveric_download))
                             }
                         }

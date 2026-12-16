@@ -28,8 +28,13 @@ data class SkillUiEntry(
     val typeIds: List<String> = emptyList(),
     val typeNames: List<String> = emptyList()
 ) {
-    val selectedTypeIds: List<String> get() = com.aharou.feature.agent.domain.skill.normalizedSkillTypeIds(typeId, typeIds)
-    val classificationLabels: List<String> get() = typeNames.ifEmpty { listOfNotNull(typeName).ifEmpty { selectedTypeIds } }
+    val selectedTypeIds: List<String> get() = com.aharou.feature.agent.domain.skill.normalizedSkillTypeIds(
+        typeId,
+        typeIds
+    )
+    val classificationLabels: List<String> get() = typeNames.ifEmpty {
+        listOfNotNull(typeName).ifEmpty { selectedTypeIds }
+    }
 }
 
 /** 技能编辑页的保存结果：UI 据此决定是退回列表还是就地报错。 */
@@ -109,8 +114,18 @@ internal fun SkillUiEntry.matchesSkillQuery(query: String): Boolean =
         val value = term.substringAfter(':', "").removeSurrounding("\"")
         when {
             term.startsWith("tag:", true) -> value.isNotBlank() && tags.any { it.equals(value, true) }
-            term.startsWith("type:", true) -> value.isNotBlank() && (selectedTypeIds + classificationLabels).any { it.equals(value, true) }
-            else -> listOf(name, description).plus(keywords).plus(tags).plus(classificationLabels).any { it.contains(term.removeSurrounding("\""), true) }
+            term.startsWith(
+                "type:",
+                true
+            ) -> value.isNotBlank() && (selectedTypeIds + classificationLabels).any {
+                it.equals(value, true)
+            }
+            else -> listOf(
+                name,
+                description
+            ).plus(keywords).plus(tags).plus(classificationLabels).any {
+                it.contains(term.removeSurrounding("\""), true)
+            }
         }
     }
 

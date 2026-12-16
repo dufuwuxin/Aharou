@@ -2,6 +2,17 @@ package com.aharou.feature.browser
 
 import com.aharou.R
 
+private const val PHONE_WIDTH = 412
+private const val PHONE_HEIGHT = 915
+private const val TABLET_WIDTH = 800
+private const val TABLET_HEIGHT = 1280
+private const val DESKTOP_WIDTH = 1280
+private const val DESKTOP_HEIGHT = 800
+private const val IPHONE_WIDTH = 390
+private const val IPHONE_HEIGHT = 844
+private const val IPAD_WIDTH = 820
+private const val IPAD_HEIGHT = 1180
+
 /**
  * All browser actions available to the agent, mirroring iOS BrowserAction.
  */
@@ -98,7 +109,7 @@ enum class UserAgentProfile(
     val labelRes: Int,
     val descRes: Int,
     val userAgentString: String? = null,
-    val viewportSize: Pair<Int, Int> = 412 to 915,
+    val viewportSize: Pair<Int, Int> = PHONE_WIDTH to PHONE_HEIGHT,
     /** 桌面档位：用于视口宽度与 UA 是否匹配的提示（见 BrowserSettingsSheet）。 */
     val isDesktop: Boolean = false,
 ) {
@@ -107,36 +118,52 @@ enum class UserAgentProfile(
     ),
     MOBILE_CHROME(
         "mobile_chrome", R.string.browser_settings_ua_mobile_chrome, R.string.browser_ua_mobile_chrome_desc,
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36",
+        (
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+        ),
     ),
     ANDROID_PHONE(
         "android_phone", R.string.browser_ua_android_phone, R.string.browser_ua_android_phone_desc,
-        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
+        (
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+        ),
     ),
     ANDROID_TABLET(
         "android_tablet", R.string.browser_ua_android_tablet, R.string.browser_ua_android_tablet_desc,
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        800 to 1280,
+        TABLET_WIDTH to TABLET_HEIGHT,
     ),
     DESKTOP_CHROME(
         "desktop_chrome", R.string.browser_settings_ua_desktop_chrome, R.string.browser_ua_desktop_chrome_desc,
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
-        1280 to 800, true,
+        DESKTOP_WIDTH to DESKTOP_HEIGHT, true,
     ),
     DESKTOP_PC(
         "desktop_pc", R.string.browser_ua_desktop_pc, R.string.browser_ua_desktop_pc_desc,
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-        1280 to 800, true,
+        (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+        ),
+        DESKTOP_WIDTH to DESKTOP_HEIGHT, true,
     ),
     IPHONE(
         "iphone", R.string.browser_ua_iphone, R.string.browser_ua_iphone_desc,
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-        390 to 844,
+        (
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) " +
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/" +
+            "15E148 Safari/604.1"
+        ),
+        IPHONE_WIDTH to IPHONE_HEIGHT,
     ),
     IPAD(
         "ipad", R.string.browser_ua_ipad, R.string.browser_ua_ipad_desc,
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
-        820 to 1180,
+        (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/" +
+            "605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+        ),
+        IPAD_WIDTH to IPAD_HEIGHT,
     ),
     CUSTOM(
         "custom", R.string.browser_settings_ua_custom, R.string.browser_ua_custom_desc,

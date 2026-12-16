@@ -17,11 +17,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -35,6 +37,10 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import com.aharou.PROJECT_CHAT_ROUTE
+import com.aharou.projectChatRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -82,6 +88,8 @@ class ProjectListScreenTest {
     private val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
     private val project = ProjectPlan(id = "created", workspace = "/owned/created", title = "First project",
         purpose = "Keep a useful project", workspaceOwnership = "owned")
+    private fun projectKey(project: ProjectPlan) = "${project.workspace.length}:${project.workspace}${project.id}"
+    private fun projectTag(project: ProjectPlan) = "project_${projectKey(project)}"
 
     @Before fun setUp() {
         every { viewModel.state } returns state
@@ -120,13 +128,20 @@ class ProjectListScreenTest {
                         popEnterTransition = { pageEnter(forward = false) },
                         popExitTransition = { pageExit(forward = false) }) {
                         composable("projects") {
-                            ProjectListScreen(viewModel, false, {}, { id ->
-                                opened += id
-                                nav.navigate("projects/$id")
+                            ProjectListScreen(viewModel, false, {}, { workspace, id ->
+                                opened += "$workspace:$id"
+                                nav.navigate(projectChatRoute(workspace, id))
                             }, {}, {}, {})
                         }
-                        composable("projects/{id}") {
-                            Text(it.arguments?.getString("id").orEmpty(), Modifier.testTag("opened_project"))
+                        composable(PROJECT_CHAT_ROUTE, arguments = listOf(
+                            navArgument("workspace") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        )) { entry ->
+                            Text("${entry.arguments?.getString("workspace")}|${entry.arguments?.getString("projectId")}",
+                                Modifier.testTag("opened_project"))
                         }
                     }
                 }
@@ -178,10 +193,11 @@ class ProjectListScreenTest {
 
     private fun assertOpenedOnce() {
         compose.onNodeWithTag("save_project_drafts").assertDoesNotExist()
-        compose.onNodeWithTag("opened_project").assertTextContains(project.id)
+        compose.onNodeWithTag("opened_project").assertTextEquals("${project.workspace}|${project.id}")
         compose.runOnIdle {
-            assertEquals(listOf(project.id), opened)
-            assertEquals("projects/{id}", nav.currentDestination?.route)
+            assertEquals(listOf("${project.workspace}:${project.id}"), opened)
+
+            assertEquals(PROJECT_CHAT_ROUTE, nav.currentDestination?.route)
         }
         verify(exactly = 1) { viewModel.createProject(project.title, project.purpose) }
     }
@@ -200,12 +216,36 @@ class ProjectListScreenTest {
         every { agent.activeAgentSessions } returns MutableStateFlow(emptySet())
         every { agent.awaitingPermissionSessionIds } returns MutableStateFlow(emptySet())
         state.value = state.value.copy(workspace = workspace.path, loading = false, projects = listOf(project),
-            indexedSessionWorkspaces = setOf(workspace.path), projectSessionIds = setOf("project-main"))
+            indexedSessionWorkspaces = setOf(workspace.path), projectSessionIds = setOf(workspace.path to "project-main"))
         compose.setContent {
             MaterialTheme {
                 WorkspaceSessionBrowser(agent, viewModel, workspaces, false, {},
-                    onOpenProject = { opened += it }, onOpenTask = {}, onOpenChat = onOpenChat)
+                    onOpenProject = { workspace, id -> opened += "$workspace:$id" }, onOpenTask = {}, onOpenChat = onOpenChat)
             }
+        }
+    }
+
+    @Test fun sameProjectIdInDifferentWorkspacesNavigatesToExactWorkspace() {
+        val first = project.copy(id = "same-id", workspace = "/A space/one", title = "Project A")
+        val second = project.copy(id = "same-id", workspace = "/B?two", title = "Project B")
+        every { viewModel.canDeleteProject(any()) } returns false
+        state.value = ProjectTaskUiState(workspace = first.workspace, loading = false,
+            projects = listOf(first, second))
+        mount()
+
+        compose.onNodeWithTag("project_home_list").performScrollToNode(hasTestTag(projectTag(first)))
+        compose.onNodeWithTag(projectTag(first)).performClick()
+        compose.onNodeWithTag("opened_project").assertTextEquals("${first.workspace}|${first.id}")
+        compose.runOnIdle { assertEquals(PROJECT_CHAT_ROUTE, nav.currentDestination?.route) }
+
+        compose.runOnIdle { nav.popBackStack() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("project_home_list").performScrollToNode(hasTestTag(projectTag(second)))
+        compose.onNodeWithTag(projectTag(second)).performClick()
+        compose.onNodeWithTag("opened_project").assertTextEquals("${second.workspace}|${second.id}")
+        compose.runOnIdle {
+            assertEquals(PROJECT_CHAT_ROUTE, nav.currentDestination?.route)
+            assertEquals(listOf("${first.workspace}:same-id", "${second.workspace}:same-id"), opened)
         }
     }
 
@@ -215,12 +255,14 @@ class ProjectListScreenTest {
         var openedChats = 0
         mountWorkspaceHome(agent) { openedChats++ }
 
+        compose.onNodeWithTag("project_workspace_context").assertTextContains(
+            "${compose.activity.getString(R.string.common_workspace)}: /ordinary")
         compose.onNodeWithTag("project_home_pager").assertDoesNotExist()
-        compose.onNodeWithTag("project_${project.id}").assertIsDisplayed().performClick()
+        compose.onNodeWithTag(projectTag(project)).assertIsDisplayed().performClick()
         compose.onNodeWithText("Ordinary chat").assertIsDisplayed().performClick()
         compose.onNodeWithText("Project private chat").assertDoesNotExist()
         compose.runOnIdle {
-            assertEquals(listOf(project.id), opened)
+            assertEquals(listOf("${project.workspace}:${project.id}"), opened)
             assertEquals(1, openedChats)
         }
         verify(exactly = 1) { agent.selectSession("regular") }
@@ -259,36 +301,41 @@ class ProjectListScreenTest {
         val agent = mockk<AIAgentViewModel>()
         mountWorkspaceHome(agent)
         compose.onNodeWithText(project.purpose).assertIsDisplayed()
-        compose.onNodeWithTag("project_details_toggle:${project.id}").performTouchInput { click() }
+        compose.onNodeWithTag("project_details_toggle:${projectKey(project)}").performTouchInput { click() }
         compose.onNodeWithText(project.purpose).assertDoesNotExist()
-        compose.onNodeWithTag("project_${project.id}").assertIsDisplayed()
+        compose.onNodeWithTag(projectTag(project)).assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<String>(), opened) }
-        compose.onNodeWithTag("project_details_toggle:${project.id}").performTouchInput { click() }
+        compose.onNodeWithTag("project_details_toggle:${projectKey(project)}").performTouchInput { click() }
         compose.onNodeWithText(project.purpose).assertIsDisplayed()
-        compose.onNodeWithTag("project_${project.id}").performClick()
-        compose.runOnIdle { assertEquals(listOf(project.id), opened) }
+        compose.onNodeWithTag(projectTag(project)).performClick()
+        compose.runOnIdle { assertEquals(listOf("${project.workspace}:${project.id}"), opened) }
     }
 
     @Test fun projectSearchIsOptionalAndClearingRestoresTheHomeLayout() {
         val agent = mockk<AIAgentViewModel>()
         mountWorkspaceHome(agent)
-        val other = project.copy(id = "other", title = "Other project", workspace = "/owned/other", purpose = "Polish UI")
+        val other = project.copy(
+            id = "other",
+            title = "Other project",
+            workspace = "/owned/other",
+            purpose = "Polish UI"
+        )
         publish(state.value.copy(projects = listOf(project, other)))
 
         compose.onNodeWithTag("project_search").assertDoesNotExist()
         compose.onNodeWithTag("project_search_open").assertIsDisplayed().performClick()
         compose.onNodeWithTag("project_search").performTextInput("  USEFUL  ")
-        compose.onNodeWithTag("project_${project.id}").assertIsDisplayed()
-        compose.onNodeWithTag("project_${other.id}").assertDoesNotExist()
+        compose.onNodeWithTag(projectTag(project)).assertIsDisplayed()
+        compose.onNodeWithTag(projectTag(other)).assertDoesNotExist()
         compose.onNodeWithText("Ordinary chat").assertIsDisplayed()
         compose.onNodeWithTag("project_search").performTextReplacement("absent")
         compose.onNodeWithTag("project_search_empty").assertIsDisplayed()
         compose.onNodeWithTag("project_search_clear").performClick()
         compose.onNodeWithTag("project_search").assertDoesNotExist()
         compose.onNodeWithTag("project_search_empty").assertDoesNotExist()
-        compose.onNodeWithTag("project_${project.id}").assertIsDisplayed()
-        compose.onNodeWithTag("project_home_list").performScrollToNode(hasTestTag("project_${other.id}"))
-        compose.onNodeWithTag("project_${other.id}").assertIsDisplayed()
+        compose.onNodeWithTag(projectTag(project)).assertIsDisplayed()
+        compose.onNodeWithTag("project_home_list").performScrollToNode(hasTestTag(projectTag(other)))
+        compose.onNodeWithTag(projectTag(other)).assertIsDisplayed()
         compose.onNodeWithText("Ordinary chat").assertIsDisplayed()
         compose.runOnIdle { assertEquals(emptyList<String>(), opened) }
     }
@@ -297,26 +344,27 @@ class ProjectListScreenTest {
         val agent = mockk<AIAgentViewModel>()
         every { agent.deleteSession("regular") } returns Job().apply { complete() }
         every { viewModel.canDeleteProject(project) } returns true
-        every { viewModel.deleteProject(project.id) } returns Unit
+        every { viewModel.deleteProject(project) } returns Unit
         mountWorkspaceHome(agent)
 
-        compose.onNodeWithTag("project_${project.id}").performSemanticsAction(SemanticsActions.OnLongClick) { it() }
-        compose.onNodeWithTag("delete_project_${project.id}").performClick()
-        verify(exactly = 0) { viewModel.deleteProject(any()) }
+        compose.onNodeWithTag(projectTag(project)).performSemanticsAction(SemanticsActions.OnLongClick) { it() }
+        compose.onNodeWithTag("delete_project_${projectKey(project)}").performClick()
+        verify(exactly = 0) { viewModel.deleteProject(any<ProjectPlan>()) }
         compose.onNodeWithTag("confirm_delete_project").performClick()
-        verify(exactly = 1) { viewModel.deleteProject(project.id) }
+        verify(exactly = 1) { viewModel.deleteProject(project) }
         verify(exactly = 0) { agent.deleteSession(any()) }
 
         compose.onNodeWithText("Ordinary chat").performSemanticsAction(SemanticsActions.OnLongClick) { it() }
         compose.onNodeWithText(compose.activity.getString(R.string.common_delete)).performClick()
         verify(exactly = 1) { agent.deleteSession("regular") }
-        verify(exactly = 1) { viewModel.deleteProject(any()) }
+        verify(exactly = 1) { viewModel.deleteProject(any<ProjectPlan>()) }
     }
 
     @Test fun emptyHomeProvidesAnActionableCreateWithoutStartingTheModel() {
         mount()
         initialize()
-        compose.onNodeWithTag("project_home_heading").assertTextContains("Aharou 项目工作台")
+        compose.onNodeWithTag("project_home_heading").assertTextContains(
+            compose.activity.getString(R.string.project_home_heading))
         compose.onNodeWithText("暂无项目").assertExists()
         compose.onNodeWithText("填写项目名称和用途。创建项目时会为此项目分配工作区；创建无需配置模型。").assertExists()
         compose.onNodeWithTag("project_empty_state").assertExists()
@@ -345,6 +393,7 @@ class ProjectListScreenTest {
         publish(state.value.copy(busy = true))
         compose.onNodeWithTag("project_empty_create").assertIsNotEnabled()
         publish(state.value.copy(busy = false, loading = true))
+        compose.onNodeWithTag("project_session_diagnostics").assertIsDisplayed()
         compose.onNodeWithTag("project_empty_create").assertDoesNotExist()
         verify(exactly = 0) { viewModel.createProject(any(), any()) }
     }
@@ -425,6 +474,9 @@ class ProjectListScreenTest {
         initialize()
         fillAndSubmit()
         publish(state.value.copy(creating = false, busy = false, error = "TASK_OPERATION_FAILED"))
+        compose.onAllNodesWithText(
+            compose.activity.getString(R.string.project_task_error, "TASK_OPERATION_FAILED"))
+                        .assertCountEquals(2)
         compose.onAllNodes(hasSetTextAction() and !hasTestTag("project_search"))[0].assertTextContains(project.title)
         compose.onAllNodes(hasSetTextAction() and !hasTestTag("project_search"))[1].assertTextContains(project.purpose)
         compose.onNodeWithTag("save_project_drafts").assertIsEnabled()
@@ -437,7 +489,7 @@ class ProjectListScreenTest {
         persistAndSelect()
         publish(state.value.copy(creating = false, busy = false))
         compose.onNodeWithTag("save_project_drafts").assertDoesNotExist()
-        compose.runOnIdle { assertEquals(listOf(project.id), opened) }
+        compose.runOnIdle { assertEquals(listOf("${project.workspace}:${project.id}"), opened) }
         verify(exactly = 2) { viewModel.createProject(project.title, project.purpose) }
     }
 

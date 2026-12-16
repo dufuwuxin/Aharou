@@ -1,29 +1,78 @@
 package com.aharou.feature.agent.domain.tool.subagent
 
 import com.aharou.feature.agent.domain.model.AgentContext
-import com.aharou.feature.agent.domain.subagent.*
+import com.aharou.feature.agent.domain.subagent.AgentDefinition
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionScope
+import com.aharou.feature.agent.domain.subagent.AgentTeam
+import com.aharou.feature.agent.domain.subagent.AgentTeamParser
+import com.aharou.feature.agent.domain.subagent.CommunicationEnabledSource
+import com.aharou.feature.agent.domain.subagent.MaxRunningSource
+import com.aharou.feature.agent.domain.subagent.SubAgentEvent
+import com.aharou.feature.agent.domain.subagent.SubAgentEventBus
+import com.aharou.feature.agent.domain.subagent.SubAgentEventType
+import com.aharou.feature.agent.domain.subagent.TeamFlowGraph
+import com.aharou.feature.agent.domain.subagent.TeamFlowNode
+import com.aharou.feature.agent.domain.subagent.TeamMemberRef
+import com.aharou.feature.agent.domain.subagent.TeamRoute
+import com.aharou.feature.agent.domain.subagent.TeamRouteAction
+import com.aharou.feature.agent.domain.subagent.TeamStage
+import com.aharou.feature.agent.domain.subagent.TeamTask
+import com.aharou.feature.agent.domain.subagent.toForm
 import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.testutil.TestFileAccessProvider
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.*
-import org.junit.Assert.*
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class TeamFeedbackRoutesTest {
     private fun node(stage: String) = TeamFlowNode(stage, "same-task-id")
     private val role = AgentDefinition(name = "worker", description = "", prompt = "p")
-    private fun team(extra: List<TeamRoute> = listOf(TeamRoute(node("c"), node("a"), TeamRouteAction.REVIEW, true))) = AgentTeam(
+    private fun team(
+        extra: List<TeamRoute> =
+            listOf(TeamRoute(node("c"), node("a"), TeamRouteAction.REVIEW, true))
+    ) = AgentTeam(
         "feedback", "", listOf("a", "b", "c", "optional").map { s -> TeamStage(s,
-            listOf(TeamTask(agent = "worker", prompt = "work-$s", writePaths = listOf("$s.kt"), id = "same-task-id")), id = s) },
+            listOf(
+                TeamTask(
+                    agent = "worker",
+                    prompt = "work-$s",
+                    writePaths = listOf("$s.kt"),
+                    id = "same-task-id"
+                )
+            ),
+            id = s
+        )
+    },
         "", admins = listOf("worker"), members = listOf(TeamMemberRef("worker")),
         routes = listOf(TeamRoute(node("a"), node("b")), TeamRoute(node("b"), node("c"))) + extra)
     private fun request(target: String, action: String = "REVIEW") =
-        """TEAM_HANDOFF: {"next":[],"hold":false,"reason":"selected feedback","feedback":{"target":{"stageId":"$target","taskId":"same-task-id"},"action":"$action"}}"""
-    private fun state(result: ToolResult) = (result as ToolResult.Success).data.jsonObject.getValue("state").jsonPrimitive.content
+        (
+            """TEAM_HANDOFF: {"next":[],"hold":false,"reason":"selected """ +
+            """feedback","feedback":{"target":{"stageId":"$target",""" +
+            """"taskId":"same-task-id"},"action":"$action"}}"""
+        )
+    private fun state(
+        result: ToolResult
+    ) = (result as ToolResult.Success).data.jsonObject.getValue("state").jsonPrimitive.content
 
-    private suspend fun execute(team: AgentTeam, seen: MutableList<String>, output: (String, Int, Map<String, JsonElement>) -> String): ToolResult {
+    private suspend fun execute(team: AgentTeam, seen: MutableList<String>, output: (String, Int, Map<String,
+        JsonElement>) -> String): ToolResult {
         val registry = TeamRunRegistry()
         val executor = TeamStageExecutor(registry)
         val bus = SubAgentEventBus(MaxRunningSource { 1 }, CommunicationEnabledSource { true }, registry)
@@ -48,14 +97,21 @@ class TeamFeedbackRoutesTest {
             assertEquals(1, args.getValue("writePaths").jsonArray.size)
             when (count) {
                 3 -> request("a")
-                4 -> { assertTrue(args.getValue("prompt").jsonPrimitive.content.contains("s3-b1-t1")); "TEAM_REVIEW: PASS" }
-                5 -> { assertTrue(args.getValue("prompt").jsonPrimitive.content.contains("Review result:")); "continued-c" }
+                4 -> { assertTrue(args.getValue("prompt").jsonPrimitive.content
+                    .contains("s3-b1-t1")); "TEAM_REVIEW: PASS" }
+                5 -> { assertTrue(args.getValue("prompt").jsonPrimitive.content
+                    .contains("Review result:")); "continued-c" }
                 else -> "original-$logical"
             }
         }
         assertEquals("done", state(result))
         assertEquals(listOf("s1-b1-t1", "s2-b1-t1", "s3-b1-t1", "s1-b1-t1", "s3-b1-t1"), seen)
-        assertEquals("original-s1-b1-t1", (result as ToolResult.Success).data.jsonObject.getValue("outputs").jsonObject.getValue("s1-b1-t1").jsonPrimitive.content)
+        assertEquals(
+            "original-s1-b1-t1",
+            (result as ToolResult.Success).data.jsonObject.getValue(
+                "outputs"
+            ).jsonObject.getValue("s1-b1-t1").jsonPrimitive.content
+        )
     }
     @Test fun unselectedOptionalReviewDoesNotBecomeRequiredGate() = runBlocking {
         val seen = mutableListOf<String>()
@@ -67,7 +123,15 @@ class TeamFeedbackRoutesTest {
     @Test fun unknownTargetAndWrongActionDoNotDispatchFeedback() = runBlocking {
         for (decision in listOf(request("missing"), request("a", "REJECT"))) {
             val seen = mutableListOf<String>()
-            assertEquals("blocked", state(execute(team(), seen) { _, count, _ -> if (count == 3) decision else "delivery" }))
+            assertEquals(
+                "blocked",
+                state(
+                    execute(
+                        team(),
+                        seen
+                    ) { _, count, _ -> if (count == 3) decision else "delivery" }
+                )
+            )
             assertEquals(3, seen.size)
         }
     }
@@ -77,7 +141,8 @@ class TeamFeedbackRoutesTest {
             val result = execute(team(), seen) { _, count, args -> when {
                 count == 3 -> request("a")
                 count == 4 -> verdict
-                else -> { if (count == 5) assertTrue(args.getValue("prompt").jsonPrimitive.content.contains("fix-c")); "delivery" }
+                else -> { if (count ==
+                    5) assertTrue(args.getValue("prompt").jsonPrimitive.content.contains("fix-c")); "delivery" }
             } }
             assertEquals(if (verdict.startsWith("TEAM_REVIEW:")) "done" else "blocked", state(result))
             assertEquals(if (verdict.startsWith("TEAM_REVIEW:")) 5 else 4, seen.size)
@@ -119,7 +184,8 @@ class TeamFeedbackRoutesTest {
     }
     @Test fun resetRejectsLateSessionStateAndMessageRoute() {
         val registry = TeamRunRegistry()
-        val run = registry.begin("parent", buildJsonArray { addJsonObject { put("id", "task"); put("_teamStage", "s") } })
+        val run = registry.begin("parent", buildJsonArray { addJsonObject { put("id", "task"); put("_teamStage",
+            "s") } })
         registry.bind(run, "task", "old")
         registry.reset(run, setOf("task"))
         registry.bind(run, "task", "new")
@@ -140,12 +206,27 @@ class TeamFeedbackRoutesTest {
             val parsed = requireNotNull(AgentTeamParser.parse(TestFileAccessProvider(), file.absolutePath))
             assertEquals(original.routes, parsed.routes)
             assertEquals(original.stages.map { it.id }, parsed.stages.map { it.id })
-            assertEquals(original.stages.flatMap { it.tasks }.map { it.prompt }, parsed.stages.flatMap { it.tasks }.map { it.prompt })
-            assertEquals(original.stages.flatMap { it.tasks }.map { it.writePaths }, parsed.stages.flatMap { it.tasks }.map { it.writePaths })
+            assertEquals(
+                original.stages.flatMap {
+                    it.tasks
+                }.map { it.prompt },
+                parsed.stages.flatMap { it.tasks }.map { it.prompt }
+            )
+            assertEquals(
+                original.stages.flatMap {
+                    it.tasks
+                }.map { it.writePaths },
+                parsed.stages.flatMap { it.tasks }.map { it.writePaths }
+            )
             assertEquals(original.admins, parsed.admins)
             val again = AgentTeamParser.serialize(parsed.toForm(AgentDefinitionScope.GLOBAL))
             file.writeText(again)
-            assertEquals(parsed.routes, requireNotNull(AgentTeamParser.parse(TestFileAccessProvider(), file.absolutePath)).routes)
+            assertEquals(
+                parsed.routes,
+                requireNotNull(
+                    AgentTeamParser.parse(TestFileAccessProvider(), file.absolutePath)
+                ).routes
+            )
             file.writeText(serialized.replace("feedback: true", "feedback: false"))
             val explicitFalse = requireNotNull(AgentTeamParser.parse(TestFileAccessProvider(), file.absolutePath))
             assertTrue(explicitFalse.routes.none { it.feedback })
@@ -165,7 +246,8 @@ class TeamFeedbackRoutesTest {
             TeamRoute(node("c"), node("a"), TeamRouteAction.REJECT, true),
             TeamRoute(node("c"), node("b"), TeamRouteAction.REJECT, true)))
         val seen = mutableListOf<String>()
-        val result = execute(t, seen) { logical, _, _ -> if (logical == "s3-b1-t1") request("b", "REJECT") else "delivery-$logical" }
+        val result = execute(t, seen) { logical, _, _ -> if (logical == "s3-b1-t1") request("b",
+            "REJECT") else "delivery-$logical" }
         assertEquals("done", state(result))
         assertEquals(1, seen.count { it == "s1-b1-t1" })
         assertEquals(2, seen.count { it == "s2-b1-t1" })

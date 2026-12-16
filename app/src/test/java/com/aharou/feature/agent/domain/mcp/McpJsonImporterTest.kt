@@ -202,7 +202,11 @@ class McpJsonImporterTest {
         assertEquals(McpHttpTransport.STREAMABLE_HTTP, old.httpTransport)
         assertTrue(!realRepo.serialize(listOf(old)).contains("\"transport\""))
         assertTrue(realRepo.parse(
-            """{"mcpServers":{"unknown":{"url":"https://example.com/sse","transport":"unknown"},"invalidType":{"url":"https://example.com/sse","transport":{"name":"legacy-sse"}}}}"""
+            (
+                """{"mcpServers":{"unknown":{"url":"https://example.com/sse",""" +
+                """"transport":"unknown"},"invalidType":{"url":"https://""" +
+                """example.com/sse","transport":{"name":"legacy-sse"}}}}"""
+            )
         ).isEmpty())
     }
 

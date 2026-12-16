@@ -2,6 +2,8 @@ package com.aharou.feature.plugin.domain.model
 
 import kotlinx.serialization.Serializable
 
+private const val MAX_PORT = 65535
+
 /**
  * 插件清单：`manifest.json`，位于插件包（`.txplugin`，实为 zip）根目录。
  *
@@ -21,7 +23,8 @@ data class PluginManifest(
     val category: String = "",
     /** 支持的 CPU 架构，如 ARM64。留空表示不限。 */
     val architectures: List<String> = emptyList(),
-    /** Requested host capabilities. Enforced only when hostRuntime.capabilityMode is SCOPED; PROCESS grants are currently descriptive. */
+    /** Requested host capabilities. Enforced only when hostRuntime.capabilityMode is SCOPED; PROCESS grants are
+     * currently descriptive. */
     val permissions: List<String> = emptyList(),
     /** 启动形态：v2 PROCESS 的 pty 使用交互终端。 */
     val launchType: String = "",
@@ -45,7 +48,7 @@ data class PluginManifest(
     val plugin: ProcessPluginSpec? = null,
 ) {
     /** 是否常驻服务（有服务端口）。 */
-    val isService: Boolean get() = servicePort in 1..65535
+    val isService: Boolean get() = servicePort in 1..MAX_PORT
     val isProcessV2: Boolean get() = schemaVersion == 2 && hostRuntime == null && plugin?.execution == "PROCESS"
     val isPty: Boolean get() = isProcessV2 && launchType == "pty"
 }

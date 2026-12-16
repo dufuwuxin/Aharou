@@ -4,12 +4,24 @@ import com.aharou.feature.agent.domain.model.AgentImage
 import com.aharou.feature.agent.domain.model.AgentMessage
 import com.aharou.feature.agent.domain.workflow.ContextTokenEstimator
 import com.aharou.feature.agent.domain.workflow.RequestContextComposition
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InjectedContextStoreTest {
     private fun record(store: InjectedContextStore, id: String, text: String) {
-        store.recordRequest(id, RequestContextComposition.capture(store.beginRequest(id), text, emptyList(), emptyList()))
+        store.recordRequest(
+            id,
+            RequestContextComposition.capture(
+                store.beginRequest(id),
+                text,
+                emptyList(),
+                emptyList()
+            )
+        )
     }
     @Test fun sessionsRemainIsolatedAndLatestRequestReplacesPrevious() {
         val store = InjectedContextStore()
@@ -39,7 +51,12 @@ class InjectedContextStoreTest {
         assertNull(store.snapshot("a"))
     }
     @Test fun allPartsSumToEstimatorIncludingUnicodeToolsHistoryAndImages() {
-        val messages = listOf(AgentMessage.UserMessage(content = "中😀abc", images = listOf(AgentImage("image/png", "PRIVATE_BYTES"))),
+        val messages =
+            listOf(
+                AgentMessage.UserMessage(
+                    content = "中😀abc",
+                    images = listOf(AgentImage("image/png", "PRIVATE_BYTES"))
+                ),
             AgentMessage.ToolResultMessage(toolName = "read", result = "large original", modelResult = "folded"))
         val snapshot = RequestContextComposition.capture(1, "system😀", messages, emptyList())
         assertEquals(ContextTokenEstimator.estimate("system😀", messages, emptyList()), snapshot.estimatedTokens)

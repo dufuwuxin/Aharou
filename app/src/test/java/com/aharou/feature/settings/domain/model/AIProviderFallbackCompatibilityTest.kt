@@ -11,7 +11,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AIProviderFallbackCompatibilityTest {
-    private fun legacy() = AIProviderConfig("primary", "Primary", ProviderType.OPENAI, "", baseUrl = "", defaultModel = "m",
+    private fun legacy() = AIProviderConfig(
+        "primary",
+        "Primary",
+        ProviderType.OPENAI,
+        "",
+        baseUrl = "",
+        defaultModel = "m",
         fallbackProviderId = "backup", fallbackModel = "old-model")
 
     @Test fun unrelatedSavePreservesLegacyFallbackThroughRepositoryMapping() {
@@ -21,10 +27,22 @@ class AIProviderFallbackCompatibilityTest {
             every { KeystoreCipher.decryptString(any()) } answers { firstArg() }
             val accounts = mockk<com.aharou.feature.settings.data.account.AccountProviderManager>()
             every { accounts.normalizeConfig(any()) } answers { firstArg() }
-            val repo = AIProviderRepositoryImpl(mockk(), mockk(), accounts, com.aharou.feature.agent.domain.provider.ProviderRequestLimiter())
-            val toEntity = AIProviderRepositoryImpl::class.java.getDeclaredMethod("toEntity", AIProviderConfig::class.java)
+            val repo =
+                AIProviderRepositoryImpl(
+                    mockk(),
+                    mockk(),
+                    accounts,
+                    com.aharou.feature.agent.domain.provider.ProviderRequestLimiter()
+                )
+            val toEntity = AIProviderRepositoryImpl::class.java.getDeclaredMethod(
+                "toEntity",
+                AIProviderConfig::class.java
+            )
                 .apply { isAccessible = true }
-            val toDomain = AIProviderRepositoryImpl::class.java.getDeclaredMethod("toDomainModel", AIProviderEntity::class.java)
+            val toDomain = AIProviderRepositoryImpl::class.java.getDeclaredMethod(
+                "toDomainModel",
+                AIProviderEntity::class.java
+            )
                 .apply { isAccessible = true }
             val entity = toEntity.invoke(repo, legacy().copy(name = "Renamed").sanitized()) as AIProviderEntity
             val restored = toDomain.invoke(repo, entity) as AIProviderConfig
@@ -55,7 +73,13 @@ class AIProviderFallbackCompatibilityTest {
     }
 
     @Test fun clearingChainOrLegacyProviderDoesNotResurrectFallback() {
-        assertEquals(emptyList<FallbackTarget>(), legacy().withFallbackChain(emptyList()).sanitized().effectiveFallbackChain)
-        assertEquals(emptyList<FallbackTarget>(), legacy().withLegacyFallback(providerId = "").sanitized().effectiveFallbackChain)
+        assertEquals(
+            emptyList<FallbackTarget>(),
+            legacy().withFallbackChain(emptyList()).sanitized().effectiveFallbackChain
+        )
+        assertEquals(
+            emptyList<FallbackTarget>(),
+            legacy().withLegacyFallback(providerId = "").sanitized().effectiveFallbackChain
+        )
     }
 }

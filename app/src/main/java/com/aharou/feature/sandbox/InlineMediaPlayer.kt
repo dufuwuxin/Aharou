@@ -42,6 +42,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.io.File
 
+private const val MILLIS_PER_SECOND = 1000
+private const val SECONDS_PER_MINUTE = 60
+
 /**
  * Inline audio player composable for embedding in chat messages.
  * Shows play/pause/stop controls and a progress bar.
@@ -98,7 +101,7 @@ fun InlineAudioPlayer(
                 progress = pos.toFloat() / dur
                 position = formatDuration(pos)
             } catch (_: Exception) {}
-            delay(250)
+            delay(timeMillis = 250)
         }
     }
 
@@ -239,7 +242,7 @@ fun InlineVideoPlayer(
                         if (videoWidth > 0 && videoHeight > 0) {
                             val ratio = videoHeight.toFloat() / videoWidth
                             layoutParams = layoutParams.apply {
-                                height = (width * ratio).toInt().coerceIn(100, 800)
+                                height = (width * ratio).toInt().coerceIn(minimumValue = 100, maximumValue = 800)
                             }
                         }
                         // Auto-play and surface the controller so the user sees
@@ -263,8 +266,8 @@ fun InlineVideoPlayer(
 }
 
 private fun formatDuration(ms: Int): String {
-    val totalSec = ms / 1000
-    val min = totalSec / 60
-    val sec = totalSec % 60
+    val totalSec = ms / MILLIS_PER_SECOND
+    val min = totalSec / SECONDS_PER_MINUTE
+    val sec = totalSec % SECONDS_PER_MINUTE
     return "%d:%02d".format(min, sec)
 }

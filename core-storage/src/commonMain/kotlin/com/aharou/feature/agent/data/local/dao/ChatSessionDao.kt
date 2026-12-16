@@ -15,7 +15,10 @@ interface ChatSessionDao {
     @Query("SELECT * FROM chat_sessions WHERE workspacePath = :workspacePath ORDER BY isPinned DESC, updatedAt DESC")
     fun getAllSessionsByWorkspace(workspacePath: String): Flow<List<ChatSessionEntity>>
 
-    @Query("SELECT * FROM chat_sessions WHERE workspacePath = :workspacePath AND parentId IS NULL ORDER BY isPinned DESC, updatedAt DESC")
+    @Query(
+        "SELECT * FROM chat_sessions WHERE workspacePath = :workspacePath AND parentId IS NULL " +
+            "ORDER BY isPinned DESC, updatedAt DESC"
+    )
     fun getRootSessionsByWorkspace(workspacePath: String): Flow<List<ChatSessionEntity>>
 
     /** 全量根会话（跨工作区）。侧边栏按 workspacePath 分组渲染成文件夹，需要一次拿到所有工作区的会话。 */
@@ -25,11 +28,17 @@ interface ChatSessionDao {
     @Query("SELECT * FROM chat_sessions WHERE workspacePath = :workspacePath ORDER BY isPinned DESC, updatedAt DESC")
     suspend fun getAllSessionsByWorkspaceOnce(workspacePath: String): List<ChatSessionEntity>
 
-    @Query("SELECT * FROM chat_sessions WHERE workspacePath = :workspacePath AND parentId IS NULL ORDER BY isPinned DESC, updatedAt DESC")
+    @Query(
+        "SELECT * FROM chat_sessions WHERE workspacePath = :workspacePath AND parentId IS NULL " +
+            "ORDER BY isPinned DESC, updatedAt DESC"
+    )
     suspend fun getRootSessionsByWorkspaceOnce(workspacePath: String): List<ChatSessionEntity>
 
     /** 最近更新的根会话（忽略置顶，仅按 updatedAt 降序），供启动时「打开最近会话」。 */
-    @Query("SELECT * FROM chat_sessions WHERE workspacePath = :workspacePath AND parentId IS NULL ORDER BY updatedAt DESC LIMIT 1")
+    @Query(
+        "SELECT * FROM chat_sessions WHERE workspacePath = :workspacePath AND parentId IS NULL " +
+            "ORDER BY updatedAt DESC LIMIT 1"
+    )
     suspend fun getLatestRootSessionByWorkspace(workspacePath: String): ChatSessionEntity?
 
     /** 指定父会话的全部子会话（子代理），按最近更新降序。 */
@@ -48,7 +57,10 @@ interface ChatSessionDao {
     suspend fun getAllOnce(): List<ChatSessionEntity>
 
     /** 分页读取（keyset：按 updatedAt,id 字典序取 [limit] 条），供备份流式导出。 */
-    @Query("SELECT * FROM chat_sessions WHERE updatedAt > :lastUpdatedAt OR (updatedAt = :lastUpdatedAt AND id > :lastId) ORDER BY updatedAt ASC, id ASC LIMIT :limit")
+    @Query(
+        "SELECT * FROM chat_sessions WHERE updatedAt > :lastUpdatedAt OR (updatedAt = " +
+            ":lastUpdatedAt AND id > :lastId) ORDER BY updatedAt ASC, id ASC LIMIT :limit"
+    )
     suspend fun getPageAfter(lastUpdatedAt: Long, lastId: String, limit: Int): List<ChatSessionEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -81,7 +93,10 @@ interface ChatSessionDao {
     suspend fun deleteByWorkspace(workspacePath: String)
 
     /** Rebind one idle root session without replacing concurrent title, model or usage updates. */
-    @Query("UPDATE chat_sessions SET workspacePath = :newPath WHERE id = :id AND workspacePath = :expectedPath AND parentId IS NULL")
+    @Query(
+        "UPDATE chat_sessions SET workspacePath = :newPath WHERE id = :id AND workspacePath = " +
+            ":expectedPath AND parentId IS NULL"
+    )
     suspend fun bindWorkspacePath(id: String, expectedPath: String, newPath: String): Int
 
     /** 工作区改名后批量迁移会话归属，返回受影响的行数。 */
@@ -94,14 +109,20 @@ interface ChatSessionDao {
     @Query("UPDATE chat_sessions SET reasoningEffort = :effort WHERE id = :id")
     suspend fun updateReasoningEffort(id: String, effort: String)
 
-    @Query("UPDATE chat_sessions SET totalInputTokens = totalInputTokens + :inputTokens, totalOutputTokens = totalOutputTokens + :outputTokens WHERE id = :id")
+    @Query(
+        "UPDATE chat_sessions SET totalInputTokens = totalInputTokens + :inputTokens, " +
+            "totalOutputTokens = totalOutputTokens + :outputTokens WHERE id = :id"
+    )
     suspend fun addTokenUsage(id: String, inputTokens: Int, outputTokens: Int)
 
     @Query("UPDATE chat_sessions SET lastInputTokens = :lastInputTokens WHERE id = :id")
     suspend fun updateLastInputTokens(id: String, lastInputTokens: Int)
 
     /** 设定/修改目标：同时重置轮数与 token 基线。 */
-    @Query("UPDATE chat_sessions SET goal = :goal, goalStatus = :status, goalTurnCount = 0, goalStartInputTokens = :startInput, goalStartOutputTokens = :startOutput WHERE id = :id")
+    @Query(
+        "UPDATE chat_sessions SET goal = :goal, goalStatus = :status, goalTurnCount = 0, " +
+            "goalStartInputTokens = :startInput, goalStartOutputTokens = :startOutput WHERE id = :id"
+    )
     suspend fun updateGoal(id: String, goal: String?, status: String?, startInput: Int, startOutput: Int)
 
     @Query("UPDATE chat_sessions SET goalStatus = :status WHERE id = :id")

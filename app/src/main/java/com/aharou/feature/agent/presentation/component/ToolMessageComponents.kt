@@ -374,7 +374,8 @@ internal fun ToolMessageBody(
                 ) {
                     Icon(
                         if (effectiveExpanded) FeatherIcons.ChevronUp else FeatherIcons.ChevronDown,
-                        contentDescription = if (effectiveExpanded) stringResource(R.string.common_collapse_action) else stringResource(R.string.common_expand),
+                        contentDescription = if (effectiveExpanded) stringResource(R.string
+                            .common_collapse_action) else stringResource(R.string.common_expand),
                         tint = Brand.IconGray,
                         modifier = Modifier.size(18.dp)
                     )
@@ -548,7 +549,8 @@ internal fun ToolStatusIcon(running: Boolean, isError: Boolean, toolName: String
         transition.animateFloat(
             initialValue = 1f,
             targetValue = 0.35f,
-            animationSpec = infiniteRepeatable(animation = tween(650), repeatMode = RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(animation = tween(durationMillis = 650),
+                repeatMode = RepeatMode.Reverse),
             label = "tool-status-pulse-alpha"
         )
     } else {
@@ -631,7 +633,8 @@ internal fun ToolCallGroupHeader(
         }
         Icon(
             imageVector = if (expanded) FeatherIcons.ChevronUp else FeatherIcons.ChevronDown,
-            contentDescription = if (expanded) stringResource(R.string.common_collapse_action) else stringResource(R.string.common_expand),
+            contentDescription = if (expanded) stringResource(R.string.common_collapse_action) else stringResource(R
+                .string.common_expand),
             tint = Brand.IconGray,
             modifier = Modifier.size(18.dp)
         )
@@ -790,13 +793,15 @@ internal fun DiffExpandToggle(expanded: Boolean, hiddenCount: Int, onToggle: () 
     ) {
         Icon(
             if (expanded) FeatherIcons.ChevronUp else FeatherIcons.ChevronDown,
-            contentDescription = if (expanded) stringResource(R.string.common_collapse_action) else stringResource(R.string.common_expand),
+            contentDescription = if (expanded) stringResource(R.string.common_collapse_action) else stringResource(R
+                .string.common_expand),
             tint = Brand.IconGray,
             modifier = Modifier.size(16.dp)
         )
         Spacer(Modifier.width(Spacing.xs))
         Text(
-            text = if (expanded) stringResource(R.string.common_collapse_action) else stringResource(R.string.tool_expand_remaining, hiddenCount),
+            text = if (expanded) stringResource(R.string.common_collapse_action) else stringResource(R.string
+                .tool_expand_remaining, hiddenCount),
             color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Medium
@@ -826,8 +831,7 @@ internal fun parseEditDiff(content: String): EditDiff? {
 
     val start = content.indexOf('{')
     val end = content.lastIndexOf('}')
-    if (start < 0 || end <= start) return null
-    return runCatching {
+    return if (start < 0 || end <= start) null else runCatching {
         parseEditDiffObject(Json.parseToJsonElement(content.substring(start, end + 1)).jsonObject)
     }.getOrNull()
 }
@@ -845,8 +849,7 @@ private fun parseEditDiffObject(obj: JsonObject): EditDiff? {
         val d = obj["diff"]?.jsonPrimitive?.contentOrNull ?: return null
         listOf(EditHunk(startLine = obj["start_line"]?.jsonPrimitive?.intOrNull ?: 1, diff = d))
     }
-    if (hunks.isEmpty()) return null
-    return EditDiff(path = path, added = added, removed = removed, hunks = hunks)
+    return if (hunks.isEmpty()) null else EditDiff(path = path, added = added, removed = removed, hunks = hunks)
 }
 
 /**
@@ -932,8 +935,7 @@ internal fun formatJsonData(jsonStr: String): String? = runCatching {
 
 /** 把传入参数 JSON 列成 `key: value` 多行 */
 internal fun formatToolArgs(argsJson: String?): String? {
-    if (argsJson.isNullOrBlank()) return null
-    return runCatching {
+    return if (argsJson.isNullOrBlank()) null else runCatching {
         val obj = Json.parseToJsonElement(argsJson).jsonObject
         // 标题已在标题行展示，参数列表里剔掉。
         val entries = obj.entries.filterNot { it.key == TOOL_TITLE_PARAM }

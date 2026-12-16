@@ -36,6 +36,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val EXIT_CHECK_MS = 50L
+
 private const val TAG = "RemoteTerminalSessionManager"
 private const val TRANSCRIPT_ROWS = 2000
 private const val DEFAULT_COLUMNS = 80
@@ -122,8 +124,14 @@ class RemoteTerminalSessionManager @Inject constructor(
 
     /** 新建一个交互 shell 标签并设为当前。返回新标签 id。 */
     suspend fun createInteractiveTab(): String {
-        if (!ensureRemote()) throw IllegalStateException("非远程模式或 SSH 未连接")
-        return openShellTab(command = null, isBackground = false, notify = false, title = null, sourceSessionId = null).also { id ->
+        if (!ensureRemote()) error("非远程模式或 SSH 未连接")
+        return openShellTab(
+            command = null,
+            isBackground = false,
+            notify = false,
+            title = null,
+            sourceSessionId = null
+        ).also { id ->
             _activeTabId.value = id
             FileLogger.i(TAG, "新建交互远程终端标签 $id")
         }
@@ -136,7 +144,7 @@ class RemoteTerminalSessionManager @Inject constructor(
         sourceSessionId: String?,
         workspacePath: String?
     ): String {
-        if (!ensureRemote()) throw IllegalStateException("非远程模式或 SSH 未连接")
+        if (!ensureRemote()) error("非远程模式或 SSH 未连接")
         val id = openShellTab(
             command,
             isBackground = true,
@@ -295,7 +303,7 @@ class RemoteTerminalSessionManager @Inject constructor(
         FileLogger.i(
             TAG,
             "回合结束自动关闭远程临时标签 ${targets.size} 个：" +
-                targets.joinToString { "${it.id}(${it.command?.take(30) ?: it.title})" }
+                targets.joinToString { "${it.id}(${it.command?.take(n = 30) ?: it.title})" }
         )
         return targets.size
     }
@@ -333,11 +341,16 @@ class RemoteTerminalSessionManager @Inject constructor(
      * 命令结束的统一收尾：写 RunState、按需停保活、发完成事件（finishedNotified 保证只发一次）。
      * 已非 Running 说明另一条收尾路径已处理，直接返回，避免重复。
      */
-    private suspend fun finalizeTab(tabId: String, exitCode: Int, tail: String? = null) = withContext(Dispatchers.Main) {
+    private suspend fun finalizeTab(
+        tabId: String,
+        exitCode: Int,
+        tail: String? = null
+    ) = withContext(Dispatchers.Main) {
         val current = tab(tabId) ?: return@withContext
         val finished = current.runState as? RunState.Finished
         if (finished != null) {
-            if (finished.exitCode < 0 && exitCode >= 0) { current.runState = RunState.Finished(exitCode); bumpRevision() }
+            if (finished.exitCode < 0 && exitCode >= 0) { current.runState =
+                RunState.Finished(exitCode); bumpRevision() }
             return@withContext
         }
         current.runState = RunState.Finished(exitCode)
@@ -373,8 +386,8 @@ class RemoteTerminalSessionManager @Inject constructor(
                     finalizeTab(tabId, code, output)
                     return@launch
                 }
-                delay(50)
-                waited += 50
+                delay(timeMillis = EXIT_CHECK_MS)
+                waited += EXIT_CHECK_MS
             }
             finalizeTab(tabId, fallbackExitCode, readTabOutputOnMain(tabId))
         }
@@ -470,7 +483,11 @@ class RemoteTerminalSessionManager @Inject constructor(
         override fun logInfo(tag: String?, message: String?) { FileLogger.i(tag ?: TAG, message ?: "") }
         override fun logDebug(tag: String?, message: String?) { FileLogger.d(tag ?: TAG, message ?: "") }
         override fun logVerbose(tag: String?, message: String?) { FileLogger.d(tag ?: TAG, message ?: "") }
-        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) { FileLogger.e(tag ?: TAG, message ?: "", e) }
+        override fun logStackTraceWithMessage(
+            tag: String?,
+            message: String?,
+            e: Exception?
+        ) { FileLogger.e(tag ?: TAG, message ?: "", e) }
         override fun logStackTrace(tag: String?, e: Exception?) { FileLogger.e(tag ?: TAG, "", e) }
     }
 }

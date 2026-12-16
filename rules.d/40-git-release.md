@@ -2,7 +2,7 @@
 
 ## Git 提交规范
 
-Conventional Commits，格式 `<type>(<scope>): <subject>`，正文空行隔开。校验脚本在 `.githooks/commit-msg`，但 **hook 需要先启用才生效**：`git config core.hooksPath .githooks`（新 clone 后不会自动启用，没配就相当于没有校验）。`.githooks/pre-commit` 会跑 `check_task_list.py`，`.aharou/task-list.md` 里还有 `- [ ]` 时提交会被拒。
+Conventional Commits，格式 `<type>(<scope>): <subject>`，正文空行隔开。校验脚本在 `.githooks/commit-msg`，但 **hook 需要先启用才生效**：`git config core.hooksPath .githooks`（新 clone 后不会自动启用，没配就相当于没有校验）。`.githooks/pre-commit` 调用 `python3 scripts/check_task_list.py --checkpoint`，完整列出未完成项并标明「仅验证提交，非完成/非发布」，允许供云 CI 验证的中间提交；读取或执行异常仍拒绝提交。提交检查与最终验收分离：`python3 scripts/check_task_list.py` 仍是最终交付的严格闸门，有未完成项即失败，禁止把 checkpoint 的零退出码当作任务完成、据此勾选清单或发布。
 
 - **type** ∈ `feat | fix | refactor | docs | style | chore | ci | build | perf | test`
 - **scope** 可选，用功能模块：`agent | settings | terminal | workspace | git | ui | mcp | db | core | docs | build | deps`

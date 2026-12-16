@@ -53,11 +53,15 @@ class ContextLibraryViewModel @Inject constructor(
     fun refresh() {
         val generation = ++refreshGeneration
         val root = root()
-        _state.value = _state.value.copy(loading = true, hasWorkspace = root != null, workspaceRoot = root, error = false)
+        _state.value = _state.value.copy(loading = true, hasWorkspace = root != null, workspaceRoot = root,
+            error = false)
         viewModelScope.launch {
             try {
                 val snapshot = withContext(Dispatchers.IO) {
-                    Triple(library.list(root), folders.snapshot(root), sessions.getRootSessionsByWorkspaceOnce(root.orEmpty())
+                    Triple(
+                        library.list(root),
+                        folders.snapshot(root),
+                        sessions.getRootSessionsByWorkspaceOnce(root.orEmpty())
                         .map { it.id to it.title })
                 }
                 if (generation == refreshGeneration && root == root()) {
@@ -90,7 +94,8 @@ class ContextLibraryViewModel @Inject constructor(
         sessionId: String?,
         expectedRoot: String?,
         onSaved: () -> Unit,
-        worldbook: com.aharou.feature.agent.domain.context.WorldbookRules = com.aharou.feature.agent.domain.context.WorldbookRules(),
+        worldbook: com.aharou.feature.agent.domain.context.WorldbookRules =
+            com.aharou.feature.agent.domain.context.WorldbookRules(),
     ) = write(onSaved) { root ->
         if (root != expectedRoot || (scope == MemoryScope.PROJECT && root == null)) false
         else library.create(name.trim(), description.trim(), content, scope, kind, loading, root,
@@ -112,7 +117,8 @@ class ContextLibraryViewModel @Inject constructor(
                     _state.value = _state.value.copy(error = true)
                 } else if (saved) {
                     ++previewGeneration
-                    _state.value = _state.value.copy(preview = null, previewLoading = false, revision = _state.value.revision + 1)
+                    _state.value = _state.value.copy(preview = null, previewLoading = false,
+                        revision = _state.value.revision + 1)
                     onSuccess()
                     refresh()
                 } else _state.value = _state.value.copy(error = true)
@@ -158,7 +164,8 @@ class ContextLibraryViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (generation == previewGeneration) _state.value = _state.value.copy(previewLoading = false, error = true)
+                if (generation == previewGeneration) _state.value = _state.value.copy(previewLoading = false,
+                    error = true)
             }
         }
     }

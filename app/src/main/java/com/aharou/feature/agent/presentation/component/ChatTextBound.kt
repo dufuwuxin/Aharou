@@ -3,6 +3,9 @@ package com.aharou.feature.agent.presentation.component
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 
+private const val BUILDER_HEADROOM = 16
+private const val CJK_RADICALS_START = 0x2E80
+
 /**
  * 聊天文本的「排版有界」处理：长正文拆块，以及给「无断点长串」补断点。
  *
@@ -129,10 +132,10 @@ internal fun splitLongContent(text: String): List<String> {
  */
 internal fun withBreakOpportunities(text: String, maxRun: Int = 48): String {
     if (text.length <= maxRun) return text
-    val sb = StringBuilder(text.length + text.length / maxRun + 16)
+    val sb = StringBuilder(text.length + text.length / maxRun + BUILDER_HEADROOM)
     var run = 0
     for (ch in text) {
-        if (ch == '\u200B' || ch.isWhitespace() || ch.code > 0x2E80) {
+        if (ch == '\u200B' || ch.isWhitespace() || ch.code > CJK_RADICALS_START) {
             run = 0
             sb.append(ch)
         } else {

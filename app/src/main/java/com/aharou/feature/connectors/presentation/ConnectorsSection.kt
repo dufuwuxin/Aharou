@@ -70,6 +70,8 @@ import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private const val LIGHT_BRAND_THRESHOLD = 0.55f
+
 /**
  * 连接器目录页：按分类分组的远程 MCP 服务清单，支持关键词搜索；每行左侧是品牌色首字母圆标。
  * 点击未接入项按 [ConnectorAuthKind] 分流（OAuth 走既有授权面板，密钥类弹表单存凭据库），
@@ -179,7 +181,8 @@ internal fun ConnectorsSection(
                                         entry = installedByConnector[connector.id],
                                         onClick = {
                                             val entry = installedByConnector[connector.id]
-                                            if (entry != null) manageTarget = connector to entry else startAuth(connector)
+                                            if (entry != null) manageTarget = connector to
+                                                entry else startAuth(connector)
                                         }
                                     )
                                 }
@@ -245,7 +248,7 @@ private fun ConnectorRow(
 ) {
     val uriHandler = LocalUriHandler.current
     val brand = remember(connector.color) { parseBrandColor(connector.color) }
-    val onBrand = if (brand.luminance() > 0.55f) Color.Black else Color.White
+    val onBrand = if (brand.luminance() > LIGHT_BRAND_THRESHOLD) Color.Black else Color.White
 
     val statusText = when {
         entry == null -> stringResource(R.string.connector_status_off)
@@ -542,7 +545,7 @@ private fun connectorCategoryLabel(category: String): Int = when (category) {
 
 /** 解析品牌色（#RRGGBB）；清单里个别颜色可能非法，退回中性灰避免整行渲染失败。 */
 private fun parseBrandColor(hex: String): Color =
-    runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color(0xFF8A8A8A))
+    runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(Color(color = 0xFF8A8A8A))
 
 /** 接入失败提示的存活时长：够看清一句话，又不至于一直压在列表上方。 */
 private const val INSTALL_ERROR_NOTICE_MS = 6_000L

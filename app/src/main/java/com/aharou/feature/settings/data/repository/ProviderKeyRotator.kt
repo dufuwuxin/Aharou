@@ -127,7 +127,10 @@ class ProviderKeyRotator @Inject constructor() {
             sessionId?.let { sessionKeys[sessionBinding(providerId, it)] = next }
             lastSelected[providerId] = next
             val index = setup.keys.indexOfFirst { it.value == next } + 1
-            FileLogger.i(TAG, "Key 切换 provider=$providerId ${key.masked()} → ${next.masked()} (第 $index/${setup.keys.size} 个)")
+            FileLogger.i(
+                TAG,
+                "Key 切换 provider=$providerId ${key.masked()} → ${next.masked()} (第 $index/${setup.keys.size} 个)"
+            )
             return KeySwitchResult(newKey = next, newIndex = index, total = setup.keys.size)
         }
     }
@@ -176,11 +179,10 @@ class ProviderKeyRotator @Inject constructor() {
 
     private fun isCoolingDown(providerId: String, key: String): Boolean {
         val until = cooldownUntil[stateKey(providerId, key)] ?: return false
-        if (System.currentTimeMillis() >= until) {
+        return if (System.currentTimeMillis() >= until) {
             cooldownUntil.remove(stateKey(providerId, key))
-            return false
-        }
-        return true
+            false
+        } else true
     }
 
     private fun stateKey(providerId: String, key: String) = "$providerId\u0000$key"
@@ -188,7 +190,7 @@ class ProviderKeyRotator @Inject constructor() {
     private fun sessionBinding(providerId: String, sessionId: String) = "$providerId\u0000$sessionId"
 
     /** 日志脱敏：只留末 4 位，避免把完整 Key 写进日志文件。 */
-    private fun String.masked(): String = if (length <= 4) "****" else "****${takeLast(4)}"
+    private fun String.masked(): String = if (length <= 4) "****" else "****${takeLast(n = 4)}"
 
     private companion object {
         const val TAG = "ProviderKeyRotator"

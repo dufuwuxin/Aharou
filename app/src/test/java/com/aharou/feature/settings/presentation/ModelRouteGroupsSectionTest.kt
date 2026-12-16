@@ -24,7 +24,9 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -47,7 +49,9 @@ class ModelRouteGroupsSectionTest {
         val preferences = MutableStateFlow(preferencesOf(groupsKey to "{broken"))
         val store = object : DataStore<Preferences> {
             override val data: Flow<Preferences> = preferences
-            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences = error("unexpected write")
+            override suspend fun updateData(
+                transform: suspend (Preferences) -> Preferences
+            ): Preferences = error("unexpected write")
         }
         val defaults = mockk<DefaultModelSettingsRepository>()
         every { defaults.providerIdFlow } returns flowOf("")

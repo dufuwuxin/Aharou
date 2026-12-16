@@ -177,7 +177,8 @@ fun ProviderDashboardBar(
                         when (action) {
                             is AdaptiveCardAction.OpenUrl -> {
                                 if (!ExternalUrlPolicy.isSafeExternalUrl(action.url)) {
-                                    Toast.makeText(context, context.getString(R.string.common_open_link_failed), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.common_open_link_failed),
+                                        Toast.LENGTH_SHORT).show()
                                 } else if (onOpenInBrowser != null) {
                                     onOpenInBrowser(action.url)
                                 } else {
@@ -187,7 +188,8 @@ fun ProviderDashboardBar(
                                         }
                                         context.startActivity(intent)
                                     }.onFailure {
-                                        Toast.makeText(context, context.getString(R.string.common_open_link_failed), Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, context.getString(R.string.common_open_link_failed),
+                                            Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
@@ -195,7 +197,14 @@ fun ProviderDashboardBar(
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 val clip = ClipData.newPlainText(action.title, action.value)
                                 clipboard?.setPrimaryClip(clip)
-                                Toast.makeText(context, context.getString(R.string.common_copied_with_title, action.title), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    context.getString(
+                                        R.string.common_copied_with_title,
+                                        action.title
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     }
@@ -224,8 +233,8 @@ fun ProviderDashboardBar(
                         AnimatedVisibility(
                             visible = !effectiveExpanded,
                             modifier = Modifier.weight(1f),
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(120))
+                            enter = fadeIn(tween(durationMillis = 180)),
+                            exit = fadeOut(tween(durationMillis = 120))
                         ) {
                             AdaptiveCardView(
                                 card = card,
@@ -256,8 +265,8 @@ fun ProviderDashboardBar(
                     // ── 展开状态内容（平滑自上而下展开、自下而上收起） ──
                     AnimatedVisibility(
                         visible = effectiveExpanded,
-                        enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                        exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                        enter = fadeIn(tween(durationMillis = 180)) + expandVertically(tween(durationMillis = 220)),
+                        exit = fadeOut(tween(durationMillis = 140)) + shrinkVertically(tween(durationMillis = 180))
                     ) {
                         val bodyScrollState = rememberScrollState()
                         Column(

@@ -14,6 +14,14 @@ object MemoryEntities {
     /** 最短 3 个字符：刚好放行 `:80` 这类两位端口，又挡掉 `:1`、`a.co` 以下的碎片。 */
     private const val MIN_ENTITY_LENGTH = 3
     private const val MAX_ENTITY_LENGTH = 120
+    private const val IPV4_PART_COUNT = 4
+    private const val MAX_IPV4_OCTET_DIGITS = 3
+    private const val MAX_IPV4_OCTET = 255
+    private const val MIN_PORT = 1
+    private const val MAX_PORT = 65_535
+    private const val MAX_TIME_MINUTE = 59
+    private const val MIN_TIME_HOUR_DIGITS = 1
+    private const val MAX_TIME_HOUR_DIGITS = 2
 
     /** 严格四段点分十进制，前后不能再接数字或点，避免把 `1.2.3.4.5` 截成 `1.2.3.4`。 */
     private val IPV4 = Regex("""(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])""")
@@ -82,11 +90,11 @@ object MemoryEntities {
     /** 每段 0..255 才算 IPv4；`2.27.1` 只有三段，上面正则就不会命中。 */
     private fun isIpv4(value: String): Boolean {
         val parts = value.split('.')
-        if (parts.size != 4) return false
+        if (parts.size != IPV4_PART_COUNT) return false
         return parts.all { part ->
-            if (part.isEmpty() || part.length > 3) return@all false
+            if (part.isEmpty() || part.length > MAX_IPV4_OCTET_DIGITS) return@all false
             val octet = part.toIntOrNull() ?: return@all false
-            octet in 0..255
+            octet in 0..MAX_IPV4_OCTET
         }
     }
 
@@ -98,10 +106,10 @@ object MemoryEntities {
      */
     private fun isPort(text: String, colonIndex: Int, raw: String): Boolean {
         val port = raw.drop(1).toIntOrNull() ?: return false
-        if (port !in 1..65535) return false
-        if (port > 59) return true
+        if (port !in MIN_PORT..MAX_PORT) return false
+        if (port > MAX_TIME_MINUTE) return true
         var cursor = colonIndex - 1
         while (cursor >= 0 && text[cursor].isDigit()) cursor--
-        return (colonIndex - 1 - cursor) !in 1..2
+        return (colonIndex - 1 - cursor) !in MIN_TIME_HOUR_DIGITS..MAX_TIME_HOUR_DIGITS
     }
 }

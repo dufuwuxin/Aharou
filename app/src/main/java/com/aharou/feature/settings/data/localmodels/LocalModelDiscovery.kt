@@ -33,6 +33,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
+private const val IPV4_OCTET_MASK = 0xFF
+private const val IPV4_OCTET_BITS = 8
+private const val IPV4_THIRD_OCTET_SHIFT = 16
+private const val IPV4_FOURTH_OCTET_SHIFT = 24
+
 /**
  * 局域网 OpenAI 兼容推理服务发现（llama.cpp / Ollama / LM Studio / vLLM 等）。
  *
@@ -259,7 +264,7 @@ class LocalModelDiscovery @Inject constructor(
     }
 
     private fun ipv4FromInt(value: Int): String =
-        "${value and 0xFF}.${(value shr 8) and 0xFF}.${(value shr 16) and 0xFF}.${(value shr 24) and 0xFF}"
+        "${value and IPV4_OCTET_MASK}.${(value shr IPV4_OCTET_BITS) and 0xFF}.${(value shr IPV4_THIRD_OCTET_SHIFT) and 0xFF}.${(value shr IPV4_FOURTH_OCTET_SHIFT) and 0xFF}"
 
     private fun baseUrl(ip: String, port: Int): String = "http://$ip:$port"
 

@@ -8,6 +8,10 @@ import com.google.gson.Gson
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+private const val TOOL_OVERHEAD_TOKENS = 16
+private const val MESSAGE_OVERHEAD_TOKENS = 12
+private const val IMAGE_TOKENS = 4096
+
 /** The provider-neutral, folded and masked request; estimates are never provider billing. */
 object RequestContextComposition {
     const val PREFIX = "aharou-request-composition:"
@@ -35,10 +39,17 @@ object RequestContextComposition {
         val parts = listOf(
             Part("system", codepoints(system), ModelContextPolicy.estimateTextTokens(system)),
             Part("tools", codepoints(toolText), tools.sumOf {
-                ModelContextPolicy.estimateTextTokens(it.name + it.description + gson.toJson(it.toJsonSchema())) + 16
+                ModelContextPolicy.estimateTextTokens(it.name + it.description + gson.toJson(
+                    it.toJsonSchema())) + TOOL_OVERHEAD_TOKENS
             }),
-            Part("history", codepoints(history), messages.sumOf { ModelContextPolicy.estimateTextTokens(messageText(it)) + 12 }),
-            Part("images", 0, imageCount * 4096)
+            Part(
+                "history",
+                codepoints(history),
+                messages.sumOf {
+                    ModelContextPolicy.estimateTextTokens(messageText(it)) + MESSAGE_OVERHEAD_TOKENS
+                }
+            ),
+            Part("images", 0, imageCount * IMAGE_TOKENS)
         )
         // Image bytes stay out of the panel and tool response; count and MIME metadata suffice.
         val text = "## system\n$system\n\n## tools\n$toolText\n\n## history\n$history\n\n## images\n" +
@@ -58,7 +69,9 @@ object RequestContextComposition {
     internal fun messageText(message: AgentMessage): String = when (message) {
         is AgentMessage.UserMessage -> message.content
         is AgentMessage.AssistantMessage -> message.content + message.reasoning +
-            message.toolCalls.joinToString { it.name + gson.toJson(it.arguments) } + message.signature + message.thinkingBlocksJson
+            message.toolCalls.joinToString {
+                it.name + gson.toJson(it.arguments)
+            } + message.signature + message.thinkingBlocksJson
         is AgentMessage.ToolResultMessage -> message.toolName +
             (message.modelResult ?: modelToolResultText(message.toolName, message.result) ?: message.result)
     }

@@ -32,6 +32,33 @@ class WeatherHandler @Inject constructor(
         const val TAG = "WeatherHandler"
         const val GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
         const val FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+        private const val HTTP_CONNECT_TIMEOUT_MS = 8_000
+        private const val HTTP_READ_TIMEOUT_MS = 8_000
+        private const val WEATHER_CODE_OVERCAST = 3
+        private const val WEATHER_CODE_FOG_45 = 45
+        private const val WEATHER_CODE_FOG_48 = 48
+        private const val WEATHER_CODE_DRIZZLE_51 = 51
+        private const val WEATHER_CODE_DRIZZLE_53 = 53
+        private const val WEATHER_CODE_DRIZZLE_55 = 55
+        private const val WEATHER_CODE_FREEZING_DRIZZLE_56 = 56
+        private const val WEATHER_CODE_FREEZING_DRIZZLE_57 = 57
+        private const val WEATHER_CODE_RAIN_61 = 61
+        private const val WEATHER_CODE_RAIN_63 = 63
+        private const val WEATHER_CODE_RAIN_65 = 65
+        private const val WEATHER_CODE_FREEZING_RAIN_66 = 66
+        private const val WEATHER_CODE_FREEZING_RAIN_67 = 67
+        private const val WEATHER_CODE_SNOWFALL_71 = 71
+        private const val WEATHER_CODE_SNOWFALL_73 = 73
+        private const val WEATHER_CODE_SNOWFALL_75 = 75
+        private const val WEATHER_CODE_SNOW_GRAINS_77 = 77
+        private const val WEATHER_CODE_RAIN_SHOWERS_80 = 80
+        private const val WEATHER_CODE_RAIN_SHOWERS_81 = 81
+        private const val WEATHER_CODE_RAIN_SHOWERS_82 = 82
+        private const val WEATHER_CODE_SNOW_SHOWERS_85 = 85
+        private const val WEATHER_CODE_SNOW_SHOWERS_86 = 86
+        private const val WEATHER_CODE_THUNDERSTORM_95 = 95
+        private const val WEATHER_CODE_THUNDERSTORM_WITH_HAIL_96 = 96
+        private const val WEATHER_CODE_THUNDERSTORM_WITH_HAIL_99 = 99
     }
 
     suspend fun today(city: String?): ToolResult = withContext(Dispatchers.IO) {
@@ -82,7 +109,10 @@ class WeatherHandler @Inject constructor(
             current?.let { put("temperature_now", it.optDouble("temperature_2m")) }
             put("temperature_min", daily.optJSONArray("temperature_2m_min")?.optDouble(0) ?: 0.0)
             put("temperature_max", daily.optJSONArray("temperature_2m_max")?.optDouble(0) ?: 0.0)
-            put("precipitation_probability_max", daily.optJSONArray("precipitation_probability_max")?.optDouble(0, 0.0) ?: 0.0)
+            put(
+                "precipitation_probability_max",
+                daily.optJSONArray("precipitation_probability_max")?.optDouble(0, 0.0) ?: 0.0
+            )
             put("wind_speed_max_kmh", daily.optJSONArray("wind_speed_10m_max")?.optDouble(0, 0.0) ?: 0.0)
             put("uv_index_max", daily.optJSONArray("uv_index_max")?.optDouble(0, 0.0) ?: 0.0)
             put("unit", "摄氏度 / km·h⁻¹")
@@ -94,18 +124,18 @@ class WeatherHandler @Inject constructor(
         0 -> "晴"
         1 -> "大体晴"
         2 -> "局部多云"
-        3 -> "阴"
-        45, 48 -> "雾"
-        51, 53, 55 -> "毛毛雨"
-        56, 57 -> "冻毛毛雨"
-        61, 63, 65 -> "雨"
-        66, 67 -> "冻雨"
-        71, 73, 75 -> "雪"
-        77 -> "雪粒"
-        80, 81, 82 -> "阵雨"
-        85, 86 -> "阵雪"
-        95 -> "雷暴"
-        96, 99 -> "雷暴伴冰雹"
+        WEATHER_CODE_OVERCAST -> "阴"
+        WEATHER_CODE_FOG_45, WEATHER_CODE_FOG_48 -> "雾"
+        WEATHER_CODE_DRIZZLE_51, WEATHER_CODE_DRIZZLE_53, WEATHER_CODE_DRIZZLE_55 -> "毛毛雨"
+        WEATHER_CODE_FREEZING_DRIZZLE_56, WEATHER_CODE_FREEZING_DRIZZLE_57 -> "冻毛毛雨"
+        WEATHER_CODE_RAIN_61, WEATHER_CODE_RAIN_63, WEATHER_CODE_RAIN_65 -> "雨"
+        WEATHER_CODE_FREEZING_RAIN_66, WEATHER_CODE_FREEZING_RAIN_67 -> "冻雨"
+        WEATHER_CODE_SNOWFALL_71, WEATHER_CODE_SNOWFALL_73, WEATHER_CODE_SNOWFALL_75 -> "雪"
+        WEATHER_CODE_SNOW_GRAINS_77 -> "雪粒"
+        WEATHER_CODE_RAIN_SHOWERS_80, WEATHER_CODE_RAIN_SHOWERS_81, WEATHER_CODE_RAIN_SHOWERS_82 -> "阵雨"
+        WEATHER_CODE_SNOW_SHOWERS_85, WEATHER_CODE_SNOW_SHOWERS_86 -> "阵雪"
+        WEATHER_CODE_THUNDERSTORM_95 -> "雷暴"
+        WEATHER_CODE_THUNDERSTORM_WITH_HAIL_96, WEATHER_CODE_THUNDERSTORM_WITH_HAIL_99 -> "雷暴伴冰雹"
         else -> "未知（code $code）"
     }
 
@@ -127,8 +157,8 @@ class WeatherHandler @Inject constructor(
     private fun fetch(url: String): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         return try {
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 8_000
+            connection.connectTimeout = HTTP_CONNECT_TIMEOUT_MS
+            connection.readTimeout = HTTP_READ_TIMEOUT_MS
             connection.requestMethod = "GET"
             connection.inputStream.bufferedReader().use { it.readText() }
         } finally {

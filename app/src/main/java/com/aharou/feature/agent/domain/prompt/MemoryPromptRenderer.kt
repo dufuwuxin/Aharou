@@ -9,6 +9,13 @@ import com.aharou.feature.agent.domain.memory.isCoreArchiveName
 import com.aharou.feature.agent.domain.memory.isLocalSideConflict
 import com.aharou.feature.agent.domain.memory.isProtectedIdentityName
 
+private const val SCOPE_BUDGET_PARTS = 3
+private const val MAX_DESCRIPTION_CHARS = 60
+private const val HOURS_PER_DAY = 24L
+private const val MINUTES_PER_HOUR = 60L
+private const val SECONDS_PER_MINUTE = 60L
+private const val MILLIS_PER_SECOND = 1_000L
+
 internal object MemoryPromptRenderer {
     const val MAX_INDEX_CHARS = 8_000
 
@@ -23,7 +30,8 @@ internal object MemoryPromptRenderer {
 
     private const val GLOBAL_HEADER = "全局记忆 (跨项目个人偏好，需要详情时用 memory(action=read, name=xxx, scope=global))："
     private const val PROJECT_HEADER = "项目记忆 (当前项目专属，需要详情时用 memory(action=read, name=xxx, scope=project))："
-    private const val OMISSION_NOTICE = "部分记忆索引因 $MAX_INDEX_CHARS 字符总预算未注入；memory(action=list) 仍可查看完整清单，再用 memory(action=read, name=..., scope=...) 读取正文。"
+    private const val OMISSION_NOTICE = "部分记忆索引因 $MAX_INDEX_CHARS 字符总预算未注入；" +
+        "memory(action=list) 仍可查看完整清单，再用 memory(action=read, name=..., scope=...) 读取正文。"
     private const val SCALE_NOTICE = "记忆库共 %d 条（含仅归档的事件、已过期与陈旧条目），本轮注入清单 %d 条；其余需用 memory search 取回"
     private const val INLINE_HEADER = "以下条目的正文已直接给出（长期约定与红线，不必再 memory read）："
 
@@ -87,7 +95,7 @@ internal object MemoryPromptRenderer {
         val ordered = memories.sortedByDescending { isProtectedIdentityName(it.name) }
         // 作用域上限：全局与项目共用 3000，一方写太多会把另一方挤到一条不剩。
         // 单个作用域最多占 2/3，保证另一方至少还有 1/3 可用（全占满也行，但不靠运气）。
-        val scopeCap = MAX_INLINE_CHARS * 2 / 3
+        val scopeCap = MAX_INLINE_CHARS * 2 / SCOPE_BUDGET_PARTS
         var globalChars = 0
         var projectChars = 0
         // 累计长度按拼接后的实际字符数算（含块间空行），与原先 buildString 的 length 同一口径。
@@ -216,7 +224,7 @@ internal object MemoryPromptRenderer {
     private fun indexDescription(memory: Memory): String {
         if (memory.description.isNotBlank()) return memory.description
         val line = memory.content.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return "无"
-        return if (line.length <= 60) line else line.take(60) + "…"
+        return if (line.length <= MAX_DESCRIPTION_CHARS) line else line.take(n = MAX_DESCRIPTION_CHARS) + "…"
     }
 
     private fun renderIndex(memories: List<Memory>, longBodies: Set<Pair<MemoryScope, String>>): String {
@@ -236,14 +244,21 @@ internal object MemoryPromptRenderer {
         return if (content.isEmpty()) OMISSION_NOTICE else "$content\n\n$OMISSION_NOTICE"
     }
 
-    private fun renderSelected(memories: List<Memory>, longBodies: Set<Pair<MemoryScope, String>>): String = buildString {
+    private fun renderSelected(memories: List<Memory>, longBodies: Set<Pair<MemoryScope,
+        String>>): String = buildString {
         for (scope in MemoryScope.entries) {
             val scoped = memories.filter { it.scope == scope }
             if (scoped.isEmpty()) continue
             if (isNotEmpty()) append("\n\n")
             append(if (scope == MemoryScope.GLOBAL) GLOBAL_HEADER else PROJECT_HEADER)
             scoped.forEach {
-                append("\n- ${SecretMasker.mask(TextSanitizer.sanitize(it.name))}: ${SecretMasker.mask(TextSanitizer.sanitize(indexDescription(it)))}${pendingLabel(it)}${longBodyLabel(it, longBodies)}${recencyLabel(it)}")
+                append(
+                    "\n- ${SecretMasker.mask(
+                        TextSanitizer.sanitize(it.name)
+                    )}: ${SecretMasker.mask(
+                        TextSanitizer.sanitize(indexDescription(it))
+                    )}${pendingLabel(it)}${longBodyLabel(it, longBodies)}${recencyLabel(it)}"
+                )
             }
         }
     }
@@ -265,7 +280,7 @@ internal object MemoryPromptRenderer {
         if (modified <= 0L) return ""
         val age = System.currentTimeMillis() - modified
         if (age < 0L || age > RECENT_WINDOW_MILLIS) return ""
-        val days = age / (24L * 60L * 60L * 1_000L)
+        val days = age / (HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MILLIS_PER_SECOND)
         return when (days) {
             0L -> "（今天更新）"
             1L -> "（昨天更新）"

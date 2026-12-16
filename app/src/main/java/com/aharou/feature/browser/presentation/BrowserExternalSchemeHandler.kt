@@ -41,8 +41,8 @@ object BrowserExternalSchemeHandler {
      * `intent://` schemes that require Intent.parseUri (NOT plain
      * ACTION_VIEW) to round-trip correctly.
      */
-    private val INTENT_SCHEME = "intent"
-    private val ANDROID_APP_SCHEME = "android-app"
+    private const val INTENT_SCHEME = "intent"
+    private const val ANDROID_APP_SCHEME = "android-app"
 
     /**
      * "Open in another app" schemes that are fine to dispatch as a bare

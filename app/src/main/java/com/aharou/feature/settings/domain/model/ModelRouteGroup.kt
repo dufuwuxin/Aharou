@@ -112,7 +112,11 @@ object ModelRouteGroupCodec {
 
     fun parseForm(raw: String): ModelRouteGroupForm {
         val value = json.parseToJsonElement(raw).jsonObject
-        require(value.keys.all { it in setOf("name", "models", "strategy", "retryOtherOnFailure", "raceAllModels", "raceWifiOnly") } && value.keys.containsAll(setOf("name", "models"))) {
+        require(
+            value.keys.all {
+                it in setOf("name", "models", "strategy", "retryOtherOnFailure", "raceAllModels", "raceWifiOnly")
+            } && value.keys.containsAll(setOf("name", "models"))
+        ) {
             "model route form fields are invalid"
         }
         val form = ModelRouteGroupForm(

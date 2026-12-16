@@ -64,11 +64,17 @@ class MessageArchiveStoreTest {
         val stored = store.prepareForStorage(original)
         assertTrue(stored.content.toByteArray().size <= MessagePersistenceUseCase.MAX_CONTENT_BYTES)
         assertTrue(requireNotNull(stored.reasoning).toByteArray().size <= MessagePersistenceUseCase.MAX_CONTENT_BYTES)
-        assertTrue(requireNotNull(stored.toolCallsJson).toByteArray().size <= MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES)
+        assertTrue(
+            requireNotNull(stored.toolCallsJson).toByteArray().size <= MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES
+        )
         assertTrue(requireNotNull(stored.signature).toByteArray().size <= MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES)
-        assertTrue(requireNotNull(stored.thinkingBlocksJson).toByteArray().size <= MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES)
+        assertTrue(
+            requireNotNull(stored.thinkingBlocksJson).toByteArray().size <= MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES
+        )
         assertTrue(requireNotNull(stored.toolArgs).toByteArray().size <= MessagePersistenceUseCase.MAX_TOOL_ARGS_BYTES)
-        assertTrue(requireNotNull(stored.attachmentsJson).toByteArray().size <= MessagePersistenceUseCase.MAX_ATTACHMENTS_BYTES)
+        assertTrue(
+            requireNotNull(stored.attachmentsJson).toByteArray().size <= MessagePersistenceUseCase.MAX_ATTACHMENTS_BYTES
+        )
         assertEquals(original, MessageArchiveStore(root).restore(stored))
         assertEquals(stored, store.prepareForStorage(store.restore(stored)))
         assertEquals(7, root.walkTopDown().count { it.isFile })

@@ -19,38 +19,69 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ProjectTaskToolTest {
     private val flows = mockk<com.aharou.feature.agent.domain.task.ProjectFlowController>(relaxed = true)
     private fun task(id: String, parent: String? = null, status: ProjectTaskStatus = ProjectTaskStatus.READY,
-        sessions: List<String> = emptyList(), by: String? = null) = ProjectTask(id = id, workspace = "w", projectId = "p",
+        sessions: List<String> = emptyList(),
+        by: String? = null
+    ) = ProjectTask(
+        id = id, workspace = "w", projectId = "p",
         title = id, requirement = id, parentId = parent, status = status, processSessionIds = sessions,
         processMembers = sessions.associateWith { ProjectTaskMemberRun("", 1, 1) }, createdBySessionId = by,
         version = 1, order = 1, createdAt = 1)
     private val running = task("current", status = ProjectTaskStatus.RUNNING, sessions = listOf("member"))
-    private fun request(action: String, parent: String? = null) = MemberTaskRequest(action, "Look into cache", "find the cache owner", parent)
+    private fun request(
+        action: String,
+        parent: String? = null
+    ) = MemberTaskRequest(action, "Look into cache", "find the cache owner", parent)
     private fun rejected(tasks: List<ProjectTask>, session: String, request: MemberTaskRequest): String =
-        try { ProjectTaskTool.memberChanges(tasks, session, request); fail("must reject"); "" } catch (e: ProjectTaskToolException) { e.code }
+        try { ProjectTaskTool.memberChanges(tasks, session,
+            request); fail("must reject"); "" } catch (e: ProjectTaskToolException) { e.code }
 
     @Test fun callersOutsideARunningTaskOrItsSubtreeAreRejected() {
         val other = task("other")
         assertEquals(ProjectTaskTool.NOT_IN_TASK, rejected(listOf(running, other), "stranger", request("add")))
-        assertEquals(ProjectTaskTool.NOT_IN_TASK, rejected(listOf(running.copy(status = ProjectTaskStatus.REVIEW)), "member", request("add")))
+        assertEquals(
+            ProjectTaskTool.NOT_IN_TASK,
+            rejected(
+                listOf(running.copy(status = ProjectTaskStatus.REVIEW)),
+                "member",
+                request("add")
+            )
+        )
         assertEquals("OUTSIDE_CURRENT_TASK", rejected(listOf(running, other), "member", request("add", "other")))
         assertEquals("OUTSIDE_CURRENT_TASK", rejected(listOf(running, other), "member", request("add", "missing")))
         val grandchild = task("grandchild", "child")
         val tasks = listOf(running, task("child", "current"), grandchild)
-        assertEquals("grandchild", ProjectTaskTool.memberChanges(tasks, "member", request("add", "grandchild")).single().task.parentId)
+        assertEquals(
+            "grandchild",
+            ProjectTaskTool.memberChanges(
+                tasks,
+                "member",
+                request("add", "grandchild")
+            ).single().task.parentId
+        )
     }
 
     @Test fun aSupersededOrFinishedMemberSessionIsRejected() {
-        val rerun = running.copy(requirementsVersion = 2, processSessionIds = listOf("old", "member"), processMembers = mapOf(
+        val rerun = running.copy(
+            requirementsVersion = 2,
+            processSessionIds = listOf("old", "member"),
+            processMembers = mapOf(
             "old" to ProjectTaskMemberRun("", 1, 1, "SUPERSEDED"), "member" to ProjectTaskMemberRun("", 1, 2)))
         assertEquals(ProjectTaskTool.NOT_IN_TASK, rejected(listOf(rerun), "old", request("add")))
         assertEquals(1, ProjectTaskTool.memberChanges(listOf(rerun), "member", request("add")).size)
-        assertEquals(ProjectTaskTool.NOT_IN_TASK, rejected(listOf(running.copy(requirementsVersion = 2)), "member", request("add")))
+        assertEquals(
+            ProjectTaskTool.NOT_IN_TASK,
+            rejected(listOf(running.copy(requirementsVersion = 2)), "member", request("add"))
+        )
         val finished = running.copy(processMembers = mapOf("member" to ProjectTaskMemberRun("", 1, 1, "SUCCEEDED")))
         assertEquals(ProjectTaskTool.NOT_IN_TASK, rejected(listOf(finished), "member", request("add")))
         assertEquals(ProjectTaskTool.NOT_IN_TASK, try { ProjectTaskTool.outline(listOf(finished), "member", ""); "" }
@@ -58,7 +89,9 @@ class ProjectTaskToolTest {
     }
 
     @Test fun outlineListsTasksLineByLineFiltersByQueryAndTruncates() {
-        val child = task("child", "current").copy(title = "Cache layer", requirement = "Find the cache owner. Keep offline mode.",
+        val child = task("child", "current").copy(
+            title = "Cache layer",
+            requirement = "Find the cache owner. Keep offline mode.",
             dependencyIds = listOf("current"))
         val tasks = listOf(running.copy(title = "Main", owner = "builder"), child)
         val full = ProjectTaskTool.outline(tasks, "member", "")
@@ -89,7 +122,8 @@ class ProjectTaskToolTest {
 
     @Test fun rootInputChoosesNewPlanOrExistingTaskWithoutTrustingArguments() = runBlocking {
         val repository = mockk<ProjectTaskRepository>()
-        val project = ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "r", flowSessionIds = listOf("root"))
+        val project = ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "r",
+            flowSessionIds = listOf("root"))
         val snapshot = ProjectTaskSnapshot(version = 1, tasks = listOf(task("existing")), projects = listOf(project))
         every { repository.snapshots } returns MutableStateFlow(mapOf("w" to snapshot))
         coEvery { repository.load("w") } returns snapshot
@@ -104,10 +138,20 @@ class ProjectTaskToolTest {
         }
         val root = AgentContext(null, null, "w", null, sessionId = "root")
         assertTrue(tool.executeWithContext(args("plan", "Add search"), root) is ToolResult.Success)
-        assertTrue(tool.executeWithContext(args("supplement", "Use offline cache", "existing"), root) is ToolResult.Success)
+        assertTrue(
+            tool.executeWithContext(
+                args("supplement", "Use offline cache", "existing"),
+                root
+            ) is ToolResult.Success
+        )
         val rejected = tool.executeWithContext(args("supplement", "Use offline cache", "other"), root)
         assertTrue(rejected is ToolResult.Error)
-        assertTrue(tool.executeWithContext(args("plan", "Add search"), root.copy(projectRoot = "other")) is ToolResult.Error)
+        assertTrue(
+            tool.executeWithContext(
+                args("plan", "Add search"),
+                root.copy(projectRoot = "other")
+            ) is ToolResult.Error
+        )
         coVerify(exactly = 1) { repository.appendRequirements("p", "Add search", "w") }
         coVerify(exactly = 1) { repository.supplement("existing", "Use offline cache", "w") }
         coVerify(exactly = 0) { repository.supplement("other", any(), any()) }
@@ -115,12 +159,24 @@ class ProjectTaskToolTest {
         io.mockk.verify(exactly = 0) { flows.continueProject(any(), "other", any()) }
         val planning = root.copy(mode = com.aharou.feature.agent.domain.model.AgentMode.PLAN)
         assertTrue(tool.executeWithContext(args("plan", "Add search"), planning) is ToolResult.Success)
-        assertTrue(tool.executeWithContext(args("supplement", "Use offline cache", "existing"), planning) is ToolResult.Success)
+        assertTrue(
+            tool.executeWithContext(
+                args("supplement", "Use offline cache", "existing"),
+                planning
+            ) is ToolResult.Success
+        )
         io.mockk.verify(exactly = 2) { flows.continueProject(any(), any(), any()) }
         coEvery { repository.appendRequirements("p", "Add search", "w") } throws IllegalStateException("WRITE_FAILED")
-        coEvery { repository.supplement("existing", "Use offline cache", "w") } throws IllegalStateException("WRITE_FAILED")
+        coEvery {
+            repository.supplement("existing", "Use offline cache", "w")
+        } throws IllegalStateException("WRITE_FAILED")
         assertTrue(tool.executeWithContext(args("plan", "Add search"), root) is ToolResult.Error)
-        assertTrue(tool.executeWithContext(args("supplement", "Use offline cache", "existing"), root) is ToolResult.Error)
+        assertTrue(
+            tool.executeWithContext(
+                args("supplement", "Use offline cache", "existing"),
+                root
+            ) is ToolResult.Error
+        )
         assertTrue(tool.executeWithContext(mapOf("action" to JsonPrimitive("outline")), root) is ToolResult.Success)
         assertTrue(tool.executeWithContext(args("plan", ""), root) is ToolResult.Error)
         io.mockk.verify(exactly = 2) { flows.continueProject(any(), any(), any()) }
@@ -128,7 +184,8 @@ class ProjectTaskToolTest {
 
     @Test fun rootContinuationCapturesStopEpochBeforeSaving() = runBlocking {
         val repository = mockk<ProjectTaskRepository>()
-        val project = ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "r", flowSessionIds = listOf("root"))
+        val project = ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "r",
+            flowSessionIds = listOf("root"))
         val snapshot = ProjectTaskSnapshot(tasks = listOf(task("existing")), projects = listOf(project))
         every { repository.snapshots } returns MutableStateFlow(mapOf("w" to snapshot))
         coEvery { repository.load("w") } returns snapshot
@@ -136,7 +193,10 @@ class ProjectTaskToolTest {
         every { flows.stopEpoch("p", "w") } answers { stopEpoch }
         coEvery { repository.supplement("existing", "late", "w") } coAnswers { stopEpoch++; false }
         val result = ProjectTaskTool(repository, flows).executeWithContext(mapOf(
-            "action" to JsonPrimitive("supplement"), "task_id" to JsonPrimitive("existing"), "requirement" to JsonPrimitive("late")),
+            "action" to JsonPrimitive("supplement"),
+            "task_id" to JsonPrimitive("existing"),
+            "requirement" to JsonPrimitive("late")
+        ),
             AgentContext(null, null, "w", null, sessionId = "root"))
         assertTrue(result is ToolResult.Success)
         io.mockk.verify(exactly = 1) { flows.continueProject("p", "w", 5L) }
@@ -145,12 +205,23 @@ class ProjectTaskToolTest {
 
     @Test fun outlineThroughTheToolReadsWithoutWriting() = runBlocking {
         val repository = mockk<ProjectTaskRepository>()
-        val store = ProjectTaskSnapshot(version = 1, tasks = listOf(running), projects = listOf(ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "r")))
+        val store =
+            ProjectTaskSnapshot(
+                version = 1,
+                tasks = listOf(running),
+                projects = listOf(
+                    ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "r")
+                )
+            )
         every { repository.snapshots } returns MutableStateFlow(mapOf("w" to store))
         coEvery { repository.load("w") } returns store
         val result = ProjectTaskTool(repository, flows).executeWithContext(mapOf("action" to JsonPrimitive("outline")),
             AgentContext(null, null, "w", null, sessionId = "member"))
-        assertTrue((result as ToolResult.Success).data.jsonObject.getValue("outline").jsonPrimitive.content.contains("(id=current, current)"))
+        assertTrue(
+            (result as ToolResult.Success).data.jsonObject.getValue(
+                "outline"
+            ).jsonPrimitive.content.contains("(id=current, current)")
+        )
         coVerify(exactly = 0) { repository.transact(any(), any()) }
         coVerify(exactly = 0) { repository.save(any()) }
         io.mockk.verify(exactly = 0) { flows.continueProject(any(), any(), any()) }
@@ -160,8 +231,20 @@ class ProjectTaskToolTest {
         val added = (1..ProjectTaskTool.MAX_MEMBER_TASKS).map { task("m$it", "current", by = "earlier") }
         assertEquals("MEMBER_TASK_LIMIT", rejected(listOf(running) + added, "member", request("branch")))
         val chain = (1..ProjectTaskGraph.MAX_TREE_DEPTH).map { task("d$it", if (it == 1) "current" else "d${it - 1}") }
-        assertEquals("TASK_DEPTH_LIMIT", rejected(listOf(running) + chain, "member", request("add", "d${ProjectTaskGraph.MAX_TREE_DEPTH}")))
-        val ancestors = (0 until ProjectTaskGraph.MAX_TREE_DEPTH).map { task(if (it == 0) "root" else "a$it", if (it == 0) null else if (it == 1) "root" else "a${it - 1}") }
+        assertEquals(
+            "TASK_DEPTH_LIMIT",
+            rejected(
+                listOf(running) + chain,
+                "member",
+                request("add", "d${ProjectTaskGraph.MAX_TREE_DEPTH}")
+            )
+        )
+        val ancestors = (0 until ProjectTaskGraph.MAX_TREE_DEPTH).map {
+            task(
+                if (it == 0) "root" else "a$it",
+                if (it == 0) null else if (it == 1) "root" else "a${it - 1}"
+            )
+        }
         val anchored = running.copy(parentId = ancestors.last().id)
         assertEquals("TASK_DEPTH_LIMIT", rejected(ancestors + anchored, "member", request("branch")))
     }
@@ -184,7 +267,14 @@ class ProjectTaskToolTest {
 
     @Test fun theToolDerivesTheWorkspaceFromTheCallersRunningTask() = runBlocking {
         val repository = mockk<ProjectTaskRepository>()
-        val snapshot = ProjectTaskSnapshot(version = 1, tasks = listOf(running), projects = listOf(ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "r")))
+        val snapshot =
+            ProjectTaskSnapshot(
+                version = 1,
+                tasks = listOf(running),
+                projects = listOf(
+                    ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "r")
+                )
+            )
         every { repository.snapshots } returns MutableStateFlow(mapOf("w" to snapshot))
         val staged = mutableListOf<ProjectTaskChange>()
         coEvery { repository.transact("w", any()) } answers {
@@ -193,7 +283,11 @@ class ProjectTaskToolTest {
             changes.map { it.task }
         }
         val tool = ProjectTaskTool(repository, flows)
-        val args = mapOf("action" to JsonPrimitive("branch"), "title" to JsonPrimitive("Research"), "requirement" to JsonPrimitive("why"),
+        val args =
+            mapOf(
+                "action" to JsonPrimitive("branch"),
+                "title" to JsonPrimitive("Research"),
+                "requirement" to JsonPrimitive("why"),
             "workspace" to JsonPrimitive("/elsewhere"))
         val result = tool.executeWithContext(args, AgentContext(null, null, "/elsewhere", null, sessionId = "member"))
         assertTrue(result is ToolResult.Success)
@@ -207,16 +301,37 @@ class ProjectTaskToolTest {
 
     @Test fun branchCallerScopeIgnoresSpoofedProjectAndParentAndCannotSupplementSibling() = runBlocking {
         val repository = mockk<ProjectTaskRepository>()
-        val project = ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "r", flowSessionIds = listOf("root"))
-        val branch = task("b").copy(isRequirementBranch = true, status = ProjectTaskStatus.DRAFT, sessionIds = listOf("discussion"))
-        val sibling = task("sibling").copy(isRequirementBranch = true, status = ProjectTaskStatus.DRAFT, sessionIds = listOf("other-discussion"))
+        val project = ProjectPlan(id = "p", workspace = "w", title = "p", requirements = "r",
+            flowSessionIds = listOf("root"))
+        val branch = task(
+            "b"
+        ).copy(
+            isRequirementBranch = true,
+            status = ProjectTaskStatus.DRAFT,
+            sessionIds = listOf("discussion")
+        )
+        val sibling = task(
+            "sibling"
+        ).copy(
+            isRequirementBranch = true,
+            status = ProjectTaskStatus.DRAFT,
+            sessionIds = listOf("other-discussion")
+        )
         val snapshot = ProjectTaskSnapshot(tasks = listOf(branch, sibling), projects = listOf(project))
         every { repository.snapshots } returns MutableStateFlow(mapOf("w" to snapshot))
         coEvery { repository.load("w") } returns snapshot
         coEvery { repository.appendBranchRequirements("b", "new", "w") } returns
             com.aharou.feature.agent.data.task.ProjectPlanOutcome(project, true)
         val tool = ProjectTaskTool(repository, flows)
-        val caller = AgentContext(null, null, "w", null, sessionId = "discussion", mode = com.aharou.feature.agent.domain.model.AgentMode.PLAN)
+        val caller =
+            AgentContext(
+                null,
+                null,
+                "w",
+                null,
+                sessionId = "discussion",
+                mode = com.aharou.feature.agent.domain.model.AgentMode.PLAN
+            )
         val args = mapOf("action" to JsonPrimitive("plan"), "requirement" to JsonPrimitive("new"),
             "parent_id" to JsonPrimitive("sibling"), "project_id" to JsonPrimitive("other"))
         assertTrue(tool.executeWithContext(args, caller) is ToolResult.Success)
@@ -227,7 +342,8 @@ class ProjectTaskToolTest {
             "task_id" to JsonPrimitive("sibling")), caller) is ToolResult.Error)
         assertTrue(tool.executeWithContext(args, caller.copy(projectRoot = "foreign")) is ToolResult.Error)
         coVerify(exactly = 1) { repository.appendBranchRequirements("b", "new", "w") }
-        coVerify(exactly = 0) { repository.appendRequirements(any(), any(), any()); repository.supplement(any(), any(), any()) }
+        coVerify(exactly = 0) { repository.appendRequirements(any(), any(), any()); repository.supplement(any(), any(),
+            any()) }
         io.mockk.verify(exactly = 0) { flows.continueProject(any(), any(), any()) }
     }
 

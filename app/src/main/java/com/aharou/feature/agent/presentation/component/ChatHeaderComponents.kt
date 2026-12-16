@@ -60,6 +60,8 @@ import compose.icons.feathericons.Map
 import compose.icons.feathericons.Menu
 import compose.icons.feathericons.Terminal
 
+private const val MAX_OFFSET_FRACTION = 0.13f
+
 @Composable
 internal fun ChatHeader(
     inputTokens: Int,
@@ -226,7 +228,7 @@ internal fun WelcomeState(bottomReserve: Dp, modifier: Modifier = Modifier) {
         modifier = modifier.padding(Spacing.xl),
         contentAlignment = Alignment.Center
     ) {
-        val targetOffset = minOf(-(maxHeight * 0.13f), -(bottomReserve / 2))
+        val targetOffset = minOf(-(maxHeight * MAX_OFFSET_FRACTION), -(bottomReserve / 2))
         val animatedOffset by animateDpAsState(
             targetValue = targetOffset,
             animationSpec = if (Build.VERSION.SDK_INT >= 30) snap() else tween(durationMillis = 220),

@@ -93,7 +93,12 @@ class LocalKnowledgeTest {
     fun sourceWriteFailure_removesAlreadyWrittenFirstDocument() {
         val failingSources = mockk<KnowledgeSourceRepository>()
         every { failingSources.addLocal(any(), any()) } throws java.io.IOException("read-only metadata")
-        val failingRepository = KnowledgeRepository(ApplicationProvider.getApplicationContext(), catalog, failingSources)
+        val failingRepository =
+            KnowledgeRepository(
+                ApplicationProvider.getApplicationContext(),
+                catalog,
+                failingSources
+            )
         assertThrows(java.io.IOException::class.java) { failingRepository.createLocal("Notes", "", "body") }
         assertTrue(failingRepository.rootDir().listFiles().orEmpty().isEmpty())
         assertTrue(sources.all().isEmpty())

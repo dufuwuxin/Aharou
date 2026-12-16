@@ -59,7 +59,14 @@ class SkillParserTest {
 
     @Test
     fun keywords_roundTripAndLegacyDefaultsRemainPublic() {
-        val text = SkillParser.serialize("conditional", "summary", emptyList(), "private body", true, listOf("Kotlin", "x: y"))
+        val text = SkillParser.serialize(
+            "conditional",
+            "summary",
+            emptyList(),
+            "private body",
+            true,
+            listOf("Kotlin", "x: y")
+        )
         val parsed = SkillParser.parseText(text, "fallback")
         assertTrue(parsed.keywordEnabled)
         assertEquals(listOf("Kotlin", "x: y"), parsed.keywords)
@@ -129,7 +136,16 @@ class SkillParserTest {
     fun metadata_roundTripPreservesSpecialCharactersWithoutChangingKeywords() {
         val tags = listOf("中文: 标签 #1", "quote \" and \\ slash", "line\nbreak", "true", "[brackets], comma")
         val type = "type: \"quoted\" \\ path\n下一行"
-        val serialized = SkillParser.serialize("meta", "desc", emptyList(), "specialty", true, listOf("Kotlin"), tags, type)
+        val serialized = SkillParser.serialize(
+            "meta",
+            "desc",
+            emptyList(),
+            "specialty",
+            true,
+            listOf("Kotlin"),
+            tags,
+            type
+        )
         val parsed = SkillParser.parseText(serialized, "meta")
         assertEquals(tags, parsed.tags)
         assertEquals(type, parsed.typeId)
@@ -141,7 +157,16 @@ class SkillParserTest {
     @Test
     fun requiredToolsRoundTripQuotesPunctuationWithoutLosingOtherMetadata() {
         val tools = listOf("Bash", "readFile", "tool:with#punctuation", "quoted\"tool")
-        val text = SkillParser.serialize("resources", "desc", tools, "body", true, listOf("Kotlin"), listOf("tag"), "type")
+        val text = SkillParser.serialize(
+            "resources",
+            "desc",
+            tools,
+            "body",
+            true,
+            listOf("Kotlin"),
+            listOf("tag"),
+            "type"
+        )
         val parsed = SkillParser.parseText(text, "fallback")
         assertEquals(tools, parsed.requiredTools)
         assertEquals(listOf("Kotlin"), parsed.keywords)

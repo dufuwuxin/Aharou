@@ -32,7 +32,7 @@ class ConnectorsViewModel @Inject constructor(
     val catalog: List<Connector> = ConnectorLibrary.load(context).connectors
 
     val installed: StateFlow<List<McpServerEntry>> = configRepository.effectiveEntriesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), emptyList())
 
     /** 上一次接入失败的说明；接入走的是凭据库与配置文件，两者都可能抛（如 VaultError），不能不吭声。 */
     private val _error = MutableStateFlow<String?>(null)

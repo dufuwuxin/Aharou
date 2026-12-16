@@ -89,7 +89,7 @@ class GeneralSettingsRepository @Inject constructor(
         context.generalDataStore.data.map { it[CONTEXT_TRIM_ROUNDS_KEY] ?: 0 }
 
     suspend fun setContextTrimRounds(rounds: Int) {
-        context.generalDataStore.edit { it[CONTEXT_TRIM_ROUNDS_KEY] = rounds.coerceIn(0, 100) }
+        context.generalDataStore.edit { it[CONTEXT_TRIM_ROUNDS_KEY] = rounds.coerceIn(0, maximumValue = 100) }
     }
 
     /** 请求路径上只读一次，避免额外收集流。 */
@@ -105,10 +105,12 @@ class GeneralSettingsRepository @Inject constructor(
     suspend fun contextPreserveSummary(): Boolean = contextPreserveSummaryFlow.first()
 
     val contextToolResultKeepRecentFlow: Flow<Int> =
-        context.generalDataStore.data.map { (it[CONTEXT_TOOL_RESULT_KEEP_RECENT_KEY] ?: 8).coerceIn(0, 100) }
+        context.generalDataStore.data.map { (it[CONTEXT_TOOL_RESULT_KEEP_RECENT_KEY] ?: 8).coerceIn(0,
+            maximumValue = 100) }
 
     suspend fun setContextToolResultKeepRecent(count: Int) {
-        context.generalDataStore.edit { it[CONTEXT_TOOL_RESULT_KEEP_RECENT_KEY] = count.coerceIn(0, 100) }
+        context.generalDataStore.edit { it[CONTEXT_TOOL_RESULT_KEEP_RECENT_KEY] = count.coerceIn(0,
+            maximumValue = 100) }
     }
 
     suspend fun contextToolResultKeepRecent(): Int = contextToolResultKeepRecentFlow.first()
@@ -117,10 +119,14 @@ class GeneralSettingsRepository @Inject constructor(
     val contextPreferencesFlow: Flow<ContextPreferences> = context.generalDataStore.data.map { prefs ->
         ContextPreferences(
             prefs[CONTEXT_TRIM_ROUNDS_KEY] ?: 0,
-            (prefs[SOFT_COMPACTION_THRESHOLD_PERCENT_KEY] ?: DEFAULT_SOFT_COMPACTION_THRESHOLD_PERCENT).coerceIn(1, 100),
-            (prefs[COMPACTION_THRESHOLD_PERCENT_KEY] ?: DEFAULT_COMPACTION_THRESHOLD_PERCENT).coerceIn(1, 100),
+            (prefs[SOFT_COMPACTION_THRESHOLD_PERCENT_KEY] ?: DEFAULT_SOFT_COMPACTION_THRESHOLD_PERCENT).coerceIn(
+                1,
+                maximumValue = 100
+            ),
+            (prefs[COMPACTION_THRESHOLD_PERCENT_KEY] ?: DEFAULT_COMPACTION_THRESHOLD_PERCENT).coerceIn(1,
+                maximumValue = 100),
             prefs[CONTEXT_PRESERVE_SUMMARY_KEY] ?: true,
-            (prefs[CONTEXT_TOOL_RESULT_KEEP_RECENT_KEY] ?: 8).coerceIn(0, 100),
+            (prefs[CONTEXT_TOOL_RESULT_KEEP_RECENT_KEY] ?: 8).coerceIn(0, maximumValue = 100),
         )
     }
 
@@ -128,11 +134,11 @@ class GeneralSettingsRepository @Inject constructor(
 
     suspend fun setContextPreferences(value: ContextPreferences) {
         context.generalDataStore.edit { prefs ->
-            prefs[CONTEXT_TRIM_ROUNDS_KEY] = value.rounds.coerceIn(0, 100)
-            prefs[SOFT_COMPACTION_THRESHOLD_PERCENT_KEY] = value.soft.coerceIn(1, 100)
-            prefs[COMPACTION_THRESHOLD_PERCENT_KEY] = value.hard.coerceIn(1, 100)
+            prefs[CONTEXT_TRIM_ROUNDS_KEY] = value.rounds.coerceIn(0, maximumValue = 100)
+            prefs[SOFT_COMPACTION_THRESHOLD_PERCENT_KEY] = value.soft.coerceIn(1, maximumValue = 100)
+            prefs[COMPACTION_THRESHOLD_PERCENT_KEY] = value.hard.coerceIn(1, maximumValue = 100)
             prefs[CONTEXT_PRESERVE_SUMMARY_KEY] = value.preserveSummary
-            prefs[CONTEXT_TOOL_RESULT_KEEP_RECENT_KEY] = value.keepTools.coerceIn(0, 100)
+            prefs[CONTEXT_TOOL_RESULT_KEEP_RECENT_KEY] = value.keepTools.coerceIn(0, maximumValue = 100)
         }
     }
 
@@ -269,11 +275,11 @@ class GeneralSettingsRepository @Inject constructor(
 
     /** 自动压缩触发阈值（上下文窗口的百分比）；默认 90，限定 1..100。 */
     val compactionThresholdPercentFlow: Flow<Int> = context.generalDataStore.data.map {
-        (it[COMPACTION_THRESHOLD_PERCENT_KEY] ?: DEFAULT_COMPACTION_THRESHOLD_PERCENT).coerceIn(1, 100)
+        (it[COMPACTION_THRESHOLD_PERCENT_KEY] ?: DEFAULT_COMPACTION_THRESHOLD_PERCENT).coerceIn(1, maximumValue = 100)
     }
 
     suspend fun setCompactionThresholdPercent(percent: Int) {
-        context.generalDataStore.edit { it[COMPACTION_THRESHOLD_PERCENT_KEY] = percent.coerceIn(1, 100) }
+        context.generalDataStore.edit { it[COMPACTION_THRESHOLD_PERCENT_KEY] = percent.coerceIn(1, maximumValue = 100) }
     }
 
     /** 压缩前读取一次触发阈值百分比。 */
@@ -281,11 +287,13 @@ class GeneralSettingsRepository @Inject constructor(
 
     /** 软精简阈值（上下文窗口的百分比）：达到即先精简历史工具输出，不调 LLM；默认 60，限定 1..100。 */
     val softCompactionThresholdPercentFlow: Flow<Int> = context.generalDataStore.data.map {
-        (it[SOFT_COMPACTION_THRESHOLD_PERCENT_KEY] ?: DEFAULT_SOFT_COMPACTION_THRESHOLD_PERCENT).coerceIn(1, 100)
+        (it[SOFT_COMPACTION_THRESHOLD_PERCENT_KEY] ?: DEFAULT_SOFT_COMPACTION_THRESHOLD_PERCENT).coerceIn(1,
+            maximumValue = 100)
     }
 
     suspend fun setSoftCompactionThresholdPercent(percent: Int) {
-        context.generalDataStore.edit { it[SOFT_COMPACTION_THRESHOLD_PERCENT_KEY] = percent.coerceIn(1, 100) }
+        context.generalDataStore.edit { it[SOFT_COMPACTION_THRESHOLD_PERCENT_KEY] = percent.coerceIn(1,
+            maximumValue = 100) }
     }
 
     /** 压缩前读取一次软精简阈值百分比。 */

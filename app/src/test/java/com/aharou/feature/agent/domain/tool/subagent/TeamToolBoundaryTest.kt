@@ -39,15 +39,31 @@ class TeamToolBoundaryTest {
     private val context = AgentContext(null, null, "", null, sessionId = "main")
 
     @Test fun schemaOnlyOffersTeamIntroductionAndTeamRun() {
-        assertEquals(setOf("action", "team", "goal", "stageId", "taskId", "member", "sharedGoal", "taskBriefs"), tool.parameters.keys)
+        assertEquals(
+            setOf(
+                "action",
+                "team",
+                "goal",
+                "stageId",
+                "taskId",
+                "member",
+                "sharedGoal",
+                "taskBriefs"
+            ),
+            tool.parameters.keys
+        )
         assertEquals(listOf("teams", "team_run", "team_assign"), tool.parameters.getValue("action").enum)
         val schema = tool.toJsonSchema()
-        assertEquals(setOf("tool_title", "action", "team", "goal", "stageId", "taskId", "member", "sharedGoal", "taskBriefs"), (schema["properties"] as Map<*, *>).keys)
+        assertEquals(
+            setOf("tool_title", "action", "team", "goal", "stageId", "taskId", "member", "sharedGoal", "taskBriefs"),
+            (schema["properties"] as Map<*, *>).keys
+        )
         assertTrue((schema["required"] as List<*>).contains("tool_title"))
     }
 
     @Test fun oldActionsCannotReachMemberOperations() = runBlocking {
-        for (action in listOf("create", "read", "send", "roles", "list", "team", "tell", "grant", "pipeline", "stop", "del")) {
+        for (action in listOf("create", "read", "send", "roles", "list", "team", "tell", "grant", "pipeline", "stop",
+            "del")) {
             val result = tool.executeWithContext(mapOf("action" to JsonPrimitive(action)), context)
             assertEquals(action, "INVALID_ARGS", (result as ToolResult.Error).code)
         }
@@ -88,8 +104,15 @@ class TeamToolBoundaryTest {
     }
 
     @Test fun ordinaryTeamCanDeclareSharedGoalWithoutDiscoveringPrivateSteps() = runBlocking {
-        val args = mapOf("action" to JsonPrimitive("team_run"), "team" to JsonPrimitive("team"), "sharedGoal" to JsonPrimitive("shared"))
-        coEvery { teams.run(args, any(), any(), any(), any(), any()) } returns ToolResult.Success(buildJsonObject { put("state", "done") })
+        val args =
+            mapOf(
+                "action" to JsonPrimitive("team_run"),
+                "team" to JsonPrimitive("team"),
+                "sharedGoal" to JsonPrimitive("shared")
+            )
+        coEvery {
+            teams.run(args, any(), any(), any(), any(), any())
+        } returns ToolResult.Success(buildJsonObject { put("state", "done") })
         assertTrue(tool.executeWithContext(args, context) is ToolResult.Success)
         coVerify(exactly = 1) { teams.run(args, any(), any(), any(), any(), any()) }
     }
@@ -97,7 +120,11 @@ class TeamToolBoundaryTest {
     @Test fun nonMainSessionCannotSendTargetedSteps() = runBlocking {
         coEvery { sessions.getSessionById("main") } returns mockk { every { parentId } returns "real-parent" }
         val target = buildJsonObject { put("stageId", "s1"); put("taskId", "t1"); put("brief", "one exact task") }
-        val args = mapOf("action" to JsonPrimitive("team_run"), "team" to JsonPrimitive("team"), "goal" to JsonPrimitive("shared"),
+        val args =
+            mapOf(
+                "action" to JsonPrimitive("team_run"),
+                "team" to JsonPrimitive("team"),
+                "goal" to JsonPrimitive("shared"),
             "taskBriefs" to JsonArray(listOf(target)))
         val result = tool.executeWithContext(args, context) as ToolResult.Error
         assertEquals("TEAM_ADMIN_DENIED", result.code)
@@ -113,14 +140,22 @@ class TeamToolBoundaryTest {
         every { repository.forWorkspace(context.projectRoot) } returns repository
         every { repository.listAll() } answers { listOf(AgentTeamEntry(preset, AgentDefinitionScope.PROJECT)) }
         val definitions = mockk<AgentDefinitionRepository>()
-        every { definitions.listEnabled() } returns listOf(AgentDefinitionEntry(definition, AgentDefinitionScope.PROJECT))
+        every {
+            definitions.listEnabled()
+        } returns listOf(AgentDefinitionEntry(definition, AgentDefinitionScope.PROJECT))
         val executor = mockk<TeamStageExecutor>()
         val teamTasks = TeamTasks(repository, definitions, MaxRunningSource { 2 }, executor, mockk())
-        val publicTool = TaskTool(sessions, mockk(), mockk(), mockk(), mockk(), teamTasks, mockk(), mockk(), mockk(), mockk())
+        val publicTool =
+            TaskTool(sessions, mockk(), mockk(), mockk(), mockk(), teamTasks, mockk(), mockk(), mockk(), mockk())
         coEvery { sessions.getSessionById("main") } returns mockk { every { parentId } returns null }
         val current = context.copy(currentUserText = "USER_SOURCE_MARKER\nLimit scope to the parser.")
         val copied = " USER_SOURCE_MARKER  Limit scope to the parser. "
-        val base = mapOf("action" to JsonPrimitive("team_run"), "team" to JsonPrimitive("team"), "sharedGoal" to JsonPrimitive("Verify parser error reporting"))
+        val base =
+            mapOf(
+                "action" to JsonPrimitive("team_run"),
+                "team" to JsonPrimitive("team"),
+                "sharedGoal" to JsonPrimitive("Verify parser error reporting")
+            )
         val brief = buildJsonObject { put("stageId", "s"); put("taskId", "a"); put("brief", copied) }
         for ((field, value) in listOf("goal" to JsonPrimitive(copied), "sharedGoal" to JsonPrimitive(copied),
                 "taskBriefs" to JsonArray(listOf(brief)))) {
@@ -136,7 +171,12 @@ class TeamToolBoundaryTest {
         assertTrue(publicTool.executeWithContext(base, current) is ToolResult.Success)
         val legacy = (base - "sharedGoal") + ("goal" to JsonPrimitive(copied))
         assertTrue(publicTool.executeWithContext(legacy, context) is ToolResult.Success)
-        assertTrue(publicTool.executeWithContext(legacy + ("goal" to JsonPrimitive("Parser error reporting")), current) is ToolResult.Success)
+        assertTrue(
+            publicTool.executeWithContext(
+                legacy + ("goal" to JsonPrimitive("Parser error reporting")),
+                current
+            ) is ToolResult.Success
+        )
         preset = preset.copy(stages = listOf(preset.stages.single().copy(tasks = listOf(task("a")))))
         assertTrue(publicTool.executeWithContext(legacy, current) is ToolResult.Success)
         coVerify(exactly = 4) { executor.run(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
@@ -159,7 +199,10 @@ class TeamToolBoundaryTest {
 
     @Test fun callerCannotClaimMainAdminOrSmuggleHiddenFields() = runBlocking {
         for (key in listOf("mainSession", "admin", "includeDetails", "_teamRunId")) {
-            val result = tool.executeWithContext(mapOf("action" to JsonPrimitive("teams"), key to JsonPrimitive(true)), context)
+            val result = tool.executeWithContext(
+                mapOf("action" to JsonPrimitive("teams"), key to JsonPrimitive(true)),
+                context
+            )
             assertEquals("INVALID_ARGS", (result as ToolResult.Error).code)
         }
     }

@@ -9,11 +9,15 @@ import io.mockk.every
 import io.mockk.mockk
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DshContainerCatalogTest {
-    private fun encoded(text: String) = Base64.getMimeEncoder(76, byteArrayOf(10)).encodeToString(text.toByteArray()) + "\n"
+    private fun encoded(
+        text: String
+    ) = Base64.getMimeEncoder(76, byteArrayOf(10)).encodeToString(text.toByteArray()) + "\n"
 
     @Test fun noReadyContainerDoesNotExecuteOrInstallAnything() = runBlocking {
         var calls = 0
@@ -25,7 +29,9 @@ class DshContainerCatalogTest {
         val engine = mockk<LinuxContainerEngine>()
         every { engine.isContainerInstalled() } returns true
         every { engine.notReadyHint() } returns null
-        coEvery { engine.runCommandSyncUnbounded(any(), null, 30_000L) } returns CommandResult(encoded("<html>目录</html>"), 0)
+        coEvery {
+            engine.runCommandSyncUnbounded(any(), null, 30_000L)
+        } returns CommandResult(encoded("<html>目录</html>"), 0)
         assertEquals("<html>目录</html>", DshContainerCatalog(engine).page(1))
         coVerify(exactly = 1) { engine.runCommandSyncUnbounded(any(), null, 30_000L) }
         coVerify(exactly = 0) { engine.ensureInstalled() }
@@ -36,12 +42,24 @@ class DshContainerCatalogTest {
             CommandResult(encoded("partial"), null), CommandResult(encoded("partial"), 0, true),
             CommandResult("", 0), CommandResult("%%%%", 0), CommandResult("abc", 0),
             CommandResult("\uFFFD\uFFFD\uFFFD\uFFFD", 0),
-        ).forEach { result -> assertTrue(result.toString(), runCatching { DshContainerCatalog.decode(result) }.isFailure) }
+        ).forEach { result ->
+            assertTrue(
+                result.toString(),
+                runCatching {
+                    DshContainerCatalog.decode(result)
+                }.isFailure
+            )
+        }
     }
     @Test fun refusesOversizedCatalogInsteadOfAcceptingPartialData() {
         val bytes = ByteArray(DshContainerCatalog.MAX_BYTES + 1) { 65 }
         val result = CommandResult(Base64.getEncoder().encodeToString(bytes), 0)
-        assertEquals("dsh_container_too_large", runCatching { DshContainerCatalog.decode(result) }.exceptionOrNull()?.message)
+        assertEquals(
+            "dsh_container_too_large",
+            runCatching {
+                DshContainerCatalog.decode(result)
+            }.exceptionOrNull()?.message
+        )
     }
     @Test fun largestAcceptedPayloadFitsTheActualEngineTransportBudget() {
         val html = "a".repeat(DshContainerCatalog.MAX_BYTES)
@@ -50,8 +68,18 @@ class DshContainerCatalogTest {
         assertEquals(html, DshContainerCatalog.decode(CommandResult(output, 0)))
     }
     @Test fun preservesActionableDependencyAndNetworkFailuresWithoutAcceptingPartialData() {
-        mapOf(126 to "base64_missing", 127 to "curl_missing", 6 to "dns", 7 to "connection", 28 to "timeout", 60 to "certificate", 77 to "ca_missing").forEach { (exit, reason) ->
-            val failure = runCatching { DshContainerCatalog.decode(CommandResult("no catalog", exit)) }.exceptionOrNull()
+        mapOf(
+            126 to "base64_missing",
+            127 to "curl_missing",
+            6 to "dns",
+            7 to "connection",
+            28 to "timeout",
+            60 to "certificate",
+            77 to "ca_missing"
+        ).forEach { (exit, reason) ->
+            val failure = runCatching {
+                DshContainerCatalog.decode(CommandResult("no catalog", exit))
+            }.exceptionOrNull()
             assertEquals("dsh_container_$reason", failure?.message)
         }
     }
@@ -76,7 +104,11 @@ class DshContainerCatalogTest {
         assertTrue(command.contains("curl -q --fail"))
         assertTrue(command.contains("--proto '=https'"))
         assertTrue(command.contains("--proxy '' --noproxy '*'"))
-        assertTrue(command.contains("--connect-timeout 10 --max-time 25 --max-filesize ${DshContainerCatalog.MAX_BYTES}"))
+        assertTrue(
+            command.contains(
+                "--connect-timeout 10 --max-time 25 --max-filesize ${DshContainerCatalog.MAX_BYTES}"
+            )
+        )
         assertTrue(command.contains("https://dpharness.com/plugins?page=2"))
         assertTrue(command.contains("&& base64 --wrap=76"))
         assertTrue(command.contains("trap 'rm -f -- \"/tmp/aharou-dsh-"))

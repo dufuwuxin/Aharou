@@ -46,6 +46,25 @@ object GitHubDnsFallback {
     private const val DOH_ENDPOINT = "https://223.5.5.5/resolve"
     private const val CONNECT_TIMEOUT_MS = 2500L
     private const val PROBE_TIMEOUT_MS = 1000
+    private const val REACHABILITY_PROBE_PORT = 443
+    private const val IPV4_ADDRESS_BYTE_COUNT = 4
+    private const val IPV4_OCTET_MASK = 0xff
+    private const val IPV4_PRIVATE_10_FIRST_OCTET = 10
+    private const val IPV4_LOOPBACK_FIRST_OCTET = 127
+    private const val IPV4_LINK_LOCAL_FIRST_OCTET = 169
+    private const val IPV4_LINK_LOCAL_SECOND_OCTET = 254
+    private const val IPV4_PRIVATE_172_FIRST_OCTET = 172
+    private const val IPV4_PRIVATE_172_SECOND_OCTET_MIN = 16
+    private const val IPV4_PRIVATE_172_SECOND_OCTET_MAX = 31
+    private const val IPV4_PRIVATE_192_FIRST_OCTET = 192
+    private const val IPV4_PRIVATE_192_SECOND_OCTET = 168
+    private const val IPV4_CGNAT_FIRST_OCTET = 100
+    private const val IPV4_CGNAT_SECOND_OCTET_MIN = 64
+    private const val IPV4_CGNAT_SECOND_OCTET_MAX = 127
+    private const val IPV4_BENCHMARK_FIRST_OCTET = 198
+    private const val IPV4_BENCHMARK_SECOND_OCTET_MIN = 18
+    private const val IPV4_BENCHMARK_SECOND_OCTET_MAX = 19
+    private const val IPV4_MULTICAST_RESERVED_FIRST_OCTET_MIN = 224
 
     /**
      * 探测总预算。调用链（buildContainerEnv → buildSession）不是 suspend，可能落在主线程，
@@ -236,19 +255,22 @@ object GitHubDnsFallback {
      */
     private fun isUsableIp(ip: String): Boolean {
         val bytes = runCatching { InetAddress.getByName(ip).address }.getOrNull() ?: return false
-        if (bytes.size != 4) return false
-        val b0 = bytes[0].toInt() and 0xff
-        val b1 = bytes[1].toInt() and 0xff
+        if (bytes.size != IPV4_ADDRESS_BYTE_COUNT) return false
+        val b0 = bytes[0].toInt() and IPV4_OCTET_MASK
+        val b1 = bytes[1].toInt() and IPV4_OCTET_MASK
         return when {
             b0 == 0 -> false                     // 0.0.0.0/8
-            b0 == 10 -> false                    // 私有
-            b0 == 127 -> false                   // 回环
-            b0 == 169 && b1 == 254 -> false      // link-local
-            b0 == 172 && b1 in 16..31 -> false   // 私有
-            b0 == 192 && b1 == 168 -> false      // 私有
-            b0 == 100 && b1 in 64..127 -> false  // CGNAT
-            b0 == 198 && b1 in 18..19 -> false   // 基准测试保留（fake-ip 常用）
-            b0 >= 224 -> false                   // 组播与保留
+            b0 == IPV4_PRIVATE_10_FIRST_OCTET -> false                    // 私有
+            b0 == IPV4_LOOPBACK_FIRST_OCTET -> false                   // 回环
+            b0 == IPV4_LINK_LOCAL_FIRST_OCTET && b1 == IPV4_LINK_LOCAL_SECOND_OCTET -> false      // link-local
+            b0 == IPV4_PRIVATE_172_FIRST_OCTET &&
+                b1 in IPV4_PRIVATE_172_SECOND_OCTET_MIN..IPV4_PRIVATE_172_SECOND_OCTET_MAX -> false   // 私有
+            b0 == IPV4_PRIVATE_192_FIRST_OCTET && b1 == IPV4_PRIVATE_192_SECOND_OCTET -> false      // 私有
+            b0 == IPV4_CGNAT_FIRST_OCTET &&
+                b1 in IPV4_CGNAT_SECOND_OCTET_MIN..IPV4_CGNAT_SECOND_OCTET_MAX -> false  // CGNAT
+            b0 == IPV4_BENCHMARK_FIRST_OCTET &&
+                b1 in IPV4_BENCHMARK_SECOND_OCTET_MIN..IPV4_BENCHMARK_SECOND_OCTET_MAX -> false   // 基准测试保留（fake-ip 常用）
+            b0 >= IPV4_MULTICAST_RESERVED_FIRST_OCTET_MIN -> false                   // 组播与保留
             else -> true
         }
     }
@@ -303,7 +325,7 @@ object GitHubDnsFallback {
         return onlineHosts[host].orEmpty()
     }
 
-    /** 解析 hosts 格式：`IP 域名 [域名...]`，`#` 后面是注释。 */
+    /** hosts 每行以 IP 开头，后接一个或多个域名，`#` 后为注释。 */
     private fun parseOnlineHosts(text: String): Map<String, List<String>> {
         val out = mutableMapOf<String, MutableList<String>>()
         text.lineSequence().forEach { raw ->
@@ -342,7 +364,7 @@ object GitHubDnsFallback {
 
     /** TCP 探测 443：解析出来但连不上同样没用。 */
     private fun isReachable(ip: String): Boolean = runCatching {
-        Socket().use { it.connect(InetSocketAddress(ip, 443), PROBE_TIMEOUT_MS) }
+        Socket().use { it.connect(InetSocketAddress(ip, REACHABILITY_PROBE_PORT), PROBE_TIMEOUT_MS) }
         true
     }.getOrDefault(false)
 }

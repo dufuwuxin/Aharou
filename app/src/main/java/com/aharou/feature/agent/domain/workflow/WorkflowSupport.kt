@@ -1,12 +1,23 @@
 package com.aharou.feature.agent.domain.workflow
 
+private const val MAX_SHORT_LOOP_UNIT = 16
+private const val MIN_LONG_LOOP_UNIT = 32
+private const val SMALL_LONG_LOOP_UNIT = 64
+private const val MEDIUM_LONG_LOOP_UNIT = 128
+private const val LARGE_LONG_LOOP_UNIT = 256
+private const val MAX_LONG_LOOP_UNIT = 512
+private const val MIN_LONG_REPEATS = 3
+
 /**
  * 从 [StatefulAgentWorkflow] 抽出的自包含逻辑：不吃工作流状态、纯输入到输出。
  * 抽出来是为了给那个文件腾出行数预算，行为与原来逐字一致。
  */
 
 /** 采样循环检测的候选单元长度：先是短单元（同一句话反复），再是长单元（整段思考重来）。 */
-private val LOOP_UNIT_CANDIDATES = (2..16) + listOf(32, 64, 128, 256, 512)
+private val LOOP_UNIT_CANDIDATES = (2..MAX_SHORT_LOOP_UNIT) + listOf(
+    MIN_LONG_LOOP_UNIT, SMALL_LONG_LOOP_UNIT, MEDIUM_LONG_LOOP_UNIT,
+    LARGE_LONG_LOOP_UNIT, MAX_LONG_LOOP_UNIT
+)
 
 /** 长单元判为循环所需的「重复总量」下限（字符）：正常输出不会把上千字符原文重来一遍。 */
 private const val LOOP_MIN_REPEATED_CHARS = 1024
@@ -22,7 +33,7 @@ internal fun samplingLoopStart(text: CharSequence, minRepeat: Int = 20, maxUnit:
         // 短单元沿用「连续重复 ≥ minRepeat 次」；长单元改用「重复总量」定门槛——上下文过长时
         // 模型会把整段思考重来（单元几十上百字符），只查到 maxUnit 就永远判不出来，界面上表现
         // 为「一直在思考」。长单元要重复到相当体量才算循环，免得误伤正常的结构化输出。
-        val repeats = if (unit <= maxUnit) minRepeat else maxOf(3, LOOP_MIN_REPEATED_CHARS / unit)
+        val repeats = if (unit <= maxUnit) minRepeat else maxOf(MIN_LONG_REPEATS, LOOP_MIN_REPEATED_CHARS / unit)
         val need = unit * repeats
         if (len < need) continue
         val end = len

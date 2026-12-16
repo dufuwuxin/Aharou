@@ -8,11 +8,22 @@ import org.junit.Test
 
 class ProjectTaskOutlineTest {
     private fun task(id: String, title: String = id, requirement: String = "") =
-        ProjectTask(id = id, workspace = "w", projectId = "p", title = title, requirement = requirement, order = 1, createdAt = 1)
+        ProjectTask(
+            id = id,
+            workspace = "w",
+            projectId = "p",
+            title = title,
+            requirement = requirement,
+            order = 1,
+            createdAt = 1
+        )
 
     @Test fun sentencesDropMarkersFencesAndTableRulesButKeepDecimals() {
         assertEquals(listOf("登录页加验证码。", "注册页不变。", "v1.2 版本保留", "3.5 倍间距", "改 A 文件"),
-            ProjectTaskOutline.sentences("- 登录页加验证码。注册页不变。\n\n```kotlin\n1. v1.2 版本保留\n|---|---|\n3.5 倍间距\n（2）改 A 文件\n```"))
+            ProjectTaskOutline.sentences(
+                "- 登录页加验证码。注册页不变。\n\n```kotlin\n1. v1.2 版本保留\n|---|---|\n3.5 倍间距\n（2）改 A 文件\n```"
+            )
+        )
     }
 
     @Test fun linesFollowKindOrderAndSkipBlanksAndMissingDependencies() {
@@ -30,9 +41,16 @@ class ProjectTaskOutlineTest {
     }
 
     @Test fun findMatchesTitlesAndLinesIgnoringCaseAndIgnoresBlankQueries() {
-        val tasks = listOf(task("a", title = "Login 页面", requirement = "改样式"), task("b", title = "接口", requirement = "调用 login 接口"))
+        val tasks =
+            listOf(
+                task("a", title = "Login 页面", requirement = "改样式"),
+                task("b", title = "接口", requirement = "调用 login 接口")
+            )
         assertEquals(emptyList<Hit>(), ProjectTaskOutline.find(tasks, "  "))
-        assertEquals(listOf(Hit("a", null), Hit("b", Line(Kind.REQUIREMENT, "调用 login 接口"))), ProjectTaskOutline.find(tasks, "LOGIN"))
+        assertEquals(
+            listOf(Hit("a", null), Hit("b", Line(Kind.REQUIREMENT, "调用 login 接口"))),
+            ProjectTaskOutline.find(tasks, "LOGIN")
+        )
     }
 
     @Test fun findDoesNotMatchDownstreamTasksThroughTheirDependencyLines() {

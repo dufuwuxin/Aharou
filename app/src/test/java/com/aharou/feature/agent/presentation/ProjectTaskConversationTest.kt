@@ -3,7 +3,14 @@ package com.aharou.feature.agent.presentation
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
 import com.aharou.core.translation.OfflineTranslation
@@ -55,8 +62,19 @@ class ProjectTaskConversationTest {
     private val streams = MutableStateFlow<String?>("stale stream must not mean running")
     private val history = MutableStateFlow(listOf(
         AgentUIMessage(id = "user", role = MessageRole.USER, content = "original request"),
-        AgentUIMessage(id = "thinking", role = MessageRole.ASSISTANT, content = "working", reasoning = "real returned reasoning"),
-        AgentUIMessage(id = "tool", role = MessageRole.TOOL, content = "real tool output", toolName = "Bash", toolArgs = "{}"),
+        AgentUIMessage(
+            id = "thinking",
+            role = MessageRole.ASSISTANT,
+            content = "working",
+            reasoning = "real returned reasoning"
+        ),
+        AgentUIMessage(
+            id = "tool",
+            role = MessageRole.TOOL,
+            content = "real tool output",
+            toolName = "Bash",
+            toolArgs = "{}"
+        ),
         AgentUIMessage(id = "final", role = MessageRole.ASSISTANT, content = "complete reply")))
 
     private fun prepare() {
@@ -64,7 +82,8 @@ class ProjectTaskConversationTest {
         every { agent.processMessages("old", any()) } returns history
         every { agent.processMessages("new", any()) } returns MutableStateFlow(listOf(
             AgentUIMessage(id = "new-user", role = MessageRole.USER, content = "new request"),
-            AgentUIMessage(id = "notice", role = MessageRole.ASSISTANT, content = "interruption", isBackgroundNotification = true)))
+            AgentUIMessage(id = "notice", role = MessageRole.ASSISTANT, content = "interruption",
+                isBackgroundNotification = true)))
         every { agent.processText(any()) } returns streams
         every { agent.processReasoning(any()) } returns MutableStateFlow(null)
         every { agent.processTools(any()) } returns MutableStateFlow(emptyList())
@@ -103,13 +122,19 @@ class ProjectTaskConversationTest {
         prepare()
         compose.setContent { MaterialTheme { ProjectRootConversation(listOf("old", "new"), agent) {} } }
         reveal("real returned reasoning")
-        compose.onAllNodesWithContentDescription(compose.activity.getString(R.string.common_collapse)).onFirst().performClick()
+        compose.onAllNodesWithContentDescription(
+            compose.activity.getString(R.string.common_collapse)
+        ).onFirst().performClick()
         compose.onNodeWithTag("project_root_record_new").performClick()
         reveal("new request")
         compose.onNodeWithTag("project_root_record_old").performClick()
         reveal("working")
-        compose.onAllNodesWithContentDescription(compose.activity.getString(R.string.common_expand)).onFirst().assertIsDisplayed()
-        compose.onAllNodesWithContentDescription(compose.activity.getString(R.string.common_expand)).onFirst().performClick()
+        compose.onAllNodesWithContentDescription(
+            compose.activity.getString(R.string.common_expand)
+        ).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithContentDescription(
+            compose.activity.getString(R.string.common_expand)
+        ).onFirst().performClick()
         reveal("real returned reasoning")
     }
 

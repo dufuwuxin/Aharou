@@ -117,7 +117,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
 
         /** 疑似破坏性程序（仅在命令不可静态判定时用于保守拦截）。 */
         val DESTRUCTIVE_PROGRAM = Regex(
-            "(^|[\\s;&|()`<>])(rm|dd|shred|truncate|mkfs(?:\\.[a-z0-9]+)?|wipefs|fdisk|sfdisk|parted|mkswap|blkdiscard)([\\s;&|()`<>]|$)"
+            "(^|[\\s;&|()`<>])(rm|dd|shred|truncate|mkfs(?:\\.[a-z0-9]+)?" +
+                "|wipefs|fdisk|sfdisk|parted|mkswap|blkdiscard)([\\s;&|()`<>]|$)"
         )
 
         /**
@@ -126,7 +127,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
          * 敏感点按由 [AgentTool.isCallSensitive] 钩子单独负责（其迁移不在本次范围内）。
          */
         const val MEMORY_TOOL = "memory"
-        private val MEMORY_READ_ACTIONS = setOf("read", "list", "search", "log", "fact", "mindstream", "core", "library_read", "library_list", "library_search")
+        private val MEMORY_READ_ACTIONS = setOf("read", "list", "search", "log", "fact", "mindstream", "core",
+            "library_read", "library_list", "library_search")
         const val READ_FILE_TOOL = "readFile"
         private val PRIVATE_READ_ACTIONS = mapOf(
             MEMORY_TOOL to MEMORY_READ_ACTIONS
@@ -208,7 +210,15 @@ class ToolPermissionPolicyEngine @Inject constructor(
 
         val identity = evaluateDirect(tool, toolName, args, mode, workspacePath, sessionId)
         // 不传脚本的敏感调用钩子：它不能使 Bash 提前 ASK 而漏过灾难性命令检查。
-        val shell = evaluateDirect(null, "Bash", args + ("command" to JsonPrimitive(command)), mode, workspacePath, sessionId)
+        val shell =
+            evaluateDirect(
+                null,
+                "Bash",
+                args + ("command" to JsonPrimitive(command)),
+                mode,
+                workspacePath,
+                sessionId
+            )
         val combined = when {
             identity.verdict == Verdict.DENY -> identity
             shell.verdict == Verdict.DENY -> shell
@@ -237,9 +247,14 @@ class ToolPermissionPolicyEngine @Inject constructor(
     ): EvalResult {
         val capabilities = tool?.effectiveCapabilities(args).orEmpty()
         val risk = riskLevelOf(toolName, capabilities)
-        if (mode == com.aharou.feature.agent.domain.model.AgentMode.PLAN && isDangerousTool(toolName, args, capabilities)) {
+        if (mode == com.aharou.feature.agent.domain.model.AgentMode.PLAN && isDangerousTool(toolName, args,
+            capabilities)) {
             return audit(
-                EvalResult(Verdict.DENY, emptyList(), denyReason = "当前处于 PLAN（计划）模式，系统物理沙盒已禁止修改系统状态或执行写操作。请在计划模式下仅调用只读工具探索代码，不要尝试修改文件或执行命令。"),
+                EvalResult(
+                    Verdict.DENY,
+                    emptyList(),
+                    denyReason = "当前处于 PLAN（计划）模式，系统物理沙盒已禁止修改系统状态或执行写操作。请在计划模式下仅调用只读工具探索代码，不要尝试修改文件或执行命令。"
+                ),
                 sessionId, toolName, risk
             )
         }
@@ -254,7 +269,9 @@ class ToolPermissionPolicyEngine @Inject constructor(
                 val command = ((args["command"] ?: args["input"]) as? JsonPrimitive)?.content
                 if (command != null) {
                     val analysis = ShellCommandParser.analyze(command)
-                    checkCatastrophicRm(analysis.segments)?.let { return audit(elevationOrDeny(it, args), sessionId, toolName, risk) }
+                    checkCatastrophicRm(analysis.segments)?.let {
+                        return audit(elevationOrDeny(it, args), sessionId, toolName, risk)
+                    }
                     // 命令替换/子 shell/绝对路径重定向等无法静态判定的构造，删除目标不可知；
                     // 若同时疑似破坏性，宁可拦下（可提权），避免绕过安全防护。
                     if (!analysis.analyzable && looksDestructive(command)) {
@@ -264,7 +281,12 @@ class ToolPermissionPolicyEngine @Inject constructor(
             }
             // Shizuku 直接操作宿主系统，AUTO 下也不自动放行，仍需逐次确认（除非已开启「禁用安全拦截」）。
             if (toolName == SHIZUKU_TOOL && !safetyDisabled) {
-                return audit(EvalResult(Verdict.ASK, emptyList(), rememberDisabledReason = REASON_SHIZUKU), sessionId, toolName, risk)
+                return audit(
+                    EvalResult(Verdict.ASK, emptyList(), rememberDisabledReason = REASON_SHIZUKU),
+                    sessionId,
+                    toolName,
+                    risk
+                )
             }
             return audit(EvalResult(Verdict.ALLOW, emptyList()), sessionId, toolName, risk)
         }
@@ -298,7 +320,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
                     Verdict.ASK,
                     emptyList(),
                     askTitle = "疑似数据外发确认",
-                    rememberDisabledReason = REASON_TAINT_EGRESS_PREFIX + if (target != null) "（目标：$target）" else "（目标未知）",
+                    rememberDisabledReason = REASON_TAINT_EGRESS_PREFIX + if (target !=
+                        null) "（目标：$target）" else "（目标未知）",
                     taintedReason = REASON_TAINT_EGRESS_PREFIX,
                     egressTarget = target
                 ),
@@ -316,7 +339,12 @@ class ToolPermissionPolicyEngine @Inject constructor(
                 val rules = rulesRepo.loadEffectiveFor(workspacePath).filter { it.toolName == toolName }
                 val whole = rules.filter { it.pattern == PermissionRule.WHOLE_TOOL }
                 if (whole.any { it.decision == PermissionDecision.DENY }) {
-                    return audit(EvalResult(Verdict.DENY, emptyList(), denyReason = "该工具被项目权限规则策略禁止执行"), sessionId, toolName, risk)
+                    return audit(
+                        EvalResult(Verdict.DENY, emptyList(), denyReason = "该工具被项目权限规则策略禁止执行"),
+                        sessionId,
+                        toolName,
+                        risk
+                    )
                 }
                 return audit(EvalResult(Verdict.ALLOW, emptyList()), sessionId, toolName, risk)
             }
@@ -338,13 +366,21 @@ class ToolPermissionPolicyEngine @Inject constructor(
             }
         }
         val result = if (isShellTool(toolName, args)) {
-            evaluateShell(rules, args, forceAsk = toolName == SHIZUKU_TOOL, sessionId = sessionId.orEmpty(), toolName = toolName)
+            evaluateShell(
+                rules,
+                args,
+                forceAsk = toolName == SHIZUKU_TOOL,
+                sessionId = sessionId.orEmpty(),
+                toolName = toolName
+            )
         } else {
             evaluateGeneric(rules, capabilities, targetsFor(toolName, args), sessionId.orEmpty(), toolName)
         }
-        val egressTarget = if (EgressPolicy.isEgress(toolName, args, capabilities)) EgressPolicy.egressTarget(args) else null
+        val egressTarget = if (EgressPolicy.isEgress(toolName, args,
+            capabilities)) EgressPolicy.egressTarget(args) else null
         return audit(
-            if (result.egressTarget != null || egressTarget == null) result else result.copy(egressTarget = egressTarget),
+            if (result.egressTarget != null || egressTarget == null) result else result.copy(egressTarget =
+                egressTarget),
             sessionId, toolName, risk
         )
     }
@@ -431,7 +467,11 @@ class ToolPermissionPolicyEngine @Inject constructor(
         if (pattern == PermissionRule.WHOLE_TOOL) "门阀确认" else "门阀确认：$pattern"
 
     /** PLAN 模式下视为危险的工具：写工作区 / 执行命令 / 网络写 / 改配置 / 外部工具，以及写型的终端与浏览器动作。 */
-    private fun isDangerousTool(toolName: String, args: Map<String, JsonElement>, capabilities: Set<ToolCapability>): Boolean {
+    private fun isDangerousTool(
+        toolName: String,
+        args: Map<String, JsonElement>,
+        capabilities: Set<ToolCapability>
+    ): Boolean {
         val dangerousCapabilities = setOf(
             ToolCapability.WRITE_WORKSPACE,
             ToolCapability.EXECUTE_COMMANDS,
@@ -498,8 +538,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
     private fun isOutsideWorkspace(rawPath: String?): Boolean {
         val path = rawPath?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         val normalized = normalizePath(path)
-        if (!normalized.startsWith("/")) return false
-        return normalized != WORKSPACE_CONTAINER_PREFIX && !normalized.startsWith("$WORKSPACE_CONTAINER_PREFIX/")
+        return if (!normalized.startsWith("/")) false
+        else normalized != WORKSPACE_CONTAINER_PREFIX && !normalized.startsWith("$WORKSPACE_CONTAINER_PREFIX/")
     }
 
     /** 污点会话里的出站调用且目标是「非白名单主机或未知」→ 需确认。 */
@@ -509,8 +549,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
         args: Map<String, JsonElement>,
         capabilities: Set<ToolCapability>
     ): Boolean {
-        if (!TaintTracker.isTainted(sessionId.orEmpty())) return false
-        if (!EgressPolicy.isEgress(toolName, args, capabilities)) return false
+        if ((!TaintTracker.isTainted(sessionId.orEmpty())) ||
+            (!EgressPolicy.isEgress(toolName, args, capabilities))) return false
         val target = EgressPolicy.egressTarget(args)
         return !EgressPolicy.hostAllowed(target)
     }
@@ -522,13 +562,13 @@ class ToolPermissionPolicyEngine @Inject constructor(
         GrantKey.targetsFor(toolName, args)
 
     /** 是否按 shell 命令前缀匹配：[SHELL_TOOLS] 中的工具，或终端工具的 start/send 动作。 */
-    private fun isShellTool(toolName: String, args: Map<String, JsonElement>): Boolean {
-        if (toolName in SHELL_TOOLS) return true
-        if (toolName == TERMINAL_TOOL) {
+    private fun isShellTool(toolName: String, args: Map<String, JsonElement>): Boolean = when {
+        toolName in SHELL_TOOLS -> true
+        toolName == TERMINAL_TOOL -> {
             val action = (args["action"] as? JsonPrimitive)?.content?.trim()?.lowercase()
-            return action == TERMINAL_SHELL_ACTION || action == "send"
+            action == TERMINAL_SHELL_ACTION || action == "send"
         }
-        return false
+        else -> false
     }
 
     /** 调用是否携带提权参数（`elevate: true`）。 */
@@ -590,7 +630,11 @@ class ToolPermissionPolicyEngine @Inject constructor(
             ApprovalScope.TIME_24H -> {
                 val expiresAt = System.currentTimeMillis() + TIME_24H_MILLIS
                 patterns.distinct().forEach { pattern ->
-                    rulesRepo.add(PermissionScope.PROJECT, PermissionRule(toolName, pattern, decision, expiresAt), workspacePath)
+                    rulesRepo.add(
+                        PermissionScope.PROJECT,
+                        PermissionRule(toolName, pattern, decision, expiresAt),
+                        workspacePath
+                    )
                 }
             }
             else -> patterns.distinct().forEach { pattern ->
@@ -622,7 +666,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
         toolName: String
     ): EvalResult {
         val whole = rules.filter { it.pattern == PermissionRule.WHOLE_TOOL }
-        if (whole.any { it.decision == PermissionDecision.DENY }) return EvalResult(Verdict.DENY, emptyList(), denyReason = "该工具被项目权限规则策略禁止执行")
+        if (whole.any { it.decision == PermissionDecision.DENY }) return EvalResult(Verdict.DENY, emptyList(),
+            denyReason = "该工具被项目权限规则策略禁止执行")
         if (whole.any { it.decision == PermissionDecision.ALLOW }) return EvalResult(Verdict.ALLOW, emptyList())
 
         // 工具 + 目标绑定：会话档内存授权命中，或规则里存在「按目标（host）前缀/相等」的 ALLOW。
@@ -706,7 +751,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
         for (part in expanded.split('/')) {
             when (part) {
                 "", "." -> Unit
-                ".." -> if (parts.isNotEmpty() && parts.last() != "..") parts.removeLast() else if (!absolute) parts.addLast("..")
+                ".." -> if (parts.isNotEmpty() && parts.last() !=
+                    "..") parts.removeLast() else if (!absolute) parts.addLast("..")
                 else -> parts.addLast(part)
             }
         }

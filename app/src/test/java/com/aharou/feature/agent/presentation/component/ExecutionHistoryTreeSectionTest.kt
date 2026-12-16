@@ -1,7 +1,11 @@
 package com.aharou.feature.agent.presentation.component
 
-import com.aharou.feature.agent.presentation.*
-import org.junit.Assert.*
+import com.aharou.feature.agent.presentation.SessionExecutionHistory
+import com.aharou.feature.agent.presentation.executionTreeJumpAllowed
+import com.aharou.feature.agent.presentation.projectSessionExecutionHistory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 import androidx.activity.ComponentActivity
@@ -24,7 +28,11 @@ import com.aharou.feature.agent.domain.tool.ExecutionHistoryEvent
 import com.aharou.feature.agent.domain.tool.ExecutionHistoryTree
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = com.aharou.feature.agent.presentation.ProjectTaskConversationTestApplication::class, sdk = [35], qualifiers = "w411dp-h891dp")
+@Config(
+    application = com.aharou.feature.agent.presentation.ProjectTaskConversationTestApplication::class,
+    sdk = [35],
+    qualifiers = "w411dp-h891dp"
+)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -36,7 +44,9 @@ class ExecutionHistoryTreeSectionTest {
         val event = ExecutionHistoryEvent("key", 1, "editFile", "call", "assistant", "receipt", "user",
             "src/A.kt", "file", "error")
         compose.setContent { MaterialTheme {
-            ExecutionHistoryTreeSection("s", SessionExecutionHistory("s", ExecutionHistoryTree(listOf(event)), true, true),
+            ExecutionHistoryTreeSection(
+                "s",
+                SessionExecutionHistory("s", ExecutionHistoryTree(listOf(event)), true, true),
                 true, { true }, { jumped = it; true }, Modifier.height(600.dp))
         } }
         compose.onNodeWithText("工具回执 / 查看原始修改：receipt").assertDoesNotExist()
@@ -50,7 +60,12 @@ class ExecutionHistoryTreeSectionTest {
             com.aharou.feature.agent.data.local.entity.AgentMessageEntity("u", "s", "USER", "requirement", 1),
             com.aharou.feature.agent.data.local.entity.AgentMessageEntity("a", "s", "ASSISTANT", "", 2,
                 toolCallsJson = "[{\"id\":\"c\",\"name\":\"editFile\",\"arguments\":{\"path\":\"source.kt\"}}]"),
-            com.aharou.feature.agent.data.local.entity.AgentMessageEntity("receipt", "s", "TOOL", "original edit receipt", 3,
+            com.aharou.feature.agent.data.local.entity.AgentMessageEntity(
+                "receipt",
+                "s",
+                "TOOL",
+                "original edit receipt",
+                3,
                 toolCallId = "c", toolName = "editFile"))
         val history = projectSessionExecutionHistory("s", rows, false)
         val selectedSession = androidx.compose.runtime.mutableStateOf("s")

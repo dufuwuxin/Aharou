@@ -15,7 +15,12 @@ import com.aharou.core.soul.SoulIcon
 import com.aharou.core.soul.SoulMetadata
 
 @Composable
-internal fun SoulIconGlyph(icon: String, sizeDp: Dp, emojiSp: TextUnit, fallbackEmoji: String = SoulMetadata.DISPLAY_EMOJI) {
+internal fun SoulIconGlyph(
+    icon: String,
+    sizeDp: Dp,
+    emojiSp: TextUnit,
+    fallbackEmoji: String = SoulMetadata.DISPLAY_EMOJI
+) {
     val bitmap = remember(icon) { SoulIcon.decode(icon) }
     when {
         bitmap != null -> Image(bitmap = bitmap.asImageBitmap(), contentDescription = null,

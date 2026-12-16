@@ -5,19 +5,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.aharou.feature.agent.domain.context.*
+import com.aharou.feature.agent.domain.context.ContextEntry
+import com.aharou.feature.agent.domain.context.ContextKind
+import com.aharou.feature.agent.domain.context.ContextLoad
+import com.aharou.feature.agent.domain.context.ContextOrigin
 import com.aharou.feature.agent.domain.memory.MemoryScope
 import com.aharou.feature.settings.presentation.component.ContextResourceTree
 import com.aharou.feature.settings.presentation.component.contextResourceRows
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.*
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = com.aharou.feature.agent.presentation.ProjectTaskConversationTestApplication::class, sdk = [35], qualifiers = "w411dp-h891dp")
+@Config(
+    application = com.aharou.feature.agent.presentation.ProjectTaskConversationTestApplication::class,
+    sdk = [35],
+    qualifiers = "w411dp-h891dp"
+)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)

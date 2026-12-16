@@ -1,10 +1,23 @@
 package com.aharou.feature.settings.presentation
 
-import com.aharou.feature.agent.domain.subagent.*
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionScope
+import com.aharou.feature.agent.domain.subagent.AgentTeamForm
+import com.aharou.feature.agent.domain.subagent.AgentTeamParser
+import com.aharou.feature.agent.domain.subagent.AgentTeamRepository
+import com.aharou.feature.agent.domain.subagent.AgentTeamStageForm
+import com.aharou.feature.agent.domain.subagent.AgentTeamTaskForm
+import com.aharou.feature.agent.domain.subagent.MAIN_AGENT_ADMIN
+import com.aharou.feature.agent.domain.subagent.TeamCommunication
+import com.aharou.feature.agent.domain.subagent.TeamInterface
+import com.aharou.feature.agent.domain.subagent.TeamInterfaceEdgeForm
+import com.aharou.feature.agent.domain.subagent.TeamMemberRef
+import com.aharou.feature.agent.domain.subagent.toForm
 import com.aharou.feature.settings.presentation.component.moveTeamTask
 import com.aharou.feature.settings.presentation.component.taskEditorStageForSave
 import com.aharou.testutil.TestFileAccessProvider
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
 
@@ -46,7 +59,8 @@ class TeamTaskEditorTest {
         try {
             val file = java.io.File(directory, "legacy.md")
             file.writeText(serialized.values.single())
-            val loaded = AgentTeamParser.parse(TestFileAccessProvider(), file.path)!!.toForm(AgentDefinitionScope.PROJECT)
+            val loaded = AgentTeamParser.parse(TestFileAccessProvider(),
+                file.path)!!.toForm(AgentDefinitionScope.PROJECT)
             assertEquals(form.stages.single().tasks, loaded.stages.single().tasks)
             assertEquals(form.admins, loaded.admins)
             assertEquals(form.scope, loaded.scope)
@@ -78,7 +92,8 @@ class TeamTaskEditorTest {
             io.mockk.every { access.writeFile(any(), any(), any(), any()) } answers { serialized[firstArg()] = arg(1) }
             val repository = AgentTeamRepository(access)
             val aggregated = form.copy(stages = form.stages.map { stage -> stage.copy(
-                interfaces = listOf(TeamInterfaceEdgeForm("reviewer", "reviewer", "contract"), TeamInterfaceEdgeForm("reviewer", "worker", "separate"))
+                interfaces = listOf(TeamInterfaceEdgeForm("reviewer", "reviewer", "contract"),
+                    TeamInterfaceEdgeForm("reviewer", "worker", "separate"))
             ) })
             assertNull(repository.save(aggregated))
             file.writeText(serialized.values.single())
@@ -94,13 +109,15 @@ class TeamTaskEditorTest {
             assertNull(repository.save(loaded))
             file.writeText(serialized.values.single())
             val secondLoad = AgentTeamParser.parse(provider, file.path)!!.toForm(AgentDefinitionScope.PROJECT)
-            assertEquals(loaded.stages.single().tasks.map { it.interfaces }, secondLoad.stages.single().tasks.map { it.interfaces })
+            assertEquals(loaded.stages.single().tasks.map { it.interfaces },
+                secondLoad.stages.single().tasks.map { it.interfaces })
             serialized.clear()
             assertNull(repository.save(loaded.copy(stages = loaded.stages.map { stage -> stage.copy(
                 tasks = stage.tasks.map { it.copy(interfaces = emptyList()) }, interfaces = emptyList()
             ) })))
             file.writeText(serialized.values.single())
-            assertTrue(AgentTeamParser.parse(provider, file.path)!!.stages.single().tasks.all { it.interfaces.isEmpty() })
+            assertTrue(AgentTeamParser.parse(provider,
+                file.path)!!.stages.single().tasks.all { it.interfaces.isEmpty() })
             assertEquals("always", loaded.stages.single().condition)
             assertTrue(loaded.routes.isEmpty())
             assertEquals("stage", loaded.stages.single().id)

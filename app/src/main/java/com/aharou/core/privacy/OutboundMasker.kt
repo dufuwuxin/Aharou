@@ -6,6 +6,12 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicReference
 
+private const val MIN_MASK_LENGTH = 8
+private const val HEX_RADIX = 16
+private const val BYTE_MASK = 0xFF
+private const val NIBBLE_BITS = 4
+private const val MIN_SECRET_LENGTH = 8
+
 /**
  * 出站脱敏 + 入站回填。
  *
@@ -64,10 +70,9 @@ class OutboundMasker private constructor(private val rules: List<MaskingRule>) {
             words.any { it in SECRET_FIELD_WORDS } ||
                 ("key" in words && words.any { it in SECRET_KEY_PREFIXES }) || "apikey" in words
             )
-        if (!namedSecret || value.isEmpty() || value.firstOrNull()?.let { it in VARIABLE_START } == true ||
+        return if (!namedSecret || value.isEmpty() || value.firstOrNull()?.let { it in VARIABLE_START } == true ||
             value.trim('*', 'x', 'X', '.').isEmpty() || isIsoTimestamp(value)
-        ) return mask(value)
-        return placeholderFor(value)
+        ) mask(value) else placeholderFor(value)
     }
 
     private fun isIsoTimestamp(value: String): Boolean {
@@ -84,8 +89,8 @@ class OutboundMasker private constructor(private val rules: List<MaskingRule>) {
         fun replace(part: String) = buildString {
             var at = 0
             while (at < part.length) {
-                if (at + 8 > part.length) { append(part.substring(at)); break }
-                val match = known[part.substring(at, at + 8)]?.firstOrNull { part.startsWith(it.first, at) }
+                if (at + MIN_MASK_LENGTH > part.length) { append(part.substring(at)); break }
+                val match = known[part.substring(at, endIndex = at + 8)]?.firstOrNull { part.startsWith(it.first, at) }
                 if (match == null) append(part[at++])
                 else { append(PREFIX + match.second + SUFFIX); at += match.first.length }
             }
@@ -175,7 +180,7 @@ class OutboundMasker private constructor(private val rules: List<MaskingRule>) {
         }
         var salt = 0
         while (true) {
-            val id = digest.take(12) + (salt++).toString(16)
+            val id = digest.take(n = 12) + (salt++).toString(HEX_RADIX)
             if (snapshot.valueOf(id).let { it == null || it == value }) return id
         }
     }
@@ -222,8 +227,8 @@ class OutboundMasker private constructor(private val rules: List<MaskingRule>) {
         val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
         val out = StringBuilder(bytes.size * 2)
         for (byte in bytes) {
-            val v = byte.toInt() and 0xFF
-            out.append(HEX_DIGITS[v ushr 4]).append(HEX_DIGITS[v and 0x0F])
+            val v = byte.toInt() and BYTE_MASK
+            out.append(HEX_DIGITS[v ushr NIBBLE_BITS]).append(HEX_DIGITS[v and 0x0F])
         }
         return out.toString()
     }
@@ -246,7 +251,10 @@ class OutboundMasker private constructor(private val rules: List<MaskingRule>) {
         private val SECRET_KEY_PREFIXES = setOf("api", "access", "private", "priv")
         private val NON_SECRET_FIELD_WORDS = setOf("count", "counts")
         private val VARIABLE_START = setOf('$', '%', '{', '<', '[', '*')
-        private val ISO_TIMESTAMP = Regex("""^\d{4}-\d{1,2}-\d{1,2}[Tt]\d{1,2}(?::\d{1,2}){0,2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:?\d{2})?$""")
+        private val ISO_TIMESTAMP =
+            Regex(
+                """^\d{4}-\d{1,2}-\d{1,2}[Tt]\d{1,2}(?::\d{1,2}){0,2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:?\d{2})?$"""
+            )
     }
 }
 
@@ -257,8 +265,8 @@ private class MaskState(
 ) {
     val size: Int get() = idToValue.size
     val knownValuesByPrefix: Map<String, List<Pair<String, String>>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        valueToId.entries.filter { it.key.length >= 8 }.sortedByDescending { it.key.length }
-            .groupBy({ it.key.take(8) }, { it.key to it.value })
+        valueToId.entries.filter { it.key.length >= MIN_SECRET_LENGTH }.sortedByDescending { it.key.length }
+            .groupBy({ it.key.take(n = 8) }, { it.key to it.value })
     }
 
     fun idOf(value: String): String? = valueToId[value]

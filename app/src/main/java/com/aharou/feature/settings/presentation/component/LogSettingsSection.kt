@@ -296,7 +296,7 @@ private fun LogContent(
             LaunchedEffect(followLatest, state.selectedFileName, state.filterServerName) {
                 if (followLatest) {
                     while (true) {
-                        delay(3000)
+                        delay(timeMillis = 3000)
                         onRefresh()
                     }
                 }
@@ -307,7 +307,7 @@ private fun LogContent(
             }
             LaunchedEffect(copiedIndex) {
                 if (copiedIndex != null) {
-                    delay(1500)
+                    delay(timeMillis = 1500)
                     copiedIndex = null
                 }
             }
@@ -483,7 +483,7 @@ private fun CopyLogButton(text: String, enabled: Boolean) {
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
-            delay(1500)
+            delay(timeMillis = 1500)
             copied = false
         }
     }

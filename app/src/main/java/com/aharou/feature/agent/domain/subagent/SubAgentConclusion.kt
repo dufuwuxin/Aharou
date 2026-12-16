@@ -63,14 +63,14 @@ object SubAgentConclusionJudge {
         if (evidence.blockedWrites.isNotEmpty()) {
             return SubAgentVerdict(
                 SubAgentTermination.WRITE_LEASE_BLOCKED, false,
-                "${evidence.blockedWrites.size} 次写入被写租约拦截：${evidence.blockedWrites.take(5).joinToString("、")}"
+                "${evidence.blockedWrites.size} 次写入被写租约拦截：${evidence.blockedWrites.take(n = 5).joinToString("、")}"
             )
         }
         if (evidence.unresolvedWriteFailures.isNotEmpty()) {
             return SubAgentVerdict(
                 SubAgentTermination.WRITE_FAILED, false,
                 "${evidence.unresolvedWriteFailures.size} 个写入目标最终仍未成功落盘：" +
-                    evidence.unresolvedWriteFailures.take(5).joinToString("、")
+                    evidence.unresolvedWriteFailures.take(n = 5).joinToString("、")
             )
         }
         val marker = INCOMPLETE_MARKERS.firstOrNull { conclusion.contains(it, ignoreCase = true) }

@@ -43,13 +43,15 @@ object ProjectTaskGraph {
     }
     fun recoverInterrupted(task: ProjectTask): ProjectTask {
         if (task.status != ProjectTaskStatus.RUNNING &&
-            !(task.status == ProjectTaskStatus.BLOCKED && task.executionReason == "INTERRUPTED_PREVIOUS_PROCESS")) return task
+            !(task.status == ProjectTaskStatus.BLOCKED && task.executionReason ==
+                "INTERRUPTED_PREVIOUS_PROCESS")) return task
         return task.copy(status = ProjectTaskStatus.BLOCKED, executionReason = "INTERRUPTED_PREVIOUS_PROCESS",
             lastRunDurationMs = task.runStartedAtEpochMs?.let { (System.currentTimeMillis() - it).coerceAtLeast(0) }
                 ?: task.lastRunDurationMs,
             runStartedAtEpochMs = null,
             processMembers = task.processMembers.mapValues { (_, member) ->
-                if (member.outcome == "RUNNING") member.copy(outcome = "STOPPED", reason = "INTERRUPTED_PREVIOUS_PROCESS") else member
+                if (member.outcome == "RUNNING") member.copy(outcome = "STOPPED",
+                    reason = "INTERRUPTED_PREVIOUS_PROCESS") else member
             })
     }
 
@@ -60,12 +62,15 @@ object ProjectTaskGraph {
         if (byId.size != tasks.size) return "DUPLICATE_TASK"
         val sessions = hashSetOf<String>()
         for (task in tasks) {
-            if (task.id.isBlank() || task.workspace.isBlank() || task.title.isBlank() || (!task.isRequirementBranch && task.requirement.isBlank())) return "REQUIRED_FIELDS"
+            if (task.id.isBlank() || task.workspace.isBlank() || task.title.isBlank() || (!task.isRequirementBranch &&
+                task.requirement.isBlank())) return "REQUIRED_FIELDS"
             if (task.isRequirementBranch && (task.projectId == null || task.status != ProjectTaskStatus.DRAFT ||
                     task.owner.isNotEmpty() || task.members.isNotEmpty() || task.dependencyIds.isNotEmpty() ||
                     task.acceptedRequirementsVersion != null || task.processSessionIds.isNotEmpty() ||
-                    task.executionRequirementsVersions.isNotEmpty() || task.acceptance.isNotEmpty() || task.evidenceRefs.isNotEmpty() ||
-                    task.processMembers.isNotEmpty() || task.processRequirementsVersion != null || task.processParticipants != null)) return "INVALID_REQUIREMENT_BRANCH"
+                    task.executionRequirementsVersions.isNotEmpty() || task.acceptance.isNotEmpty() ||
+                        task.evidenceRefs.isNotEmpty() ||
+                    task.processMembers.isNotEmpty() || task.processRequirementsVersion != null ||
+                        task.processParticipants != null)) return "INVALID_REQUIREMENT_BRANCH"
             if (task.sessionIds.any { it.isBlank() || !sessions.add(it) }) return "SESSION_ALREADY_LINKED"
             if (task.dependencyIds.distinct().size != task.dependencyIds.size) return "DUPLICATE_DEPENDENCY"
             for (id in task.dependencyIds) {
@@ -80,7 +85,8 @@ object ProjectTaskGraph {
             if (task.status == ProjectTaskStatus.DONE && (task.acceptance.isBlank() || task.evidenceRefs.isEmpty() ||
                     task.acceptedRequirementsVersion != task.requirementsVersion)) return "ACCEPTANCE_REQUIRED"
         }
-        if (tasks.any { it.status == ProjectTaskStatus.DONE && !dependenciesReady(it, tasks) }) return "DEPENDENCY_ACCEPTANCE_REQUIRED"
+        if (tasks.any { it.status == ProjectTaskStatus.DONE && !dependenciesReady(it,
+            tasks) }) return "DEPENDENCY_ACCEPTANCE_REQUIRED"
         // Iterative colouring handles deep trees without recursive stack growth.
         val done = hashSetOf<String>()
         for (task in tasks) {
@@ -93,19 +99,22 @@ object ProjectTaskGraph {
             done.addAll(path)
         }
         val remaining = tasks.associate { it.id to it.dependencyIds.size }.toMutableMap()
-        val dependents = tasks.flatMap { task -> task.dependencyIds.map { it to task.id } }.groupBy({ it.first }, { it.second })
+        val dependents = tasks.flatMap { task -> task.dependencyIds.map { it to task.id } }.groupBy({ it.first },
+            { it.second })
         val ready = java.util.ArrayDeque<String>(); remaining.filterValues { it == 0 }.keys.forEach { ready.add(it) }
         var count = 0
         while (ready.isNotEmpty()) {
             val id = ready.removeFirst(); count++
-            dependents[id].orEmpty().forEach { next -> remaining[next] = remaining.getValue(next) - 1; if (remaining[next] == 0) ready.add(next) }
+            dependents[id].orEmpty().forEach { next -> remaining[next] = remaining.getValue(next) -
+                1; if (remaining[next] == 0) ready.add(next) }
         }
         if (count != tasks.size) return "DEPENDENCY_CYCLE"
         return null
     }
 
     fun invalidateDependents(tasks: List<ProjectTask>, changedId: String, firstVersion: Long): List<ProjectTask> {
-        val dependents = tasks.flatMap { task -> task.dependencyIds.map { it to task.id } }.groupBy({ it.first }, { it.second })
+        val dependents = tasks.flatMap { task -> task.dependencyIds.map { it to task.id } }.groupBy({ it.first },
+            { it.second })
         val affected = hashSetOf<String>()
         val queue = java.util.ArrayDeque<String>(); queue.add(changedId)
         while (queue.isNotEmpty()) dependents[queue.removeFirst()].orEmpty().forEach { id ->
@@ -115,31 +124,39 @@ object ProjectTaskGraph {
         return tasks.map { task -> if (task.id !in affected) task else task.copy(
             version = ++version, requirementsVersion = task.requirementsVersion + 1,
             acceptedRequirementsVersion = null, executionReason = "UPSTREAM_CHANGED",
-            status = if (task.status in setOf(ProjectTaskStatus.RUNNING, ProjectTaskStatus.REVIEW, ProjectTaskStatus.DONE)) ProjectTaskStatus.READY else task.status)
+            status = if (task.status in setOf(ProjectTaskStatus.RUNNING, ProjectTaskStatus.REVIEW,
+                ProjectTaskStatus.DONE)) ProjectTaskStatus.READY else task.status)
         }
     }
 
     fun executionReady(task: ProjectTask, sessionId: String, tasks: List<ProjectTask>): Boolean =
-        !task.isRequirementBranch && dependenciesReady(task, tasks) && task.executionRequirementsVersions[sessionId] == task.requirementsVersion
+        !task.isRequirementBranch && dependenciesReady(task,
+            tasks) && task.executionRequirementsVersions[sessionId] == task.requirementsVersion
 
     fun dependenciesReady(task: ProjectTask, tasks: List<ProjectTask>): Boolean = task.dependencyIds.all { id ->
-        tasks.any { it.id == id && it.workspace == task.workspace && it.projectId == task.projectId && it.status == ProjectTaskStatus.DONE &&
-            it.acceptedRequirementsVersion == it.requirementsVersion && it.acceptance.isNotBlank() && it.evidenceRefs.isNotEmpty() }
+        tasks.any { it.id == id && it.workspace == task.workspace && it.projectId == task.projectId && it.status ==
+            ProjectTaskStatus.DONE &&
+            it.acceptedRequirementsVersion == it.requirementsVersion && it.acceptance.isNotBlank() &&
+                it.evidenceRefs.isNotEmpty() }
     }
 
-    fun visibleTree(tasks: List<ProjectTask>, query: String, status: ProjectTaskStatus?, collapsed: Set<String>): List<Row> {
+    fun visibleTree(tasks: List<ProjectTask>, query: String, status: ProjectTaskStatus?,
+        collapsed: Set<String>): List<Row> {
         val filtered = query.isNotBlank() || status != null
         val byId = tasks.associateBy { it.id }
         val keep = mutableSetOf<String>()
         if (filtered) tasks.filter { (status == null || it.status == status) &&
-            (query.isBlank() || it.title.contains(query, true) || it.requirement.contains(query, true) || it.owner.contains(query, true)) }.forEach { task ->
+            (query.isBlank() || it.title.contains(query, true) || it.requirement.contains(query,
+                true) || it.owner.contains(query, true)) }.forEach { task ->
             var cursor: ProjectTask? = task
             val seen = mutableSetOf<String>()
-            while (cursor != null && seen.add(cursor.id)) { keep += cursor.id; cursor = cursor.parentId?.let(byId::get) }
+            while (cursor != null && seen.add(cursor.id)) { keep += cursor.id; cursor =
+                cursor.parentId?.let(byId::get) }
         }
         val result = mutableListOf<Row>(); var hiddenDepth: Int? = null
         for (row in tree(tasks)) {
-            if (filtered) { if (row.task.id in keep) result += row; continue }
+            if (filtered) { if (row.task.id in keep) result += row
+                continue }
             if (hiddenDepth != null && row.depth > hiddenDepth) continue
             hiddenDepth = null; result += row
             if (row.task.id in collapsed) hiddenDepth = row.depth
@@ -149,9 +166,12 @@ object ProjectTaskGraph {
 
     fun revise(old: ProjectTask?, proposed: ProjectTask, version: Long, force: Boolean = false): ProjectTask {
         require(old == null || old.isRequirementBranch == proposed.isRequirementBranch) { "TASK_KIND_CHANGED" }
-        require(old == null || (old.id == proposed.id && old.workspace == proposed.workspace && old.projectId == proposed.projectId))
-        val changed = old != null && (force || old.requirement != proposed.requirement || old.background != proposed.background ||
-            old.acceptance != proposed.acceptance || old.constraints != proposed.constraints || old.dependencyIds != proposed.dependencyIds ||
+        require(old == null || (old.id == proposed.id && old.workspace == proposed.workspace && old.projectId ==
+            proposed.projectId))
+        val changed = old != null && (
+            force || old.requirement != proposed.requirement || old.background != proposed.background ||
+            old.acceptance != proposed.acceptance || old.constraints != proposed.constraints || old.dependencyIds !=
+                proposed.dependencyIds ||
             ProjectWorkflowPlan.participants(old) != ProjectWorkflowPlan.participants(proposed))
         return proposed.copy(version = version, createdAt = old?.createdAt ?: proposed.createdAt,
             order = old?.order ?: proposed.order,
@@ -160,8 +180,10 @@ object ProjectTaskGraph {
             executionReason = if (changed) "REQUIREMENTS_CHANGED" else proposed.executionReason,
             runStartedAtEpochMs = if (changed) null else proposed.runStartedAtEpochMs,
             lastRunDurationMs = if (changed && proposed.runStartedAtEpochMs != null)
-                (System.currentTimeMillis() - proposed.runStartedAtEpochMs).coerceAtLeast(0) else proposed.lastRunDurationMs,
-            status = if (changed && proposed.status in setOf(ProjectTaskStatus.DONE, ProjectTaskStatus.REVIEW, ProjectTaskStatus.RUNNING)) ProjectTaskStatus.READY else proposed.status)
+                (System.currentTimeMillis() -
+                    proposed.runStartedAtEpochMs).coerceAtLeast(0) else proposed.lastRunDurationMs,
+            status = if (changed && proposed.status in setOf(ProjectTaskStatus.DONE, ProjectTaskStatus.REVIEW,
+                ProjectTaskStatus.RUNNING)) ProjectTaskStatus.READY else proposed.status)
     }
 
     fun tree(tasks: List<ProjectTask>): List<Row> {
@@ -169,14 +191,18 @@ object ProjectTaskGraph {
         val children = tasks.groupBy { it.parentId }
         val sorted = compareBy<ProjectTask> { it.order }.thenBy { it.id }
         val stack = java.util.ArrayDeque<Row>()
-        tasks.filter { it.parentId == null || it.parentId !in ids }.sortedWith(sorted).asReversed().forEach { stack.push(Row(it, 0)) }
+        tasks.filter {
+            it.parentId == null || it.parentId !in ids
+        }.sortedWith(sorted).asReversed().forEach { stack.push(Row(it, 0)) }
         val result = mutableListOf<Row>()
         val seen = hashSetOf<String>()
         while (stack.isNotEmpty()) {
             val row = stack.pop()
             if (!seen.add(row.task.id)) continue
             result += row
-            children[row.task.id].orEmpty().sortedWith(sorted).asReversed().forEach { stack.push(Row(it, row.depth + 1)) }
+            children[row.task.id].orEmpty().sortedWith(sorted).asReversed().forEach {
+                stack.push(Row(it, row.depth + 1))
+            }
         }
         // Corrupt cyclic records remain visible but cannot hang the UI.
         tasks.sortedWith(sorted).filter { it.id !in seen }.forEach { result += Row(it, 0) }

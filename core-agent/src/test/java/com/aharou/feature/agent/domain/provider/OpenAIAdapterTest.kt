@@ -53,7 +53,7 @@ class OpenAIAdapterTest {
         finishReason: String? = "stop",
         reasoningContent: String? = null,
         images: List<OpenAIImagePart>? = null,
-        usage: Usage = Usage(10, 5, 15, PromptTokensDetails(cached_tokens = 3))
+        usage: Usage = Usage(10, 5, 15, PromptTokensDetails(cachedTokens = 3))
     ): ChatCompletionResponse = ChatCompletionResponse(
         id = "id1",
         `object` = "chat.completion",
@@ -65,12 +65,12 @@ class OpenAIAdapterTest {
                 message = OpenAIChatMessage(
                     role = "assistant",
                     content = content,
-                    tool_calls = toolCalls,
-                    reasoning_content = reasoningContent,
+                    toolCalls = toolCalls,
+                    reasoningContent = reasoningContent,
                     images = images
                 ),
                 delta = null,
-                finish_reason = finishReason
+                finishReason = finishReason
             )
         ),
         usage = usage
@@ -90,7 +90,9 @@ class OpenAIAdapterTest {
                     every { api.streamChatCompletion(any(), any(), capture(headers), capture(request)) } returns
                         sseCall("data: [DONE]")
                 } else {
-                    coEvery { api.createChatCompletion(any(), any(), capture(headers), capture(request)) } returns response()
+                    coEvery {
+                        api.createChatCompletion(any(), any(), capture(headers), capture(request))
+                    } returns response()
                 }
                 val adapter = adapter(api).apply {
                     baseUrl = "https://relay.example/"
@@ -103,12 +105,18 @@ class OpenAIAdapterTest {
                     "vendor-custom" -> "vendor-custom"
                     else -> "fast"
                 }
-                assertEquals(if (tier == null) 0 else 1, headers.captured.keys.count { it.equals("OpenAI-Service-Tier", true) })
-                assertEquals(expected, request.captured.service_tier)
+                assertEquals(if (tier == null) 0 else 1, headers.captured.keys.count { it.equals("OpenAI-Service-Tier",
+                    true) })
+                assertEquals(expected, request.captured.serviceTier)
                 assertEquals(expected, headers.captured["OpenAI-Service-Tier"])
-                assertEquals("high", request.captured.reasoning_effort)
-                assertNull(request.captured.top_p)
-                assertEquals(tier != null, com.google.gson.Gson().toJsonTree(request.captured).asJsonObject.has("service_tier"))
+                assertEquals("high", request.captured.reasoningEffort)
+                assertNull(request.captured.topP)
+                assertEquals(
+                    tier != null,
+                    com.google.gson.Gson().toJsonTree(
+                        request.captured
+                    ).asJsonObject.has("service_tier")
+                )
             }
         }
     }
@@ -119,13 +127,15 @@ class OpenAIAdapterTest {
             val api = api()
             val request = slot<ChatCompletionRequest>()
             if (stream) {
-                every { api.streamChatCompletion(any(), any(), any(), capture(request)) } returns sseCall("data: [DONE]")
+                every {
+                    api.streamChatCompletion(any(), any(), any(), capture(request))
+                } returns sseCall("data: [DONE]")
             } else {
                 coEvery { api.createChatCompletion(any(), any(), any(), capture(request)) } returns response()
             }
             val adapter = adapter(api).apply { topP = 0.42f }
             if (stream) adapter.completeStream("", emptyList()).toList() else adapter.complete("", emptyList())
-            assertEquals(0.42f, request.captured.top_p)
+            assertEquals(0.42f, request.captured.topP)
         }
     }
 
@@ -150,7 +160,8 @@ class OpenAIAdapterTest {
                             every { api.streamChatCompletion(any(), any(), any(), capture(chatRequest)) } returns
                                 sseCall("data: [DONE]")
                         } else {
-                            coEvery { api.createChatCompletion(any(), any(), any(), capture(chatRequest)) } returns response()
+                            coEvery { api.createChatCompletion(any(), any(), any(),
+                                capture(chatRequest)) } returns response()
                         }
                     }
                     val adapter = adapter(api).apply {
@@ -180,7 +191,13 @@ class OpenAIAdapterTest {
         every { tool.toJsonSchema() } returns mapOf("type" to "object")
         for (responses in listOf(false, true)) {
             for (stream in listOf(false, true)) {
-                for ((hasTools, parallel) in listOf(true to null, true to true, true to false, false to true, false to false)) {
+                for ((hasTools, parallel) in listOf(
+                    true to null,
+                    true to true,
+                    true to false,
+                    false to true,
+                    false to false
+                )) {
                     val api = api()
                     val chatRequest = slot<ChatCompletionRequest>()
                     val responsesRequest = slot<Map<String, Any?>>()
@@ -197,7 +214,8 @@ class OpenAIAdapterTest {
                             every { api.streamChatCompletion(any(), any(), any(), capture(chatRequest)) } returns
                                 sseCall("data: [DONE]")
                         } else {
-                            coEvery { api.createChatCompletion(any(), any(), any(), capture(chatRequest)) } returns response()
+                            coEvery { api.createChatCompletion(any(), any(), any(),
+                                capture(chatRequest)) } returns response()
                         }
                     }
                     val adapter = adapter(api).apply {
@@ -227,7 +245,11 @@ class OpenAIAdapterTest {
                 val url = slot<String>()
                 if (stream) {
                     every { api.streamResponses(capture(url), any(), capture(headers), capture(request)) } returns
-                        sseCall("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}", "data: [DONE]")
+                        sseCall((
+                            "data: {\"type\":\"response.completed\"," +
+                            "\"response\":{\"status\":\"completed\",\"output\":[]}}"
+                        ),
+                            "data: [DONE]")
                 } else {
                     coEvery { api.createResponses(capture(url), any(), capture(headers), capture(request)) } returns
                         com.google.gson.JsonObject().apply { addProperty("status", "completed") }
@@ -244,7 +266,8 @@ class OpenAIAdapterTest {
                 assertEquals("https://relay.example/v1/responses", url.captured)
                 assertEquals(tier, request.captured["service_tier"])
                 assertEquals(tier, headers.captured["OpenAI-Service-Tier"])
-                assertEquals(if (tier == null) 0 else 1, headers.captured.keys.count { it.equals("OpenAI-Service-Tier", true) })
+                assertEquals(if (tier == null) 0 else 1, headers.captured.keys.count { it.equals("OpenAI-Service-Tier",
+                    true) })
                 assertEquals(tier != null, request.captured.containsKey("service_tier"))
                 assertEquals("high", (request.captured["reasoning"] as Map<*, *>)["effort"])
             }
@@ -281,9 +304,9 @@ class OpenAIAdapterTest {
         assertEquals("user", req.messages[1].role)
         assertEquals(1, req.tools?.size)
         assertEquals("readFile", req.tools?.get(0)?.function?.name)
-        assertEquals("auto", req.tool_choice)
+        assertEquals("auto", req.toolChoice)
         assertEquals(false, req.stream)
-        assertNull(req.prompt_cache_key) // 默认关闭
+        assertNull(req.promptCacheKey) // 默认关闭
         assertEquals("ok", result.content)
         assertEquals("stop", result.stopReason)
         assertEquals(10, result.inputTokens)
@@ -317,13 +340,13 @@ class OpenAIAdapterTest {
         coEvery { api.createChatCompletion(any(), any(), any(), capture(reqSlot)) } returns response()
 
         adapter(api).complete("", emptyList(), reasoningEffort = "none")
-        assertNull(reqSlot.captured.reasoning_effort)
+        assertNull(reqSlot.captured.reasoningEffort)
 
         adapter(api).complete("", emptyList(), reasoningEffort = "xhigh")
-        assertEquals("high", reqSlot.captured.reasoning_effort)
+        assertEquals("high", reqSlot.captured.reasoningEffort)
 
         adapter(api).complete("", emptyList(), reasoningEffort = "medium")
-        assertEquals("medium", reqSlot.captured.reasoning_effort)
+        assertEquals("medium", reqSlot.captured.reasoningEffort)
     }
 
     @Test
@@ -340,12 +363,12 @@ class OpenAIAdapterTest {
     fun complete_readsNativeDeepSeekCacheUsageWithoutDoubleCounting() = runTest {
         val api = api()
         coEvery { api.createChatCompletion(any(), any(), any(), any()) } returns
-            response(usage = Usage(100, 5, 105, prompt_cache_hit_tokens = 80))
+            response(usage = Usage(100, 5, 105, promptCacheHitTokens = 80))
         val result = adapter(api).complete("", emptyList())
         assertEquals(100, result.inputTokens)
         assertEquals(80, result.cachedInputTokens)
         coEvery { api.createChatCompletion(any(), any(), any(), any()) } returns
-            response(usage = Usage(100, 5, 105, PromptTokensDetails(cached_tokens = 0), prompt_cache_hit_tokens = 80))
+            response(usage = Usage(100, 5, 105, PromptTokensDetails(cachedTokens = 0), promptCacheHitTokens = 80))
         assertEquals(0, adapter(api).complete("", emptyList()).cachedInputTokens)
     }
 
@@ -353,8 +376,17 @@ class OpenAIAdapterTest {
     fun stream_readsNativeDeepSeekCacheUsage() = runTest {
         val api = api()
         every { api.streamChatCompletion(any(), any(), any(), any()) } returns
-            sseCall("data: {\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":5,\"prompt_cache_hit_tokens\":80}}\n\ndata: [DONE]\n\n")
-        val response = adapter(api).completeStream("", emptyList()).toList().filterIsInstance<com.aharou.feature.agent.domain.provider.AIStreamChunk.Final>().single().response
+            sseCall((
+                "data: {\"usage\":{\"prompt_tokens\":100," +
+                "\"completion_tokens\":5,\"prompt_cache_hit_tokens\":80}}" +
+                "\n\ndata: [DONE]\n\n"
+            ))
+        val response = adapter(
+            api
+        ).completeStream(
+            "",
+            emptyList()
+        ).toList().filterIsInstance<com.aharou.feature.agent.domain.provider.AIStreamChunk.Final>().single().response
         assertEquals(100, response.inputTokens)
         assertEquals(80, response.cachedInputTokens)
     }
@@ -369,14 +401,14 @@ class OpenAIAdapterTest {
             chatCacheKeyEnabled = true
             logSessionId = "session-42"
         }.complete("", emptyList())
-        assertTrue(reqSlot.captured.prompt_cache_key!!.matches(Regex("[0-9a-f]{64}")))
+        assertTrue(reqSlot.captured.promptCacheKey!!.matches(Regex("[0-9a-f]{64}")))
 
         adapter(api).apply {
             baseUrl = "https://gateway.example/v1"
             chatCacheKeyEnabled = false
             logSessionId = "session-42"
         }.complete("", emptyList())
-        assertNull(reqSlot.captured.prompt_cache_key)
+        assertNull(reqSlot.captured.promptCacheKey)
     }
 
     @Test
@@ -386,7 +418,7 @@ class OpenAIAdapterTest {
         coEvery { api.createChatCompletion(any(), any(), any(), capture(reqSlot)) } returns response()
 
         adapter(api).apply { logSessionId = "session-42" }.complete("", emptyList())
-        assertTrue(reqSlot.captured.prompt_cache_key!!.matches(Regex("[0-9a-f]{64}")))
+        assertTrue(reqSlot.captured.promptCacheKey!!.matches(Regex("[0-9a-f]{64}")))
 
         for (url in listOf("https://gateway.example/v1", "https://api.openai.com.attacker.example/v1",
                 "http://api.openai.com/v1")) {
@@ -395,14 +427,14 @@ class OpenAIAdapterTest {
                 chatCacheKeyEnabled = false
                 logSessionId = "session-42"
             }.complete("", emptyList())
-            assertNull("custom endpoint must retain explicit opt-in: $url", reqSlot.captured.prompt_cache_key)
+            assertNull("custom endpoint must retain explicit opt-in: $url", reqSlot.captured.promptCacheKey)
         }
         adapter(api).apply {
             baseUrl = "https://gateway.example/v1"
             chatCacheKeyEnabled = true
             logSessionId = "session-42"
         }.complete("", emptyList())
-        assertTrue(reqSlot.captured.prompt_cache_key!!.matches(Regex("[0-9a-f]{64}")))
+        assertTrue(reqSlot.captured.promptCacheKey!!.matches(Regex("[0-9a-f]{64}")))
     }
 
     @Test
@@ -479,7 +511,7 @@ class OpenAIAdapterTest {
             images = listOf(
                 OpenAIImagePart(
                     type = "image_url",
-                    image_url = OpenAIImageUrl(url = "data:image/jpeg;base64,QUJD")
+                    imageUrl = OpenAIImageUrl(url = "data:image/jpeg;base64,QUJD")
                 )
             )
         )
@@ -514,10 +546,10 @@ class OpenAIAdapterTest {
         val msgs = reqSlot.captured.messages
         val assistant = msgs.first { it.role == "assistant" }
         assertEquals("准备调用", assistant.content)
-        assertEquals("上一轮思考", assistant.reasoning_content) // DeepSeek 必须回传
-        assertEquals(1, assistant.tool_calls?.size)
+        assertEquals("上一轮思考", assistant.reasoningContent) // DeepSeek 必须回传
+        assertEquals(1, assistant.toolCalls?.size)
         val toolMsg = msgs.first { it.role == "tool" }
-        assertEquals("call_1", toolMsg.tool_call_id)
+        assertEquals("call_1", toolMsg.toolCallId)
         assertEquals("内容", toolMsg.content)
     }
 
@@ -561,7 +593,7 @@ class OpenAIAdapterTest {
 
         val assistant = reqSlot.captured.messages.first { it.role == "assistant" }
         // 未执行的 c2 被裁剪，c1 保留
-        assertEquals(listOf("c1"), assistant.tool_calls?.map { it.id })
+        assertEquals(listOf("c1"), assistant.toolCalls?.map { it.id })
         assertEquals(1, reqSlot.captured.messages.count { it.role == "tool" })
     }
 
@@ -587,7 +619,7 @@ class OpenAIAdapterTest {
         val assistantIdx = msgs.indexOfFirst { it.role == "assistant" }
         // 结果被吸附回 assistant 之后、插队消息之前
         assertEquals("tool", msgs[assistantIdx + 1].role)
-        assertEquals("c1", msgs[assistantIdx + 1].tool_call_id)
+        assertEquals("c1", msgs[assistantIdx + 1].toolCallId)
     }
 
     // ── Responses API ─────────────────────────────────────────────────
@@ -596,7 +628,9 @@ class OpenAIAdapterTest {
     fun responsesComplete_buildsInputAndMapsOutput() = runTest {
         val api = api()
         val reqSlot = slot<Map<String, Any?>>()
-        coEvery { api.createResponses(any(), any(), any(), capture(reqSlot)) } returns com.google.gson.JsonObject().apply {
+        coEvery {
+            api.createResponses(any(), any(), any(), capture(reqSlot))
+        } returns com.google.gson.JsonObject().apply {
             addProperty("status", "completed")
             add("output", com.google.gson.JsonArray().apply {
                 add(com.google.gson.JsonObject().apply {
@@ -625,7 +659,11 @@ class OpenAIAdapterTest {
         }
 
         val adapter = adapter(api).apply { useResponseApi = true }
-        val result = adapter.complete("系统提示", listOf(AgentMessage.UserMessage(content = "hi")), reasoningEffort = "high")
+        val result = adapter.complete(
+            "系统提示",
+            listOf(AgentMessage.UserMessage(content = "hi")),
+            reasoningEffort = "high"
+        )
 
         val req = reqSlot.captured
         assertEquals("gpt-4-turbo", req["model"])
@@ -683,7 +721,11 @@ class OpenAIAdapterTest {
             "data: {\"choices\":[{\"delta\":{\"content\":\"你\"},\"finish_reason\":null}]}",
             "data: {\"choices\":[{\"delta\":{\"content\":\"好\"},\"finish_reason\":null}]}",
             "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}",
-            "data: {\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":6,\"prompt_tokens_details\":{\"cached_tokens\":4}}}",
+            (
+                "data: {\"usage\":{\"prompt_tokens\":12," +
+                "\"completion_tokens\":6," +
+                "\"prompt_tokens_details\":{\"cached_tokens\":4}}}"
+            ),
             "data: [DONE]"
         )
 
@@ -717,8 +759,16 @@ class OpenAIAdapterTest {
     fun streamChat_assemblesStreamedToolCallFragments() = runTest {
         val api = api()
         every { api.streamChatCompletion(any(), any(), any(), any()) } returns sseCall(
-            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"readFile\",\"arguments\":\"{\\\"pat\"}}]},\"finish_reason\":null}]}",
-            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"h\\\":\\\"/a\\\"}\"}}]},\"finish_reason\":null}]}",
+            (
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0," +
+                "\"id\":\"call_1\",\"function\":{\"name\":\"readFile\"," +
+                "\"arguments\":\"{\\\"pat\"}}]},\"finish_reason\":null}]}"
+            ),
+            (
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0," +
+                "\"function\":{\"arguments\":\"h\\\":\\\"/a\\\"}\"}}]}," +
+                "\"finish_reason\":null}]}"
+            ),
             "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}",
             "data: [DONE]"
         )
@@ -739,7 +789,45 @@ class OpenAIAdapterTest {
     fun streamChat_accumulatesImagesFromDelta() = runTest {
         val api = api()
         every { api.streamChatCompletion(any(), any(), any(), any()) } returns sseCall(
-            "data: {\"choices\":[{\"delta\":{\"images\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgo=\"},\"index\":0}],\"role\":\"assistant\"},\"finish_reason\":null}]}",
+            (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                "data: {\"choices\":[{\"delta\":{\"images\":[{\"type\":\"image_url\"," +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                "\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgo=\"}" +
+                ",\"index\":0}],\"role\":\"assistant\"},\"finish_reason\":null}" +
+                "]}"
+            ),
             "data: [DONE]"
         )
 
@@ -785,5 +873,50 @@ class OpenAIAdapterTest {
 
         val text = chunks.filterIsInstance<AIStreamChunk.TextDelta>().joinToString("") { it.text }
         assertEquals("前后", text)
+    }
+
+    @Test
+    fun gsonRequestRoundTripKeepsMaxTokensWireKey() {
+        val gson = com.google.gson.Gson()
+        val input = """{"model":"test","messages":[{"role":"user","content":"hi"}],"max_tokens":17}"""
+        val decoded = gson.fromJson(input, ChatCompletionRequest::class.java)
+        val output = gson.toJsonTree(decoded).asJsonObject
+
+        assertTrue(output.has("max_tokens"))
+        assertEquals(17, output.get("max_tokens").asInt)
+        org.junit.Assert.assertFalse(output.has("maxTokens"))
+    }
+
+    @Test
+    fun gsonResponseRoundTripPreservesWireKeys() {
+        val gson = com.google.gson.Gson()
+        val input = """
+            {
+              "id": "resp_1",
+              "object": "chat.completion",
+              "created": 1,
+              "model": "test",
+              "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": "ok"},
+                "delta": null,
+                "finish_reason": "stop"
+              }],
+              "usage": {
+                "prompt_tokens": 17,
+                "completion_tokens": 4,
+                "total_tokens": 21
+              }
+            }
+        """.trimIndent()
+        val decoded = gson.fromJson(input, ChatCompletionResponse::class.java)
+        val output = gson.toJsonTree(decoded).asJsonObject
+        val choice = output.getAsJsonArray("choices").get(0).asJsonObject
+        val usage = output.getAsJsonObject("usage")
+
+        assertTrue(choice.has("finish_reason"))
+        assertEquals("stop", choice.get("finish_reason").asString)
+        assertTrue(usage.has("prompt_tokens"))
+        assertEquals(17, usage.get("prompt_tokens").asInt)
     }
 }

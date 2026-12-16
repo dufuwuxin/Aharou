@@ -118,14 +118,35 @@ class ProviderShortcutWireTest {
         val cases = listOf(
             """{"parallelToolCalls":true,"paramOverrides":[{"path":"parallel_tool_calls","op":"REMOVE"}]}""" to null,
             """{"parallelToolCalls":true,"paramOverrides":[{"path":"parallel_tool_calls","value":false}]}""" to false,
-            """{"parallelToolCalls":true,"paramOverrides":[{"path":"parallel_tool_calls","value":false},{"path":"parallel_tool_calls","value":true}]}""" to true,
-            """{"parallelToolCalls":true,"paramOverrides":[{"path":"parallel_tool_calls","value":false},{"path":"parallel_tool_calls","op":"REMOVE"}]}""" to null,
-            """{"parallelToolCalls":false,"paramOverrides":[{"path":"parallel_tool_calls","op":"REMOVE"},{"path":"parallel_tool_calls","value":true}]}""" to true,
-            """{"parallelToolCalls":true,"paramOverrides":[{"path":"parallel_tool_calls","op":"SET","value":false,"whenProvider":"ANTHROPIC"}]}""" to true,
-            """{"parallelToolCalls":true,"paramOverrides":[{"path":"parallel_tool_calls","op":"REMOVE","whenModel":"unmatched-model"}]}""" to true
+            (
+                """{"parallelToolCalls":true,""" +
+                """"paramOverrides":[{"path":"parallel_tool_calls","value":false}""" +
+                """,{"path":"parallel_tool_calls","value":true}]}"""
+            ) to true,
+            (
+                """{"parallelToolCalls":true,""" +
+                """"paramOverrides":[{"path":"parallel_tool_calls","value":false}""" +
+                """,{"path":"parallel_tool_calls","op":"REMOVE"}]}"""
+            ) to null,
+            (
+                """{"parallelToolCalls":false,""" +
+                """"paramOverrides":[{"path":"parallel_tool_calls","op":"REMOVE"}""" +
+                """,{"path":"parallel_tool_calls","value":true}]}"""
+            ) to true,
+            (
+                """{"parallelToolCalls":true,""" +
+                """"paramOverrides":[{"path":"parallel_tool_calls","op":"SET",""" +
+                """"value":false,"whenProvider":"ANTHROPIC"}]}"""
+            ) to true,
+            (
+                """{"parallelToolCalls":true,""" +
+                """"paramOverrides":[{"path":"parallel_tool_calls","op":"REMOVE",""" +
+                """"whenModel":"unmatched-model"}]}"""
+            ) to true
         )
         for ((raw, value) in cases) {
-            val expected = if (value == null) original else JsonObject(original + ("parallel_tool_calls" to JsonPrimitive(value)))
+            val expected = if (value == null) original else JsonObject(original + ("parallel_tool_calls" to
+                JsonPrimitive(value)))
             assertEquals(raw, expected, capture(ProviderType.OPENAI, raw))
         }
     }
@@ -133,7 +154,12 @@ class ProviderShortcutWireTest {
     @Test
     fun openAiParallelToolCalls_preservesProtectedWireFields() = runBlocking {
         val original = capture(ProviderType.OPENAI)
-        val raw = """{"parallelToolCalls":true,"paramOverrides":[{"path":"model","value":"changed"},{"path":"tools","value":[]},{"path":"stream","value":true}]}"""
+        val raw =
+            (
+            """{"parallelToolCalls":true,"paramOverrides":[{"path":"model",""" +
+            """"value":"changed"},{"path":"tools","value":[]},""" +
+            """{"path":"stream","value":true}]}"""
+        )
         assertEquals(
             JsonObject(original + ("parallel_tool_calls" to JsonPrimitive(true))),
             capture(ProviderType.OPENAI, raw)
@@ -151,8 +177,22 @@ class ProviderShortcutWireTest {
         cacheBreakpoints: Boolean = true
     ): JsonObject = MockWebServer().use { server ->
         val response = when (type) {
-            ProviderType.ANTHROPIC -> """{"id":"msg_fixture","type":"message","role":"assistant","model":"claude-3-5-sonnet-20241022","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}"""
-            ProviderType.OPENAI -> """{"id":"chat_fixture","object":"chat.completion","created":0,"model":"gpt-4-turbo","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"""
+            ProviderType.ANTHROPIC ->
+                (
+                """{"id":"msg_fixture","type":"message","role":"assistant",""" +
+                """"model":"claude-3-5-sonnet-20241022",""" +
+                """"content":[{"type":"text","text":"ok"}],""" +
+                """"stop_reason":"end_turn","usage":{"input_tokens":1,""" +
+                """"output_tokens":1}}"""
+            )
+            ProviderType.OPENAI ->
+                (
+                """{"id":"chat_fixture","object":"chat.completion","created":0,""" +
+                """"model":"gpt-4-turbo","choices":[{"index":0,""" +
+                """"message":{"role":"assistant","content":"ok"},""" +
+                """"finish_reason":"stop"}],"usage":{"prompt_tokens":1,""" +
+                """"completion_tokens":1,"total_tokens":2}}"""
+            )
             else -> error("Unsupported fixture provider: $type")
         }
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(response))
@@ -171,7 +211,6 @@ class ProviderShortcutWireTest {
                     cacheBreakpointsEnabled = cacheBreakpoints
                 }
                 ProviderType.OPENAI -> OpenAIAdapter(retrofit.create(OpenAIApi::class.java))
-                else -> error("Unsupported fixture provider: $type")
             }
             provider.baseUrl = server.url("/").toString()
             provider.maxNetworkRetries = 0
@@ -182,11 +221,17 @@ class ProviderShortcutWireTest {
                     every { tool.description } returns "测试工具"
                     every { tool.toJsonSchema() } returns mapOf(
                         "type" to "object",
-                        "properties" to mapOf("cache_control" to mapOf("type" to "object", "default" to mapOf("type" to "ephemeral")))
+                        "properties" to mapOf("cache_control" to mapOf("type" to "object",
+                            "default" to mapOf("type" to "ephemeral")))
                     )
                 }
             }
-            val input = Json.parseToJsonElement("""{"cache_control":{"type":"ephemeral"},"nested":{"cache_control":{"type":"ephemeral","ttl":"5m"}},"text":"原始输入"}""").jsonObject
+            val input = Json.parseToJsonElement(
+                (
+                """{"cache_control":{"type":"ephemeral"},""" +
+                """"nested":{"cache_control":{"type":"ephemeral","ttl":"5m"}},""" +
+                """"text":"原始输入"}"""
+            )).jsonObject
             provider.complete(
                 "固定系统提示",
                 listOf(
@@ -195,7 +240,12 @@ class ProviderShortcutWireTest {
                         content = "原始回答",
                         reasoning = "原始思考",
                         signature = "sig-preserved",
-                        thinkingBlocksJson = """[{"type":"thinking","thinking":"原始思考","signature":"sig-preserved"},{"type":"redacted_thinking","data":"opaque-preserved"}]""",
+                        thinkingBlocksJson =
+                            (
+                            """[{"type":"thinking","thinking":"原始思考",""" +
+                            """"signature":"sig-preserved"},{"type":"redacted_thinking",""" +
+                            """"data":"opaque-preserved"}]"""
+                        ),
                         toolCalls = listOf(ToolCall("call_fixture", "readFile", input))
                     ),
                     AgentMessage.ToolResultMessage(id = "call_fixture", toolName = "readFile", result = "原始工具结果"),

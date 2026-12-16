@@ -1,7 +1,12 @@
 package com.aharou.feature.agent.presentation.component
 
-import com.aharou.feature.agent.presentation.*
-import org.junit.Assert.*
+import com.aharou.feature.agent.presentation.AgentUIMessage
+import com.aharou.feature.agent.presentation.ChatMessagesState
+import com.aharou.feature.agent.presentation.MessageRole
+import com.aharou.feature.agent.presentation.showContinuationAction
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 import androidx.activity.ComponentActivity
@@ -23,7 +28,11 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = com.aharou.feature.agent.presentation.ProjectTaskConversationTestApplication::class, sdk = [35], qualifiers = "w411dp-h891dp")
+@Config(
+    application = com.aharou.feature.agent.presentation.ProjectTaskConversationTestApplication::class,
+    sdk = [35],
+    qualifiers = "w411dp-h891dp"
+)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -74,6 +83,13 @@ class MessageContinuationMenuTest {
         assertFalse(showContinuationAction(state, "s", "old", false))
         assertFalse(showContinuationAction(state, "other", last.id, false))
         assertFalse(showContinuationAction(state.copy(loaded = false), "s", last.id, false))
-        assertTrue(showContinuationAction(state.copy(messages = listOf(last.copy(role = MessageRole.USER))), "s", "a", false))
+        assertTrue(
+            showContinuationAction(
+                state.copy(messages = listOf(last.copy(role = MessageRole.USER))),
+                "s",
+                "a",
+                false
+            )
+        )
     }
 }

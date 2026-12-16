@@ -100,10 +100,10 @@ class RemoteSshEngine @Inject constructor(
                 runCatching { connection.disconnect() }
                     .onFailure { FileLogger.w(TAG, "断开残留连接失败", it) }
             }
-            throw IllegalStateException("工作区 ${projectPath ?: "（未指定）"} 解析出的容器 ${profile.name} 不是远程 SSH 类型")
+            error("工作区 ${projectPath ?: "（未指定）"} 解析出的容器 ${profile.name} 不是远程 SSH 类型")
         }
         val cfg = connectionResolver.configForProfile(profile.id)
-            ?: throw IllegalStateException("容器 ${profile.name} 未配置可用的 SSH 连接")
+            ?: error("容器 ${profile.name} 未配置可用的 SSH 连接")
         if (connection.isConnected() && connection.config == cfg) {
             val target = connection.connectTarget(cfg)
             if (!bootstrapSync.syncIfNeeded()) bootstrapSync.pullShared()
@@ -183,7 +183,10 @@ class RemoteSshEngine @Inject constructor(
         target: RemoteSshConnection.BootstrapTarget
     ): Flow<CommandEvent> = channelFlow {
         val effectiveTimeout = timeoutMs.coerceIn(1L, CommandEngine.MAX_TIMEOUT_MS)
-        FileLogger.d(TAG, "执行命令(远程流式) cwd=$projectPath timeout=${effectiveTimeout}ms: ${sanitizeCommandForLog(command)}")
+        FileLogger.d(
+            TAG,
+            "执行命令(远程流式) cwd=$projectPath timeout=${effectiveTimeout}ms: ${sanitizeCommandForLog(command)}"
+        )
         val session = connection.startExecSession(buildCdCommand(command, projectPath, target), target)
         val timedOut = AtomicBoolean(false)
         val watchScope = CoroutineScope(Dispatchers.IO + Job())
@@ -287,7 +290,11 @@ class RemoteSshEngine @Inject constructor(
         execCaptured(command, projectPath, timeoutMs, unbounded = true, target = target)
     }
 
-    internal suspend fun runCommandOnTarget(target: RemoteSshConnection.BootstrapTarget, command: String, timeoutMs: Long): CommandResult =
+    internal suspend fun runCommandOnTarget(
+        target: RemoteSshConnection.BootstrapTarget,
+        command: String,
+        timeoutMs: Long
+    ): CommandResult =
         execCaptured(command, null, timeoutMs, target = target, raw = true)
 
     private suspend fun execCaptured(
@@ -299,7 +306,10 @@ class RemoteSshEngine @Inject constructor(
         raw: Boolean = false
     ): CommandResult = withContext(Dispatchers.IO) {
         val effectiveTimeout = timeoutMs.coerceIn(1L, CommandEngine.MAX_TIMEOUT_MS)
-        FileLogger.d(TAG, "执行命令(远程同步) cwd=$projectPath timeout=${effectiveTimeout}ms: ${sanitizeCommandForLog(command)}")
+        FileLogger.d(
+            TAG,
+            "执行命令(远程同步) cwd=$projectPath timeout=${effectiveTimeout}ms: ${sanitizeCommandForLog(command)}"
+        )
         val prepared = if (raw) command else buildCdCommand(command, projectPath, target)
         val session = connection.startExecSession(prepared, target)
         val output = if (unbounded) BoundedOutput.hardCapped(MAX_UNBOUNDED_CHARS) else BoundedOutput()
@@ -422,7 +432,11 @@ class RemoteSshEngine @Inject constructor(
             command
     }
 
-    private fun credentialSignature(key: String, workspaceRoot: String, creds: List<com.aharou.feature.credentials.domain.model.GitCredential>): String =
+    private fun credentialSignature(
+        key: String,
+        workspaceRoot: String,
+        creds: List<com.aharou.feature.credentials.domain.model.GitCredential>
+    ): String =
         buildString {
             append(key).append('|').append(workspaceRoot).append('|')
             creds.sortedBy { it.host }.forEach {

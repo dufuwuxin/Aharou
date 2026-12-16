@@ -79,7 +79,8 @@ internal fun ContextLibrarySection(viewModel: ContextLibraryViewModel = hiltView
             entry = target, initialCategory = category,
             initialFolder = folder ?: if (category.isInjection) stringResource(category.label()) else "", state = state,
             onBack = { creating = false; editor = null },
-            onSave = { name, description, content, entryScope, kind, entryLoad, entryCategory, entryFolder, sessionId, worldbook ->
+            onSave = { name, description, content, entryScope, kind, entryLoad, entryCategory, entryFolder, sessionId,
+                worldbook ->
                 val done = {
                     creating = false
                     editor = null
@@ -89,8 +90,13 @@ internal fun ContextLibrarySection(viewModel: ContextLibraryViewModel = hiltView
                 }
                 if (target == null) viewModel.create(name, description, content, entryScope, kind, entryLoad,
                     entryCategory, entryFolder, sessionId, editorRoot, done, worldbook = worldbook)
-                else viewModel.save(target.copy(title = name, description = description, content = content, kind = kind, loading = entryLoad,
-                    category = entryCategory, folder = entryFolder, sessionId = sessionId, worldbook = worldbook), editorRoot, done)
+                else viewModel.save(target.copy(title = name, description = description, content = content, kind = kind,
+                    loading = entryLoad,
+                    category = entryCategory, folder = entryFolder, sessionId = sessionId, worldbook = worldbook
+                ),
+                editorRoot,
+                done
+            )
             },
             onDelete = target?.let { { viewModel.delete(it, editorRoot) { editor = null } } },
         )
@@ -113,9 +119,11 @@ internal fun ContextLibrarySection(viewModel: ContextLibraryViewModel = hiltView
         } },
         confirmButton = { TextButton(enabled = !state.writing && folderName.isNotBlank(), onClick = {
             val path = listOf(folder.orEmpty(), folderName.trim()).filter(String::isNotEmpty).joinToString("/")
-            viewModel.createFolder(category, path) { folder = path; creatingFolder = false; folderName = ""; query = "" }
+            viewModel.createFolder(category,
+                path) { folder = path; creatingFolder = false; folderName = ""; query = "" }
         }) { Text(stringResource(R.string.common_save)) } },
-        dismissButton = { TextButton(enabled = !state.writing, onClick = { creatingFolder = false }) { Text(stringResource(R.string.common_cancel)) } },
+        dismissButton = { TextButton(enabled = !state.writing,
+            onClick = { creatingFolder = false }) { Text(stringResource(R.string.common_cancel)) } },
     )
     deletingFolder?.let { path ->
         AlertDialog(
@@ -123,7 +131,8 @@ internal fun ContextLibrarySection(viewModel: ContextLibraryViewModel = hiltView
             title = { Text(stringResource(R.string.context_delete_folder_title)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(stringResource(R.string.context_delete_folder_body, path))
-                val scopes = if (deleteSnapshot?.hasWorkspace == true) MemoryScope.entries else listOf(MemoryScope.GLOBAL)
+                val scopes = if (deleteSnapshot?.hasWorkspace ==
+                    true) MemoryScope.entries else listOf(MemoryScope.GLOBAL)
                 ContextChoiceRow(scopes.map { stringResource(it.label()) }, scopes.indexOf(deleteScope),
                     { if (!state.writing) deleteScope = scopes[it] })
                 if (state.error) ContextNotice(stringResource(R.string.context_save_error), error = true)
@@ -153,15 +162,25 @@ internal fun ContextLibrarySection(viewModel: ContextLibraryViewModel = hiltView
     }
     val visible = searchResult?.takeIf { it.first === searchRequest }?.second.orEmpty()
     val folders = remember(state.folders, state.entries, category, currentFolder, query) {
-        val paths = state.folders[category].orEmpty() + state.entries.filter { it.category == category }.map { it.folder }
+        val paths = state.folders[category].orEmpty() + state.entries.filter {
+            it.category == category
+        }.map { it.folder }
         if (query.isNotBlank()) emptyList() else contextChildFolders(paths, currentFolder)
     }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Text(stringResource(R.string.context_library_heading), style = MaterialTheme.typography.headlineSmall)
-            SegmentedTabs(tab, listOf(stringResource(R.string.context_tab_library), stringResource(R.string.context_tab_preview),
-                stringResource(R.string.context_graph_title), stringResource(R.string.context_resource_tree)), { tab = it })
+            SegmentedTabs(
+                tab,
+                listOf(
+                    stringResource(R.string.context_tab_library),
+                    stringResource(R.string.context_tab_preview),
+                stringResource(R.string.context_graph_title),
+                stringResource(R.string.context_resource_tree)
+            ),
+            { tab = it }
+        )
         }
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().testTag("context_library_content"),
             verticalArrangement = Arrangement.spacedBy(Spacing.md), contentPadding = PaddingValues(Spacing.lg)) {
@@ -192,16 +211,25 @@ internal fun ContextLibrarySection(viewModel: ContextLibraryViewModel = hiltView
                             { category = ContextCategory.entries[it]; folder = null })
                     }
                     item {
-                        val filterLabel = if (scope == null && loading == null) stringResource(R.string.context_library_filters)
-                        else listOfNotNull(scope?.let { stringResource(it.label()) }, loading?.let { stringResource(it.label()) })
+                        val filterLabel = if (scope == null && loading ==
+                            null) stringResource(R.string.context_library_filters)
+                        else listOfNotNull(scope?.let { stringResource(it.label()) },
+                            loading?.let { stringResource(it.label()) })
                             .joinToString(" · ")
                         SettingsGroup {
                             CollapsibleGroupHeader(filterLabel, filtersExpanded, { filtersExpanded = !filtersExpanded },
                                 Modifier.heightIn(min = 48.dp))
-                            if (filtersExpanded) Column(Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)) {
-                                ContextChoiceRow(listOf(stringResource(R.string.context_scope_all)) + MemoryScope.entries.map { stringResource(it.label()) },
+                            if (filtersExpanded) Column(Modifier.padding(horizontal = Spacing.md,
+                                vertical = Spacing.sm)) {
+                                ContextChoiceRow(
+                                    listOf(stringResource(R.string.context_scope_all)) + MemoryScope.entries.map {
+                                        stringResource(it.label())
+                                    },
                                     (scope?.ordinal ?: -1) + 1, { scope = MemoryScope.entries.getOrNull(it - 1) })
-                                ContextChoiceRow(listOf(stringResource(R.string.context_load_all)) + ContextLoad.entries.map { stringResource(it.label()) },
+                                ContextChoiceRow(
+                                    listOf(stringResource(R.string.context_load_all)) + ContextLoad.entries.map {
+                                        stringResource(it.label())
+                                    },
                                     (loading?.ordinal ?: -1) + 1, { loading = ContextLoad.entries.getOrNull(it - 1) })
                             }
                         }
@@ -213,16 +241,21 @@ internal fun ContextLibrarySection(viewModel: ContextLibraryViewModel = hiltView
                                 TextButton(enabled = !state.loading && !state.writing, onClick = {
                                     deleteSnapshot = state
                                     deleteCategory = category
-                                    deleteScope = scope ?: if (state.hasWorkspace) MemoryScope.PROJECT else MemoryScope.GLOBAL
+                                    deleteScope = scope ?:
+                                        if (state.hasWorkspace) MemoryScope.PROJECT else MemoryScope.GLOBAL
                                     deletingFolder = currentFolder
                                 }) { Text(stringResource(R.string.context_delete_folder)) }
                             }
                         }
-                        Text(stringResource(R.string.context_folder_path, currentFolder), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.context_folder_path, currentFolder),
+                            style = MaterialTheme.typography.titleMedium
+                        )
                     }
                     item {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            Button(onClick = { editorRoot = state.workspaceRoot; creating = true }, modifier = Modifier.weight(1f)) {
+                            Button(onClick = { editorRoot = state.workspaceRoot; creating = true },
+                                modifier = Modifier.weight(1f)) {
                                 Text(stringResource(R.string.context_add_entry))
                             }
                             OutlinedButton(onClick = { creatingFolder = true }, modifier = Modifier.weight(1f)) {
@@ -232,15 +265,19 @@ internal fun ContextLibrarySection(viewModel: ContextLibraryViewModel = hiltView
                     }
                     if (state.loading) item { CircularProgressIndicator() }
                     if (query.isNotBlank()) item {
-                        Text(stringResource(R.string.context_result_count, visible.size), style = MaterialTheme.typography.labelLarge,
+                        Text(
+                            stringResource(R.string.context_result_count, visible.size),
+                            style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     val pending = state.entries.count { it.pending }
-                    if (pending > 0 && query.isBlank()) item { ContextNotice(stringResource(R.string.context_pending_count, pending)) }
+                    if (pending > 0 &&
+                        query.isBlank()) item { ContextNotice(stringResource(R.string.context_pending_count, pending)) }
                     items(folders, key = { "folder:$it" }) { path ->
                         ContextFolderRow(path.substringAfterLast('/')) { folder = path }
                     }
-                    if (!state.loading && searchResult?.first === searchRequest && visible.isEmpty() && folders.isEmpty()) {
+                    if (!state.loading && searchResult?.first === searchRequest && visible.isEmpty() &&
+                        folders.isEmpty()) {
                         item { ContextNotice(stringResource(R.string.context_folder_empty)) }
                     }
                     items(visible, key = { it.id }) { entry ->

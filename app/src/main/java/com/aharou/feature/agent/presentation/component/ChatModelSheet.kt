@@ -130,7 +130,8 @@ internal fun ReasoningEffortSelector(
                 .clickable(enabled = enabled) { showSheet = true }
                 .padding(horizontal = Spacing.sm, vertical = Spacing.sm)
         ) {
-            val tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+            val tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme
+                .onSurfaceVariant.copy(alpha = 0.38f)
             Icon(
                 FeatherIcons.Zap,
                 contentDescription = null,
@@ -187,7 +188,8 @@ internal fun ReasoningEffortSelector(
                 // UI 再算一遍必然与实现漂移。DEFAULT 是不指定档位，服务端默认总是成立，不提醒；
                 // 元数据没命中（INFERRED 兜底）时对模型一无所知，也不吓人。
                 // 纯开关型模型选「不思考」正是它声明的关态，不算未声明档位。
-                val toggleExpressesNone = modelMetadata?.reasoningSupportsToggle == true && selectedEffort == ReasoningEffort.NONE
+                val toggleExpressesNone = modelMetadata?.reasoningSupportsToggle == true && selectedEffort ==
+                    ReasoningEffort.NONE
                 val reasoningCapable = modelMetadata?.supportsReasoning == true || !declaredEfforts.isNullOrEmpty()
                 // apiValue 是 String?（DEFAULT 为 null），先取局部变量再比对，否则 contains 的类型对不上。
                 val effortValue = selectedEffort.apiValue

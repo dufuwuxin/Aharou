@@ -41,7 +41,10 @@ object NativeProfileMemory {
         check(receipt.writeTextSafely("version=1\n", "NativeProfileMemory"))
         true
         } catch (e: Exception) {
-            FileLogger.w("NativeProfileMemory", "Profile migration incomplete; existing files retained (${e.javaClass.simpleName})")
+            FileLogger.w(
+                "NativeProfileMemory",
+                "Profile migration incomplete; existing files retained (${e.javaClass.simpleName})"
+            )
             false
         }
     }
@@ -49,7 +52,9 @@ object NativeProfileMemory {
     fun read(root: File, name: String): String =
         MemoryParser.parse(MemorySource.resolveMemoryFile(root, name), MemoryScope.GLOBAL)?.content.orEmpty()
 
-    fun write(root: File, name: String, content: String, enabled: Boolean = true) = synchronized(MemoryFileStorage.lock) {
+    fun write(root: File, name: String, content: String, enabled: Boolean = true) = synchronized(
+        MemoryFileStorage.lock
+    ) {
         val file = MemorySource.resolveMemoryFile(root, name)
         val existing = MemoryParser.parse(file, MemoryScope.GLOBAL)
         val native = existing?.takeIf { it.hasContextMetadata }
@@ -58,7 +63,8 @@ object NativeProfileMemory {
             existing?.version ?: MemorySource.VERSION_NEW,
             contextKind = native?.contextKind ?: if (name == "CORE") ContextKind.REFERENCE else ContextKind.INSTRUCTION,
             contextLoad = native?.contextLoad ?: if (name == "CORE" || enabled) ContextLoad.FULL else ContextLoad.OFF,
-            contextCategory = native?.contextCategory ?: if (name == "CORE") ContextCategory.LONG_TERM else ContextCategory.MAIN_INJECTED,
+            contextCategory = native?.contextCategory ?: if (name ==
+                "CORE") ContextCategory.LONG_TERM else ContextCategory.MAIN_INJECTED,
             contextFolder = native?.contextFolder ?: "助手设定")
         check(result == MemoryWriteResult.Success) { "Native profile write failed: $name" }
     }

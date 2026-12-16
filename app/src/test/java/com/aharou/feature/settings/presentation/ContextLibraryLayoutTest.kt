@@ -3,7 +3,6 @@ package com.aharou.feature.settings.presentation
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -79,7 +78,9 @@ class ContextLibraryLayoutTest {
 
     private fun showLibrary(vararg entries: ContextEntry) {
         val viewModel = mockk<ContextLibraryViewModel>(relaxed = true)
-        every { viewModel.state } returns MutableStateFlow(ContextLibraryState(entries = entries.toList(), loading = false)).asStateFlow()
+        every {
+            viewModel.state
+        } returns MutableStateFlow(ContextLibraryState(entries = entries.toList(), loading = false)).asStateFlow()
         compose.setContent { MaterialTheme { ContextLibrarySection(viewModel) } }
     }
 

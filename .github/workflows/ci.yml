@@ -495,6 +495,7 @@ jobs:
       - name: Check architecture rules
         run: |
           python3 scripts/check_architecture.py
+          python3 scripts/test_check_task_list.py
           python3 scripts/test_native_memory_contract.py
           python3 -m unittest discover -s scripts -p test_arm64_assets.py
           python3 scripts/test_void_toolchain.py
@@ -580,8 +581,8 @@ jobs:
           from pathlib import Path
 
           sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ["ANDROID_HOME"])
-          d8 = sdk / "build-tools/37.0.0/d8"
-          android = sdk / "platforms/android-37.2/android.jar"
+          d8 = sdk / "build-tools/36.0.0/d8"
+          android = sdk / "platforms/android-36/android.jar"
           for dependency in (d8, android):
               if not dependency.is_file():
                   raise SystemExit(f"Missing Android SDK dependency: {dependency}")

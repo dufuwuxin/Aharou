@@ -3,7 +3,9 @@ package com.aharou.feature.settings.data.repository
 import android.app.Application
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,7 +42,7 @@ class ContextPreferencesTest {
                 assertEquals(preset.preferences, reloaded.contextPreferences())
                 assertEquals(preset.preferences, reloaded.contextPreferencesFlow.first())
                 assertEquals(preset.preferences!!.preserveSummary, reloaded.contextPreserveSummaryFlow.first())
-                assertEquals(preset.preferences!!.keepTools, reloaded.contextToolResultKeepRecentFlow.first())
+                assertEquals(preset.preferences.keepTools, reloaded.contextToolResultKeepRecentFlow.first())
             }
             repository.setContextTrimRounds(17)
             val custom = repository.contextPreferences()
@@ -71,8 +73,12 @@ class ContextPreferencesTest {
             preset.write(com.aharou.core.config.ConfigValue.Str("detailed"))
             preset.write(previous)
             assertEquals(ContextPreset.ECONOMY.preferences, runBlocking { repository.contextPreferences() })
-            registry.resolveField("app.context_preserve_summary")!!.write(com.aharou.core.config.ConfigValue.Bool(false))
-            registry.resolveField("app.context_tool_result_keep_recent")!!.write(com.aharou.core.config.ConfigValue.Int(0))
+            registry.resolveField(
+                "app.context_preserve_summary"
+            )!!.write(com.aharou.core.config.ConfigValue.Bool(false))
+            registry.resolveField(
+                "app.context_tool_result_keep_recent"
+            )!!.write(com.aharou.core.config.ConfigValue.Int(0))
             assertEquals(com.aharou.core.config.ConfigValue.Str("custom"),
                 (preset.read() as com.aharou.core.config.ConfigValue.Obj).value["preset"])
             assertFalse(runBlocking { repository.contextPreserveSummary() })

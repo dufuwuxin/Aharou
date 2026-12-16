@@ -2,7 +2,9 @@ package com.aharou.feature.plugin
 
 import com.aharou.feature.plugin.runtime.HostFileEdits
 import java.io.IOException
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder

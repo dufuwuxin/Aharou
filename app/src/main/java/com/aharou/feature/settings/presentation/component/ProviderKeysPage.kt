@@ -208,7 +208,7 @@ internal fun ProviderKeysSettingsSection(
             KeyCooldownRow(
                 cooldownMinutes = cooldownMinutes,
                 onDecrease = { onSetCooldownMinutes((cooldownMinutes - 1).coerceAtLeast(0)) },
-                onIncrease = { onSetCooldownMinutes((cooldownMinutes + 1).coerceAtMost(120)) }
+                onIncrease = { onSetCooldownMinutes((cooldownMinutes + 1).coerceAtMost(maximumValue = 120)) }
             )
         }
     }
@@ -285,7 +285,7 @@ private fun ProviderKeyEditorRow(
                 value = key.weight.toString(),
                 onValueChange = { input ->
                     onWeightChange(
-                        input.filter { it.isDigit() }.take(7).toIntOrNull()?.coerceAtMost(MAX_KEY_WEIGHT) ?: 0
+                        input.filter { it.isDigit() }.take(n = 7).toIntOrNull()?.coerceAtMost(MAX_KEY_WEIGHT) ?: 0
                     )
                 },
                 keyboardType = KeyboardType.Number

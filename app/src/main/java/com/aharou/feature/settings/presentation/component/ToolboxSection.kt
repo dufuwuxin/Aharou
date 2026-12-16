@@ -5,12 +5,26 @@ import android.content.Intent
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
@@ -66,14 +80,23 @@ private fun ToolboxScreen(
                     supportingText = { Text(p.description) },
                 )
             }
-            Text(stringResource(R.string.toolbox_risk, selected.timeoutSeconds), style = MaterialTheme.typography.bodySmall)
+            Text(
+                stringResource(R.string.toolbox_risk, selected.timeoutSeconds),
+                style = MaterialTheme.typography.bodySmall
+            )
             Text(stringResource(R.string.toolbox_preview), style = MaterialTheme.typography.labelLarge)
             TechnicalOutput(state.preview.ifBlank { selected.command })
             state.validation?.let {
                 Text(stringResource(R.string.toolbox_invalid_arguments, it), color = MaterialTheme.colorScheme.error)
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Button(onClick = viewModel::run, enabled = !state.running && state.validation == null && state.preview.isNotBlank()) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                Button(
+                    onClick = viewModel::run,
+                    enabled = !state.running && state.validation == null && state.preview.isNotBlank()
+                ) {
                     Text(stringResource(R.string.toolbox_run))
                 }
                 TextButton(onClick = viewModel::exportSelected) { Text(stringResource(R.string.toolbox_export)) }
@@ -84,9 +107,15 @@ private fun ToolboxScreen(
             LinearProgressIndicator(Modifier.fillMaxWidth())
             TextButton(onClick = viewModel::cancel) { Text(stringResource(R.string.common_cancel)) }
         }
-        if (state.runRoot.isNotBlank()) Text(stringResource(R.string.toolbox_root, state.runRoot), style = MaterialTheme.typography.bodySmall)
+        if (state.runRoot.isNotBlank()) Text(stringResource(R.string.toolbox_root, state.runRoot),
+            style = MaterialTheme.typography.bodySmall)
         if (state.runRoot.isNotBlank() && !state.running) {
-            Text(stringResource(R.string.toolbox_exit_code, state.exitCode?.toString() ?: stringResource(R.string.toolbox_unknown)))
+            Text(
+                stringResource(
+                    R.string.toolbox_exit_code,
+                    state.exitCode?.toString() ?: stringResource(R.string.toolbox_unknown)
+                )
+            )
             state.errorCode?.let { TechnicalOutput(it) }
         }
         if (state.output.isNotBlank()) {

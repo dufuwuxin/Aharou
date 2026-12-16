@@ -7,7 +7,9 @@ import com.aharou.feature.agent.domain.memory.MemoryParser
 import com.aharou.feature.agent.domain.memory.MemoryScope
 import com.aharou.feature.agent.domain.memory.MemorySource
 import java.io.File
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -34,7 +36,14 @@ class NativeProfileMemoryTest {
         NativeProfileMemory.migrate(temp.root, true)
         val body = MemorySource.resolveMemoryFile(temp.root, NativeProfileMemory.BODY)
         val entry = MemoryParser.parse(body, MemoryScope.GLOBAL)!!
-        assertTrue(MemoryFileStorage.write(body, MemoryParser.format(entry.copy(content = "User edit", contextLoad = ContextLoad.OFF))))
+        assertTrue(
+            MemoryFileStorage.write(
+                body,
+                MemoryParser.format(
+                    entry.copy(content = "User edit", contextLoad = ContextLoad.OFF)
+                )
+            )
+        )
         NativeProfileMemory.migrate(temp.root, true)
         assertEquals("User edit", NativeProfileMemory.read(temp.root, NativeProfileMemory.BODY))
         NativeProfileMemory.write(temp.root, NativeProfileMemory.BODY, "Settings edit")

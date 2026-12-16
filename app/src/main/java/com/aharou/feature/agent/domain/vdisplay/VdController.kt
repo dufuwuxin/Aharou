@@ -80,6 +80,19 @@ class VdController @Inject constructor(
 ) {
     companion object {
         private const val TAG = "VdController"
+        private const val SHELL_EXEC_TIMEOUT_10S_MS = 10_000L
+        private const val SHELL_EXEC_TIMEOUT_15S_MS = 15_000L
+        private const val SHELL_EXEC_TIMEOUT_20S_MS = 20_000L
+        private const val SHELL_EXEC_TIMEOUT_30S_MS = 30_000L
+        private const val RUNNER_STARTUP_ATTEMPT_LIMIT = 20
+        private const val CONTROL_CHANNEL_ATTEMPT_LIMIT = 6
+        private const val ACTIVITY_LAUNCH_ATTEMPT_LIMIT = 8
+        private const val MILLISECONDS_PER_SECOND = 1_000
+        private const val VIEWPORT_HEIGHT_GROUP_INDEX = 3
+        private const val ASCII_MAX_CODE_POINT = 0x7F
+        private const val MIN_NODE_FIELD_COUNT = 7
+        private const val NODE_BOUNDS_FIELD_INDEX = 6
+        private const val NODE_BOUNDS_COORDINATE_COUNT = 4
 
         const val ASSET_PATH = "vd/aharou-vd.jar"
 
@@ -169,7 +182,7 @@ class VdController @Inject constructor(
      * 二进制不经 shell 文本通道（那是给命令输出用的）。
      */
     /** 文件名带实例后缀：正式包与调试包各自开影子屏时，画面不会互相覆盖。 */
-    private val shotFileName = "vd/frame-${java.util.UUID.randomUUID().toString().take(8)}.png"
+    private val shotFileName = "vd/frame-${java.util.UUID.randomUUID().toString().take(n = 8)}.png"
 
     /**
      * runner 实际写图的路径。本实例自己启动时就是我们传进去的那个名字；复用别的实例
@@ -201,10 +214,11 @@ class VdController @Inject constructor(
     suspend fun ensureDeployed() {
         val local = exportAsset()
         val localMd5 = md5Hex(local)
-        val remote = exec("md5sum $jarRemote 2>/dev/null | awk '{print \$1}'", 20_000L).output.trim()
+        val remote = exec("md5sum $jarRemote 2>/dev/null | awk '{print \$1}'", SHELL_EXEC_TIMEOUT_20S_MS).output.trim()
         if (remote != localMd5) {
-            val r = exec("cp \"${local.absolutePath}\" $jarRemote && chmod 644 $jarRemote && echo DEPLOYED", 30_000L)
-            check(r.output.contains("DEPLOYED")) { "部署 runner 失败：${r.output.take(200)}" }
+            val r = exec("cp \"${local.absolutePath}\" $jarRemote && chmod 644 $jarRemote && echo DEPLOYED",
+                SHELL_EXEC_TIMEOUT_30S_MS)
+            check(r.output.contains("DEPLOYED")) { "部署 runner 失败：${r.output.take(n = 200)}" }
             FileLogger.i(TAG, "runner 已部署（md5=$localMd5）")
         }
     }
@@ -252,32 +266,36 @@ class VdController @Inject constructor(
         exec(
             "cd /data/local/tmp; rm -f $stopFile $logFile; " +
                 "CLASSPATH=$jarRemote setsid app_process / com.aharou.vd.VdMain $width $height $dpi " +
-                "\"${shotOutFile.absolutePath}\" $shotReqFile $displayName $stopFile ${shellQuote(ctlDir.absolutePath)} " +
+                "\"${shotOutFile.absolutePath}\" $shotReqFile $displayName $stopFile " +
+                    "${shellQuote(ctlDir.absolutePath)} " +
                 "> $logFile 2>&1 < /dev/null & echo LAUNCHED",
-            30_000L,
+            SHELL_EXEC_TIMEOUT_30S_MS,
         )
         var id = -1
         var log = ""
-        for (attempt in 0 until 20) {
-            delay(500L)
-            log = exec("cat $logFile 2>/dev/null", 10_000L).output
+        var startupAttempts = 0
+        while (startupAttempts < RUNNER_STARTUP_ATTEMPT_LIMIT) {
+            startupAttempts++
+            delay(timeMillis = 500L)
+            log = exec("cat $logFile 2>/dev/null", SHELL_EXEC_TIMEOUT_10S_MS).output
             val match = Regex("VD_READY id=(\\d+)").find(log)
             if (match != null) {
                 id = match.groupValues[1].toInt()
                 break
             }
             if (log.contains("VD_ERROR") || log.contains("VD_FAILED")) {
-                error("影子屏启动失败：${log.take(400)}")
+                error("影子屏启动失败：${log.take(n = 400)}")
             }
         }
         check(id >= 0) {
-            "影子屏启动超时（日志尾部：${exec("tail -5 $logFile 2>/dev/null", 10_000L).output.take(300)}）"
+            "影子屏启动超时（日志尾部：${exec("tail -5 $logFile 2>/dev/null", SHELL_EXEC_TIMEOUT_10S_MS).output.take(n = 300)}）"
         }
         // VD_CTL 紧跟在 VD_READY 后面打印，再等一下。
-        for (attempt in 0 until 6) {
-            if (log.contains("VD_CTL")) break
-            delay(300L)
-            log = exec("cat $logFile 2>/dev/null", 10_000L).output
+        var controlAttempts = 0
+        while (controlAttempts < CONTROL_CHANNEL_ATTEMPT_LIMIT && !log.contains("VD_CTL")) {
+            controlAttempts++
+            delay(timeMillis = 300L)
+            log = exec("cat $logFile 2>/dev/null", SHELL_EXEC_TIMEOUT_10S_MS).output
         }
         ctlAvailable = log.contains("VD_CTL")
         uiaAvailable = log.contains("VD_CTL ok")
@@ -286,8 +304,8 @@ class VdController @Inject constructor(
         // DisplayInfo 不跟着改的话，App 拿到的 screenWidthDp 仍是物理设备的值
         // （363dp = 手机档），宽屏/平板分支永远走不到，也就模拟不出大屏布局。
         runCatching {
-            exec("wm size -d ${info.displayId} ${width}x$height", 15_000L)
-            exec("wm density -d ${info.displayId} $dpi", 15_000L)
+            exec("wm size -d ${info.displayId} ${width}x$height", SHELL_EXEC_TIMEOUT_15S_MS)
+            exec("wm density -d ${info.displayId} $dpi", SHELL_EXEC_TIMEOUT_15S_MS)
         }.onFailure {
             if (it is CancellationException) throw it
             FileLogger.i(TAG, "设置影子屏尺寸失败：${it.message}")
@@ -308,9 +326,9 @@ class VdController @Inject constructor(
 
     private suspend fun stopLocked() {
         (_state.value ?: runCatching { refresh() }.getOrNull())?.displayId?.let { removeTasksOn(it) }
-        exec("touch $stopFile && echo OK", 15_000L)
+        exec("touch $stopFile && echo OK", SHELL_EXEC_TIMEOUT_15S_MS)
         // runner 拆屏后还要排空一会儿帧缓冲再退出，等它走完。
-        delay(1_200L)
+        delay(timeMillis = 1_200L)
         startedHere = false
         ctlAvailable = null
         uiaAvailable = null
@@ -328,7 +346,7 @@ class VdController @Inject constructor(
         // mViewports 的字段随 Android 版本变（14+ 有 densityDpi，13 没有，density 只在
         // DisplayDeviceInfo 行里），别把某一版的字段当成必需项。
         val displayDump = runCatching {
-            exec("dumpsys display | grep -E 'mViewports|\"$displayName\":'", 20_000L).output
+            exec("dumpsys display | grep -E 'mViewports|\"$displayName\":'", SHELL_EXEC_TIMEOUT_20S_MS).output
         }.getOrDefault("")
         // uniqueId 形如 virtual:<包名>,<uid>,<显示名>,<序号>：显示名前后必须是逗号，
         // 否则 aharou-vd 会误配上 aharou-vd-debug，正式包就去操作调试包的屏。
@@ -338,7 +356,7 @@ class VdController @Inject constructor(
         ).find(displayDump)
         val id = vp?.groupValues?.get(1)?.toIntOrNull()
         val w = vp?.groupValues?.get(2)?.toIntOrNull() ?: DEFAULT_WIDTH
-        val h = vp?.groupValues?.get(3)?.toIntOrNull() ?: DEFAULT_HEIGHT
+        val h = vp?.groupValues?.get(VIEWPORT_HEIGHT_GROUP_INDEX)?.toIntOrNull() ?: DEFAULT_HEIGHT
         val dpi = Regex("density (\\d+)").find(displayDump)?.groupValues?.get(1)?.toIntOrNull()
             ?: Regex("densityDpi=(\\d+)").find(displayDump)?.groupValues?.get(1)?.toIntOrNull()
             ?: DEFAULT_DPI
@@ -347,7 +365,7 @@ class VdController @Inject constructor(
         val sfOut = runCatching {
             exec(
                 "dumpsys SurfaceFlinger --display-id; dumpsys SurfaceFlinger | grep -F '\"$displayName\")'",
-                20_000L,
+                SHELL_EXEC_TIMEOUT_20S_MS,
             ).output
         }.getOrDefault("")
         val sf = Regex("Display (\\d+) \\(Virtual display\\): displayName=\"${Regex.escape(displayName)}\"")
@@ -374,7 +392,8 @@ class VdController @Inject constructor(
             raw
         } else {
             require(packageNameRe.matches(raw)) { "包名格式不合法：$raw" }
-            exec("cmd package resolve-activity --brief $raw 2>/dev/null | tail -1", 20_000L).output.trim()
+            exec("cmd package resolve-activity --brief $raw 2>/dev/null | tail -1",
+                SHELL_EXEC_TIMEOUT_20S_MS).output.trim()
         }
         check(comp.contains('/')) { "找不到可启动的入口：$component" }
         val pkg = comp.substringBefore('/')
@@ -382,12 +401,14 @@ class VdController @Inject constructor(
         // 再把它整个搬进影子屏：屏幕上会先闪出这个应用，目标应用若本就在主屏运行还会被连任务搬走
         // （用户会看到屏幕跳转）。曾经以为 shell 用 `--display` 会被 SecurityException 挡下，
         // 实测在本屏（带 TRUSTED/OWN_FOCUS 标志）不成立，直启就能落上去。
-        val r = exec("am start --display ${info.displayId} -f 0x10000000 -n $comp", 30_000L)
+        val r = exec("am start --display ${info.displayId} -f 0x10000000 -n $comp", SHELL_EXEC_TIMEOUT_30S_MS)
         val out = r.output
-        check(!out.contains("Error") && !out.contains("Exception")) { "启动失败：${out.take(300)}" }
+        check(!out.contains("Error") && !out.contains("Exception")) { "启动失败：${out.take(n = 300)}" }
         // am 对「已在别处运行的实例」会回一句 Warning 并直接交旗，那种情况下这一步不会出现在影子屏。
-        for (attempt in 0 until 8) {
-            delay(400L)
+        var launchAttempts = 0
+        while (launchAttempts < ACTIVITY_LAUNCH_ATTEMPT_LIMIT) {
+            launchAttempts++
+            delay(timeMillis = 400L)
             if (hasTaskOnDisplay(pkg, info.displayId)) return refresh() ?: info
         }
         error(
@@ -405,13 +426,13 @@ class VdController @Inject constructor(
      */
     private suspend fun removeTasksOn(displayId: Int) {
         if (displayId == 0) return
-        val out = runCatching { exec("am stack list", 15_000L).output }.getOrDefault("")
+        val out = runCatching { exec("am stack list", SHELL_EXEC_TIMEOUT_15S_MS).output }.getOrDefault("")
         val ids = rootTasksOnDisplay(out, displayId)
         if (ids.isEmpty()) return
-        runCatching { exec(ids.joinToString("; ") { "am stack remove $it" }, 20_000L) }
+        runCatching { exec(ids.joinToString("; ") { "am stack remove $it" }, SHELL_EXEC_TIMEOUT_20S_MS) }
             .onFailure { FileLogger.i(TAG, "结束影子屏上的任务失败：${it.message}") }
         // 等任务关闭的过渡走完，再拆屏。
-        delay(500L)
+        delay(timeMillis = 500L)
     }
 
     /**
@@ -419,7 +440,8 @@ class VdController @Inject constructor(
      * 同 [removeTasksOn]，用 `am stack list` 的 displayId 按屏取，不按 dumpsys 分段去抓。
      */
     private suspend fun hasTaskOnDisplay(pkg: String, displayId: Int): Boolean = runCatching {
-        activitiesOnDisplay(exec("am stack list", 15_000L).output, displayId).any { it.startsWith("$pkg/") }
+        activitiesOnDisplay(exec("am stack list", SHELL_EXEC_TIMEOUT_15S_MS).output,
+            displayId).any { it.startsWith("$pkg/") }
     }.getOrDefault(false)
 
     /**
@@ -436,15 +458,15 @@ class VdController @Inject constructor(
         val shot = File(resolveRunnerShotPath())
         shot.parentFile?.mkdirs()
         if (shot.exists()) shot.delete()
-        exec("touch $shotReqFile", 10_000L)
+        exec("touch $shotReqFile", SHELL_EXEC_TIMEOUT_10S_MS)
         var waited = 0L
         while (waited < SHOT_WAIT_MS && !(shot.exists() && shot.length() > 0)) {
             delay(SHOT_POLL_MS)
             waited += SHOT_POLL_MS
         }
         check(shot.exists() && shot.length() > 0) {
-            "截图失败：runner 未在 ${SHOT_WAIT_MS / 1000} 秒内产出画面" +
-                "（日志尾部：${exec("tail -3 $logFile 2>/dev/null", 10_000L).output.take(200)}）"
+            "截图失败：runner 未在 ${SHOT_WAIT_MS / MILLISECONDS_PER_SECOND} 秒内产出画面" +
+                "（日志尾部：${exec("tail -3 $logFile 2>/dev/null", SHELL_EXEC_TIMEOUT_10S_MS).output.take(n = 200)}）"
         }
         return info to shot
     }
@@ -460,7 +482,7 @@ class VdController @Inject constructor(
         if (startedHere) return runnerShotPath
         // 正式包与调试包各有一个 runner，按显示名（前后带空格）挑出本实例那一个。
         val args = runCatching {
-            exec("ps -A -o args | grep 'com[.]aharou[.]vd[.]VdMain'", 10_000L).output
+            exec("ps -A -o args | grep 'com[.]aharou[.]vd[.]VdMain'", SHELL_EXEC_TIMEOUT_10S_MS).output
         }.getOrDefault("").lineSequence().firstOrNull { " $displayName " in " $it " }.orEmpty()
         val path = parseRunnerShotPath(args)
         val ownDir = context.getExternalFilesDir(null)?.absolutePath
@@ -529,7 +551,7 @@ class VdController @Inject constructor(
      */
     private suspend fun probeChannel() {
         val args = runCatching {
-            exec("ps -A -o args | grep 'com[.]aharou[.]vd[.]VdMain'", 10_000L).output
+            exec("ps -A -o args | grep 'com[.]aharou[.]vd[.]VdMain'", SHELL_EXEC_TIMEOUT_10S_MS).output
         }.getOrDefault("").lineSequence().firstOrNull { " $displayName " in " $it " }.orEmpty()
         if (ctlDir.absolutePath !in args) {
             ctlAvailable = false
@@ -563,7 +585,7 @@ class VdController @Inject constructor(
         }
         return when (val r = runnerCommand("dump")) {
             is CtlResult.Ok -> parseNodes(r.body)
-            is CtlResult.Err -> error("读控件失败：${r.reason.take(200)}")
+            is CtlResult.Err -> error("读控件失败：${r.reason.take(n = 200)}")
             null -> error(nodeTreeUnavailableReason() ?: "读控件失败：runner 没响应")
         }
     }
@@ -577,8 +599,12 @@ class VdController @Inject constructor(
         require(needle.isNotEmpty()) { "target 不能为空" }
         val all = nodes()
         fun label(n: VdNode) = n.text.ifBlank { n.desc }
-        val hit = all.filter { label(it).equals(needle, ignoreCase = true) }.sortedByDescending { it.clickable }.firstOrNull()
-            ?: all.filter { label(it).contains(needle, ignoreCase = true) }.sortedByDescending { it.clickable }.firstOrNull()
+        val hit = all.filter {
+            label(it).equals(needle, ignoreCase = true)
+        }.sortedByDescending { it.clickable }.firstOrNull()
+            ?: all.filter {
+                label(it).contains(needle, ignoreCase = true)
+            }.sortedByDescending { it.clickable }.firstOrNull()
             ?: error("影子屏上找不到文字为「$needle」的控件，先用 nodes 看看屏上有什么")
         tap(hit.centerX, hit.centerY)
         return hit
@@ -593,13 +619,13 @@ class VdController @Inject constructor(
 
     private suspend fun inputCommand(vararg lines: String): Boolean = when (val result = runnerCommand(*lines)) {
         is CtlResult.Ok -> true
-        is CtlResult.Err -> error("影子屏操作失败：${result.reason.take(200)}")
+        is CtlResult.Err -> error("影子屏操作失败：${result.reason.take(n = 200)}")
         null -> false
     }
 
     private suspend fun execInput(command: String) {
-        val result = exec(command, 20_000L)
-        check(result.exitCode == 0) { "影子屏输入失败（${result.exitCode}）：${result.output.take(200)}" }
+        val result = exec(command, SHELL_EXEC_TIMEOUT_20S_MS)
+        check(result.exitCode == 0) { "影子屏输入失败（${result.exitCode}）：${result.output.take(n = 200)}" }
     }
 
     /** 在影子屏上点按。 */
@@ -643,10 +669,10 @@ class VdController @Inject constructor(
         val direct = text.isNotEmpty() && uiaAvailable == true &&
             inputCommand("settext", "append", text)
         if (text.isNotEmpty() && !direct) {
-            if (text.any { it.code > 0x7F }) {
+            if (text.any { it.code > ASCII_MAX_CODE_POINT }) {
                 setHostClipboard(text)
                 // 等系统把新剪贴板同步到目标进程，再发粘贴键，否则可能粘到旧内容。
-                delay(150L)
+                delay(timeMillis = 150L)
                 execInput("input -d ${info.displayId} keyevent $KEYCODE_PASTE")
             } else {
                 // text 来自模型/用户，进 shell 前整体单引号转义；空格按 input 约定换成 %s。
@@ -664,9 +690,9 @@ class VdController @Inject constructor(
     /** runner dump 的每行：`序号|文字|描述|resource-id|类名|标志|left,top,right,bottom`。 */
     private fun parseNodes(body: String): List<VdNode> = body.lineSequence().mapNotNull { line ->
         val p = line.split('|')
-        if (p.size < 7) return@mapNotNull null
-        val b = p[6].split(',').mapNotNull { it.trim().toIntOrNull() }
-        if (b.size != 4) return@mapNotNull null
+        if (p.size < MIN_NODE_FIELD_COUNT) return@mapNotNull null
+        val b = p[NODE_BOUNDS_FIELD_INDEX].split(',').mapNotNull { it.trim().toIntOrNull() }
+        if (b.size != NODE_BOUNDS_COORDINATE_COUNT) return@mapNotNull null
         VdNode(
             index = p[0].toIntOrNull() ?: return@mapNotNull null,
             text = p[1], desc = p[2], resourceId = p[3], className = p[4], flags = p[5],
@@ -684,7 +710,7 @@ class VdController @Inject constructor(
     private fun md5Hex(file: File): String {
         val digest = MessageDigest.getInstance("MD5")
         file.inputStream().use { input ->
-            val buf = ByteArray(8192)
+            val buf = ByteArray(size = 8192)
             while (true) {
                 val n = input.read(buf)
                 if (n <= 0) break

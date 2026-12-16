@@ -4,7 +4,10 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.fail
 import org.junit.Test
 
 class AccountCheckInTest {
@@ -15,7 +18,11 @@ class AccountCheckInTest {
     }
     private fun manager(server: MockWebServer): AccountProviderManager {
         val base = server.url("/").toString().trimEnd('/')
-        return AccountProviderManager(Vault(), OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).followRedirects(false).build(),
+        return AccountProviderManager(
+            Vault(),
+            OkHttpClient.Builder().connectionSpecs(
+                listOf(okhttp3.ConnectionSpec.CLEARTEXT)
+            ).followRedirects(false).build(),
             AccountEndpoints(workbuddyBilling = base, raccoon = base, traeAccount = base))
     }
     @Test fun personalCheckInDoesNotInventRewardAndDuplicateIsNotNewCredit() = runBlocking {
@@ -34,16 +41,23 @@ class AccountCheckInTest {
             assertNull(duplicate.awardedPoints)
             server.enqueue(MockResponse().setBody("""{"code":999,"message":"fixture-sensitive-error"}"""))
             try { manager.checkIn("id", AccountProviderKind.WORKBUDDY); fail("Business errors must fail") }
-            catch (error: AccountProviderException) { assertFalse(error.message.orEmpty().contains("fixture-sensitive-error")) }
+            catch (
+                error: AccountProviderException
+            ) { assertFalse(error.message.orEmpty().contains("fixture-sensitive-error")) }
         }
     }
     @Test fun alreadyInAnErrorMessageNeverMeansCheckInSucceeded() = runBlocking {
         MockWebServer().use { server ->
             val manager = manager(server)
             manager.importCredentials("id", AccountProviderKind.WORKBUDDY, """{"accessToken":"fixture"}""")
-            for ((code, message) in listOf(12153 to "session already expired", 11140 to "already checked in", 999 to "account already exists")) {
+            for ((code, message) in listOf(
+                12153 to "session already expired",
+                11140 to "already checked in",
+                999 to "account already exists"
+            )) {
                 server.enqueue(MockResponse().setBody("""{"code":$code,"message":"$message"}"""))
-                try { manager.checkIn("id", AccountProviderKind.WORKBUDDY); fail("Provider errors must not be check-in success") }
+                try { manager.checkIn("id",
+                    AccountProviderKind.WORKBUDDY); fail("Provider errors must not be check-in success") }
                 catch (_: AccountProviderException) { }
             }
             assertEquals(3, server.requestCount)
@@ -53,11 +67,19 @@ class AccountCheckInTest {
     @Test fun internationalAndEnterpriseCheckInNeverContactsProvider() = runBlocking {
         MockWebServer().use { server ->
             val manager = manager(server)
-            for (kind in listOf(AccountProviderKind.WORKBUDDY_GLOBAL, AccountProviderKind.TRAE_GLOBAL, AccountProviderKind.LOOMY)) {
+            for (kind in listOf(
+                AccountProviderKind.WORKBUDDY_GLOBAL,
+                AccountProviderKind.TRAE_GLOBAL,
+                AccountProviderKind.LOOMY
+            )) {
                 manager.importCredentials(kind.wireId, kind, """{"accessToken":"fixture"}""")
                 assertEquals(AccountCheckInStatus.UNSUPPORTED, manager.checkIn(kind.wireId, kind).status)
             }
-            manager.importCredentials("id", AccountProviderKind.WORKBUDDY, """{"accessToken":"fixture","enterpriseId":"enterprise"}""")
+            manager.importCredentials(
+                "id",
+                AccountProviderKind.WORKBUDDY,
+                """{"accessToken":"fixture","enterpriseId":"enterprise"}"""
+            )
             assertEquals(AccountCheckInStatus.UNSUPPORTED, manager.checkIn("id", AccountProviderKind.WORKBUDDY).status)
             assertEquals(0, server.requestCount)
         }
@@ -94,7 +116,11 @@ class AccountCheckInTest {
         MockWebServer().use { server ->
             val manager = manager(server)
             manager.importCredentials("id", AccountProviderKind.TRAE, """{"accessToken":"fixture"}""")
-            server.enqueue(MockResponse().setBody("""{"code":0,"data":{"checked_in":false,"enable":true,"credits":900}}"""))
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"code":0,"data":{"checked_in":false,"enable":true,"credits":900}}"""
+                )
+            )
             server.enqueue(MockResponse().setBody("""{"code":0}"""))
             server.enqueue(MockResponse().setBody("""{"code":0,"data":{"checked_in":true,"credits":900}}"""))
             val result = manager.checkIn("id", AccountProviderKind.TRAE)

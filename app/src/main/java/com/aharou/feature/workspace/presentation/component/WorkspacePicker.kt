@@ -517,7 +517,9 @@ private fun CreateWorkspaceDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = canConfirm, onClick = { onConfirm(trimmed) }) { Text(stringResource(R.string.common_create)) }
+            TextButton(enabled = canConfirm, onClick = {
+                onConfirm(trimmed)
+            }) { Text(stringResource(R.string.common_create)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }

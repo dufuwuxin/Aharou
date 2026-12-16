@@ -508,7 +508,7 @@ fun ProviderEditorScreen(
                         onOpenType = { showTypeSheet = true },
                         selectedPluginProviderLabel = pluginProviderLabel(pluginProviderRef, pluginProviders),
                         onOpenPluginProvider = { showPluginProviderSheet = true },
-                        accountMode = accountKind != null,
+                        accountMode = false,
                     )
                     accountKind?.let { kind ->
                         SettingsGroup {

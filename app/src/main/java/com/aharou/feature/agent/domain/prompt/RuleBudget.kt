@@ -1,5 +1,7 @@
 package com.aharou.feature.agent.domain.prompt
 
+private const val BUILDER_HEADROOM = 64
+
 /**
  * 项目规则注入的字符预算与截断策略。
  *
@@ -30,7 +32,7 @@ internal object RuleBudget {
      */
     fun truncateByLines(text: String, limit: Int): String {
         if (text.length <= limit) return text
-        val sb = StringBuilder(limit.coerceAtLeast(0) + 64)
+        val sb = StringBuilder(limit.coerceAtLeast(0) + BUILDER_HEADROOM)
         var fenceOpen = false
         for (line in text.lineSequence()) {
             if (sb.length + line.length + 1 > limit) break

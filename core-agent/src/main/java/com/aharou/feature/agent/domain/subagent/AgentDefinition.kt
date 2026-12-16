@@ -85,23 +85,32 @@ data class AgentDefinition(
         return if (allowedTools.isEmpty()) {
             afterDeny
         } else {
-            // Discovery and workspace-scoped process reads are baseline read-only capabilities; explicit deny still wins.
-            afterDeny.filter { name -> name in setOf("tool_search", "sessions") || allowedTools.any { matches(it, name) } }
+            // Discovery and workspace-scoped process reads are baseline read-only capabilities; explicit deny still
+            // wins.
+            afterDeny.filter { name ->
+                name in setOf("tool_search", "sessions") || allowedTools.any {
+                    matches(it, name)
+                }
+            }
         }
     }
 
     private fun matches(pattern: String, toolName: String): Boolean {
         val p = canonicalToolName(pattern.trim())
-        if (p.isEmpty()) return false
-        if (p.endsWith("*")) return toolName.startsWith(p.dropLast(1), ignoreCase = true)
-        return toolName.equals(p, ignoreCase = true)
+        return when {
+            p.isEmpty() -> false
+            p.endsWith("*") -> toolName.startsWith(p.dropLast(1), ignoreCase = true)
+            else -> toolName.equals(p, ignoreCase = true)
+        }
     }
 
     companion object {
         const val MAX_ROLE_TAGS = 24
         const val MAX_ROLE_TAG_LENGTH = 64
 
-        fun normalizeTags(tags: List<String>): List<String> = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        fun normalizeTags(tags: List<String>): List<String> = tags.map {
+            it.trim()
+        }.filter { it.isNotEmpty() }.distinct()
 
         fun validTags(tags: List<String>): Boolean = normalizeTags(tags).let { normalized ->
             normalized.size <= MAX_ROLE_TAGS && normalized.all {

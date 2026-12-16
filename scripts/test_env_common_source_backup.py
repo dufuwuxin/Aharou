@@ -39,6 +39,310 @@ dnf() { printf '%s\n' "$@" > "$TEST_ROOT/dnf-called"; [ "$FAIL" != dnf ] && [ "$
 
 
 class SourceBackupTest(unittest.TestCase):
+    def test_url_and_path_guards(self):
+        shell = shutil.which("sh")
+        rm = shutil.which("rm")
+        self.assertIsNotNone(shell)
+        self.assertIsNotNone(rm)
+        hosts = (
+            "mirrors.huaweicloud.com", "mirrors.tuna.tsinghua.edu.cn",
+            "mirrors.ustc.edu.cn", "mirrors.cloud.tencent.com", "mirrors.aliyun.com",
+            "mirrors.bfsu.edu.cn", "mirror.nju.edu.cn", "github.com", "v6.gh-proxy.org",
+            "release-assets.githubusercontent.com",
+        )
+        cases = [(f"{scheme}://{host}/release?x=1#asset", 0)
+                 for scheme in ("https", "http") for host in hosts]
+        cases += [(url, 1) for url in (
+            "file:///etc/passwd", "ftp://github.com/release", "https://example.com/release",
+            "https://github.com.evil.test/release",
+            "http://mirrors.huaweicloud.com.evil.test/release",
+            "https://github.com@evil.test/release", "https://user@github.com/release",
+            "https://github.com:443/release", "http://github.com:80/release",
+            "https://127.0.0.1/release", "http://[::1]/release",
+        )]
+        script = r'''
+rm() {
+    [ "$#" -eq 3 ] && [ "$1" = -rf ] && [ "$2" = -- ] && [ "$3" = "$HOME/target" ] || return 97
+    command RM "$@"
+}
+. "$1" || exit 96
+shift
+for url; do
+    url_allowed "$url"
+    printf '%s\n' "$?"
+done
+safe_path_under "$HOME" "$HOME/target"
+printf 'normal_path:%s\n' "$?"
+safe_path_under "$HOME" "$HOME/../protected/target"
+printf 'traversal:%s\n' "$?"
+safe_path_under "$HOME" "$HOME/target/.."
+printf 'terminal_parent:%s\n' "$?"
+safe_rm_tree_under "$HOME" "$HOME/link/target"
+printf 'symlink_rm:%s\n' "$?"
+safe_rm_tree_under "$HOME" "$HOME/target"
+printf 'normal_rm:%s\n' "$?"
+safe_rm_tree_under "$HOME" "$HOME/"
+printf 'base_slash:%s\n' "$?"
+'''.replace("RM", shlex.quote(rm))
+        with tempfile.TemporaryDirectory(prefix="env-guards-") as temp:
+            root = Path(temp).resolve()
+            home = root / "home"
+            target = home / "target"
+            target.mkdir(parents=True)
+            (target / "remove-me").write_bytes(b"temporary target\n")
+            home_sentinel = home / "keep-me"
+            home_sentinel.write_bytes(b"preserve base directory\n")
+            protected = root / "protected/target"
+            protected.mkdir(parents=True)
+            sentinel = protected / "keep-me"
+            sentinel.write_bytes(b"preserve symlink destination\n")
+            link = home / "link"
+            link.symlink_to(protected.parent, target_is_directory=True)
+            result = subprocess.run(
+                [shell, "-c", script, "guard-check", str(SOURCE),
+                 *(url for url, _ in cases)],
+                text=True, capture_output=True, cwd=root, timeout=5,
+                env={"PATH": "/nonexistent", "HOME": str(home),
+                     "TEST_ROOT": str(root), "AICODE_LIB_DIR": str(root / "no-lib")},
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            statuses = result.stdout.splitlines()
+            self.assertEqual(len(statuses), len(cases) + 6, result.stdout + result.stderr)
+            for (url, expected), status in zip(cases, statuses):
+                with self.subTest(url=url):
+                    self.assertEqual(status, str(expected), result.stderr)
+            self.assertEqual(statuses[len(cases):], [
+                "normal_path:0", "traversal:1", "terminal_parent:1",
+                "symlink_rm:1", "normal_rm:0", "base_slash:1",
+            ], result.stderr)
+            self.assertTrue(link.is_symlink())
+            self.assertTrue(home.is_dir())
+            self.assertEqual(home_sentinel.read_bytes(), b"preserve base directory\n")
+            self.assertTrue(protected.is_dir())
+            self.assertEqual(sentinel.read_bytes(), b"preserve symlink destination\n")
+            self.assertFalse(target.exists())
+
+    def _run_https_download(self, mode, location="", home_suffix="", home_name="home", run_launcher=False, fail_tar=False, symlink_bin=False, missing_binary=False):
+        shell = shutil.which("sh")
+        self.assertIsNotNone(shell)
+        script = r'''
+_safe() { for arg; do case "$arg" in "$TEST_ROOT"/*) ;; *) exit 97 ;; esac; done; }
+mkdir() { [ "$1" = -p ] && shift; _safe "$@"; command MKDIR -p "$@"; }
+chmod() { [ "$1" = +x ] || return 97; shift; _safe "$@"; printf 'chmod_path:%s\n' "$1"; command CHMOD +x "$@" || return; [ "${RUN_WRAPPER:-0}" != 1 ] || "$1" wrapper-argument; }
+sed() { command SED "$@"; }
+tar() {
+    [ "$1" = -xzf ] && [ "$3" = -C ] || return 97
+    _safe "$2" "$4" || return
+    printf 'tar_dest:%s\n' "$4"
+    mkdir -p "$4/bin" || return
+    if [ "${MISSING_BINARY:-0}" != 1 ]; then
+        printf '#!/bin/sh\nprintf "launcher_arg:%%s\n" "$@" >> "%s/launcher-args"\n' "$TEST_ROOT" > "$4/bin/lua-language-server" || return
+        command CHMOD +x "$4/bin/lua-language-server" || return
+    fi
+    [ "${FAIL_TAR:-0}" != 1 ]
+}
+mktemp() { _safe "$@"; command MKTEMP "$@"; }
+rm() { case "$1" in -f|-rf) _safe "$3"; command RM "$@" ;; *) return 97 ;; esac; }
+uname() { printf '%s\n' aarch64; }
+curl() {
+    [ "$1" = -q ] || return 97
+    headers= target= request=
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            -q|-sS) ;;
+            --proto) shift; [ "$1" = '=https' ] || return 97 ;;
+            --max-redirs) shift; [ "$1" = 0 ] || return 97 ;;
+            -w) shift; [ "$1" = '%{http_code}' ] || return 97 ;;
+            -D) shift; headers=$1 ;;
+            -o) shift; target=$1 ;;
+            --) shift; request=$1; shift; [ "$#" -eq 0 ] || return 97; break ;;
+            *) return 97 ;;
+        esac
+        shift
+    done
+    _safe "$headers" "$target"
+    printf '%s\n' "$request" >> "$TEST_ROOT/calls"
+    status=302
+    redirect=$LOCATION
+    case "$MODE" in
+        official)
+            case "$request" in
+                "$TEST_ORIGIN") redirect=/relative-asset ;;
+                https://github.com/relative-asset) status=307; redirect=$TEST_ASSET ;;
+                "$TEST_ASSET") status=200; redirect= ;;
+                *) return 97 ;;
+            esac
+            ;;
+        fallback|home-trailing|home-special|home-newline|tar-failure|tar-missing-binary|bin-symlink)
+            case "$request" in
+                "$LUA_LS_MIRROR$TEST_ORIGIN") status=503 ;;
+                "$TEST_ORIGIN") redirect=$TEST_ASSET ;;
+                "$TEST_ASSET") status=200; redirect= ;;
+                *) return 97 ;;
+            esac
+            ;;
+        loop) redirect=$TEST_ORIGIN ;;
+        http-*) status=${MODE#http-}; redirect=$TEST_ASSET ;;
+        curl-error) return 7 ;;
+    esac
+    printf 'HTTP/1.1 100 Continue\r\nLocation: https://external.test/ignored\r\n\r\nHTTP/2 %s\r\n' "$status" > "$headers"
+    [ -z "$redirect" ] || printf 'lOcAtIoN:\t%s \t\r\n' "$redirect" >> "$headers"
+    printf '\r\n' >> "$headers"
+    printf 'asset payload\n' > "$target"
+    printf '%s' "$status"
+}
+. "$1" || exit 96
+TEST_ORIGIN="https://github.com/LuaLS/lua-language-server/releases/download/${LUA_LS_VERSION}/lua-language-server-${LUA_LS_VERSION}-linux-arm64.tar.gz"
+TEST_ASSET='https://release-assets.githubusercontent.com/asset?download=1'
+if [ "$MODE" = fallback ]; then
+    # Stop before installation; only exercise mirror failure and direct download.
+    safe_path_under() { return 1; }
+    install_lua_ls_release
+    operation_rc=$?
+elif [ "$MODE" = home-trailing ] || [ "$MODE" = home-special ] || [ "$MODE" = home-newline ] || [ "$MODE" = tar-failure ] || [ "$MODE" = tar-missing-binary ] || [ "$MODE" = bin-symlink ]; then
+    install_lua_ls_release
+    operation_rc=$?
+    printf 'install_rc:%s\n' "$operation_rc"
+else
+    download_https "$TEST_ORIGIN" "$TEST_ROOT/archive"
+    operation_rc=$?
+fi
+[ ! -e "$TEST_ROOT/pwned" ] || printf 'wrapper_injected\n'
+[ ! -e "$HOME/.aharou/bin/lua-language-server" ] || printf 'launcher_present\n'
+[ ! -e "$HOME/.aharou/lsp/lua-language-server" ] || printf 'install_dir_present\n'
+[ ! -e "$TEST_ROOT/outside/lua-language-server" ] || printf 'outside_launcher_present\n'
+if [ -f "$TEST_ROOT/launcher-args" ]; then
+    while IFS= read -r line; do printf 'launcher_result:%s\n' "$line"; done < "$TEST_ROOT/launcher-args"
+fi
+exit "$operation_rc"
+'''
+        for name in ("mktemp", "rm", "mkdir", "chmod", "sed"):
+            executable = shutil.which(name)
+            self.assertIsNotNone(executable)
+            script = script.replace(name.upper(), shlex.quote(executable))
+        with tempfile.TemporaryDirectory(prefix="env-download-") as temp:
+            root = Path(temp).resolve()
+            home = root / home_name
+            home.parent.mkdir(parents=True, exist_ok=True)
+            home.mkdir()
+            if symlink_bin:
+                (home / ".aharou").mkdir()
+                outside = root / "outside"
+                outside.mkdir()
+                (home / ".aharou" / "bin").symlink_to(outside, target_is_directory=True)
+            result = subprocess.run(
+                [shell, "-c", script, "download-check", str(SOURCE)],
+                text=True, capture_output=True, cwd=root, timeout=5,
+                env={"PATH": "/nonexistent", "HOME": str(home) + home_suffix,
+                     "TMPDIR": str(root), "TEST_ROOT": str(root), "MODE": mode,
+                     "LOCATION": location, "AICODE_LIB_DIR": str(root / "no-lib"),
+                     "RUN_WRAPPER": "1" if run_launcher else "0", "FAIL_TAR": "1" if fail_tar else "0",
+                     "MISSING_BINARY": "1" if missing_binary else "0"},
+            )
+            calls = root / "calls"
+            requests = calls.read_text().splitlines() if calls.exists() else []
+            archive = root / "archive"
+            payload = archive.read_bytes() if archive.exists() else None
+            self.assertEqual(list(root.glob("aharou-lsp*")), [], result.stderr)
+            return result, requests, payload
+
+    def test_https_download_allows_official_asset_and_fallback(self):
+        for mode, hosts in (
+            ("official", ["github.com", "github.com", "release-assets.githubusercontent.com"]),
+            ("fallback", ["v6.gh-proxy.org", "github.com", "release-assets.githubusercontent.com"]),
+        ):
+            with self.subTest(mode=mode):
+                result, requests, payload = self._run_https_download(mode)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual([url.split("/")[2] for url in requests], hosts)
+                if mode == "official":
+                    self.assertEqual(requests[1], "https://github.com/relative-asset")
+                    self.assertEqual(payload, b"asset payload\n")
+
+    def test_lua_ls_install_normalizes_home_trailing_slash(self):
+        result, requests, _ = self._run_https_download("home-trailing", home_suffix="///")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([url.split("/")[2] for url in requests], [
+            "v6.gh-proxy.org", "github.com", "release-assets.githubusercontent.com",
+        ])
+        self.assertIn("tar_dest:", result.stdout)
+        self.assertIn("chmod_path:", result.stdout)
+        self.assertNotIn("Lua 语言服务器安装路径不安全", result.stdout)
+        self.assertIn("已安装 Lua 语言服务器 3.19.1", result.stdout)
+        self.assertNotIn("//.aharou", result.stdout)
+
+    def test_lua_ls_launcher_quotes_home_metacharacters(self):
+        result, requests, payload = self._run_https_download(
+            "home-special", home_name="""home with ' quote ;literal""", run_launcher=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("install_rc:0", result.stdout)
+        self.assertNotIn("wrapper_injected", result.stdout)
+        self.assertIn("launcher_result:launcher_arg:wrapper-argument", result.stdout)
+
+    def test_lua_ls_tar_failure_cleans_partial_install(self):
+        result, requests, payload = self._run_https_download("tar-failure", fail_tar=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("install_rc:0", result.stdout)
+        self.assertNotIn("已安装 Lua 语言服务器", result.stdout)
+        self.assertIn("解压失败", result.stdout)
+        self.assertNotIn("launcher_present", result.stdout)
+        self.assertNotIn("install_dir_present", result.stdout)
+
+    def test_lua_ls_rejects_symlinked_launcher_directory(self):
+        result, requests, payload = self._run_https_download("bin-symlink", symlink_bin=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("install_rc:0", result.stdout)
+        self.assertIn("安装路径不安全", result.stdout)
+        self.assertNotIn("outside_launcher_present", result.stdout)
+        self.assertNotIn("launcher_present", result.stdout)
+
+    def test_lua_ls_rejects_home_newline(self):
+        result, _, _ = self._run_https_download("home-newline", home_name="home" + chr(10) + "line")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("HOME 路径含换行", result.stdout)
+        self.assertNotIn("launcher_present", result.stdout)
+        self.assertNotIn("install_dir_present", result.stdout)
+
+    def test_lua_ls_tar_success_without_binary_cleans_partial_install(self):
+        result, _, _ = self._run_https_download("tar-missing-binary", missing_binary=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("缺少可执行文件", result.stdout)
+        self.assertNotIn("已安装 Lua 语言服务器", result.stdout)
+        self.assertNotIn("launcher_present", result.stdout)
+        self.assertNotIn("install_dir_present", result.stdout)
+
+    def test_https_download_rejects_redirect_targets_before_next_request(self):
+        for location in (
+            "https://external.test/asset", "https://github.com.evil.test/asset",
+            "https://127.0.0.1/asset", "https://[::1]/asset",
+            "https://user@github.com/asset", "https://github.com:443/asset",
+            "http://github.com/asset", "//github.com/asset", "../asset",
+            "asset", "?asset=1", "#asset", "file:///etc/passwd",
+            "https://github.com/a b", "https://github.com/a\tb",
+            "https://github.com/a\\b", "/a b", "/a\\b",
+        ):
+            with self.subTest(location=location):
+                result, requests, _ = self._run_https_download("denied", location)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(len(requests), 1, requests)
+
+    def test_https_download_stops_after_five_redirects(self):
+        result, requests, _ = self._run_https_download("loop")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(len(requests), 6, requests)
+        self.assertEqual(len(set(requests)), 1)
+
+    def test_https_download_rejects_missing_location_and_errors(self):
+        for mode, location in (
+            ("missing-location", ""), ("missing-location", " \t"),
+            ("http-400", ""), ("http-404", ""), ("http-503", ""),
+            ("curl-error", ""),
+        ):
+            with self.subTest(mode=mode, location=location):
+                result, requests, _ = self._run_https_download(mode, location)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(len(requests), 1, requests)
+
     def test_dnf_backup_failure_never_replaces_repositories(self):
         text = SOURCE.read_text()
         body = "setup_dnf_mirror() {" + text.split("setup_dnf_mirror() {", 1)[1]

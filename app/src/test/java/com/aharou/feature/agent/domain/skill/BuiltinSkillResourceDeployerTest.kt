@@ -1,10 +1,22 @@
 package com.aharou.feature.agent.domain.skill
 
-import com.aharou.feature.agent.domain.container.*
+import com.aharou.feature.agent.domain.container.ActiveRemoteConnectionResolver
+import com.aharou.feature.agent.domain.container.ContainerProfile
+import com.aharou.feature.agent.domain.container.ContainerProfileResolver
+import com.aharou.feature.agent.domain.container.RemoteConnectionConfig
+import com.aharou.feature.agent.domain.container.RemoteSshConnection
 import com.aharou.feature.settings.data.repository.ExecutionMode
-import io.mockk.*
+import io.mockk.Runs
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class BuiltinSkillResourceDeployerTest {
@@ -13,7 +25,8 @@ class BuiltinSkillResourceDeployerTest {
     private val configs = mockk<ActiveRemoteConnectionResolver>()
     private val connection = mockk<RemoteSshConnection>()
     private val deployer = BuiltinSkillResourceDeployer(source, profiles, configs, connection)
-    private val profile = mockk<ContainerProfile> { every { mode } returns ExecutionMode.REMOTE_SSH; every { id } returns "remote" }
+    private val profile = mockk<ContainerProfile> { every { mode } returns
+        ExecutionMode.REMOTE_SSH; every { id } returns "remote" }
     @Test fun localSkillLoadingDoesNotCopyOrConnect() = runBlocking {
         every { profiles.forWorkspace("/w") } returns ContainerProfile.BUILTIN_UBUNTU
         deployer.ensure("security-audit", "/w")

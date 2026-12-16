@@ -125,7 +125,7 @@ class WebSearchTool @Inject constructor() : AgentTool() {
         
         for (line in lines) {
             val jsonStr = if (line.startsWith("data: ")) {
-                line.substring(6)
+                line.substring(startIndex = 6)
             } else if (line.startsWith("{")) {
                 line
             } else {

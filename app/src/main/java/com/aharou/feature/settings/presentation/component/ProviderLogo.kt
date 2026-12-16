@@ -37,8 +37,7 @@ import androidx.compose.ui.res.stringResource
 fun providerBrandKey(provider: AIProviderConfig?): String? {
     if (provider == null) return null
     val nameKey = modelBrandKey(provider.name)
-    if (brandLogoRes(nameKey) != null) return nameKey
-    return when (provider.type) {
+    return if (brandLogoRes(nameKey) != null) nameKey else when (provider.type) {
         com.aharou.feature.settings.domain.model.ProviderType.OPENAI -> "openai"
         com.aharou.feature.settings.domain.model.ProviderType.ANTHROPIC -> "anthropic"
         com.aharou.feature.settings.domain.model.ProviderType.GEMINI -> "google"
@@ -65,16 +64,19 @@ fun modelBrandKey(modelName: String): String {
         // minimax 必须排在 grok 之前：minimaxai 等名称含 "xai"，否则会被 grok 规则误匹配
         target.contains("minimax") || target.contains("abab") -> "minimax"
         target.contains("moonshot") || target.contains("kimi") -> "moonshot"
-        target.contains("zhipu") || target.contains("智谱") || target.contains("bigmodel") || target.contains("glm") -> "zhipu"
+        target.contains("zhipu") || target.contains("智谱") || target.contains("bigmodel") ||
+            target.contains("glm") -> "zhipu"
         // alibaba / 通义千问：qwen 归 alibaba 品牌（阿里云通义），优先级在 gemini 之前以防误匹配。
-        target.contains("qwen") || target.contains("通义") || target.contains("alibaba") || target.contains("aliyun") || target.contains("dashscope") -> "alibaba"
+        target.contains("qwen") || target.contains("通义") || target.contains("alibaba") || target.contains("aliyun") ||
+            target.contains("dashscope") -> "alibaba"
         target.contains("deepseek") || target.contains("deep-seek") -> "deepseek"
         target.contains("grok") || target.contains("xai") -> "grok"
         target.contains("groq") -> "groq"
         target.contains("claude") || target.contains("anthropic") -> "anthropic"
         // google / gemini：gemma、gemini 都归 google 品牌。
         target.contains("google") || target.contains("gemini") || target.contains("gemma") -> "google"
-        target.contains("hunyuan") || target.contains("混元") || target.contains("tencent") || target.contains("hy") -> "hunyuan"
+        target.contains("hunyuan") || target.contains("混元") || target.contains("tencent") ||
+            target.contains("hy") -> "hunyuan"
         target.contains("openrouter") -> "openrouter"
         target.contains("perplexity") -> "perplexity"
         target.contains("happypet") || target.contains("happy-pet") || target.contains("fuck studio") -> "happypet"
@@ -83,7 +85,8 @@ fun modelBrandKey(modelName: String): String {
         target.contains("ollama") -> "ollama"
         target.contains("meta") || target.contains("llama") -> "meta"
         target.contains("mistral") -> "mistral"
-        target.contains("gpt") || target.contains("o1") || target.contains("o3") || target.contains("o4") || target.contains("openai") || target.contains("chatgpt") || target.contains("dall-e") -> "openai"
+        target.contains("gpt") || target.contains("o1") || target.contains("o3") || target.contains("o4") ||
+            target.contains("openai") || target.contains("chatgpt") || target.contains("dall-e") -> "openai"
         else -> "other"
     }
 }
@@ -195,7 +198,8 @@ fun ProviderLogoIcon(
         Image(
             painter = painterResource(res),
             contentDescription = provider?.name ?: "AI Vendor",
-            colorFilter = if (brandKey != null && shouldTintModelLogo(brandKey)) ColorFilter.tint(modelLogoTint()) else null,
+            colorFilter = if (brandKey != null &&
+                shouldTintModelLogo(brandKey)) ColorFilter.tint(modelLogoTint()) else null,
             modifier = modifier.size(size)
         )
     } else {

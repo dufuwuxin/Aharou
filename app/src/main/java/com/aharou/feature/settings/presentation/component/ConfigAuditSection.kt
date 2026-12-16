@@ -194,7 +194,11 @@ internal fun ConfigAuditSection() {
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "${displayJSON(entry.newValueJSON, entry.key, revealSensitive)} → ${displayJSON(entry.oldValueJSON, entry.key, revealSensitive)}",
+                        text = "${displayJSON(
+                            entry.newValueJSON,
+                            entry.key,
+                            revealSensitive
+                        )} → ${displayJSON(entry.oldValueJSON, entry.key, revealSensitive)}",
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

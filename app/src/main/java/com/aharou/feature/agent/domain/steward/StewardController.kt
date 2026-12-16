@@ -41,7 +41,11 @@ class StewardController @Inject constructor(
             runtime.judging = null
             runtime.loopCount = 0
             settings.setEnabled(sessionId, true)
-            publish(sessionId, runtime, if (anchorInstruction.isBlank()) StewardStatus.Idle else StewardStatus.Monitoring)
+            publish(
+                sessionId,
+                runtime,
+                if (anchorInstruction.isBlank()) StewardStatus.Idle else StewardStatus.Monitoring
+            )
             revision
         }
     }
@@ -51,7 +55,8 @@ class StewardController @Inject constructor(
         synchronized(runtime) {
             if (revision == null) runtime.policy.bindAnchor(sessionId, instruction)
             else runtime.policy.bindAnchor(sessionId, instruction, revision)
-            if (isEnabled(sessionId) && runtime.policy.instruction.isNotBlank() && stateOf(sessionId).status == StewardStatus.Idle) {
+            if (isEnabled(sessionId) && runtime.policy.instruction.isNotBlank() && stateOf(sessionId).status ==
+                StewardStatus.Idle) {
                 publish(sessionId, runtime, StewardStatus.Monitoring)
             }
         }
@@ -64,13 +69,19 @@ class StewardController @Inject constructor(
             runtime.policy.enable(instruction ?: runtime.policy.instruction, sessionId)
             runtime.judging = null
             if (instruction != null) runtime.loopCount = 0
-            publish(sessionId, runtime, if (runtime.policy.instruction.isBlank()) StewardStatus.Idle else StewardStatus.Monitoring)
+            publish(
+                sessionId,
+                runtime,
+                if (runtime.policy.instruction.isBlank()) StewardStatus.Idle else StewardStatus.Monitoring
+            )
         }
     }
 
     fun currentTurn(sessionId: String, requireInstruction: Boolean = true): StewardTurnPolicy.Ticket? {
         val runtime = runtimes[sessionId] ?: return null
-        return synchronized(runtime) { if (isEnabled(sessionId)) runtime.policy.ticket(sessionId, requireInstruction) else null }
+        return synchronized(runtime) {
+            if (isEnabled(sessionId)) runtime.policy.ticket(sessionId, requireInstruction) else null
+        }
     }
 
     fun isCurrent(ticket: StewardTurnPolicy.Ticket): Boolean {
@@ -107,7 +118,8 @@ class StewardController @Inject constructor(
     suspend fun onAiIdle(sessionId: String, lastReport: String, send: suspend (String) -> Unit): Boolean =
         currentTurn(sessionId)?.let { onAiIdle(it, lastReport, send) } ?: false
 
-    suspend fun onAiIdle(ticket: StewardTurnPolicy.Ticket, lastReport: String, send: suspend (String) -> Unit): Boolean {
+    suspend fun onAiIdle(ticket: StewardTurnPolicy.Ticket, lastReport: String,
+        send: suspend (String) -> Unit): Boolean {
         val sessionId = ticket.sessionId
         val runtime = runtimes[sessionId] ?: return false
         val anchor = synchronized(runtime) {
@@ -132,7 +144,9 @@ class StewardController @Inject constructor(
                 val instruction = judgement.nextInstruction?.trim().orEmpty()
                 val limit = if (settings.unlimited(sessionId)) HARD_MAX_LOOPS else settings.maxLoops(sessionId)
                 if (instruction.isEmpty() || runtime.loopCount >= limit) {
-                    FileLogger.w(TAG, "Steward stopped for $sessionId: ${if (instruction.isEmpty()) "empty_instruction" else "loop_limit"}")
+                    FileLogger.w(TAG,
+                        "Steward stopped for $sessionId: " +
+                            "${if (instruction.isEmpty()) "empty_instruction" else "loop_limit"}")
                     publish(sessionId, runtime, StewardStatus.Stopped)
                     return false
                 }

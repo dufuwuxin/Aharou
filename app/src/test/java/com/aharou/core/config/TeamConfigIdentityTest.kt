@@ -6,10 +6,15 @@ import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.session.SessionUseCase
 import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.agent.domain.tool.config.ConfigTool
-import io.mockk.*
+import io.mockk.Called
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
@@ -46,7 +51,10 @@ class TeamConfigIdentityTest {
         val fields = mockk<ConfigTeamControlFields>()
         val tool = ConfigTool(mockk<Context>(), fields, sessions)
         val result = tool.executeWithContext(mapOf("action" to JsonPrimitive("get"),
-            "path" to JsonPrimitive("teams.project:6162.nodes")), AgentContext(null, null, "/workspace", null, sessionId = "missing"))
+            "path" to JsonPrimitive("teams.project:6162.nodes")
+        ),
+        AgentContext(null, null, "/workspace", null, sessionId = "missing")
+    )
         assertEquals("TEAM_DETAILS_RESTRICTED", (result as ToolResult.Error).code)
         verify { fields wasNot Called }
     }

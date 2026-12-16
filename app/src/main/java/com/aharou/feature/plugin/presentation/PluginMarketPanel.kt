@@ -133,7 +133,12 @@ internal fun PluginMarketPanel(
     ) {
         Text(stringResource(R.string.plugin_market_format_hint), style = MaterialTheme.typography.bodySmall)
         Text(
-            stringResource(R.string.plugin_market_source, source.ifBlank { stringResource(R.string.plugin_market_unknown) }),
+            stringResource(
+                R.string.plugin_market_source,
+                source.ifBlank {
+                    stringResource(R.string.plugin_market_unknown)
+                }
+            ),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -157,15 +162,21 @@ internal fun PluginMarketPanel(
                 itemsIndexed(visible, key = { index, entry -> "${entry.id}:$index" }) { _, entry ->
                     SettingsGroup {
                         Column(
-                            modifier = Modifier.fillMaxWidth().clickable { selectedIndex = entries.indexOfFirst { it === entry }.takeIf { it >= 0 } }.padding(Spacing.md),
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                selectedIndex = entries.indexOfFirst { it === entry }.takeIf { it >= 0 }
+                            }.padding(Spacing.md),
                             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                         ) {
                             Text(entry.name.ifBlank { entry.id }, style = MaterialTheme.typography.titleSmall)
                             if (versionsReady) MarketMetadata(entry, source, installed[entry.id])
-                            else Text(stringResource(R.string.plugin_market_versions_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            else Text(stringResource(R.string.plugin_market_versions_unavailable),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(entry.description.ifBlank { stringResource(R.string.plugin_market_no_description) },
                                 style = MaterialTheme.typography.bodySmall, maxLines = 3)
-                            Text(stringResource(R.string.plugin_market_details), color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                stringResource(R.string.plugin_market_details),
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }
@@ -176,7 +187,8 @@ internal fun PluginMarketPanel(
     selected?.let { entry ->
         val state = marketVersionState(entry.version, installed[entry.id])
         val hasDownload = marketHasDownload(entry)
-        val canInstall = versionsReady && hasDownload && state != MarketVersionState.INSTALLED && state != MarketVersionState.LOCAL_NEWER
+        val canInstall = versionsReady && hasDownload && state != MarketVersionState.INSTALLED && state !=
+            MarketVersionState.LOCAL_NEWER
         AdaptiveModalBottomSheet(onDismissRequest = { selectedIndex = null }) {
             Column(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)
@@ -185,20 +197,30 @@ internal fun PluginMarketPanel(
             ) {
                 Text(entry.name.ifBlank { entry.id }, style = MaterialTheme.typography.titleLarge)
                 if (versionsReady) MarketMetadata(entry, source, installed[entry.id])
-                else Text(stringResource(R.string.plugin_market_versions_unavailable), color = MaterialTheme.colorScheme.error)
+                else Text(stringResource(R.string.plugin_market_versions_unavailable),
+                    color = MaterialTheme.colorScheme.error)
                 Text(entry.description.ifBlank { stringResource(R.string.plugin_market_no_description) })
-                if (entry.tags.isNotEmpty()) Text(stringResource(R.string.plugin_market_tags, entry.tags.joinToString(" · ")))
+                if (entry.tags.isNotEmpty()) Text(stringResource(R.string.plugin_market_tags,
+                    entry.tags.joinToString(" · ")))
                 Text(stringResource(R.string.plugin_market_download,
                     marketDownloadDisplay(entry.downloadUrl) ?: stringResource(R.string.plugin_market_url_unavailable)))
                 Text(stringResource(R.string.plugin_market_url_redacted), style = MaterialTheme.typography.bodySmall)
-                if (!hasDownload) Text(stringResource(R.string.plugin_market_missing_download), color = MaterialTheme.colorScheme.error)
+                if (!hasDownload) Text(stringResource(R.string.plugin_market_missing_download),
+                    color = MaterialTheme.colorScheme.error)
                 if (state == MarketVersionState.UNKNOWN) {
-                    Text(stringResource(R.string.plugin_market_unknown_warning), color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.plugin_market_unknown_warning),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
                 Text(stringResource(R.string.plugin_market_install_warning), color = MaterialTheme.colorScheme.primary)
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    TextButton(onClick = { selectedIndex = null }) { Text(stringResource(R.string.plugin_market_close)) }
-                    Button(onClick = { onInstall(entry, state == MarketVersionState.UNKNOWN) }, enabled = canInstall && !anyBusy) {
+                    TextButton(onClick = {
+                        selectedIndex = null
+                    }) { Text(stringResource(R.string.plugin_market_close)) }
+                    Button(onClick = {
+                        onInstall(entry, state == MarketVersionState.UNKNOWN)
+                    }, enabled = canInstall && !anyBusy) {
                         Text(stringResource(if (state == MarketVersionState.UPDATE)
                             R.string.plugin_market_confirm_update else R.string.plugin_market_confirm_install))
                     }
@@ -211,9 +233,23 @@ internal fun PluginMarketPanel(
 @Composable
 private fun MarketMetadata(entry: PluginMarketEntry, source: String, installedVersion: String?) {
     val unknown = stringResource(R.string.plugin_market_unknown)
-    Text(stringResource(R.string.plugin_market_metadata, entry.version.ifBlank { unknown }, entry.author.ifBlank { unknown }),
+    Text(
+        stringResource(
+            R.string.plugin_market_metadata,
+            entry.version.ifBlank {
+                unknown
+            },
+            entry.author.ifBlank { unknown }
+        ),
         style = MaterialTheme.typography.bodySmall)
-    Text(stringResource(R.string.plugin_market_entry_source, source.ifBlank { unknown }, entry.repo.ifBlank { unknown }),
+    Text(
+        stringResource(
+            R.string.plugin_market_entry_source,
+            source.ifBlank {
+                unknown
+            },
+            entry.repo.ifBlank { unknown }
+        ),
         style = MaterialTheme.typography.bodySmall)
     Text(stringResource(R.string.plugin_market_installed_version, installedVersion?.ifBlank { unknown }
         ?: stringResource(R.string.plugin_market_not_installed)), style = MaterialTheme.typography.bodySmall)

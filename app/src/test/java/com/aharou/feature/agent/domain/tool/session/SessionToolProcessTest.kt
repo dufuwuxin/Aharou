@@ -14,8 +14,15 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.*
-import org.junit.Assert.*
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -120,16 +127,41 @@ class SessionToolProcessTest {
     @Test fun searchCompactedIsStrictExplicitAndReturnsMessageIdentity() = runTest {
         coEvery { sessions.getSessionById("root") } returns root
         coEvery { sessions.getSessionById("member") } returns member
-        val hit = com.aharou.feature.agent.data.local.dao.ChatSearchMatch("saved-id", "member", "title", "USER", "tail", 1L)
+        val hit = com.aharou.feature.agent.data.local.dao.ChatSearchMatch(
+            "saved-id",
+            "member",
+            "title",
+            "USER",
+            "tail",
+            1L
+        )
         coEvery { messages.searchInWorkspace("/w", "tail", 30) } returns emptyList()
         coEvery { messages.searchInWorkspace("/w", "tail", 30, true) } returns listOf(hit)
         val args = mapOf("action" to JsonPrimitive("search"), "query" to JsonPrimitive("tail"))
         val default = (tool.executeWithContext(args, context) as ToolResult.Success).data.jsonObject
         assertEquals(0, default.getValue("count").jsonPrimitive.int)
-        val explicit = (tool.executeWithContext(args + ("include_compacted" to JsonPrimitive(true)), context) as ToolResult.Success).data.jsonObject
-        assertEquals("saved-id", explicit.getValue("hits").jsonArray.single().jsonObject.getValue("messageId").jsonPrimitive.content)
+        val explicit = (
+            tool.executeWithContext(
+                args + ("include_compacted" to JsonPrimitive(true)),
+                context
+            ) as ToolResult.Success
+            ).data.jsonObject
+        assertEquals(
+            "saved-id",
+            explicit.getValue(
+                "hits"
+            ).jsonArray.single().jsonObject.getValue("messageId").jsonPrimitive.content
+        )
         for (invalid in listOf(JsonPrimitive("true"), JsonPrimitive(1), JsonNull)) {
-            assertEquals("INVALID_ARGS", (tool.executeWithContext(args + ("include_compacted" to invalid), context) as ToolResult.Error).code)
+            assertEquals(
+                "INVALID_ARGS",
+                (
+                    tool.executeWithContext(
+                        args + ("include_compacted" to invalid),
+                        context
+                    ) as ToolResult.Error
+                    ).code
+            )
         }
         coVerify(exactly = 1) { messages.searchInWorkspace("/w", "tail", 30, true) }
     }

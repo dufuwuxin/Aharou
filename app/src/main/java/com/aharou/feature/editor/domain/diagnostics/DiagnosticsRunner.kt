@@ -9,6 +9,10 @@ import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val ERROR_LINE_GROUP = 4
+private const val OPEN_LINE_GROUP = 3
+private const val NEAR_TOKEN_GROUP = 4
+
 /** 超过该体积跳过检查（读取 + 编译的开销对手机不值当）。 */
 private const val MAX_FILE_BYTES = 512 * 1024
 
@@ -97,7 +101,7 @@ class DiagnosticsRunner @Inject constructor(
                 // 非 0 退出却解析不出行号（路径不对、检查器报的是别的错）——把尾部输出记下来。
                 FileLogger.i(
                     TAG,
-                    "检查器退出码 ${result.exitCode}、解析不出诊断: $path；输出尾部: ${result.output.takeLast(200)}"
+                    "检查器退出码 ${result.exitCode}、解析不出诊断: $path；输出尾部: ${result.output.takeLast(n = 200)}"
                 )
             }
             diagnostics
@@ -159,7 +163,7 @@ private fun parsePython(output: String): List<EditorDiagnostic> {
         val line = raw.trim()
         val sorry = PY_SORRY_LINE.find(line)
         if (sorry != null) {
-            val errorLine = sorry.groupValues[4].toIntOrNull() ?: 0
+            val errorLine = sorry.groupValues[ERROR_LINE_GROUP].toIntOrNull() ?: 0
             if (errorLine > 0) {
                 result += EditorDiagnostic.wholeLine(
                     line = errorLine,
@@ -349,11 +353,11 @@ private fun parseLua(output: String): List<EditorDiagnostic> {
 /** `luac -p` 的提示 → 中文；识别不了的保留原文。`near` 记号可能是 `'<eof>'`。 */
 private val LUA_MESSAGE_PATTERNS: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("""'(.+)' expected \(to close '(.+)' at line (\d+)\) near (.+)""") to { m ->
-        "需要「${m.groupValues[1]}」来闭合第 ${m.groupValues[3]} 行的「${m.groupValues[2]}」，" +
-            "但在 ${luaToken(m.groupValues[4])} 附近"
+        "需要「${m.groupValues[1]}」来闭合第 ${m.groupValues[OPEN_LINE_GROUP]} 行的「${m.groupValues[2]}」，" +
+            "但在 ${luaToken(m.groupValues[NEAR_TOKEN_GROUP])} 附近"
     },
     Regex("""'(.+)' expected \(to close '(.+)' at line (\d+)\)""") to { m ->
-        "需要「${m.groupValues[1]}」来闭合第 ${m.groupValues[3]} 行的「${m.groupValues[2]}」"
+        "需要「${m.groupValues[1]}」来闭合第 ${m.groupValues[OPEN_LINE_GROUP]} 行的「${m.groupValues[2]}」"
     },
     Regex("""'<name>' expected near (.+)""") to { m -> "这里需要一个名字，但在 ${luaToken(m.groupValues[1])} 附近" },
     Regex("""'(.+)' expected near (.+)""") to { m -> "需要「${m.groupValues[1]}」，但在 ${luaToken(m.groupValues[2])} 附近" },

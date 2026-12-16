@@ -53,9 +53,16 @@ class SessionTool @Inject constructor(
     override val name = "sessions"
 
     override val description =
-        "index returns the task index including nullable projectId (legacy unassigned tasks remain null); brief returns selected task briefs (task_ids), since_version and offset/nextOffset supported; neither reads messages. 查看当前工作区下的其他会话。action=list 列出本工作区会话；search 在本工作区聊天记录里搜关键词；" +
+        (
+            "index returns the task index including nullable projectId (legacy unassigned tasks remain null); brief " +
+            "returns selected task briefs (task_ids), since_version and offset/nextOffset supported; neither reads " +
+            "messages. 查看当前工作区下的其他会话。action=list 列出本工作区会话；search 在本工作区聊天记录里搜关键词；"
+        ) +
             "read 读某个会话的消息（传 session_id，取自 list）。" +
-            "tool_calls reads redacted receipt summaries with tool/status/after/before/limit/offset filters; context returns in-memory section counts and heuristic tokens, not provider billing. " +
+            (
+                "tool_calls reads redacted receipt summaries with tool/status/after/before/limit/offset filters; " +
+                "context returns in-memory section counts and heuristic tokens, not provider billing. "
+            ) +
             "只能访问当前工作区的会话——其它工作区是有意隔离的，一律看不到。"
 
     // 只读：命中策略引擎的 READ_AGENT_CONFIG 特判，非 AUTO 模式自动放行，PLAN 下也不算危险工具。
@@ -69,13 +76,23 @@ class SessionTool @Inject constructor(
             enum = listOf("list", "search", "read", "index", "brief", "field", "tool_calls", "context"),
         ),
         "task_id" to ToolParameter("task_id", ParameterType.STRING, "field: explicit task id", false),
-        "field" to ToolParameter("field", ParameterType.STRING, "field: projectId/title/requirement/background/constraints/acceptance/brief/evidenceRefs/members/owner/dependencyIds/sessionIds", false),
-        "task_version" to ToolParameter("task_version", ParameterType.INTEGER, "field: exact task version from index/brief; requery after edits", false),
-        "task_ids" to ToolParameter("task_ids", ParameterType.ARRAY, "Task ids; brief requires an explicit nonempty batch", false, itemsSchema = mapOf("type" to "string")),
-        "since_version" to ToolParameter("since_version", ParameterType.INTEGER, "Only tasks changed after this version", false),
-        "page_version" to ToolParameter("page_version", ParameterType.INTEGER, "Required on later pages; use first page highWatermark, restart on STALE_TASK_PAGE", false),
-        "offset" to ToolParameter("offset", ParameterType.INTEGER, "Offset for index/brief/read pagination (read: newest first)", false),
-        "content_offset" to ToolParameter("content_offset", ParameterType.INTEGER, "read: character offset into saved fields; keep message offset fixed until nextContentOffset is null", false),
+        "field" to ToolParameter("field", ParameterType.STRING, (
+            "field: projectId/title/requirement/background/constraints/acceptance/brief/evidenceRefs/members/owner/" +
+            "dependencyIds/sessionIds"
+        ), false),
+        "task_version" to ToolParameter("task_version", ParameterType.INTEGER,
+            "field: exact task version from index/brief; requery after edits", false),
+        "task_ids" to ToolParameter("task_ids", ParameterType.ARRAY,
+            "Task ids; brief requires an explicit nonempty batch", false, itemsSchema = mapOf("type" to "string")),
+        "since_version" to ToolParameter("since_version", ParameterType.INTEGER,
+            "Only tasks changed after this version", false),
+        "page_version" to ToolParameter("page_version", ParameterType.INTEGER,
+            "Required on later pages; use first page highWatermark, restart on STALE_TASK_PAGE", false),
+        "offset" to ToolParameter("offset", ParameterType.INTEGER,
+            "Offset for index/brief/read pagination (read: newest first)", false),
+        "content_offset" to ToolParameter("content_offset", ParameterType.INTEGER,
+            "read: character offset into saved fields; keep message offset fixed until nextContentOffset is null",
+            false),
         "session_id" to ToolParameter(
             "session_id", ParameterType.STRING,
             "read 专用：目标会话 id（取自 list 结果）", false,
@@ -85,7 +102,10 @@ class SessionTool @Inject constructor(
         "after" to ToolParameter("after", ParameterType.INTEGER, "tool_calls: inclusive epoch millis", false),
         "before" to ToolParameter("before", ParameterType.INTEGER, "tool_calls: inclusive epoch millis", false),
         "include_compacted" to ToolParameter("include_compacted", ParameterType.BOOLEAN,
-            "search: explicitly search compacted archived originals (default false); summaries and excluded messages stay excluded", false),
+            (
+                "search: explicitly search compacted archived originals (default false); summaries and excluded " +
+                "messages stay excluded"
+            ), false),
         "query" to ToolParameter(
             "query", ParameterType.STRING,
             "search 专用：关键词", false,
@@ -104,33 +124,46 @@ class SessionTool @Inject constructor(
         return try {
             when (action) {
                 "field" -> {
-                    val taskId = (args["task_id"] as? JsonPrimitive)?.contentOrNull ?: return ToolResult.Error("task_id required", "MISSING_ARGS")
-                    val field = (args["field"] as? JsonPrimitive)?.contentOrNull ?: return ToolResult.Error("field required", "MISSING_ARGS")
-                    val version = (args["task_version"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: return ToolResult.Error("task_version required", "MISSING_ARGS")
+                    val taskId = (args["task_id"] as? JsonPrimitive)?.contentOrNull ?:
+                        return ToolResult.Error("task_id required", "MISSING_ARGS")
+                    val field = (args["field"] as? JsonPrimitive)?.contentOrNull ?:
+                        return ToolResult.Error("field required", "MISSING_ARGS")
+                    val version = (args["task_version"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?:
+                        return ToolResult.Error("task_version required", "MISSING_ARGS")
                     val snapshot = projectTasks.load(workspace)
                     val task = snapshot.tasks.firstOrNull { it.workspace == workspace && it.id == taskId }
                         ?: return ToolResult.Error("Task does not exist in current workspace", "TASK_NOT_FOUND")
-                    if (task.version != version) return ToolResult.Error("Task changed; requery brief and restart field offset=0", "STALE_TASK_VERSION")
-                    if (field !in ProjectTaskQueries.readableFields) return ToolResult.Error("Unsupported task field", "INVALID_TASK_FIELD")
+                    if (task.version != version) return ToolResult
+                        .Error("Task changed; requery brief and restart field offset=0", "STALE_TASK_VERSION")
+                    if (field !in ProjectTaskQueries.readableFields) return ToolResult.Error("Unsupported task field",
+                        "INVALID_TASK_FIELD")
                     ToolResult.Success(ProjectTaskQueries.field(snapshot.tasks, workspace, taskId, field,
                         (args["offset"] as? JsonPrimitive)?.intOrNull ?: 0, limit ?: 1000, version))
                 }
                 "index", "brief" -> {
                     val ids = (args["task_ids"] as? kotlinx.serialization.json.JsonArray).orEmpty()
                         .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
-                    if (action == "brief" && ids.isEmpty()) return ToolResult.Error("brief requires task_ids", "MISSING_ARGS")
+                    if (action == "brief" && ids.isEmpty()) return ToolResult.Error("brief requires task_ids",
+                        "MISSING_ARGS")
                     val snapshot = projectTasks.load(workspace)
                     val offset = (args["offset"] as? JsonPrimitive)?.intOrNull ?: 0
                     val pageVersion = (args["page_version"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
                     if (!ProjectTaskQueries.pageValid(snapshot.version, offset, pageVersion)) {
-                        return ToolResult.Error("Task snapshot changed or page_version missing; restart offset=0 with unchanged since_version", "STALE_TASK_PAGE")
+                        return ToolResult.Error((
+                            "Task snapshot changed or page_version missing; restart offset=0 with unchanged since_" +
+                            "version"
+                        ), "STALE_TASK_PAGE")
                     }
                     val page = ProjectTaskQueries.query(snapshot.tasks, workspace, action, ids,
                         (args["since_version"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0,
                         (args["offset"] as? JsonPrimitive)?.intOrNull ?: 0, limit ?: DEFAULT_LIST_LIMIT)
                     ToolResult.Success(kotlinx.serialization.json.JsonObject(page + mapOf(
-                        "version" to JsonPrimitive(snapshot.version), "highWatermark" to JsonPrimitive(snapshot.version),
-                        "paginationPolicy" to JsonPrimitive("Restart offset=0 with the old since_version if version changes between pages; advance checkpoint only after stable final page."))))
+                        "version" to JsonPrimitive(snapshot.version),
+                            "highWatermark" to JsonPrimitive(snapshot.version),
+                        "paginationPolicy" to JsonPrimitive((
+                            "Restart offset=0 with the old since_version if version changes between pages; advance " +
+                            "checkpoint only after stable final page."
+                        )))))
                 }
                 "list" -> listSessions(workspace, limit)
                 "search" -> searchMessages(workspace, args, limit)
@@ -224,7 +257,8 @@ class SessionTool @Inject constructor(
             ?: return ToolResult.Error("Session not found", "SESSION_NOT_FOUND")
         if (session.workspacePath != workspace) return ToolResult.Error("Session not visible", "CROSS_WORKSPACE_DENIED")
         if (action == "context") {
-            if (id != context.sessionId) return ToolResult.Error("Context snapshots are current-session only", "CROSS_SESSION_DENIED")
+            if (id != context.sessionId) return ToolResult.Error("Context snapshots are current-session only",
+                "CROSS_SESSION_DENIED")
             val snapshot = injectedContexts.snapshot(id)
             return ToolResult.Success(buildJsonObject {
                 put("sessionId", id)
@@ -255,7 +289,8 @@ class SessionTool @Inject constructor(
             status, after, before, take + 1, offset)
         return ToolResult.Success(buildJsonObject {
             put("sessionId", id); put("offset", offset)
-            put("nextOffset", if (rows.size > take) JsonPrimitive(offset + take) else kotlinx.serialization.json.JsonNull)
+            put("nextOffset",
+                if (rows.size > take) JsonPrimitive(offset + take) else kotlinx.serialization.json.JsonNull)
             put("paginationPolicy", "Live newest-first receipts; concurrent inserts can shift offsets.")
             put("receipts", buildJsonArray { rows.take(take).forEach { row -> addJsonObject {
                 put("id", row.id); put("tool", row.toolName); put("category", row.category)
@@ -281,7 +316,8 @@ class SessionTool @Inject constructor(
         if (offset < 0 || contentOffset < 0) return ToolResult.Error("Offsets must be nonnegative", "INVALID_ARGS")
         val messages = messagePersistenceUseCase.getMessagesOnce(sessionId)
             .filter {
-                (it.role == MessageRole.USER.name || it.role == MessageRole.ASSISTANT.name || it.role == MessageRole.TOOL.name) &&
+                (it.role == MessageRole.USER.name || it.role == MessageRole.ASSISTANT.name || it.role ==
+                    MessageRole.TOOL.name) &&
                     !it.isContextSummary && !it.isCompactionMarker
             }
         val take = (limit ?: DEFAULT_READ_LIMIT).coerceIn(1, MAX_LIMIT)
@@ -293,7 +329,8 @@ class SessionTool @Inject constructor(
                 put("workspace", session.workspacePath)
                 put("totalMessages", messages.size)
                 put("offset", offset)
-                put("nextOffset", if (offset.toLong() + page.size < messages.size) JsonPrimitive(offset + page.size) else JsonNull)
+                put("nextOffset",
+                    if (offset.toLong() + page.size < messages.size) JsonPrimitive(offset + page.size) else JsonNull)
                 put("messages", buildJsonArray {
                     page.forEach { m ->
                         addJsonObject {
@@ -303,13 +340,15 @@ class SessionTool @Inject constructor(
                             val fields = mapOf("content" to m.content, "reasoning" to m.reasoning,
                                 "toolCalls" to m.toolCallsJson, "toolArgs" to m.toolArgs)
                             fields.forEach { (key, text) ->
-                                put(key, text?.let { JsonPrimitive(it.drop(contentOffset).take(READ_CONTENT_MAX)) } ?: JsonNull)
+                                put(key, text?.let { JsonPrimitive(it.drop(contentOffset).take(READ_CONTENT_MAX)) } ?:
+                                    JsonNull)
                             }
                             put("toolName", m.toolName?.let(::JsonPrimitive) ?: JsonNull)
                             put("toolCallId", m.toolCallId?.let(::JsonPrimitive) ?: JsonNull)
                             put("isError", m.isError)
                             val next = contentOffset.toLong() + READ_CONTENT_MAX
-                            put("nextContentOffset", if (fields.values.any { (it?.length ?: 0) > next }) JsonPrimitive(next) else JsonNull)
+                            put("nextContentOffset",
+                                if (fields.values.any { (it?.length ?: 0) > next }) JsonPrimitive(next) else JsonNull)
                         }
                     }
                 })

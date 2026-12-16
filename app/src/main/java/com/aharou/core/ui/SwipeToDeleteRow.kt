@@ -51,6 +51,12 @@ import compose.icons.feathericons.Trash2
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+private const val PIVOT_Y = 0.5f
+private const val MIN_SCALE = 0.7f
+private const val SCALE_RANGE = 0.3f
+private const val PROGRESS_GAIN = 1.2f
+private const val DRAG_THRESHOLD = 10f
+
 /** 删除按钮的布局宽度上限：视觉宽度由滑动进度在 graphicsLayer 里缩放得出。 */
 private val DeleteButtonMaxWidth = 104.dp
 
@@ -110,8 +116,8 @@ fun SwipeToDeleteRow(
     }
 
     // 不可删除时按钮呈灰色，与可删状态区分
-    val buttonBg = if (deleteEnabled) Color(0xFFEF4444) else Color(0xFF9CA3AF)
-    val buttonBorder = if (deleteEnabled) Color(0xFFF87171) else Color(0xFFD1D5DB)
+    val buttonBg = if (deleteEnabled) Color(color = 0xFFEF4444) else Color(color = 0xFF9CA3AF)
+    val buttonBorder = if (deleteEnabled) Color(color = 0xFFF87171) else Color(color = 0xFFD1D5DB)
 
     Box(modifier = modifier.fillMaxWidth()) {
         // 底层删除按钮：常驻组合，滑动进度只在绘制阶段换算成宽度与透明度
@@ -132,10 +138,10 @@ fun SwipeToDeleteRow(
                         val widthPx = (revealedPx - DeleteButtonGap.toPx()).coerceIn(0f, maxWidthPx)
                         val progress = widthPx / maxWidthPx
                         // 以右边缘为锚点横向缩放：等价于原先「右端固定、左端随滑动左移」的宽度变化
-                        transformOrigin = TransformOrigin(1f, 0.5f)
+                        transformOrigin = TransformOrigin(1f, PIVOT_Y)
                         scaleX = progress
-                        scaleY = 0.7f + 0.3f * progress
-                        alpha = (progress * 1.2f).coerceIn(0f, 1f)
+                        scaleY = MIN_SCALE + SCALE_RANGE * progress
+                        alpha = (progress * PROGRESS_GAIN).coerceIn(0f, 1f)
                     }
                     .clip(RoundedCornerShape(10.dp))
                     .background(buttonBg)
@@ -226,7 +232,8 @@ fun SwipeToDeleteRow(
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
                             coroutineScope.launch {
-                                val newOffset = (offsetX.value + dragAmount).coerceIn(revealPx * 1.15f, 0f)
+                                val newOffset = (offsetX.value + dragAmount).coerceIn(minimumValue = revealPx * 1.15f,
+                                    0f)
                                 offsetX.snapTo(newOffset)
                             }
                         }
@@ -259,7 +266,7 @@ fun SwipeToDeleteRow(
                             onLongClick = onLongClick
                         )
                         onClick != null -> Modifier.clickable {
-                            if (offsetX.value < -10f) {
+                            if (offsetX.value < -DRAG_THRESHOLD) {
                                 coroutineScope.launch {
                                     offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
                                 }

@@ -257,7 +257,7 @@ class ShizukuManager @Inject constructor(
     /** 执行 shell 命令。未就绪或绑定失败时抛异常，由调用方转成工具错误。 */
     suspend fun runCommand(command: String, timeoutMs: Long): ShizukuCommandResult {
         val service = ensureBound()
-        val timeout = timeoutMs.coerceIn(1_000L, MAX_TIMEOUT_MS).toInt()
+        val timeout = timeoutMs.coerceIn(minimumValue = 1_000L, MAX_TIMEOUT_MS).toInt()
         // service.exec 是同步 AIDL：Shizuku 进程被系统冻结时会一直阻塞在 binder 上，
         // 而协程取消不会让那次调用结束（阻塞的是 IO 线程）。必须自己停止等待，
         // 否则调用方（远端动作的设备锁、影子屏启动）会被一起挂死。
@@ -279,7 +279,7 @@ class ShizukuManager @Inject constructor(
         return bindMutex.withLock {
             shellService?.let { return@withLock it }
             if (computeState() != ShizukuState.READY) {
-                throw IllegalStateException("Shizuku 未就绪（${_state.value}）")
+                error("Shizuku 未就绪（${_state.value}）")
             }
             var lastError: Throwable = IllegalStateException("绑定 Shizuku 服务超时")
             repeat(BIND_MAX_RETRIES + 1) { attempt ->
@@ -292,7 +292,10 @@ class ShizukuManager @Inject constructor(
                     runCatching { deferred.await() }.getOrNull()
                 }
                 if (result != null) return@withLock result
-                FileLogger.w(TAG, "绑定 Shizuku UserService 超时（第 ${attempt + 1} 次），${if (attempt < BIND_MAX_RETRIES) "重试中…" else "放弃"}")
+                FileLogger.w(
+                    TAG,
+                    "绑定 Shizuku UserService 超时（第 ${attempt + 1} 次），${if (attempt < BIND_MAX_RETRIES) "重试中…" else "放弃"}"
+                )
                 pendingBind = null
             }
             throw lastError

@@ -45,11 +45,17 @@ class ToolSettingsStoreTest {
         val locator = object : ToolStorageLocator {
             override fun globalToolsDir() = global
             override fun projectToolsDir() = b
-            override fun projectToolsDir(projectRoot: String): File? = when (projectRoot) { "A" -> a; "B" -> b; else -> null }
+            override fun projectToolsDir(projectRoot: String): File? =
+                when (projectRoot) { "A" -> a; "B" -> b; else -> null }
         }
         val store = ToolSettingsStore(locator)
         global.mkdirs()
-        File(global, "overrides.json").writeText("""{"readFile":{"description":"inherited","injectionMode":"keyword","keywords":["keep"]}}""")
+        File(
+            global,
+            "overrides.json"
+        ).writeText(
+            """{"readFile":{"description":"inherited","injectionMode":"keyword","keywords":["keep"]}}"""
+        )
         val before = store.snapshotForProject("A")
         val version = ToolPromptMetadata.version(before, "readFile", "original")
         assertNull(store.editPrompt("readFile", "edited", version, "A") { "original" })
@@ -58,7 +64,16 @@ class ToolSettingsStoreTest {
         assertEquals("inherited", store.snapshotForProject("B").overrides["readFile"]?.description)
         assertEquals("PROMPT_VERSION_CONFLICT", store.editPrompt("readFile", "stale", version, "A") { "original" })
         val latest = store.snapshotForProject("A")
-        assertNull(store.editPrompt("readFile", null, ToolPromptMetadata.version(latest, "readFile", "original"), "A") { "original" })
+        assertNull(
+            store.editPrompt(
+                "readFile",
+                null,
+                ToolPromptMetadata.version(latest, "readFile", "original"),
+                "A"
+            ) {
+                "original"
+            }
+        )
         val reset = store.snapshotForProject("A").overrides.getValue("readFile")
         assertNull(reset.description)
         assertTrue(reset.promptReset)
@@ -77,7 +92,8 @@ class ToolSettingsStoreTest {
             override fun projectToolsDir(projectRoot: String) = File(root, projectRoot)
         }
         val store = ToolSettingsStore(locator)
-        assertTrue(store.updateOverrideForProject("readFile", "A") { selected = "B"; it.copy(description = "A wording") })
+        assertTrue(store.updateOverrideForProject("readFile",
+            "A") { selected = "B"; it.copy(description = "A wording") })
         assertEquals("A wording", store.snapshotForProject("A").overrides["readFile"]?.description)
         assertFalse(File(root, "B/overrides.json").exists())
         assertTrue(store.updateOverrideForProject("readFile", "A") { it.copy(keywords = listOf("preserved")) })
@@ -91,7 +107,16 @@ class ToolSettingsStoreTest {
         val locator = FakeLocator(global)
         val schema = """{"type":"object","title":"Edited"}"""
         val store = ToolSettingsStore(locator)
-        assertTrue(store.saveOverride("Bash", ToolOverride(schemaJson = schema, injectionMode = ToolInjectionMode.KEYWORD, keywords = listOf("run"))))
+        assertTrue(
+            store.saveOverride(
+                "Bash",
+                ToolOverride(
+                    schemaJson = schema,
+                    injectionMode = ToolInjectionMode.KEYWORD,
+                    keywords = listOf("run")
+                )
+            )
+        )
         val reloaded = ToolSettingsStore(locator)
         reloaded.refresh()
         val override = reloaded.snapshotOverrides().getValue("Bash")
@@ -179,10 +204,16 @@ class ToolSettingsStoreTest {
         File(global, "custom").mkdirs()
         File(project, "custom").mkdirs()
         File(global, "custom/greet.json").writeText(
-            """{"name":"greet","description":"全局版","command":"echo {{text}}","parameters":[{"name":"text","required":true}]}"""
+            (
+                """{"name":"greet","description":"全局版","command":"echo {{text}}",""" +
+                """"parameters":[{"name":"text","required":true}]}"""
+            )
         )
         File(project, "custom/greet.json").writeText(
-            """{"name":"greet","description":"项目版","command":"echo {{text}}","parameters":[{"name":"text","required":true}]}"""
+            (
+                """{"name":"greet","description":"项目版","command":"echo {{text}}",""" +
+                """"parameters":[{"name":"text","required":true}]}"""
+            )
         )
 
         val store = ToolSettingsStore(FakeLocator(global, project))
@@ -198,7 +229,11 @@ class ToolSettingsStoreTest {
         File(global, "custom").mkdirs()
         File(global, "custom/broken.json").writeText("{ 这不是 JSON ")
         File(global, "custom/greeting.json").writeText(
-            """{"name":"greeting","description":"好的那条","command":"echo {{text}}","parameters":[{"name":"text","required":true}],"injectionMode":"keyword","keywords":["打招呼"]}"""
+            (
+                """{"name":"greeting","description":"好的那条","command":"echo """ +
+                """{{text}}","parameters":[{"name":"text","required":true}],""" +
+                """"injectionMode":"keyword","keywords":["打招呼"]}"""
+            )
         )
 
         val store = ToolSettingsStore(FakeLocator(global))

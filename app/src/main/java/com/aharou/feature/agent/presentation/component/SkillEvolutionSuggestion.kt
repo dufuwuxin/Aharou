@@ -71,18 +71,28 @@ fun SkillEvolutionSuggestionDialog(
         text = {
             Column {
                 OutlinedTextField(name, { name = it }, label = { Text("技能名") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(description, { description = it }, label = { Text("描述") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(instructions, { instructions = it }, label = { Text("技能正文") }, modifier = Modifier.fillMaxWidth(), minLines = 5)
+                OutlinedTextField(description, {
+                    description = it
+                }, label = { Text("描述") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(instructions, {
+                    instructions = it
+                }, label = { Text("技能正文") }, modifier = Modifier.fillMaxWidth(), minLines = 5)
                 Text("选择保存范围")
-                FilterChip(selected = scope == SkillScope.GLOBAL, onClick = { scope = SkillScope.GLOBAL }, label = { Text("GLOBAL") })
-                FilterChip(selected = scope == SkillScope.PROJECT, onClick = { scope = SkillScope.PROJECT }, label = { Text("PROJECT") })
+                FilterChip(selected = scope == SkillScope.GLOBAL, onClick = {
+                    scope = SkillScope.GLOBAL
+                }, label = { Text("GLOBAL") })
+                FilterChip(selected = scope == SkillScope.PROJECT, onClick = {
+                    scope = SkillScope.PROJECT
+                }, label = { Text("PROJECT") })
                 if (failed) Text("保存失败或名称与内置技能冲突；草案仍未保存")
             }
         },
         confirmButton = {
             TextButton(
                 enabled = scope != null && name.isNotBlank() && description.isNotBlank() && instructions.isNotBlank(),
-                onClick = { failed = !onSave(name.trim(), description.trim(), instructions.trim(), scope ?: return@TextButton) }
+                onClick = {
+                    failed = !onSave(name.trim(), description.trim(), instructions.trim(), scope ?: return@TextButton)
+                }
             ) { Text("确认并保存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("拒绝") } }

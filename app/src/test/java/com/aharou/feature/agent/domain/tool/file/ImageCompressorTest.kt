@@ -31,7 +31,12 @@ class ImageCompressorTest {
         try {
             val random = Random(0)
             bitmap.setPixels(IntArray(16 * 16) { random.nextInt() or (0xff shl 24) }, 0, 16, 0, 0, 16, 16)
-            source.outputStream().use { assertTrue("native PNG encode failed", bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            source.outputStream().use {
+                assertTrue(
+                    "native PNG encode failed",
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                )
+            }
             val lastQuality = ByteArrayOutputStream()
             assertTrue("native JPEG encode failed", bitmap.compress(Bitmap.CompressFormat.JPEG, 62, lastQuality))
             assertTrue("high-entropy fixture must exercise JPEG encoding", lastQuality.size() > 0)

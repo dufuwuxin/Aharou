@@ -183,7 +183,7 @@ class MobileOperatorProviderConfigTest {
     private fun assertSelectedRequest(request: ChatCompletionRequest) {
         assertEquals("actual-vision", request.model)
         assertEquals(0.2f, requireNotNull(request.temperature), 0.00001f)
-        assertEquals(17, request.max_tokens)
+        assertEquals(17, request.maxTokens)
         assertTrue(request.tools.isNullOrEmpty())
         assertTrue(!request.stream)
     }
@@ -191,6 +191,15 @@ class MobileOperatorProviderConfigTest {
     private class CapturedRequest : RuntimeException("captured request")
 
     private companion object {
-        const val MIDDLEWARE = """{"version":1,"enabled":true,"modelMap":{"friendly-vision":"actual-vision"},"paramOverrides":[{"path":"temperature","op":"SET","value":0.2,"whenModel":"actual-vision","whenProvider":"p"},{"path":"max_tokens","op":"SET","value":17,"whenModel":"actual-vision","whenProvider":"p"}],"sanitizeSystemPrompt":true,"stripAssistantThink":true}"""
+        const val MIDDLEWARE =
+            (
+            """{"version":1,"enabled":true,""" +
+            """"modelMap":{"friendly-vision":"actual-vision"},""" +
+            """"paramOverrides":[{"path":"temperature","op":"SET",""" +
+            """"value":0.2,"whenModel":"actual-vision","whenProvider":"p"},""" +
+            """{"path":"max_tokens","op":"SET","value":17,""" +
+            """"whenModel":"actual-vision","whenProvider":"p"}],""" +
+            """"sanitizeSystemPrompt":true,"stripAssistantThink":true}"""
+        )
     }
 }

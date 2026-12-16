@@ -4,13 +4,15 @@ import java.io.File
 import java.io.IOException
 import java.util.Base64
 
+private const val MIN_BASELINE_LINES = 3
+
 internal class MemorySyncState(private val root: File, private val files: MemorySyncFiles) {
     private val baselineFile = files.checked(root, "baseline.state")
 
     fun load(): Map<String, String> {
         val raw = files.read(baselineFile)?.bytes?.toString(Charsets.UTF_8) ?: return emptyMap()
         val lines = raw.split('\n')
-        if (lines.size < 3 || lines[0] != VERSION) throw IOException("invalid_baseline")
+        if (lines.size < MIN_BASELINE_LINES || lines[0] != VERSION) throw IOException("invalid_baseline")
         val body = lines.drop(2).joinToString("\n")
         if (MemorySyncFiles.hash(body.toByteArray()) != lines[1]) throw IOException("invalid_baseline")
         val result = linkedMapOf<String, String>()

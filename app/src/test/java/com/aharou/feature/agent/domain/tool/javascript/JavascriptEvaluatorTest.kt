@@ -32,7 +32,12 @@ class JavascriptEvaluatorTest {
             }
             val directory = Files.createTempDirectory("aharou-quickjs-host-").toFile().apply { deleteOnExit() }
             val native = directory.resolve("libquickjs.so").apply { deleteOnExit() }
-            val resource = requireNotNull(JavascriptEvaluatorTest::class.java.getResourceAsStream("/jni/$platform/libquickjs.so"))
+            val resource =
+                requireNotNull(
+                    JavascriptEvaluatorTest::class.java.getResourceAsStream(
+                        "/jni/$platform/libquickjs.so"
+                    )
+                )
             resource.use { input -> native.outputStream().use { input.copyTo(it) } }
             System.setProperty("com.dokar.quickjs.library.path", directory.absolutePath)
             System.setProperty("com.dokar.quickjs.library.name", native.name)

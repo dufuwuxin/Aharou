@@ -23,7 +23,14 @@ fun ProjectFlowApprovals(viewModel: AIAgentViewModel) {
             sessionTitle = title, forceCollapse = false, isScrolling = false)
         question?.let { q -> AskUserQuestionPanel(q, { viewModel.resolveUserQuestion(q.id, it) },
             { viewModel.resolveUserQuestion(q.id, UserQuestionAnswer(emptyList())) }) }
-        plan?.let { PlanApprovalPanel(it, viewModel::approvePlanAndBuild, viewModel::refinePlan, sessionTitle = planTitle) }
+        plan?.let {
+            PlanApprovalPanel(
+                it,
+                viewModel::approvePlanAndBuild,
+                viewModel::refinePlan,
+                sessionTitle = planTitle
+            )
+        }
     }
     config?.let { change -> ConfigConfirmDialog(change,
         { com.aharou.core.config.confirm.ConfigConfirmationGate.userApprove(change.items) },

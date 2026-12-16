@@ -4,6 +4,8 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+private const val DEFAULT_DAILY_MINUTE_OF_DAY = 540
+
 /**
  * 定时任务：到点后在指定会话（[targetSessionId] 为空时每次新建会话）里跑一轮 AI。
  *
@@ -33,7 +35,7 @@ data class ScheduledTaskEntity(
      */
     val scheduleType: String = TYPE_INTERVAL,
     /** 每天固定时刻用：当天内的分钟数 0-1439（默认 09:00）。 */
-    val dailyMinuteOfDay: Int = 9 * 60,
+    val dailyMinuteOfDay: Int = DEFAULT_DAILY_MINUTE_OF_DAY,
     /** 单次任务用：触发时刻（epoch 毫秒）；0 表示未设置。 */
     val onceAtMillis: Long = 0L,
     /**

@@ -1,7 +1,8 @@
 package com.aharou.feature.agent.domain.tool
 
 import com.aharou.feature.agent.domain.model.AgentMessage
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StableToolResultProjectionTest {
@@ -15,7 +16,8 @@ class StableToolResultProjectionTest {
         val more = first + (1..12).map { result("b$it") }
         assertEquals(sent, projection.project(more, 8).take(1))
         // A new execution may apply its current retention once, before sending its first request.
-        assertTrue((StableToolResultProjection().project(more, 8).first() as AgentMessage.ToolResultMessage).result.length < 200)
+        assertTrue((StableToolResultProjection().project(more,
+            8).first() as AgentMessage.ToolResultMessage).result.length < 200)
     }
     @Test fun retentionChangesTakeEffectAndNeverAlterSourceHistory() {
         val projection = StableToolResultProjection()

@@ -1,7 +1,7 @@
 <p align="center">
-  <h1 align="center">Aharou Fork</h1>
+  <h1 align="center">Codebench</h1>
   <p align="center">
-    AI assistant &amp; coding agent on Android · Built-in Linux environment
+    Android coding workbench · Projects, AI sessions, editor, Git & terminal
     <br />
     <a href="README.md">中文</a> · <a href="README.en.md">English</a>
   </p>
@@ -21,13 +21,13 @@
 
 ## Download
 
-- Get the latest `Aharou-arm64-*.apk` from [Releases](https://github.com/dufuwuxin/Aharou/releases/latest), allow "install unknown apps", and install. Requires Android 8.0+ on ARMv8 (`arm64-v8a`); x86, x86-64 and 32-bit ARM packages are no longer provided. No root required.
+- Get the latest ARM64 package from [Codebench Releases](https://github.com/dufuwuxin/Aharou/releases/latest), allow installation from this source, then install.
 - The built-in Linux environment initializes automatically on first launch.
 - Bring your own models and keys — no built-in model, no provider lock-in.
 
 ## About
 
-Aharou Fork is an independent fork of [Aharou](https://github.com/520huxiangli/Aharou). It brings an AI assistant, a built-in Alpine container and a multi-tab terminal to Android. The agent can work with local files and commands or use a remote environment over SSH.
+Codebench is an Android coding workbench. Projects, AI sessions, the editor, Git and terminal share one workspace. Code and credentials stay on-device by default; connect over SSH when remote development is needed.
 
 ## Features
 
@@ -53,9 +53,9 @@ Aharou Fork is an independent fork of [Aharou](https://github.com/520huxiangli/A
 ## License
 
 - Released under [GPL-3.0](LICENSE).
-- This project is derived from AiCode: portions are Copyright (C) 2026 AiCode contributors, and new or modified portions are Copyright (C) 2026 Aharou contributors.
+- This project continues GPLv3-licensed upstream code. Copyright and attribution details remain in [LICENSE](LICENSE) and bundled NOTICE files.
 - This project uses several open-source components; their copyright and license notices are preserved in [LICENSE](LICENSE) and the related NOTICE files.
 
 ## Feedback
 
-- **Contributions**: open a [pull request against Aharou Fork](https://github.com/dufuwuxin/Aharou/pulls).
+- **Contributions**: open a pull request to the [Codebench GitHub repository](https://github.com/dufuwuxin/Aharou/pulls).

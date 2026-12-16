@@ -104,10 +104,19 @@ class TokenStatsController @Inject constructor(
                         llmCallRecordDao.getModelProviderCostStats(start, filterProviderId, filterModel)
                     ) { modelPaging, costStats -> modelPaging to costStats },
                     // 明细分页：页号或总数变化时重查当前页，其余聚合不重复计算
-                    combine(_callsPage, llmCallRecordDao.getCallsCount(start, filterProviderId, filterModel)) { page, total -> page to total }
+                    combine(
+                        _callsPage,
+                        llmCallRecordDao.getCallsCount(start, filterProviderId, filterModel)
+                    ) { page, total -> page to total }
                         .flatMapLatest { (page, total) ->
                             val safePage = page.coerceIn(0, if (total == 0) 0 else (total - 1) / CALLS_PAGE_SIZE)
-                            llmCallRecordDao.getRecentCalls(start, CALLS_PAGE_SIZE, safePage * CALLS_PAGE_SIZE, filterProviderId, filterModel)
+                            llmCallRecordDao.getRecentCalls(
+                                start,
+                                CALLS_PAGE_SIZE,
+                                safePage * CALLS_PAGE_SIZE,
+                                filterProviderId,
+                                filterModel
+                            )
                                 .map { calls -> Triple(calls, total, safePage) }
                         },
                     // 可选筛选选项列表（全局不限过滤条件时的渠道与模型列表）
@@ -125,7 +134,8 @@ class TokenStatsController @Inject constructor(
                         val keyCounts = configuredProviders.associate { it.id to it.apiKeys.size }
                         Triple(providerList, modelList, keyCounts)
                     }
-                ) { (rawTrend, summary), (pProviders, pPage, pTotal), (modelPaging, costStats), (calls, total, page), (availableProviders, availableModels, keyCounts) ->
+                ) { (rawTrend, summary), (pProviders, pPage, pTotal), (modelPaging, costStats), (calls, total, page),
+                    (availableProviders, availableModels, keyCounts) ->
                     val trend = padTrend(period, rawTrend, tz)
                     val costs = withContext(Dispatchers.Default) {
                         val perCall = calls.associate {
@@ -292,8 +302,7 @@ private fun padTrend(
         TokenStatsPeriod.ALL -> trend.first().day
         else -> (period.startMillis(now) + tzOffsetMillis) / bucketMillis
     }
-    if (startIndex > endIndex) return trend
-    return (startIndex..endIndex).map { index ->
+    return if (startIndex > endIndex) trend else (startIndex..endIndex).map { index ->
         byDay[index] ?: DayCallStats(index, 0, 0, 0, 0, 0, null, null)
     }
 }

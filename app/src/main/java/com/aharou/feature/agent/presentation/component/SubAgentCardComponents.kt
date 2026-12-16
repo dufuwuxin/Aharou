@@ -180,7 +180,7 @@ internal data class ParsedSubAgentDispatch(
 /** 卡片里最多逐条列几个改动文件，其余只报数量（绝对路径很占版面）。 */
 private const val CHANGED_FILES_SHOWN_MAX = 4
 
-private const val StatusPillAlpha = 0.12f
+private const val STATUS_PILL_ALPHA = 0.12f
 
 /** 任务描述兜底截断：`prompt` 可能是一整段需求，卡片只显示第一行。 */
 private const val TASK_TEXT_MAX = 120
@@ -396,7 +396,7 @@ private fun SubAgentStatusPill(status: SubAgentCardStatus) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(Radius.sm))
-            .background(color.copy(alpha = StatusPillAlpha))
+            .background(color.copy(alpha = STATUS_PILL_ALPHA))
             .padding(horizontal = Spacing.sm, vertical = 2.dp)
     ) {
         Text(

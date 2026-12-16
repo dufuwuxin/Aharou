@@ -132,8 +132,7 @@ class SharedInbox @Inject constructor(
     /** 信箱正文的全部消息行；文件不存在视为空信箱（只读不建）。 */
     private fun messages(workspacePath: String): List<String> {
         val file = inboxFile(workspacePath) ?: return emptyList()
-        if (!file.isFile) return emptyList()
-        return try {
+        return if (!file.isFile) emptyList() else try {
             splitMessages(file.readText())
         } catch (e: Exception) {
             FileLogger.w(TAG, "读取共享区信箱失败: ${e.message}", e)

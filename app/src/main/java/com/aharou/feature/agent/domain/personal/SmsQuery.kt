@@ -120,12 +120,12 @@ class SmsQuery @Inject constructor(
         }
 
     private fun smsType(raw: Int?): String = when (raw) {
-        1 -> "received"
-        2 -> "sent"
-        3 -> "draft"
-        4 -> "outbox"
-        5 -> "failed"
-        6 -> "queued"
+        Telephony.Sms.MESSAGE_TYPE_INBOX -> "received"
+        Telephony.Sms.MESSAGE_TYPE_SENT -> "sent"
+        Telephony.Sms.MESSAGE_TYPE_DRAFT -> "draft"
+        Telephony.Sms.MESSAGE_TYPE_OUTBOX -> "outbox"
+        Telephony.Sms.MESSAGE_TYPE_FAILED -> "failed"
+        Telephony.Sms.MESSAGE_TYPE_QUEUED -> "queued"
         else -> "unknown"
     }
 }

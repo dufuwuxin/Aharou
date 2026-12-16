@@ -27,7 +27,11 @@ internal fun GitSetupGuideDialog(
             Text(stringResource(if (isIdentity) R.string.git_guide_identity_title else R.string.git_guide_auth_title))
         },
         text = {
-            Text(stringResource(if (isIdentity) R.string.git_guide_identity_message else R.string.git_guide_auth_message))
+            Text(
+                stringResource(
+                    if (isIdentity) R.string.git_guide_identity_message else R.string.git_guide_auth_message
+                )
+            )
         },
         confirmButton = {
             TextButton(onClick = onGoFill) {

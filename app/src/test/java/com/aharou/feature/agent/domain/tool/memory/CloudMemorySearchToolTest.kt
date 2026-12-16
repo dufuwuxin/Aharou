@@ -19,7 +19,10 @@ import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,7 +66,10 @@ class CloudMemorySearchToolTest {
 
     @Test fun invalidEndpointDoesNotOverwritePreviouslySavedEndpoint() {
         settings.cloudSearchEndpoint = "https://memory.example.invalid/search"
-        listOf("http://memory.example.invalid", "https://u:p@memory.example.invalid", "https://memory.example.invalid/#x",
+        listOf(
+            "http://memory.example.invalid",
+            "https://u:p@memory.example.invalid",
+            "https://memory.example.invalid/#x",
             "https://memory.example.invalid/?key=x", "invalid").forEach { endpoint ->
             assertThrows(IllegalArgumentException::class.java) { settings.cloudSearchEndpoint = endpoint }
             assertEquals("https://memory.example.invalid/search", settings.cloudSearchEndpoint)
@@ -93,13 +99,20 @@ class CloudMemorySearchToolTest {
         assertTrue(viewModel.cloudSearchEnabled())
         assertTrue(viewModel.cloudSearchConfiguration.value.enabled)
         assertEquals("https://memory.example.invalid/query", viewModel.cloudSearchConfiguration.value.endpoint)
-        assertFalse(viewModel.saveCloudSearchEndpoint("https://new.example.invalid/query", "https://stale.example.invalid/query"))
+        assertFalse(
+            viewModel.saveCloudSearchEndpoint(
+                "https://new.example.invalid/query",
+                "https://stale.example.invalid/query"
+            )
+        )
         assertEquals("https://memory.example.invalid/query", settings.cloudSearchEndpoint)
         viewModel.setCloudSearchEnabled(false)
         viewModel.saveCloudSearchEndpoint("")
         assertEquals(ConfigValue.Bool(false), enabled.read())
         assertEquals(ConfigValue.Str(""), endpoint.read())
-        assertThrows(ConfigError.InvalidValue::class.java) { endpoint.write(ConfigValue.Str("http://memory.example.invalid")) }
+        assertThrows(ConfigError.InvalidValue::class.java) {
+            endpoint.write(ConfigValue.Str("http://memory.example.invalid"))
+        }
         verify { scheduler wasNot Called }
         verify { credentials wasNot Called }
         verify { manager wasNot Called }

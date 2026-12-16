@@ -27,7 +27,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -37,7 +40,8 @@ class PluginPatrolTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test fun realJavascriptReachesToolHttpSseConsumersAndUnloadRevokesOnlyItsTools() = runBlocking {
-        val engineOrigin = com.dokar.quickjs.QuickJs::class.java.protectionDomain.codeSource.location.toString()
+        val engineOrigin = checkNotNull(com.dokar.quickjs.QuickJs::class.java.protectionDomain)
+            .codeSource.location.toString()
         assertTrue("Patrol must load the host-native JVM engine: $engineOrigin", engineOrigin.contains("quickjs-jvm"))
         val root = temporary.newFolder("plugin")
         File(root, "payload").mkdirs()
@@ -84,10 +88,14 @@ class PluginPatrolTest {
             assertTrue(runtime.isLoaded(manifest.id))
             assertEquals(listOf("loaded"), events)
             val name = runtime.toolName(manifest.id, "probe")
-            val result = registry.getTool(name)!!.executeWithContext(mapOf("value" to JsonPrimitive("actual-tool-value")),
+            val result = registry.getTool(name)!!.executeWithContext(
+                mapOf("value" to JsonPrimitive("actual-tool-value")),
                 AgentContext(null, null, root.path, null))
             assertTrue(result is ToolResult.Success)
-            assertEquals(Json.parseToJsonElement("{\"value\":\"actual-tool-value\",\"api\":1}"), (result as ToolResult.Success).data)
+            assertEquals(
+                Json.parseToJsonElement("{\"value\":\"actual-tool-value\",\"api\":1}"),
+                (result as ToolResult.Success).data
+            )
             MockWebServer().use { server ->
                 server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("{\"answer\":1}"))
                 server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream")
@@ -98,7 +106,11 @@ class PluginPatrolTest {
                 try {
                     val json = "application/json".toMediaType()
                     val body = "{\"model\":\"m\",\"messages\":[]}"
-                    fun request(path: String) = Request.Builder().url(server.url(path)).post(body.toRequestBody(json)).build()
+                    fun request(
+                        path: String
+                    ) = Request.Builder().url(
+                        server.url(path)
+                    ).post(body.toRequestBody(json)).build()
                     client.newCall(request("/v1/chat/completions")).execute().use {
                         assertTrue(it.body!!.string().contains("event"))
                     }
@@ -130,11 +142,21 @@ class PluginPatrolTest {
     @Test fun malformedJavascriptCannotReportAHealthyLoadedPlugin() = runBlocking {
         val root = temporary.newFolder("bad-plugin")
         File(root, "payload").mkdirs()
-        File(root, "payload/plugin.js").writeText("var plugin = { onLoad: function() { throw new Error('patrol startup failure'); } };")
+        File(
+            root,
+            "payload/plugin.js"
+        ).writeText(
+            "var plugin = { onLoad: function() { throw new Error('patrol startup failure'); } };"
+        )
         val bridge = mockk<HostPluginBridge>(relaxed = true)
         val registry = ToolRegistry()
         val runtime = HostPluginRuntime(HostPluginLoader(), Lazy { bridge }, Lazy { registry })
-        val manifest = PluginManifest(id = "release.bad", name = "Bad patrol", hostRuntime = HostRuntimeSpec("js", "plugin.js"))
+        val manifest =
+            PluginManifest(
+                id = "release.bad",
+                name = "Bad patrol",
+                hostRuntime = HostRuntimeSpec("js", "plugin.js")
+            )
         assertTrue(runCatching { runtime.load(manifest, root) }.isFailure)
         assertFalse(runtime.isLoaded(manifest.id))
         assertTrue(registry.getToolNames().isEmpty())

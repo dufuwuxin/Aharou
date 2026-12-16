@@ -24,6 +24,9 @@ import org.json.JSONObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+private const val HTTP_OK = 200
+private const val HTTP_FORBIDDEN = 403
+
 @Singleton
 class TranslationWebEngine @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -37,10 +40,12 @@ class TranslationWebEngine @Inject constructor(
     suspend fun prepare(target: String = "zh") = withContext(Dispatchers.Main) {
         require(target == "zh" || target == "en")
         if (preparedTarget == target) return@withContext
-        withTimeout(180_000) {
+        withTimeout(timeMillis = 180_000) {
             request { id ->
                 if (view == null) createView(id, target)
-                else view?.evaluateJavascript("window.prepareLocal(${JSONObject.quote(id)},${JSONObject.quote(target)})", null)
+                else view
+                    ?.evaluateJavascript("window.prepareLocal(${JSONObject.quote(id)},${JSONObject.quote(target)})",
+                    null)
             }
         }
         preparedTarget = target
@@ -48,9 +53,13 @@ class TranslationWebEngine @Inject constructor(
 
     suspend fun translate(text: String, target: String = "zh"): String = withContext(Dispatchers.Main) {
         prepare(target)
-        withTimeout(60_000) {
+        withTimeout(timeMillis = 60_000) {
             request { id ->
-                view?.evaluateJavascript("window.translateLocal(${JSONObject.quote(id)},${JSONObject.quote(text)},${JSONObject.quote(target)})", null)
+                view?.evaluateJavascript(
+                    (
+                    "window.translateLocal(${JSONObject.quote(id)}," +
+                    "${JSONObject.quote(text)},${JSONObject.quote(target)})"
+                ), null)
                     ?: error("Translation runtime unavailable")
             }
         }
@@ -86,7 +95,10 @@ class TranslationWebEngine @Inject constructor(
             addJavascriptInterface(ResultBridge(), "TranslationResult")
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(webView: WebView?, request: WebResourceRequest?): Boolean = true
-                override fun shouldInterceptRequest(webView: WebView?, request: WebResourceRequest?): WebResourceResponse {
+                override fun shouldInterceptRequest(
+                    webView: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse {
                     return intercept(request)
                 }
             }
@@ -97,7 +109,8 @@ class TranslationWebEngine @Inject constructor(
     private fun intercept(request: WebResourceRequest?): WebResourceResponse {
         if (request == null || request.method != "GET") return blocked()
         val uri = request.url
-        if (uri.scheme != "https" || uri.host != "translation.invalid" || uri.port != -1 || uri.userInfo != null) return blocked()
+        if (uri.scheme != "https" || uri.host != "translation.invalid" || uri.port != -1 || uri.userInfo !=
+            null) return blocked()
         val path = uri.path ?: return blocked()
         if (path != uri.encodedPath || path.contains("..")) return blocked()
         val asset = when (path) {
@@ -110,8 +123,10 @@ class TranslationWebEngine @Inject constructor(
         val stream = try {
             when {
                 asset != null -> context.assets.open("translation/$asset")
-                path.startsWith("/models/opus-mt-en-zh/") -> models.openArtifact(path.removePrefix("/models/opus-mt-en-zh/"), "zh")
-                path.startsWith("/models/opus-mt-zh-en/") -> models.openArtifact(path.removePrefix("/models/opus-mt-zh-en/"), "en")
+                path.startsWith("/models/opus-mt-en-zh/") -> models.openArtifact(path
+                    .removePrefix("/models/opus-mt-en-zh/"), "zh")
+                path.startsWith("/models/opus-mt-zh-en/") -> models.openArtifact(path
+                    .removePrefix("/models/opus-mt-zh-en/"), "en")
                 else -> null
             }
         } catch (_: Exception) { null } ?: return blocked()
@@ -125,12 +140,24 @@ class TranslationWebEngine @Inject constructor(
         val headers = mapOf(
             "Cache-Control" to "no-store",
             "X-Content-Type-Options" to "nosniff",
-            "Content-Security-Policy" to "default-src 'none'; script-src 'self' 'unsafe-eval' 'sha256-GzRyERhsyjFFppGTllER8zFGGBQgfGNax59cdYyPpLI='; connect-src 'self'; worker-src 'none'; base-uri 'none'; form-action 'none'",
+            "Content-Security-Policy" to (
+                "default-src 'none'; script-src 'self' 'unsafe-eval' " +
+                "'sha256-GzRyERhsyjFFppGTllER8zFGGBQgfGNax59cdYyPpLI='; " +
+                "connect-src 'self'; worker-src 'none'; base-uri 'none'; " +
+                "form-action 'none'"
+            ),
         )
-        return WebResourceResponse(mime, "UTF-8", 200, "OK", headers, stream)
+        return WebResourceResponse(mime, "UTF-8", HTTP_OK, "OK", headers, stream)
     }
 
-    private fun blocked() = WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+    private fun blocked() = WebResourceResponse(
+        "text/plain",
+        "UTF-8",
+        HTTP_FORBIDDEN,
+        "Forbidden",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0))
+    )
 
     private fun reset() {
         preparedTarget = null
@@ -140,7 +167,8 @@ class TranslationWebEngine @Inject constructor(
         view = null
         val remaining = pending.values.toList()
         pending.clear()
-        remaining.forEach { if (it.isActive) it.resumeWithException(IllegalStateException("Translation runtime reset")) }
+        remaining.forEach { if (it.isActive) it
+            .resumeWithException(IllegalStateException("Translation runtime reset")) }
     }
 
     @Keep

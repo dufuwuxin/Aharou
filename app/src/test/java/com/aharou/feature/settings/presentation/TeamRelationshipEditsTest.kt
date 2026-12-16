@@ -33,13 +33,20 @@ class TeamRelationshipEditsTest {
         val edges = edited.flatMap { it.tasks }.flatMap { it.interfaces }
         assertEquals(4, edges.size)
         assertTrue(edges.all { it.about == "API contract" })
-        assertTrue(edited.all { stage -> stage.tasks.all { it.id in setOf("builder-task", "tester-task", "review-task") } })
+        assertTrue(
+            edited.all { stage ->
+                stage.tasks.all {
+                    it.id in setOf("builder-task", "tester-task", "review-task")
+                }
+            }
+        )
         assertFalse(edited.any { stage -> stage.tasks.any { it.prompt.contains("route") } })
     }
 
     @Test fun editingOneRelationPreservesExistingMemberNameReferences() {
         val legacy = stages.map { stage -> stage.copy(tasks = stage.tasks.map { task ->
-            if (task.id == "builder-task") task.copy(interfaces = listOf(TeamInterface("reviewer", "legacy edge"))) else task
+            if (task.id == "builder-task") task.copy(interfaces = listOf(TeamInterface("reviewer",
+                "legacy edge"))) else task
         }) }
         val edited = editTeamCollaboration(legacy,
             setOf(TeamFlowNode("build", "tester-task")),
@@ -60,7 +67,13 @@ class TeamRelationshipEditsTest {
         )))
         val updated = listOf(previous.single().copy(tasks = previous.single().tasks.take(1)))
         val kept = removeDeletedTeamNodeReferences(previous, updated).single().tasks.single().interfaces
-        assertEquals(listOf(TeamInterface("reviewer", "legacy member"), TeamInterface("Old stage", "legacy stage")), kept)
+        assertEquals(
+            listOf(
+                TeamInterface("reviewer", "legacy member"),
+                TeamInterface("Old stage", "legacy stage")
+            ),
+            kept
+        )
     }
 
     @Test fun executionRelationsUseValidatedRoutesAndRejectCycles() {
@@ -83,21 +96,51 @@ class TeamRelationshipEditsTest {
         assertTrue(routes.isNotEmpty())
         val mainTeam = com.aharou.feature.agent.domain.subagent.AgentTeam("team", "", form.map { stage ->
             com.aharou.feature.agent.domain.subagent.TeamStage(stage.title,
-                stage.tasks.map { com.aharou.feature.agent.domain.subagent.TeamTask(agent = it.agent, prompt = it.prompt, id = it.id) },
+                stage.tasks.map {
+                    com.aharou.feature.agent.domain.subagent.TeamTask(
+                        agent = it.agent,
+                        prompt = it.prompt,
+                        id = it.id
+                    )
+                },
                 id = stage.id, isReview = stage.isReview)
         }, "", admins = listOf(com.aharou.feature.agent.domain.subagent.MAIN_AGENT_ADMIN), routes = routes,
-            members = listOf("builder", "tester", "reviewer").map { com.aharou.feature.agent.domain.subagent.TeamMemberRef(it) })
+            members = listOf("builder", "tester", "reviewer").map {
+                com.aharou.feature.agent.domain.subagent.TeamMemberRef(it)
+            }
+        )
         assertNull(TeamFlowGraph.validate(mainTeam))
     }
     @Test fun feedbackReviewCanRunBackwardsWithoutConvertingForwardReviewOrLosingMetadata() {
         val before = stages
         val from = setOf(TeamFlowNode("review", "review-task"))
         val to = setOf(TeamFlowNode("build", "builder-task"))
-        val routes = requireNotNull(editTeamRoutes(stages, emptyList(), from, to, TeamRouteAction.REVIEW, feedback = true))
+        val routes =
+            requireNotNull(
+                editTeamRoutes(
+                    stages,
+                    emptyList(),
+                    from,
+                    to,
+                    TeamRouteAction.REVIEW,
+                    feedback = true
+                )
+            )
         assertTrue(routes.single { it.feedback }.from in from)
         assertTrue(routes.single { it.feedback }.to in to)
         assertEquals(before, stages)
-        val kept = requireNotNull(editTeamRoutes(stages, routes, from, to, TeamRouteAction.REVIEW, remove = true, feedback = true))
+        val kept =
+            requireNotNull(
+                editTeamRoutes(
+                    stages,
+                    routes,
+                    from,
+                    to,
+                    TeamRouteAction.REVIEW,
+                    remove = true,
+                    feedback = true
+                )
+            )
         assertTrue(kept.none { it.feedback })
         assertTrue(kept.isNotEmpty())
     }

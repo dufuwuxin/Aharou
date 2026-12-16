@@ -66,7 +66,7 @@ class DesktopToolbox(private val root: File) {
             if (!dir.isDirectory) return@runCatching ToolResult.Error("不是目录：${relative(dir)}", "NOT_DIRECTORY")
             val entries = dir.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name })).orEmpty()
             val json = buildJsonArray {
-                entries.take(500).forEach { f ->
+                entries.take(n = 500).forEach { f ->
                     add(
                         buildJsonObject {
                             put("name", f.name)
@@ -92,7 +92,8 @@ class DesktopToolbox(private val root: File) {
         )
 
         override suspend fun execute(args: Map<String, JsonElement>): ToolResult = runCatching {
-            val file = resolve((args["path"] as? JsonPrimitive)?.contentOrNull ?: return@runCatching ToolResult.Error("缺少 path", "BAD_ARGS"))
+            val file = resolve((args["path"] as? JsonPrimitive)?.contentOrNull ?:
+                return@runCatching ToolResult.Error("缺少 path", "BAD_ARGS"))
             if (!file.isFile) return@runCatching ToolResult.Error("不是文件：${relative(file)}", "NOT_FILE")
             if (file.length() > MAX_READ_BYTES) {
                 return@runCatching ToolResult.Error("文件太大（${file.length()} 字节），请用 offset/limit 分段读", "TOO_LARGE")
@@ -121,8 +122,10 @@ class DesktopToolbox(private val root: File) {
         )
 
         override suspend fun execute(args: Map<String, JsonElement>): ToolResult = runCatching {
-            val path = (args["path"] as? JsonPrimitive)?.contentOrNull ?: return@runCatching ToolResult.Error("缺少 path", "BAD_ARGS")
-            val content = (args["content"] as? JsonPrimitive)?.contentOrNull ?: return@runCatching ToolResult.Error("缺少 content", "BAD_ARGS")
+            val path = (args["path"] as? JsonPrimitive)?.contentOrNull ?: return@runCatching ToolResult.Error("缺少 path",
+                "BAD_ARGS")
+            val content = (args["content"] as? JsonPrimitive)?.contentOrNull ?:
+                return@runCatching ToolResult.Error("缺少 content", "BAD_ARGS")
             val file = resolve(path)
             file.parentFile?.mkdirs()
             file.writeText(content)
@@ -144,7 +147,8 @@ class DesktopToolbox(private val root: File) {
         )
 
         override suspend fun execute(args: Map<String, JsonElement>): ToolResult = runCatching {
-            val command = (args["command"] as? JsonPrimitive)?.contentOrNull ?: return@runCatching ToolResult.Error("缺少 command", "BAD_ARGS")
+            val command = (args["command"] as? JsonPrimitive)?.contentOrNull ?:
+                return@runCatching ToolResult.Error("缺少 command", "BAD_ARGS")
             val isWindows = System.getProperty("os.name").lowercase().contains("win")
             val process = if (isWindows) {
                 ProcessBuilder("cmd.exe", "/c", command)

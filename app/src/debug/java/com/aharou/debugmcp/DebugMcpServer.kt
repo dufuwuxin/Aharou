@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -18,6 +19,9 @@ import kotlinx.serialization.json.putJsonObject
 import java.io.BufferedInputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.HttpURLConnection.HTTP_ACCEPTED
+import java.net.HttpURLConnection.HTTP_BAD_METHOD
+import java.net.HttpURLConnection.HTTP_OK
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -48,6 +52,12 @@ object DebugMcpServer {
     private const val PROTOCOL_VERSION = "2025-06-18"
     private const val SOCKET_TIMEOUT_MS = 15_000
     private const val SERVER_BACKLOG = 16
+    private const val MIN_REQUEST_LINE_PARTS = 3
+    private const val JSON_RPC_VERSION = "2.0"
+    private const val RPC_PARSE_ERROR = -32700
+    private const val RPC_INVALID_REQUEST = -32600
+    private const val RPC_METHOD_NOT_FOUND = -32601
+    private const val RPC_INTERNAL_ERROR = -32603
 
     private val started = AtomicBoolean(false)
 
@@ -112,8 +122,8 @@ object DebugMcpServer {
             } catch (e: Exception) {
                 FileLogger.e(TAG, "处理请求失败", e)
                 RpcOutcome(
-                    body = errorResponse(null, -32603, "Internal error: ${e.message}"),
-                    status = 200,
+                    body = errorResponse(null, RPC_INTERNAL_ERROR, "Internal error: ${e.message}"),
+                    status = HTTP_OK,
                     sessionId = null,
                 )
             }
@@ -128,54 +138,54 @@ object DebugMcpServer {
     private suspend fun handleRequest(req: HttpRequest): RpcOutcome {
         if (req.method != "POST") {
             FileLogger.w(TAG, "收到非 POST 请求：${req.method} ${req.path}")
-            return RpcOutcome(body = "", status = 405, sessionId = null)
+            return RpcOutcome(body = "", status = HTTP_BAD_METHOD, sessionId = null)
         }
         val obj = runCatching { json.parseToJsonElement(req.body) as? JsonObject }.getOrNull()
-            ?: return RpcOutcome(errorResponse(null, -32700, "Parse error"), 200, null)
+        val idEl = obj?.get("id")
+        val method = (obj?.get("method") as? JsonPrimitive)?.contentOrNull
 
-        val idEl = obj["id"]
-        val method = (obj["method"] as? JsonPrimitive)?.contentOrNull
-
-        // 无 id → 通知（如 notifications/initialized），按 spec 回 202 无体。
-        if (idEl == null || idEl is JsonNull) {
-            FileLogger.d(TAG, "收到通知: $method")
-            return RpcOutcome(body = "", status = 202, sessionId = null)
-        }
-        if (method.isNullOrBlank()) {
-            return RpcOutcome(errorResponse(idEl, -32600, "Invalid Request"), 200, null)
-        }
-
-        return when (method) {
-            "initialize" -> {
+        return when {
+            obj == null -> RpcOutcome(errorResponse(null, RPC_PARSE_ERROR, "Parse error"), HTTP_OK, null)
+            // 无 id → 通知（如 notifications/initialized），按 spec 回 202 无体。
+            idEl == null || idEl is JsonNull -> {
+                FileLogger.d(TAG, "收到通知: $method")
+                RpcOutcome(body = "", status = HTTP_ACCEPTED, sessionId = null)
+            }
+            method.isNullOrBlank() ->
+                RpcOutcome(errorResponse(idEl, RPC_INVALID_REQUEST, "Invalid Request"), HTTP_OK, null)
+            method == "initialize" -> {
                 val sessionId = UUID.randomUUID().toString()
                 FileLogger.i(TAG, "initialize 握手，签发会话 $sessionId")
-                RpcOutcome(resultResponse(idEl, initializeResult()), 200, sessionId)
+                RpcOutcome(resultResponse(idEl, initializeResult()), HTTP_OK, sessionId)
             }
-            "tools/list" -> RpcOutcome(resultResponse(idEl, toolsListResult()), 200, null)
-            "tools/call" -> {
+            method == "tools/list" -> RpcOutcome(resultResponse(idEl, toolsListResult()), HTTP_OK, null)
+            method == "tools/call" -> {
                 val (text, isError) = callTool(obj["params"] as? JsonObject)
-                RpcOutcome(resultResponse(idEl, toolCallResult(text, isError)), 200, null)
+                RpcOutcome(resultResponse(idEl, toolCallResult(text, isError)), HTTP_OK, null)
             }
-            "ping" -> RpcOutcome(resultResponse(idEl, buildJsonObject { }), 200, null)
-            else -> RpcOutcome(errorResponse(idEl, -32601, "Method not found: $method"), 200, null)
+            method == "ping" -> RpcOutcome(resultResponse(idEl, buildJsonObject { }), HTTP_OK, null)
+            else -> RpcOutcome(errorResponse(idEl, RPC_METHOD_NOT_FOUND, "Method not found: $method"), HTTP_OK, null)
         }
     }
 
     private suspend fun callTool(params: JsonObject?): Pair<String, Boolean> {
         val context = appContext ?: return "server 未初始化" to true
         val name = (params?.get("name") as? JsonPrimitive)?.contentOrNull
-            ?: return "缺少工具名（params.name）" to true
-        val args = params["arguments"] as? JsonObject
-        return try {
-            when (name) {
-                "ui_state" -> DebugMcpTools.uiState(context) to false
-                "chat_send" -> DebugMcpTools.chatSend(context, args) to false
-                "logs" -> DebugMcpTools.logs(args) to false
-                else -> "未知工具：$name" to true
+        return if (name == null) {
+            "缺少工具名（params.name）" to true
+        } else {
+            val args = params["arguments"] as? JsonObject
+            try {
+                when (name) {
+                    "ui_state" -> DebugMcpTools.uiState(context) to false
+                    "chat_send" -> DebugMcpTools.chatSend(context, args) to false
+                    "logs" -> DebugMcpTools.logs(args) to false
+                    else -> "未知工具：$name" to true
+                }
+            } catch (e: Exception) {
+                FileLogger.e(TAG, "工具 $name 执行失败", e)
+                ("工具 $name 执行失败：" + (e.message ?: e.javaClass.simpleName)) to true
             }
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "工具 $name 执行失败", e)
-            ("工具 $name 执行失败：" + (e.message ?: e.javaClass.simpleName)) to true
         }
     }
 
@@ -191,6 +201,13 @@ object DebugMcpServer {
     }
 
     private fun toolsListResult(): JsonObject = buildJsonObject {
+        fun JsonObjectBuilder.putProperty(name: String, type: String, description: String) {
+            putJsonObject(name) {
+                put("type", type)
+                put("description", description)
+            }
+        }
+
         putJsonArray("tools") {
             addJsonObject {
                 put("name", "ui_state")
@@ -215,10 +232,7 @@ object DebugMcpServer {
                 putJsonObject("inputSchema") {
                     put("type", "object")
                     putJsonObject("properties") {
-                        putJsonObject("text") {
-                            put("type", "string")
-                            put("description", "要发送给 AI 的文本")
-                        }
+                        putProperty("text", "string", "要发送给 AI 的文本")
                     }
                     putJsonArray("required") { add(JsonPrimitive("text")) }
                 }
@@ -232,18 +246,9 @@ object DebugMcpServer {
                 putJsonObject("inputSchema") {
                     put("type", "object")
                     putJsonObject("properties") {
-                        putJsonObject("query") {
-                            put("type", "string")
-                            put("description", "关键词过滤，大小写不敏感；空则不过滤")
-                        }
-                        putJsonObject("limit") {
-                            put("type", "integer")
-                            put("description", "最多返回行数，默认 200，上限 2000（尾部优先）")
-                        }
-                        putJsonObject("date") {
-                            put("type", "string")
-                            put("description", "要读的日期 yyyy-MM-dd，缺省今天")
-                        }
+                        putProperty("query", "string", "关键词过滤，大小写不敏感；空则不过滤")
+                        putProperty("limit", "integer", "最多返回行数，默认 200，上限 2000（尾部优先）")
+                        putProperty("date", "string", "要读的日期 yyyy-MM-dd，缺省今天")
                     }
                     putJsonArray("required") { }
                 }
@@ -262,13 +267,13 @@ object DebugMcpServer {
     }
 
     private fun resultResponse(id: JsonElement, result: JsonObject): String = buildJsonObject {
-        put("jsonrpc", "2.0")
+        put("jsonrpc", JSON_RPC_VERSION)
         put("id", id)
         put("result", result)
     }.toString()
 
     private fun errorResponse(id: JsonElement?, code: Int, message: String): String = buildJsonObject {
-        put("jsonrpc", "2.0")
+        put("jsonrpc", JSON_RPC_VERSION)
         put("id", id ?: JsonNull)
         putJsonObject("error") {
             put("code", code)
@@ -291,17 +296,16 @@ object DebugMcpServer {
     )
 
     private fun readRequest(input: InputStream): HttpRequest? {
-        val requestLine = readLine(input) ?: return null
-        if (requestLine.isBlank()) return null
-        val parts = requestLine.split(" ")
-        if (parts.size < 3) return null
+        val parts = readLine(input)?.takeUnless { it.isBlank() }?.split(" ")
+        if (parts == null || parts.size < MIN_REQUEST_LINE_PARTS) return null
         val headers = LinkedHashMap<String, String>()
         while (true) {
-            val line = readLine(input) ?: break
-            if (line.isEmpty()) break
+            val line = readLine(input)
+            if (line.isNullOrEmpty()) break
             val idx = line.indexOf(':')
-            if (idx <= 0) continue
-            headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+            if (idx > 0) {
+                headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+            }
         }
         val length = headers["content-length"]?.toIntOrNull() ?: 0
         val body = if (length > 0) {
@@ -339,9 +343,9 @@ object DebugMcpServer {
     private fun writeResponse(out: OutputStream, outcome: RpcOutcome) {
         val bodyBytes = outcome.body.toByteArray(StandardCharsets.UTF_8)
         val reason = when (outcome.status) {
-            200 -> "OK"
-            202 -> "Accepted"
-            405 -> "Method Not Allowed"
+            HTTP_OK -> "OK"
+            HTTP_ACCEPTED -> "Accepted"
+            HTTP_BAD_METHOD -> "Method Not Allowed"
             else -> "OK"
         }
         val header = buildString {

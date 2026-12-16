@@ -7,7 +7,10 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.sftp.SFTPClient
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -62,7 +65,10 @@ class BuiltinAssetUpgradeCoordinatorTest {
         assertEquals(1, skipped)
         assertEquals("old instructions", old.readText())
         assertEquals("custom instructions", custom.readText())
-        assertEquals("old instructions", coordinator.selectedFiles("skills").getValue("example/SKILL.md").decodeToString())
+        assertEquals(
+            "old instructions",
+            coordinator.selectedFiles("skills").getValue("example/SKILL.md").decodeToString()
+        )
         val restart = BuiltinAssetUpgradeCoordinator(temp.root, 2, true, { writes++ })
         assertEquals(BuiltinAssetUpgradeCoordinator.Choice.KEEP, restart.state.value.choice)
         restart.installIfAllowed()

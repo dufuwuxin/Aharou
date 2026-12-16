@@ -1,5 +1,9 @@
 package com.aharou.feature.pet
 
+private const val MILLIS_PER_SECOND = 1000
+private const val SECONDS_PER_HOUR = 3600
+private const val SECONDS_PER_MINUTE = 60
+
 /** 后台任务的来源：终端标签或子代理。只影响文案口径。 */
 enum class PetTaskKind { TERMINAL, SUBAGENT }
 
@@ -50,10 +54,10 @@ fun backgroundTaskLine(
  * 时钟回拨或 startedAt 缺失导致的负数按 0 处理，不显示负号。
  */
 fun formatElapsed(millis: Long): String {
-    val totalSeconds = (millis / 1000).coerceAtLeast(0)
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
+    val totalSeconds = (millis / MILLIS_PER_SECOND).coerceAtLeast(0)
+    val hours = totalSeconds / SECONDS_PER_HOUR
+    val minutes = (totalSeconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
+    val seconds = totalSeconds % SECONDS_PER_MINUTE
     return if (hours > 0) {
         "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
     } else {

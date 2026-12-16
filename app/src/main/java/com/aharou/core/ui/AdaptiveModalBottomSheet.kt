@@ -68,7 +68,8 @@ fun rememberSheetFlingFix(sheetState: SheetState): NestedScrollConnection =
                 }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-                if ((sheetState.currentValue == SheetValue.Expanded || sheetState.targetValue == SheetValue.Expanded) && available.y < 0f) {
+                if ((sheetState.currentValue == SheetValue.Expanded || sheetState.targetValue == SheetValue.Expanded) &&
+                    available.y < 0f) {
                     available
                 } else {
                     Velocity.Zero
@@ -113,7 +114,11 @@ fun AdaptiveModalBottomSheet(
             scrimColor = scrimColor,
             dragHandle = dragHandle,
             contentWindowInsets = {
-                contentWindowInsets().union(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                contentWindowInsets().union(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                    )
+                )
             },
             properties = properties,
             sheetGesturesEnabled = sheetGesturesEnabled

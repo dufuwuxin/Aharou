@@ -6,12 +6,17 @@ import com.aharou.feature.agent.domain.container.CommandEvent
 import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.settings.data.repository.ContainerSettingsRepository
-import io.mockk.*
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExecuteCommandToolTest {
@@ -34,7 +39,11 @@ class ExecuteCommandToolTest {
         val invalid = args + ("elevate" to JsonPrimitive(true))
         assertTrue(tool.executeWithContext(invalid, context) is ToolResult.Error)
         assertTrue(runCatching { tool.executeForeground(invalid, context) }.isFailure)
-        assertTrue(runCatching { tool.executeForeground(args + ("background" to JsonPrimitive(true)), context) }.isFailure)
+        assertTrue(
+            runCatching {
+                tool.executeForeground(args + ("background" to JsonPrimitive(true)), context)
+            }.isFailure
+        )
         coVerify(exactly = 2) { engine.runCommandSyncWithExit(any(), any(), any()) }
     }
 

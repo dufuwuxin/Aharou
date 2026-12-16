@@ -56,15 +56,17 @@ data class ContextPreview(
 )
 
 internal object ContextFolderPath {
+    private const val MAX_SEGMENT_LENGTH = 80
     fun valid(path: String): Boolean = path.isEmpty() || path.split('/').all { segment ->
-        segment.isNotBlank() && segment.length <= 80 && segment == segment.trim() &&
+        segment.isNotBlank() && segment.length <= MAX_SEGMENT_LENGTH && segment == segment.trim() &&
             segment != "." && segment != ".." && segment.none { it.isISOControl() || it == '\\' }
     }
 }
 
 internal object ContextIdentity {
+    private const val BYTE_UNSIGNED_MASK = 0xFF
     fun id(origin: ContextOrigin, scope: MemoryScope, source: String): String =
         "${origin.name}:${scope.name}:$source"
     fun version(text: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and BYTE_UNSIGNED_MASK) }
 }

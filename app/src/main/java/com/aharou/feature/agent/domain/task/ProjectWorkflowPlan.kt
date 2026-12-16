@@ -7,8 +7,14 @@ object ProjectWorkflowPlan {
         (listOf(task.owner) + task.members).map(String::trim).filter(String::isNotBlank)
 
     fun delivered(task: ProjectTask): Boolean =
-        !task.isRequirementBranch && (task.processParticipants == null || task.processParticipants == participants(task) ||
-            (task.processParticipants.singleOrNull()?.startsWith("team:") == true && task.evidenceRefs.any { it.startsWith("project-team:") })) &&
+        !task.isRequirementBranch && (
+            task.processParticipants == null || task.processParticipants == participants(task) ||
+            (
+                task.processParticipants.singleOrNull()?.startsWith("team:") == true && task.evidenceRefs.any {
+                    it.startsWith("project-team:")
+                }
+                )
+        ) &&
         ((task.status == ProjectTaskStatus.REVIEW && task.processRequirementsVersion == task.requirementsVersion) ||
         (task.status == ProjectTaskStatus.DONE && task.acceptedRequirementsVersion == task.requirementsVersion &&
             task.acceptance.isNotBlank() && task.evidenceRefs.isNotEmpty()))
@@ -24,7 +30,8 @@ object ProjectWorkflowPlan {
         task.dependencyIds.all { id -> tasks.any { it.id == id && delivered(it) } }
 
     /**
-     * Single-task run: the task itself once its dependencies are delivered; before that, the first member-made branch in
+     * Single-task run: the task itself once its dependencies are delivered; before that, the first member-made
+     * branch in
      * its subtree that it (transitively) waits on, is undelivered and can run now. Null when nothing there can run.
      */
     fun nextWithin(tasks: List<ProjectTask>, taskId: String): ProjectTask? {
@@ -39,7 +46,9 @@ object ProjectWorkflowPlan {
             val dependency = inside[id]?.takeIf { it.createdBySessionId != null && !delivered(it) } ?: continue
             if (needed.add(id)) queue.addAll(dependency.dependencyIds)
         }
-        return ProjectTaskGraph.tree(tasks).map { it.task }.firstOrNull { it.id in needed && dependenciesDelivered(it, tasks) }
+        return ProjectTaskGraph.tree(tasks).map {
+            it.task
+        }.firstOrNull { it.id in needed && dependenciesDelivered(it, tasks) }
     }
 
     fun runnable(tasks: List<ProjectTask>, taskId: String): ProjectTask {
@@ -70,7 +79,9 @@ object ProjectWorkflowPlan {
 
     /** Only the current line's ancestor containers contribute executable context, in outer-to-inner order. */
     fun requirementBranches(task: ProjectTask, tasks: List<ProjectTask>): List<ProjectTask> {
-        val byId = tasks.filter { it.projectId == task.projectId && it.workspace == task.workspace }.associateBy { it.id }
+        val byId = tasks.filter {
+            it.projectId == task.projectId && it.workspace == task.workspace
+        }.associateBy { it.id }
         val seen = hashSetOf<String>()
         val branches = mutableListOf<ProjectTask>()
         var current: ProjectTask? = task
@@ -85,13 +96,15 @@ object ProjectWorkflowPlan {
         member: String = task.owner, ordinal: Int = 1, previous: List<String> = emptyList(),
         projectTools: Boolean = false, projectContext: String = ""): String = buildString {
         if (requirements.isNotBlank()) append("Project requirements:\n").append(requirements)
-        if (projectContext.isNotBlank()) append("\n\nShared project constraints (apply only to this task):\n").append(projectContext)
+        if (projectContext.isNotBlank()) append("\n\nShared project constraints (apply only to this task):\n")
+            .append(projectContext)
         for (branch in requirementBranches(task, tasks)) {
             append("\n\nRequirement branch [").append(branch.id).append("]:\n").append(branch.requirement)
         }
         append("\n\nTask ID: ").append(task.id).append("\nTask: ").append(task.title)
         append("\nRequirement:\n").append(task.requirement)
-        if (task.supplements.isNotEmpty()) append("\nUser supplements (oldest first, they refine the requirement):\n").append(task.supplements.joinToString("\n"))
+        if (task.supplements.isNotEmpty()) append("\nUser supplements (oldest first, they refine the requirement):\n")
+            .append(task.supplements.joinToString("\n"))
         append("\nBackground:\n").append(task.background)
         append("\nAssigned member: ").append(member.ifBlank { "default member" })
         append("\nParticipant: ").append(ordinal).append(" / ").append(participants(task).size)
@@ -105,8 +118,14 @@ object ProjectWorkflowPlan {
             append("\n\nEarlier participants on this task (continue from their results; do not redo finished work):\n")
             append(previous.joinToString("\n\n"))
         }
-        append("\n\nExecute only this task as a member of the project workflow. Return the result, evidence, and anything unresolved. Do not start a separate project flow or mark work accepted without evidence.")
+        append("\n\nExecute only this task as a member of the project workflow. " +
+            "Return the result, evidence, and anything unresolved. Do not start a separate project flow " +
+            "or mark work accepted without evidence.")
         // Roles whose tool whitelist drops project_tasks never see instructions for a tool they cannot call.
-        if (projectTools) append(" If part of this task needs separate research first, call project_tasks(action=\"branch\") and end this turn at once; the flow runs the branch and then reruns this task with its result. Use project_tasks(action=\"add\") for follow-up subtasks that run after this task, and project_tasks(action=\"outline\", query=\"...\") to look up project tasks line by line.")
+        if (projectTools) append(" If part of this task needs separate research first, " +
+            "call project_tasks(action=\"branch\") and end this turn at once; " +
+            "the flow runs the branch and then reruns this task with its result. " +
+            "Use project_tasks(action=\"add\") for follow-up subtasks that run after this task, " +
+            "and project_tasks(action=\"outline\", query=\"...\") to look up project tasks line by line.")
     }
 }

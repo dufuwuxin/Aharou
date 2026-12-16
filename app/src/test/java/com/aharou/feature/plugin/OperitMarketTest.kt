@@ -22,7 +22,13 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class OperitMarketTest {
-    private val page = """{"ok":true,"marketVersion":2,"generatedAt":"2026-11-12T00:00:00Z","sort":"updated","page":1,"pageSize":100,"total":101,"items":[{"id":"fixture","type":"skill","title":"Fixture","extra":"ignored"}]}"""
+    private val page =
+        (
+        """{"ok":true,"marketVersion":2,""" +
+        """"generatedAt":"2026-11-12T00:00:00Z","sort":"updated",""" +
+        """"page":1,"pageSize":100,"total":101,"items":[{"id":"fixture",""" +
+        """"type":"skill","title":"Fixture","extra":"ignored"}]}"""
+    )
 
     @Test fun parsesMissingAssetsAndUnknownFields() {
         val parsed = OperitCatalog.parse(page, "skill", 1)
@@ -79,7 +85,14 @@ class OperitMarketTest {
         OperitMarketRepository.publicUrl("https://release-assets.githubusercontent.com/a?signature=fixture")
         OperitMarketRepository.publicUrl("https://plugins.example.org/asset.zip")
         OperitMarketRepository.publicUrl("https://[2606:4700:4700::1111]/asset.zip")
-        for (url in listOf("http://github.com/o/r", "https://127.0.0.1/a", "https://localhost/a", "https://[fd00::1]/a", "https://[fc00::1]/a", "https://user:password@github.com/a")) {
+        for (url in listOf(
+            "http://github.com/o/r",
+            "https://127.0.0.1/a",
+            "https://localhost/a",
+            "https://[fd00::1]/a",
+            "https://[fc00::1]/a",
+            "https://user:password@github.com/a"
+        )) {
             rejected { OperitMarketRepository.publicUrl(url) }
         }
         assertEquals("safe.zip", OperitMarketRepository.safeName("../../safe.zip"))
@@ -92,7 +105,11 @@ class OperitMarketTest {
     }
 
     @Test fun scopesRepositoryArchiveToSpecifiedSubtree() = runBlocking {
-        val source = archive("repo-main/skills/fixture/SKILL.md" to "fixture", "repo-main/outside/SKILL.md" to "outside")
+        val source =
+            archive(
+                "repo-main/skills/fixture/SKILL.md" to "fixture",
+                "repo-main/outside/SKILL.md" to "outside"
+            )
         val output = ByteArrayOutputStream()
         OperitMarketRepository.scopeArchive(ByteArrayInputStream(source), output, "skills")
         ZipInputStream(ByteArrayInputStream(output.toByteArray())).use {
@@ -108,12 +125,28 @@ class OperitMarketTest {
             archive("repo/skills/SKILL.md" to "fixture", "other/SKILL.md" to "fixture") to "skills",
             archive("repo/else/SKILL.md" to "fixture") to "skills",
         )) {
-            rejected { runBlocking { OperitMarketRepository.scopeArchive(ByteArrayInputStream(bytes), ByteArrayOutputStream(), subtree) } }
+            rejected {
+                runBlocking {
+                    OperitMarketRepository.scopeArchive(
+                        ByteArrayInputStream(bytes),
+                        ByteArrayOutputStream(),
+                        subtree
+                    )
+                }
+            }
         }
     }
 
     @Test fun streamedCopyEnforcesLimitAndPropagatesCancellation() {
-        rejected { runBlocking { OperitMarketRepository.copyBounded(ByteArrayInputStream(ByteArray(5)), ByteArrayOutputStream(), 4) } }
+        rejected {
+            runBlocking {
+                OperitMarketRepository.copyBounded(
+                    ByteArrayInputStream(ByteArray(5)),
+                    ByteArrayOutputStream(),
+                    4
+                )
+            }
+        }
         try {
             runBlocking {
                 coroutineContext.cancel()

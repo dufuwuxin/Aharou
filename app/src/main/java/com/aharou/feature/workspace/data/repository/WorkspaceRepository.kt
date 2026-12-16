@@ -215,7 +215,8 @@ class WorkspaceRepository @Inject constructor(
             FileLogger.w(TAG, "上次工作区不可用，回退: ${saved.name} -> ${target?.name}")
         }
         _current.value = target
-        val location = if (isLocal()) projectsRoot.absolutePath else remoteSshConnection.config?.remoteWorkspacePath ?: ""
+        val location = if (isLocal()) projectsRoot.absolutePath else remoteSshConnection.config?.remoteWorkspacePath ?:
+            ""
         FileLogger.i(TAG, "工作区初始化完成，当前: ${target?.name}，根目录: $location")
         // 远程模式：选中工作区后更新符号链接，让 Bash 的 ~/workspace 指向当前工作区
         if (!isLocal() && target != null) {
@@ -384,7 +385,8 @@ class WorkspaceRepository @Inject constructor(
         selectWorkspaceByPath(path)
     }
 
-    suspend fun activateProjectWorkspace(path: String, expectedPath: String, canActivate: () -> Boolean): Boolean = withContext(Dispatchers.IO) {
+    suspend fun activateProjectWorkspace(path: String, expectedPath: String,
+        canActivate: () -> Boolean): Boolean = withContext(Dispatchers.IO) {
         refreshWorkspaces()
         val target = _workspaces.value.firstOrNull { it.path == path && it.available } ?: return@withContext false
         if (currentPath() != expectedPath || !canActivate()) return@withContext false
@@ -394,14 +396,17 @@ class WorkspaceRepository @Inject constructor(
         true
     }
 
-    private suspend fun selectWorkspaceBy(match: (Workspace) -> Boolean) = withContext(Dispatchers.IO) {
-        val target = _workspaces.value.firstOrNull { it.available && match(it) } ?: return@withContext
+    private suspend fun selectWorkspaceBy(match: (Workspace) -> Boolean) {
+        val target = _workspaces.value.firstOrNull { it.available && match(it) } ?: return
+        // Publish before suspending so the next session selection sees the new path.
         _current.value = target
-        context.workspaceDataStore.edit { it[currentNameKeyForMode()] = target.name }
-        FileLogger.i(TAG, "切换工作区: ${target.name}")
-        // 远程模式：切换后更新符号链接指向新工作区
-        if (!isLocal()) {
-            remoteSshConnection.updateWorkspaceSymlink(target.path)
+        withContext(Dispatchers.IO) {
+            val key = currentNameKeyForMode()
+            context.workspaceDataStore.edit { if (_current.value == target) it[key] = target.name }
+            if (_current.value != target) return@withContext
+            FileLogger.i(TAG, "切换工作区: ${target.name}")
+            // 远程模式：切换后更新符号链接指向新工作区
+            if (!isLocal()) remoteSshConnection.updateWorkspaceSymlink(target.path)
         }
     }
 
@@ -452,7 +457,10 @@ class WorkspaceRepository @Inject constructor(
     suspend fun allocateProjectWorkspace(projectId: String, source: String): Workspace = withContext(Dispatchers.IO) {
         require(java.util.UUID.fromString(projectId).toString() == projectId) { "INVALID_PROJECT_ID" }
         val dir = File(projectsRoot, "aharou-project-$projectId")
-        check(isLocal() && _workspaces.value.any { it.path == source && it.available && it.type != WorkspaceType.REMOTE } &&
+        check(
+            isLocal() && _workspaces.value.any {
+                it.path == source && it.available && it.type != WorkspaceType.REMOTE
+            } &&
             profileResolver.forWorkspace(source).mode != ExecutionMode.REMOTE_SSH &&
             profileResolver.forWorkspace(dir.absolutePath).mode != ExecutionMode.REMOTE_SSH) {
             context.getString(R.string.project_workspace_remote_unsupported)
@@ -795,5 +803,5 @@ class WorkspaceRepository @Inject constructor(
         raw.trim()
             .replace(Regex("[^A-Za-z0-9 ._\\u4e00-\\u9fa5-]"), "")
             .trim()
-            .take(64)
+            .take(n = 64)
 }

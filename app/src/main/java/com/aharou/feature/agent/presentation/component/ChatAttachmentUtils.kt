@@ -15,6 +15,10 @@ import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val FIRST_PRINTABLE_ASCII = 32
+private const val BYTES_PER_KIB = 1024.0
+private const val KIB_PER_MIB = 1024.0
+
 internal data class UploadedWorkspaceFile(
     val fileName: String,
     val containerPath: String,
@@ -67,9 +71,11 @@ internal fun appendAttachmentsToRequest(
     attachments: List<PendingUploadAttachment>
 ): String {
     val attachmentText = attachments.toAttachmentText(context)
-    if (attachmentText.isBlank()) return request
-    if (request.isBlank()) return attachmentText
-    return request.trimEnd() + "\n\n" + attachmentText
+    return when {
+        attachmentText.isBlank() -> request
+        request.isBlank() -> attachmentText
+        else -> request.trimEnd() + "\n\n" + attachmentText
+    }
 }
 
 internal fun UploadedWorkspaceFile.toPendingAttachment(): PendingUploadAttachment =
@@ -182,7 +188,8 @@ private fun imageMimeType(context: Context, uri: Uri, fileName: String): String 
 private fun fileMimeType(context: Context, uri: Uri, fileName: String): String =
     context.contentResolver.getType(uri)?.lowercase()
         ?: when (fileName.substringAfterLast('.', "").lowercase()) {
-            "txt", "md", "kt", "java", "js", "ts", "json", "xml", "html", "css", "py", "sh", "gradle", "kts" -> "text/plain"
+            "txt", "md", "kt", "java", "js", "ts", "json", "xml", "html",
+            "css", "py", "sh", "gradle", "kts" -> "text/plain"
             "pdf" -> "application/pdf"
             else -> "application/octet-stream"
         }
@@ -241,7 +248,13 @@ internal suspend fun copyUriToWorkspace(
 }
 
 private fun Context.displayName(uri: Uri): String {
-    val fromProvider = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+    val fromProvider = contentResolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null
+    )?.use { cursor ->
         val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
         if (index >= 0 && cursor.moveToFirst()) cursor.getString(index).orEmpty() else ""
     }.orEmpty()
@@ -259,11 +272,11 @@ private fun Context.contentSize(uri: Uri): Long? {
 
 private fun sanitizeUploadFileName(name: String): String {
     val cleaned = name
-        .map { ch -> if (ch.code < 32 || ch in "\\/:*?\"<>|") '_' else ch }
+        .map { ch -> if (ch.code < FIRST_PRINTABLE_ASCII || ch in "\\/:*?\"<>|") '_' else ch }
         .joinToString("")
         .trim()
         .trim('.')
-    return cleaned.ifBlank { "upload" }.take(160)
+    return cleaned.ifBlank { "upload" }.take(n = 160)
 }
 
 private fun uniqueUploadName(fileAccess: FileAccessProvider, dir: String, fileName: String): String {
@@ -308,8 +321,8 @@ private const val MAX_IMAGE_UPLOAD_BYTES = 20L * 1024 * 1024
 internal const val MAX_PENDING_ATTACHMENTS = 8
 
 internal fun formatBytes(bytes: Long): String {
-    val kb = 1024.0
-    val mb = kb * 1024.0
+    val kb = BYTES_PER_KIB
+    val mb = kb * KIB_PER_MIB
     return when {
         bytes >= mb -> String.format(java.util.Locale.US, "%.1f MB", bytes / mb)
         bytes >= kb -> String.format(java.util.Locale.US, "%.0f KB", bytes / kb)

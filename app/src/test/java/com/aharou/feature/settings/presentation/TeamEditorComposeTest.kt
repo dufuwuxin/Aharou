@@ -4,13 +4,53 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyChild
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
-import com.aharou.feature.agent.domain.subagent.*
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionScope
+import com.aharou.feature.agent.domain.subagent.AgentTeam
+import com.aharou.feature.agent.domain.subagent.AgentTeamEntry
+import com.aharou.feature.agent.domain.subagent.AgentTeamForm
+import com.aharou.feature.agent.domain.subagent.AgentTeamStageForm
+import com.aharou.feature.agent.domain.subagent.AgentTeamTaskForm
+import com.aharou.feature.agent.domain.subagent.MAIN_AGENT_ADMIN
+import com.aharou.feature.agent.domain.subagent.TeamFlowGraph
+import com.aharou.feature.agent.domain.subagent.TeamFlowNode
+import com.aharou.feature.agent.domain.subagent.TeamInterface
+import com.aharou.feature.agent.domain.subagent.TeamMemberRef
+import com.aharou.feature.agent.domain.subagent.TeamRoute
+import com.aharou.feature.agent.domain.subagent.TeamRouteAction
+import com.aharou.feature.agent.domain.subagent.TeamStage
+import com.aharou.feature.agent.domain.subagent.TeamTask
 import com.aharou.feature.agent.presentation.ProjectTaskConversationTestApplication
 import com.aharou.feature.settings.presentation.component.TeamEditorSheet
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,31 +75,52 @@ class TeamEditorComposeTest {
         val stages = listOf(AgentTeamStageForm(id = "stage", title = "Build", tasks = listOf(
             AgentTeamTaskForm(id = "task", agent = "worker", prompt = "Build"))))
         compose.setContent { MaterialTheme {
-            com.aharou.feature.settings.presentation.component.TeamFlowMap(stages, emptyList(), emptySet()) { clicked = it }
+            com.aharou.feature.settings.presentation.component.TeamFlowMap(
+                stages,
+                emptyList(),
+                emptySet()
+            ) {
+                clicked = it
+            }
         } }
         val viewport = compose.onNodeWithTag("team_flow_viewport")
         viewport.performTouchInput {
-            pinch(androidx.compose.ui.geometry.Offset(center.x - 60f, center.y), androidx.compose.ui.geometry.Offset(center.x - 75f, center.y),
-                androidx.compose.ui.geometry.Offset(center.x + 60f, center.y), androidx.compose.ui.geometry.Offset(center.x + 75f, center.y))
+            pinch(
+                androidx.compose.ui.geometry.Offset(center.x - 60f, center.y),
+                androidx.compose.ui.geometry.Offset(center.x - 75f, center.y),
+                androidx.compose.ui.geometry.Offset(center.x + 60f, center.y),
+                androidx.compose.ui.geometry.Offset(center.x + 75f, center.y)
+            )
         }
         viewport.performTouchInput { swipeLeft(startX = center.x, endX = center.x - 24f) }
         compose.onNodeWithTag("team_graph_node_stage/task").performTouchInput { click(center) }
         assertEquals(TeamFlowNode("stage", "task"), clicked)
-        assertTrue(viewport.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription].toFloat() > 1f)
+        assertTrue(viewport.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties
+            .StateDescription].toFloat() > 1f)
         repeat(6) {
             viewport.performTouchInput {
-                pinch(androidx.compose.ui.geometry.Offset(center.x - 60f, center.y), androidx.compose.ui.geometry.Offset(center.x - 120f, center.y),
-                    androidx.compose.ui.geometry.Offset(center.x + 60f, center.y), androidx.compose.ui.geometry.Offset(center.x + 120f, center.y))
+                pinch(
+                    androidx.compose.ui.geometry.Offset(center.x - 60f, center.y),
+                    androidx.compose.ui.geometry.Offset(center.x - 120f, center.y),
+                    androidx.compose.ui.geometry.Offset(center.x + 60f, center.y),
+                    androidx.compose.ui.geometry.Offset(center.x + 120f, center.y)
+                )
             }
         }
-        assertEquals(2f, viewport.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription].toFloat(), 0.02f)
+        assertEquals(2f, viewport.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties
+            .StateDescription].toFloat(), 0.02f)
         repeat(8) {
             viewport.performTouchInput {
-                pinch(androidx.compose.ui.geometry.Offset(center.x - 120f, center.y), androidx.compose.ui.geometry.Offset(center.x - 60f, center.y),
-                    androidx.compose.ui.geometry.Offset(center.x + 120f, center.y), androidx.compose.ui.geometry.Offset(center.x + 60f, center.y))
+                pinch(
+                    androidx.compose.ui.geometry.Offset(center.x - 120f, center.y),
+                    androidx.compose.ui.geometry.Offset(center.x - 60f, center.y),
+                    androidx.compose.ui.geometry.Offset(center.x + 120f, center.y),
+                    androidx.compose.ui.geometry.Offset(center.x + 60f, center.y)
+                )
             }
         }
-        assertEquals(0.5f, viewport.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription].toFloat(), 0.02f)
+        assertEquals(0.5f, viewport.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties
+            .StateDescription].toFloat(), 0.02f)
     }
 
     @Test fun newTeamSelectsCoordinatorOutsideRosterAndSavesClickedRouteWithStableIds() {
@@ -227,7 +288,10 @@ class TeamEditorComposeTest {
         val missing = TeamTask(agent = "retired", prompt = "keep missing", id = "missing",
             writePaths = listOf("src/legacy.kt"), interfaces = listOf(TeamInterface("worker", "legacy")))
         val selector = TeamTask(department = "engineering", agentQuery = "review", prompt = "keep selector",
-            id = "selector", writePaths = listOf("src/review.kt"), interfaces = listOf(TeamInterface("worker", "review")))
+            id = "selector",
+            writePaths = listOf("src/review.kt"),
+            interfaces = listOf(TeamInterface("worker", "review"))
+        )
         open(AgentTeam("legacy", "", listOf(TeamStage("Legacy", listOf(missing, selector), id = "legacy-stage")),
             "", admins = listOf(MAIN_AGENT_ADMIN), members = listOf(TeamMemberRef("retired"), TeamMemberRef("worker"))))
         stageCard("Legacy").performScrollTo().performClick()
@@ -268,7 +332,8 @@ class TeamEditorComposeTest {
 
     @Test fun foldedTaskButtonsReorderAndDeleteWithoutLosingRemainingRoutes() {
         val initial = fixture().let { team -> team.copy(stages = team.stages.mapIndexed { index, stage ->
-            if (index == 0) stage.copy(tasks = stage.tasks + TeamTask(agent = "coordinator", prompt = "Extra", id = "extra")) else stage
+            if (index == 0) stage.copy(tasks = stage.tasks + TeamTask(agent = "coordinator", prompt = "Extra",
+                id = "extra")) else stage
         }) }
         open(initial)
         stageCard("Build").performScrollTo().performClick()
@@ -320,7 +385,14 @@ class TeamEditorComposeTest {
         assertTrue(saves.single().stages.all { stage -> stage.tasks.all { it.interfaces.isEmpty() } })
     }
 
-    private fun open(initial: AgentTeam? = null, available: List<String> = listOf("worker", "coordinator"), scope: AgentDefinitionScope = AgentDefinitionScope.GLOBAL) {
+    private fun open(
+        initial: AgentTeam? = null,
+        available: List<String> = listOf(
+            "worker",
+            "coordinator"
+        ),
+        scope: AgentDefinitionScope = AgentDefinitionScope.GLOBAL
+    ) {
         val visible = mutableStateOf(true)
         compose.setContent {
             MaterialTheme {
@@ -364,7 +436,15 @@ class TeamEditorComposeTest {
 
     private fun fixture(): AgentTeam {
         val stages = listOf("a" to "Build", "b" to "Review", "c" to "Finish").map { (id, title) ->
-            TeamStage(title, listOf(TeamTask(agent = if (id == "a") "worker" else "coordinator", prompt = "Do $title", id = "task-$id")),
+            TeamStage(
+                title,
+                listOf(
+                    TeamTask(
+                        agent = if (id == "a") "worker" else "coordinator",
+                        prompt = "Do $title",
+                        id = "task-$id"
+                    )
+                ),
                 id = id, isReview = id == "c", rejectTo = if (id == "c") "Build" else null)
         }
         return AgentTeam("existing", "", stages, "", admins = listOf("coordinator"),

@@ -36,7 +36,11 @@ private const val MAX_REQUEST_BODY_CHARS = 800
 
 /** 网络错误重试前的退避时长（毫秒）。 */
 private const val NETWORK_RETRY_DELAY_MS = 3_000L
-private val QUERY_SECRET = Regex("""([?&][^=&#]*(?:key|token|secret|password|auth|cookie)[^=&#]*=)[^&#]*""", RegexOption.IGNORE_CASE)
+private val QUERY_SECRET =
+    Regex(
+        """([?&][^=&#]*(?:key|token|secret|password|auth|cookie)[^=&#]*=)[^&#]*""",
+        RegexOption.IGNORE_CASE
+    )
 
 /** 拉取模型列表的结果，包含解析出的模型列表及完整的调试信息。 */
 data class FetchModelsResult(
@@ -120,7 +124,7 @@ class ModelApiService @Inject constructor(
                     val debug = ModelTestResult(
                         success = false,
                         latencyMs = latency,
-                        message = redactDiagnostic("HTTP ${response.code}: ${safeBody.take(160)}", secrets),
+                        message = redactDiagnostic("HTTP ${response.code}: ${safeBody.take(n = 160)}", secrets),
                         requestUrl = failedUrl,
                         requestHeaders = reqHeadersMap,
                         requestBody = "",
@@ -129,7 +133,10 @@ class ModelApiService @Inject constructor(
                         responseBody = safeBody,
                         errorDetail = safeBody
                     )
-                    throw FetchModelsException(redactDiagnostic("HTTP ${response.code}: ${safeBody.take(200)}", secrets), debug)
+                    throw FetchModelsException(
+                        redactDiagnostic("HTTP ${response.code}: ${safeBody.take(n = 200)}", secrets),
+                        debug
+                    )
                 }
 
                 // 有的网关用 HTTP 200 + 业务错误码回鉴权失败（如讯飞系返回 `data: {}`），
@@ -145,7 +152,8 @@ class ModelApiService @Inject constructor(
                         context.getString(R.string.provider_fetch_missing_fields)
                     }
                     val errorDetail = if (serverError != null) {
-                        redactDiagnostic(context.getString(R.string.provider_fetch_server_error_detail, serverError, safeBody), secrets)
+                        redactDiagnostic(context.getString(R.string.provider_fetch_server_error_detail, serverError,
+                            safeBody), secrets)
                     } else {
                         context.getString(R.string.provider_fetch_missing_fields_detail, safeBody)
                     }
@@ -265,7 +273,8 @@ class ModelApiService @Inject constructor(
                 if (useResponseApi) {
                     u to """{"model":${model.jsonStr()},"input":[{"role":"user","content":"hi"}]}"""
                 } else {
-                    u to """{"model":${model.jsonStr()},"max_completion_tokens":1,"messages":[{"role":"user","content":"hi"}]}"""
+                    u to """{"model":${model.jsonStr()},"max_completion_tokens":1,"messages":""" +
+                        """[{"role":"user","content":"hi"}]}"""
                 }
             }
         }
@@ -279,7 +288,16 @@ class ModelApiService @Inject constructor(
                 .build()
         }.getOrElse { e ->
             // 地址本身就非法（如少写协议头）：没有可发的请求，直接回失败结果。
-            return TestAttempt(failure(e, url, emptyMap(), payload.take(MAX_REQUEST_BODY_CHARS), start, diagnosticSecrets(apiKey, customHeaders)))
+            return TestAttempt(
+                failure(
+                    e,
+                    url,
+                    emptyMap(),
+                    payload.take(MAX_REQUEST_BODY_CHARS),
+                    start,
+                    diagnosticSecrets(apiKey, customHeaders)
+                )
+            )
         }
 
         // 失败时用户要能看清「发到哪、带了什么头、发了什么体」：不回填这三项就分不清
@@ -303,7 +321,7 @@ class ModelApiService @Inject constructor(
                         message = if (response.isSuccessful) {
                             context.getString(R.string.provider_test_success, latency)
                         } else {
-                            redactDiagnostic("HTTP ${response.code}: ${safeBody.take(160)}", secrets)
+                            redactDiagnostic("HTTP ${response.code}: ${safeBody.take(n = 160)}", secrets)
                         },
                         requestUrl = requestUrl,
                         requestHeaders = requestHeaders,
@@ -407,11 +425,12 @@ class ModelApiService @Inject constructor(
     private fun diagnosticSecrets(apiKey: String, customHeaders: Map<String, String>): List<String> =
         listOf(apiKey) + customHeaders.values + customHeaders.filterKeys { name ->
             val key = name.lowercase()
-            key.contains("key") || key.contains("token") || key.contains("secret") || key.contains("cookie") || key.contains("password")
+            key.contains("key") || key.contains("token") || key.contains("secret") || key.contains("cookie") ||
+                key.contains("password")
         }.values
 
     private fun maskSecret(raw: String): String =
-        if (raw.length > 12) raw.take(7) + "..." + raw.takeLast(4) else "***"
+        if (raw.length > 12) raw.take(n = 7) + "..." + raw.takeLast(n = 4) else "***"
 
     /** 从错误响应里取出可读描述（如 `code` + `desc` / `message` / `error.message`）；取不到返回 null。 */
     private fun serverErrorMessage(obj: JsonObject): String? {
@@ -451,16 +470,16 @@ class ModelApiService @Inject constructor(
     }
 
     /** 端侧模型的「连通性测试」：不碰网络，只看架构支不支持、权重在不在。 */
-    private fun testLocalModel(model: String): ModelTestResult {
-        if (!localModelManager.isSupportedOnThisDevice()) {
+    private fun testLocalModel(model: String): ModelTestResult = when {
+        !localModelManager.isSupportedOnThisDevice() -> {
             val message = context.getString(R.string.settings_local_model_not_supported)
-            return ModelTestResult(success = false, latencyMs = 0, message = message)
+            ModelTestResult(success = false, latencyMs = 0, message = message)
         }
-        if (model.isBlank() || !localModelManager.isReady(model)) {
+        model.isBlank() || !localModelManager.isReady(model) -> {
             val message = context.getString(R.string.settings_local_model_not_downloaded)
-            return ModelTestResult(success = false, latencyMs = 0, message = message)
+            ModelTestResult(success = false, latencyMs = 0, message = message)
         }
-        return ModelTestResult(success = true, latencyMs = 0, message = "端侧模型已就绪，无需联网")
+        else -> ModelTestResult(success = true, latencyMs = 0, message = "端侧模型已就绪，无需联网")
     }
 
     private fun Request.Builder.applyAuth(apiKey: String, type: ProviderType): Request.Builder =

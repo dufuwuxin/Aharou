@@ -3,7 +3,12 @@ package com.aharou.feature.agent.domain.container
 import android.content.Context
 import android.content.res.AssetManager
 import com.aharou.feature.workspace.domain.remote.RemoteAuth
-import io.mockk.*
+import io.mockk.Runs
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
 import java.nio.file.Files
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -12,7 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import net.schmizz.sshj.SSHClient
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
@@ -27,10 +32,14 @@ class RemoteBootstrapSyncTest {
     @Before fun setup() {
         every { context.filesDir } returns root
         every { context.assets } returns assets
-        every { assets.list(any()) } answers { if (firstArg<String>().contains('/')) emptyArray() else arrayOf("builtin.md") }
+        every {
+            assets.list(any())
+        } answers { if (firstArg<String>().contains('/')) emptyArray() else arrayOf("builtin.md") }
         every { assets.open(any()) } answers { "content".byteInputStream() }
         every { connection.bootstrapTarget() } answers { current }
-        every { connection.isCurrentBootstrap(any()) } answers { firstArg<RemoteSshConnection.BootstrapTarget>() === current }
+        every {
+            connection.isCurrentBootstrap(any())
+        } answers { firstArg<RemoteSshConnection.BootstrapTarget>() === current }
         coEvery { connection.uploadDocs(any(), any()) } returns Unit
         coEvery { connection.uploadBuiltinFiles(any(), any(), any(), any(), any()) } returns Unit
         coEvery { connection.pullSharedFiles(any(), any()) } returns true
@@ -53,7 +62,9 @@ class RemoteBootstrapSyncTest {
 
     @Test fun failedStageRetriesWithoutRepeatingSuccessfulUploads() = runTest {
         var fail = true
-        coEvery { connection.uploadDocs(any(), any()) } coAnswers { if (fail) throw IllegalStateException("transfer failed") }
+        coEvery {
+            connection.uploadDocs(any(), any())
+        } coAnswers { if (fail) error("transfer failed") }
         sync.syncIfNeeded()
         fail = false
         sync.syncIfNeeded()
@@ -91,7 +102,9 @@ class RemoteBootstrapSyncTest {
 
     @Test fun cancellationPropagatesAndTheCancelledStageCanBeRetried() = runTest {
         var cancel = true
-        coEvery { connection.uploadDocs(any(), any()) } coAnswers { if (cancel) throw CancellationException("cancelled") }
+        coEvery {
+            connection.uploadDocs(any(), any())
+        } coAnswers { if (cancel) throw CancellationException("cancelled") }
         try { sync.syncIfNeeded(); fail("cancellation must propagate") } catch (_: CancellationException) { }
         cancel = false
         sync.syncIfNeeded()
@@ -99,7 +112,13 @@ class RemoteBootstrapSyncTest {
     }
 
     @Test fun alreadyConnectedCommandEntryRetriesFailedStageAndPullsOnlyOncePerCommand() = runTest {
-        val cfg = RemoteConnectionConfig("example.invalid", username = "test", auth = RemoteAuth.Password("test"), remoteWorkspacePath = "/home/test/work")
+        val cfg =
+            RemoteConnectionConfig(
+                "example.invalid",
+                username = "test",
+                auth = RemoteAuth.Password("test"),
+                remoteWorkspacePath = "/home/test/work"
+            )
         current = RemoteSshConnection.BootstrapTarget(current.client, current.home, cfg)
         every { connection.isConnected() } returns true
         every { connection.config } returns cfg
@@ -107,7 +126,8 @@ class RemoteBootstrapSyncTest {
         every { connection.setOnBeforeDisconnect(any()) } just Runs
         val resolver = mockk<ContainerProfileResolver>()
         every { resolver.forWorkspace(any()) } returns ContainerProfile(id = "remote", name = "remote",
-            rootfsSource = RootfsSource.RemoteSsh("remote", "/home/test/work"), shellPath = null, isBuiltin = false, mode = com.aharou.feature.settings.data.repository.ExecutionMode.REMOTE_SSH)
+            rootfsSource = RootfsSource.RemoteSsh("remote", "/home/test/work"), shellPath = null, isBuiltin = false,
+                mode = com.aharou.feature.settings.data.repository.ExecutionMode.REMOTE_SSH)
         val configs = mockk<ActiveRemoteConnectionResolver>()
         coEvery { configs.configForProfile("remote") } returns cfg
         val settings = mockk<com.aharou.feature.credentials.data.CredentialInjectSettingsRepository>(relaxed = true)
@@ -118,7 +138,9 @@ class RemoteBootstrapSyncTest {
         every { connection.startExecSession(any(), any()) } returns command
         val engine = RemoteSshEngine(connection, resolver, configs, sync, mockk(relaxed = true), settings)
         var fail = true
-        coEvery { connection.uploadDocs(any(), any()) } coAnswers { if (fail) throw IllegalStateException("retry needed") }
+        coEvery {
+            connection.uploadDocs(any(), any())
+        } coAnswers { if (fail) error("retry needed") }
         engine.runCommandSync("true", null, 1000)
         fail = false
         engine.runCommandSync("true", null, 1000)

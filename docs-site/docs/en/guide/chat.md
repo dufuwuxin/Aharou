@@ -4,8 +4,8 @@ This page explains what every button and area on the main screen does.
 
 ## Top Title Bar
 
-- **Menu button** (top-left): opens the sidebar, where you manage your session list and browse files.
-- **New session**: starts a new conversation. If the current workspace still holds an empty session that never received a message (ghost sessions excluded), you're switched to it instead of creating another one.
+- On narrow screens, tap the **menu button** in the upper left to open the sidebar. Wide screens keep it open.
+- To start a chat, tap **+** next to **会话** (Sessions) and choose a workspace. The app can reuse an empty ordinary session in that workspace.
 - **Git entry**: jumps to the Git version management page.
 - **Terminal entry**: jumps to the terminal page.
 - **Browser entry**: opens the built-in browser (a floating panel on phones, a right-hand pane on large screens).
@@ -18,29 +18,17 @@ The line below the title bar shows token totals for the current session (up arro
 
 ## Sidebar
 
-Tap the menu button at the top-left, or swipe right from the left edge of the screen. At the top there are two tabs: "Sessions" and "Files".
+### Projects and sessions
 
-### Sessions Tab
+Tap a project under **项目** (Projects) to open its workbench. If there is an arrow beside the project, tap it to see its linked sessions. The workbench opens in the task map. Use **项目视图与操作** to switch to **任务树** (Task tree).
 
-Sessions are grouped by **workspace folder**: folders are ordered with the current one first and then by most recent activity, and inside a folder pinned sessions come first, followed by last reply time (newest first). A pinned session's card has a light (theme-colour) background, and there is no separate "Pinned" group at the top.
+Under **会话** (Sessions), ordinary chats are grouped by workspace. Tap a chat to open it in its workspace. Tap the three dots at the end of the row to pin, unpin, rename or delete the session. Deletion requires confirmation.
 
-A short press switches to a session; **a long press opens an action menu**:
+To change an idle ordinary session’s workspace, choose **迁移会话工作区** and select a destination. This changes the binding and leaves existing files in place. Project sessions stay in their project workspace. A session that is running or awaiting permission cannot move.
 
-- **Pin / Unpin**: a pinned session stays at the front.
-- **Rename**: change the session title; ordering is not affected.
-- **Export**: export this session.
-- **Batch select**: enter multi-select mode, where you can check several sessions, use one-tap "Select all" and "Delete selected" (with a second confirmation). Leave multi-select with the × at the top-left or the back key.
-- **Delete**: a confirmation dialog appears; confirming deletes the session and all its messages.
+### Files and settings
 
-For a session that has spawned subagents, the row shows the subagent count and an expand arrow at the end; tap it to see its subagents listed below (**since v1.11.0-dev**). See [subagents](/guide/subagent).
-
-Below the sidebar's tab bar is **chat search** (**since 1.12.0**): type a keyword to search message content across all sessions in the current workspace, and the list area shows the matches in place (session title plus the matching snippet, with the keyword highlighted). Tapping a result switches to that session and jumps to that message; tap the × on the right of the search box or clear the text to return to the session list. Search covers the current workspace only, and matches only the body text of your messages and the AI's — tool execution output is not included.
-
-### Files Tab
-
-Browse the files of the current workspace; tapping a file opens the code editing page (**since v1.11.0-dev**). See [File browsing & code editing](/guide/files).
-
-At the bottom of the sidebar is the "Settings" entry.
+At the bottom of the sidebar, tap **功能** (Features) and choose **文件沙箱** (Sandbox) or **共享存储** (Shared storage). See [File browsing and code editing](/guide/files). Tap **设置** (Settings) for the settings index.
 
 ## Toolbar Below the Input Box
 
@@ -75,7 +63,7 @@ In the gallery, QQ, a file manager or another app, tap "Share" on a file and pic
 
 - **Preview**: open the file and look at its content right away (only offered when a single file is shared).
 - **Insert into input box**: add it to the input box as an attachment, then add a note and send.
-- **Cancel**: don't insert it. The file is already in the workspace, so you can still find it on the "Files" tab of the sidebar.
+- **Cancel** leaves the file in `.aharou/attachments/` in the current workspace without inserting it.
 
 Files ending in a dashboard script extension (such as `.py`) are not treated as ordinary attachments: they are imported straight into the dashboard script directory with a hint, and can then be used in vendor settings.
 
@@ -203,7 +191,7 @@ While Ghost mode is on:
 
 - **Messages live only in memory**: this turn's conversation is not written to the chat history database or any archive. Kill the app, or switch to another session and come back, and it is gone.
 - **No memory writes**: the AI is refused if it tries to write memory in this session, and automatic memory curation skips it. Read-only memory lookups still work.
-- **Not searchable**: ghost messages don't enter the chat history, so the sidebar's chat search won't find them.
+- Ghost messages stay out of chat history and its search results.
 
 A few notes:
 

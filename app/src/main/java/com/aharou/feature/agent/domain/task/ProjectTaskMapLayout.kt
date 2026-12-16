@@ -1,5 +1,7 @@
 package com.aharou.feature.agent.domain.task
 
+private const val ZOOM_OUT_FACTOR = 8f
+
 /**
  * Horizontal mind-map layout in logical dp floats. Every node is a "dot + one-line title" header row; an unfolded
  * node grows downward to its outline height and pushes the rest of its column (with whole subtrees) down.
@@ -17,7 +19,8 @@ object ProjectTaskMapLayout {
     }
 
     fun minimumZoom(fit: Float): Float =
-        if (fit.isFinite() && fit > 0f) minOf(MIN_ZOOM, fit / 8f).coerceAtLeast(java.lang.Float.MIN_NORMAL) else MIN_ZOOM
+        if (fit.isFinite() && fit > 0f) minOf(MIN_ZOOM,
+            fit / ZOOM_OUT_FACTOR).coerceAtLeast(java.lang.Float.MIN_NORMAL) else MIN_ZOOM
 
     fun clampZoom(target: Float, minimum: Float, maximum: Float = 2f): Float {
         val lower = if (minimum.isFinite() && minimum > 0f) minimum.coerceAtMost(maximum) else MIN_ZOOM
@@ -65,7 +68,8 @@ object ProjectTaskMapLayout {
         fun visible(left: Float, top: Float, right: Float, bottom: Float): List<Node> = nodes.filter {
             it.x + it.width >= left && it.x <= right && it.y + it.height >= top && it.y <= bottom
         }
-        /** Starts at the source's fork point and ends on the target's status dot (its left edge), arriving horizontally.
+        /** Starts at the source's fork point and ends on the target's status dot (its left edge), arriving
+         * horizontally.
          *  Same-column or backward dependencies end at the target's fork point, bulging right of both nodes. */
         fun curve(edge: Edge): Curve? {
             val from = byId[edge.from] ?: return null

@@ -76,7 +76,10 @@ class EditFileTool @Inject constructor(
 ) : AgentTool() {
     override val name = "editFile"
     override val description =
-        "按字符串匹配局部编辑文件，默认 match_strategy=strict（仅容忍 LF/CRLF 换行差异）；仅显式设置 fuzzy 才做 Unicode/空白归一化。匹配不唯一时拒绝，replace_all=true 才全部应用。"
+        (
+            "按字符串匹配局部编辑文件，默认 match_strategy=strict（仅容忍 LF/CRLF 换行差异）；仅显式设置 fuzzy 才做 Unicode/空白归一化。匹配不唯一时拒绝，replace_" +
+            "all=true 才全部应用。"
+        )
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.WRITE_WORKSPACE)
 
@@ -105,7 +108,8 @@ class EditFileTool @Inject constructor(
     )
 
     override val parameters = mapOf(
-        "path" to ToolParameter("path", ParameterType.STRING, "文件路径：~/workspace/... 为项目文件；其它绝对路径（如 /etc/...、/root/...）为容器系统文件。", required = true),
+        "path" to ToolParameter("path", ParameterType.STRING,
+            "文件路径：~/workspace/... 为项目文件；其它绝对路径（如 /etc/...、/root/...）为容器系统文件。", required = true),
         "edits" to ToolParameter(
             "edits",
             ParameterType.ARRAY,
@@ -155,7 +159,8 @@ class EditFileTool @Inject constructor(
                 MatchStrategy.FUZZY -> findFuzzyMatches(current, e.oldString)
             }
             val occurrences = matches.size
-            if (e.matchStrategy == MatchStrategy.FUZZY && matches.zipWithNext().any { (left, right) -> left.second > right.first }) {
+            if (e.matchStrategy == MatchStrategy.FUZZY && matches.zipWithNext().any { (left, right) -> left.second >
+                right.first }) {
                 return EditApplication.Failure(
                     "OVERLAPPING_MATCHES",
                     "第 ${i + 1} 个编辑的模糊候选范围相互重叠，无法安全应用。整批编辑未写盘。"
@@ -164,7 +169,10 @@ class EditFileTool @Inject constructor(
             if (occurrences == 0) {
                 return EditApplication.Failure(
                     "NO_MATCH",
-                    "第 ${i + 1} 个编辑未按 ${e.matchStrategy.name.lowercase()} 策略找到 old_string，请用 readFile 读取小窗口并扩展唯一上下文。整批编辑未写盘，前序编辑仅发生于内存中。"
+                    (
+                        "第 ${i + 1} 个编辑未按 ${e.matchStrategy.name.lowercase()} 策略找到 old_string，请用 readFile " +
+                        "读取小窗口并扩展唯一上下文。整批编辑未写盘，前序编辑仅发生于内存中。"
+                    )
                 )
             }
             if (occurrences > 1 && !e.replaceAll) {
@@ -173,7 +181,11 @@ class EditFileTool @Inject constructor(
                 val omittedNote = if (omitted) "；另有匹配起始行省略" else ""
                 return EditApplication.Failure(
                     "MULTIPLE_MATCHES",
-                    "第 ${i + 1} 个编辑按 ${e.matchStrategy.name.lowercase()} 策略匹配到 $occurrences 处，$lineLabel（1 起）: ${lines.joinToString(", ")}$omittedNote。整批编辑未写盘；请用 readFile 读取小窗口并扩展唯一上下文，不要用 replace_all 作为恢复捷径。"
+                    (
+                        "第 ${i + 1} 个编辑按 ${e.matchStrategy.name.lowercase()} 策略匹配到 $occurrences 处，$lineLabel（1 起）: " +
+                        "${lines.joinToString(", ")}$omittedNote。整批编辑未写盘；请用 readFile 读取小窗口并扩展唯一上下文，不要用 replace_all " +
+                        "作为恢复捷径。"
+                    )
                 )
             }
 
@@ -255,7 +267,7 @@ class EditFileTool @Inject constructor(
             title = "确认修改文件",
             summary = "AI 请求修改 ${access.toDisplayPath(path)}",
             details = "编辑数量：${edits.size}\n工具会先完整匹配，任一编辑失败则不会写入。",
-            argsPreview = JsonObject(args).toString().take(500),
+            argsPreview = JsonObject(args).toString().take(n = 500),
             previewHunks = previewHunks,
             itemKind = "edit"
         )
@@ -384,7 +396,9 @@ class EditFileTool @Inject constructor(
             }
 
             val edits = parseEdits(args)
-                ?: return ToolResult.Error("edits 参数缺失或为空：请给出至少一个 {old_string,new_string} 编辑；match_strategy 只能是 strict 或 fuzzy", "MISSING_EDITS")
+                ?: return ToolResult
+                    .Error("edits 参数缺失或为空：请给出至少一个 {old_string,new_string} 编辑；match_strategy 只能是 strict 或 fuzzy",
+                    "MISSING_EDITS")
 
             // 逐个校验编辑本身的合法性（空 old_string / 无变化），避免无意义改动。
             edits.forEachIndexed { i, e ->
@@ -480,8 +494,10 @@ class EditFileTool @Inject constructor(
             val start = normalizedContent.text.indexOf(normalizedPattern, searchFrom)
             if (start < 0) break
             val end = start + normalizedPattern.length
-            val startsInsideExpansion = start > 0 && normalizedContent.sourceStarts[start] == normalizedContent.sourceStarts[start - 1]
-            val endsInsideExpansion = end < normalizedContent.text.length && normalizedContent.sourceEnds[end - 1] == normalizedContent.sourceEnds[end]
+            val startsInsideExpansion = start > 0 && normalizedContent.sourceStarts[start] ==
+                normalizedContent.sourceStarts[start - 1]
+            val endsInsideExpansion = end < normalizedContent.text.length && normalizedContent.sourceEnds[end - 1] ==
+                normalizedContent.sourceEnds[end]
             if (!startsInsideExpansion && !endsInsideExpansion) {
                 matches.add(normalizedContent.sourceStarts[start] to normalizedContent.sourceEnds[end - 1])
             }
@@ -504,7 +520,8 @@ class EditFileTool @Inject constructor(
                     starts.removeAt(starts.lastIndex)
                     ends.removeAt(ends.lastIndex)
                 }
-                val end = if (codePoint == '\r'.code && sourceEnd < text.length && text[sourceEnd] == '\n') sourceEnd + 1 else sourceEnd
+                val end = if (codePoint == '\r'.code && sourceEnd < text.length && text[sourceEnd] == '\n') sourceEnd +
+                    1 else sourceEnd
                 output.append('\n')
                 starts.add(index)
                 ends.add(end)

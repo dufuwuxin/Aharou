@@ -10,6 +10,9 @@ import kotlinx.serialization.json.put
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val TOKEN_ROUND_UP = 3
+private const val CHARS_PER_TOKEN = 4
+
 /**
  * 各会话「最近一轮实际注入给模型的默认内容」的内存快照。
  *
@@ -49,7 +52,7 @@ class InjectedContextStore @Inject constructor() {
                 val source = headings.firstOrNull { it.range.first == start }?.groupValues?.get(1)
                     ?: "system_prompt"
                 val characters = text.codePointCount(start, end)
-                Section(source, characters, (characters + 3) / 4)
+                Section(source, characters, (characters + TOKEN_ROUND_UP) / CHARS_PER_TOKEN)
             }
             return Composition(sections.sumOf { it.characters }, sections.sumOf { it.estimatedTokens }, sections)
         }
@@ -61,7 +64,8 @@ class InjectedContextStore @Inject constructor() {
     }
 
     private val versions = mutableMapOf<String, Long>()
-    private val requests = java.util.concurrent.ConcurrentHashMap<String, com.aharou.feature.agent.domain.workflow.RequestContextComposition.Snapshot>()
+    private val requests = java.util.concurrent.ConcurrentHashMap<String,
+        com.aharou.feature.agent.domain.workflow.RequestContextComposition.Snapshot>()
     @Synchronized fun beginRequest(sessionId: String?): Long {
         if (sessionId.isNullOrBlank()) return -1
         val version = (versions[sessionId] ?: 0L) + 1
@@ -70,7 +74,10 @@ class InjectedContextStore @Inject constructor() {
         _bySession.value = _bySession.value - sessionId
         return version
     }
-    @Synchronized fun recordRequest(sessionId: String?, request: com.aharou.feature.agent.domain.workflow.RequestContextComposition.Snapshot) {
+    @Synchronized fun recordRequest(
+        sessionId: String?,
+        request: com.aharou.feature.agent.domain.workflow.RequestContextComposition.Snapshot
+    ) {
         if (sessionId.isNullOrBlank() || versions[sessionId] != request.version) return
         requests[sessionId] = request
         _bySession.value = _bySession.value + (sessionId to request.displayText())

@@ -5,7 +5,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 object ToolPromptMetadata {
-    fun pluginKey(id: String): String = "plugin_${hash(id).take(16)}_"
+    fun pluginKey(id: String): String = "plugin_${hash(id).take(n = 16)}_"
 
     fun pluginKeyForTool(name: String): String? =
         Regex("^plugin_[0-9a-f]{16}_").find(name)?.value

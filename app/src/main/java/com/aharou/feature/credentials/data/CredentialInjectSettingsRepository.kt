@@ -5,6 +5,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val HEX_RADIX = 16
+
 /**
  * 「自动注入 git 凭证到远程服务器」开关的持久化，按服务器（IP+端口）隔离。
  *
@@ -29,7 +31,7 @@ class CredentialInjectSettingsRepository @Inject constructor(
     fun serverKey(host: String, port: Int): String {
         val digest = java.security.MessageDigest.getInstance("MD5")
             .digest("$host:$port".toByteArray(Charsets.UTF_8))
-        return java.math.BigInteger(1, digest).toString(16).padStart(32, '0').take(8)
+        return java.math.BigInteger(1, digest).toString(HEX_RADIX).padStart(length = 32, '0').take(n = 8)
     }
 
     internal data class InjectionState(val enabled: Boolean, val revision: Long, val cleanupPending: Boolean)
@@ -45,11 +47,19 @@ class CredentialInjectSettingsRepository @Inject constructor(
     )
 
     @Synchronized
-    internal fun setAutoInject(serverKey: String, enabled: Boolean, markAsked: Boolean = false, cleanupPending: Boolean = false) {
+    internal fun setAutoInject(
+        serverKey: String,
+        enabled: Boolean,
+        markAsked: Boolean = false,
+        cleanupPending: Boolean = false
+    ) {
         val current = injectionState(serverKey)
         val editor = prefs.edit()
             .putBoolean(KEY_AUTO_INJECT + serverKey, enabled)
-            .putLong(KEY_REVISION + serverKey, if (current.enabled == enabled) current.revision else current.revision + 1)
+            .putLong(
+                KEY_REVISION + serverKey,
+                if (current.enabled == enabled) current.revision else current.revision + 1
+            )
             .putBoolean(KEY_CLEANUP_PENDING + serverKey, cleanupPending)
         if (markAsked) editor.putBoolean(KEY_ASKED + serverKey, true)
         editor.apply()

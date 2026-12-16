@@ -18,10 +18,69 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ProjectSessionContinuityTest {
+    @Test fun workspaceNotificationsCannotPreemptPendingSessionSelections() {
+        var state = SessionSelectionState()
+        assertNotNull(state.onWorkspaceChange("", "/A", "", false))
+        state = state.begin().expectWorkspace(1, "/B")
+        assertNull(state.onWorkspaceChange("/A", "/A", "/B", false))
+        state = state.onWorkspaceChange("/A", "/B", "/B", false)!!
+        assertFalse(state.pending)
+        assertNull(state.onWorkspaceChange("/B", "/A", "/B", false))
+        assertTrue(state.onWorkspaceChange("/B", "/B", "/B", force = false).let { it?.pending == false })
+        state = state.begin()
+        state = state.expectWorkspace(state.epoch, "/B")
+        assertEquals("/B", state.targetWorkspace)
+        val forcedSamePath = state.onWorkspaceChange("/B", "/B", "/B", force = true)!!
+        assertNull(forcedSamePath.targetWorkspace)
+        assertFalse(forcedSamePath.pending)
+        assertEquals(state.epoch + 1, forcedSamePath.epoch)
+    }
+
+    @Test fun newerSessionIntentCannotBeReleasedByOlderLookup() {
+        var state = SessionSelectionState()
+        val older = state.begin()
+        state = older.expectWorkspace(older.epoch, "/B")
+        val newer = state.begin()
+        state = newer.expectWorkspace(newer.epoch, "/A")
+        state = state.finish(older.epoch)
+        assertEquals(newer.epoch, state.epoch)
+        assertEquals("/A", state.targetWorkspace)
+        assertTrue(state.pending)
+        state = state.finish(newer.epoch)
+        assertFalse(state.pending)
+    }
+
+    @Test fun reselectingAfterRebindIgnoresThePreviousPathAndLateLookup() {
+        val first = SessionSelectionState().begin()
+        val original = first.expectWorkspace(first.epoch, "/B")
+        val latest = original.begin()
+        assertNull(latest.targetWorkspace)
+        assertNull(latest.onWorkspaceChange("/A", "/B", "/B", force = false))
+        val rebound = latest.expectWorkspace(latest.epoch, "/C").finish(latest.epoch)
+        val afterLateLookup = rebound.expectWorkspace(first.epoch, "/B").finish(first.epoch)
+        assertEquals(rebound, afterLateLookup)
+        assertNull(afterLateLookup.onWorkspaceChange("/A", "/B", "/B", force = false))
+        assertEquals(rebound, afterLateLookup.onWorkspaceChange("/A", "/C", "/B", force = false))
+    }
+
+    @Test fun explicitWorkspaceChangeSupersedesPendingSessionLookup() {
+        var state = SessionSelectionState().begin()
+        state = state.expectWorkspace(state.epoch, "/B")
+        state = state.onWorkspaceChange("/A", "/C", "/B", force = true)!!
+        assertFalse(state.pending)
+        assertNull(state.targetWorkspace)
+        assertEquals(state, state.finish(1))
+    }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun creatingProjectKeepsCurrentWorkspaceAndDoesNotTouchSessions() = runTest {
         val dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
@@ -83,7 +142,8 @@ class ProjectSessionContinuityTest {
         coEvery { projects.load("/before") } returns ProjectTaskSnapshot()
         val writeStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
         val finishWrite = kotlinx.coroutines.CompletableDeferred<Unit>()
-        coEvery { chats.bindWorkspacePath(any(), any(), any()) } coAnswers { writeStarted.complete(Unit); finishWrite.await(); 1 }
+        coEvery { chats.bindWorkspacePath(any(), any(),
+            any()) } coAnswers { writeStarted.complete(Unit); finishWrite.await(); 1 }
         val sessions = SessionUseCase(chats, mockk(), mockk(), StewardSettingsStore.Noop)
         sessions.projectTasks = Provider { projects }
         val binding = launch { sessions.bindWorkspace("s", "/after") { true } }

@@ -15,7 +15,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/** Planned tasks; [ruleFallback] means the model was unavailable or invalid and [ProjectPlanDraft] rules produced them. */
+/** Planned tasks; [ruleFallback] means the model was unavailable or invalid and [ProjectPlanDraft] rules produced
+ * them. */
 data class ProjectPlanResult(val tasks: List<ProjectTask>, val ruleFallback: Boolean)
 
 /**
@@ -34,7 +35,10 @@ data class ProjectRevision(
     /** The change for [latest], read at commit time so a concurrent edit is never saved over with an old version. */
     fun change(latest: ProjectTask): ProjectTaskChange {
         check(!latest.isRequirementBranch) { "BRANCH_REVISION_REQUIRES_APPEND" }
-        return ProjectTaskChange(latest.copy(requirement = edits[latest.id] ?: latest.requirement), force = latest.id in reruns)
+        return ProjectTaskChange(
+            latest.copy(requirement = edits[latest.id] ?: latest.requirement),
+            force = latest.id in reruns
+        )
     }
 }
 
@@ -54,7 +58,8 @@ class ProjectPlanner @Inject constructor(
 
     /**
      * [requirements] become new tasks of [project]; they may hang under or depend on [existing] tasks of that project.
-     * A [parentId] forces every new top-level task under that task; the planner then only picks dependencies and members.
+     * A [parentId] forces every new top-level task under that task; the planner then only picks dependencies and
+     * members.
      */
     suspend fun plan(project: ProjectPlan, requirements: String, existing: List<ProjectTask>, members: List<String>,
         parentId: String? = null): ProjectPlanResult {
@@ -70,19 +75,32 @@ class ProjectPlanner @Inject constructor(
             append("\nProject requirements:\n").append(project.requirements.take(REQUIREMENT_MAX))
             for (branch in branches) append("\nRequirement branch [").append(branch.id).append("]:\n")
                 .append(branch.requirement.take(REQUIREMENT_MAX))
-            append("\nProject purpose (background only, not executable requirements): ").append(project.purpose.take(REQUIREMENT_MAX))
+            append("\nProject purpose (background only, not executable requirements): ").append(project.purpose
+                .take(REQUIREMENT_MAX))
             append("\nEnabled members: ").append(members.joinToString(", ").ifBlank { "(none)" })
-            parentId?.let { append("\nFixed parent task id: ").append(it).append(" (every new top-level task hangs under it)") }
+            parentId?.let {
+                append(
+                    "\nFixed parent task id: "
+                ).append(it).append(" (every new top-level task hangs under it)")
+            }
             append("\nExisting tasks:")
             if (visible.isEmpty()) append(" (none)")
             for (task in ProjectTaskGraph.tree(visible).take(MAX_CONTEXT_TASKS)) {
                 append("\n- id=").append(task.task.id).append(" parent=").append(task.task.parentId ?: "-")
-                    .append(" status=").append(if (task.task.isRequirementBranch) "REQUIREMENT_BRANCH" else task.task.status.name)
+                    .append(
+                        " status="
+                    ).append(
+                        if (task.task.isRequirementBranch) "REQUIREMENT_BRANCH" else task.task.status.name
+                    )
                     .append(" title=").append(task.task.title)
             }
-            append("\nPlanning contract: cover every independently deliverable request; put shared constraints in each relevant requirement. ")
-            append("Do not collapse unrelated deliverables into one task. Return the full plan, never a truncated subset. ")
-            append("At most $MAX_TASKS tasks; split a large deliverable into explicit phases with complete requirements and acceptance.")
+            append("\nPlanning contract: cover every independently deliverable request; " +
+                "put shared constraints in each relevant requirement. ")
+            append(
+                "Do not collapse unrelated deliverables into one task. Return the full plan, never a truncated subset. "
+            )
+            append("At most $MAX_TASKS tasks; split a large deliverable into explicit phases " +
+                "with complete requirements and acceptance.")
             append("\n\nRequirements:\n").append(requirements)
         }
         val planned = completeJson(PLAN_PROMPT_FILE, input)?.let { mapPlan(it, draft, scope, members, parentId) }
@@ -98,20 +116,32 @@ class ProjectPlanner @Inject constructor(
     }
 
     /**
-     * Without a usable model answer [anchor] is rerun as is: the supplement already sits in its supplements and reaches the
+     * Without a usable model answer [anchor] is rerun as is: the supplement already sits in its supplements and
+     * reaches the
      * member prompt from there, so copying it into the requirement would show the same words twice.
      */
-    suspend fun revise(project: ProjectPlan, anchor: ProjectTask, projectTasks: List<ProjectTask>, text: String, members: List<String>): ProjectRevision {
+    suspend fun revise(
+        project: ProjectPlan,
+        anchor: ProjectTask,
+        projectTasks: List<ProjectTask>,
+        text: String,
+        members: List<String>
+    ): ProjectRevision {
         check(!anchor.isRequirementBranch) { "BRANCH_REVISION_REQUIRES_APPEND" }
         val branch = ProjectTaskGraph.subtree(anchor.id, projectTasks).take(MAX_CONTEXT_TASKS)
         val anchorContainers = ProjectWorkflowPlan.requirementBranches(anchor, projectTasks).map { it.id }
         val input = buildString {
             append("Project: ").append(project.title)
-            append("\nProject purpose (background only, not executable requirements): ").append(project.purpose.take(REQUIREMENT_MAX))
+            append("\nProject purpose (background only, not executable requirements): ").append(project.purpose
+                .take(REQUIREMENT_MAX))
             append("\nEnabled members: ").append(members.joinToString(", ").ifBlank { "(none)" })
             append("\nProject requirements:\n").append(project.requirements.take(REQUIREMENT_MAX))
             for (container in ProjectWorkflowPlan.requirementBranches(anchor, projectTasks))
-                append("\nRequirement branch [").append(container.id).append("]:\n").append(container.requirement.take(REQUIREMENT_MAX))
+                append(
+                    "\nRequirement branch ["
+                ).append(
+                    container.id
+                ).append("]:\n").append(container.requirement.take(REQUIREMENT_MAX))
             append("\nAnchor task id: ").append(anchor.id)
             append("\nBranch tasks (anchor first):")
             for (task in branch) {
@@ -125,7 +155,9 @@ class ProjectPlanner @Inject constructor(
             }
             append("\n\nUser supplement:\n").append(text)
         }
-        return completeJson(REVISE_PROMPT_FILE, input)?.let { mapRevision(it, project, anchor, branch, projectTasks, members) }
+        return completeJson(REVISE_PROMPT_FILE, input)?.let {
+            mapRevision(it, project, anchor, branch, projectTasks, members)
+        }
             ?: ProjectRevision(reruns = setOf(anchor.id), ruleFallback = true)
     }
 
@@ -136,7 +168,8 @@ class ProjectPlanner @Inject constructor(
         val items = values.map { it as? JsonObject ?: return null }
         // Never accept a valid-looking partial plan after silently cutting tasks, depth or source text.
         if (items.size !in 1..MAX_TASKS || items.any { it.text("title").length > TITLE_MAX ||
-            it.text("requirement").length > REQUIREMENT_MAX || it.text("acceptance").length > REQUIREMENT_MAX }) return null
+            it.text("requirement").length > REQUIREMENT_MAX || it.text("acceptance").length >
+                REQUIREMENT_MAX }) return null
         val allowedParents = parentId?.let { setOf(it) } ?: scope.map { it.id }.toSet()
         val tasks = mapTasks(items, project, scope, members, parentId, allowedParents, ProjectTaskStatus.DRAFT)
         return tasks.takeIf { it.size == items.size && ProjectTaskGraph.validate(scope + it) == null }
@@ -155,7 +188,9 @@ class ProjectPlanner @Inject constructor(
             if (operation.text("op") in setOf("edit", "rerun"))
                 check(branch.none { it.id == id && it.isRequirementBranch }) { "BRANCH_REVISION_REQUIRES_APPEND" }
             when (operation.text("op")) {
-                "edit" -> operation.text("requirement").takeIf { id in branchIds && it.isNotBlank() }?.let { edits[id] = it.take(REQUIREMENT_MAX) }
+                "edit" -> operation.text("requirement").takeIf {
+                    id in branchIds && it.isNotBlank()
+                }?.let { edits[id] = it.take(REQUIREMENT_MAX) }
                 "rerun" -> if (id in branchIds) reruns += id
                 "add" -> adds += operation
             }
@@ -163,8 +198,8 @@ class ProjectPlanner @Inject constructor(
         val scope = projectTasks.filter { it.projectId == anchor.projectId && it.workspace == anchor.workspace }
         val added = mapTasks(adds, project, scope, members, anchor.id, branchIds, ProjectTaskStatus.READY)
             .takeIf { ProjectTaskGraph.validate(scope + it) == null }.orEmpty()
-        if (edits.isEmpty() && reruns.isEmpty() && added.isEmpty()) return null
-        return ProjectRevision(edits = edits, reruns = reruns, added = added)
+        return if (edits.isEmpty() && reruns.isEmpty() && added.isEmpty()) null
+        else ProjectRevision(edits = edits, reruns = reruns, added = added)
     }
 
     private fun mapTasks(items: List<JsonObject>, project: ProjectPlan, scope: List<ProjectTask>, members: List<String>,
@@ -187,12 +222,17 @@ class ProjectPlanner @Inject constructor(
             while (true) {
                 val current = parent ?: return levels
                 val parentKey = keyById[current]
-                    ?: return levels + 1 + (scope.firstOrNull { it.id == current }?.let { ProjectTaskGraph.depth(it, scope) } ?: 0)
+                    ?: return levels + 1 + (
+                        scope.firstOrNull {
+                            it.id == current
+                        }?.let { ProjectTaskGraph.depth(it, scope) } ?: 0
+                        )
                 if (++levels > entries.size) return Int.MAX_VALUE // A parent cycle among new keys never terminates.
                 parent = parents[parentKey]
             }
         }
-        // Deeper than the limit (or cyclic) is dropped; a dropped parent always drops its children, which are deeper still.
+        // Deeper than the limit (or cyclic) is dropped; a dropped parent always drops its children, which are
+        // deeper still.
         val kept = entries.filter { depth(it.first) <= ProjectTaskGraph.MAX_TREE_DEPTH }
         val keptIds = kept.map { ids.getValue(it.first) }.toSet()
         val enabled = members.toSet()
@@ -210,10 +250,20 @@ class ProjectPlanner @Inject constructor(
             } ?: executableIds
             val dependencies = item.names("dependsOn").mapNotNull(::resolve)
                 .filter { (it in keptIds || it in dependencyIds) && it != id }.distinct()
-            ProjectTask(id = id, workspace = project.workspace, projectId = project.id, title = item.text("title").take(TITLE_MAX),
+            ProjectTask(
+                id = id, workspace = project.workspace, projectId = project.id,
+                title = item.text(
+                    "title"
+                ).take(TITLE_MAX),
                 requirement = item.text("requirement").ifBlank { item.text("title") }.take(REQUIREMENT_MAX),
-                parentId = parents[key], dependencyIds = dependencies, acceptance = item.text("acceptance").take(REQUIREMENT_MAX),
-                owner = item.text("owner").takeIf { it in enabled }.orEmpty(), members = item.names("members").filter { it in enabled },
+                parentId = parents[key], dependencyIds = dependencies,
+                acceptance = item.text(
+                    "acceptance"
+                ).take(REQUIREMENT_MAX),
+                owner = item.text("owner").takeIf {
+                    it in enabled
+                }.orEmpty(),
+                members = item.names("members").filter { it in enabled },
                 status = status, order = project.createdAt + index)
         }
     }
@@ -228,7 +278,9 @@ class ProjectPlanner @Inject constructor(
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
         if (start < 0 || end <= start) return null
-        return try { Json.parseToJsonElement(raw.substring(start, end + 1)) as? JsonObject } catch (_: Exception) { null }
+        return try { Json.parseToJsonElement(raw.substring(start, end + 1)) as? JsonObject } catch (
+            _: Exception
+        ) { null }
     }
 
     private fun JsonObject.text(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()

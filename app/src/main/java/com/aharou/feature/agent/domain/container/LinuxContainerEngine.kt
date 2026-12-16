@@ -180,9 +180,7 @@ class LinuxContainerEngine @Inject constructor(
      * 由于 readLine 是阻塞读，单靠协程超时无法打断，这里用独立看门狗 destroy 进程来解除阻塞。
      */
     override fun runCommandStream(
-        command: String,
-        projectPath: String?,
-        timeoutMs: Long
+        command: String, projectPath: String?, timeoutMs: Long
     ): Flow<CommandEvent> = flow {
         // 本次执行用的容器：按工作区覆盖解析（没配覆盖即全局默认）。
         val profile = profileResolver.forWorkspace(projectPath)
@@ -339,14 +337,14 @@ class LinuxContainerEngine @Inject constructor(
      * 隐式解压容器或联网安装环境。未安装时返回 null。
      */
     override suspend fun runCommandSyncIfReady(
-        command: String,
-        projectPath: String?,
-        timeoutMs: Long
+        command: String, projectPath: String?, timeoutMs: Long
     ): CommandResult? {
         return runCommandOnProfile(profileResolver.forWorkspace(projectPath), command, timeoutMs, projectPath)
     }
 
-    internal suspend fun runCommandOnProfile(profile: ContainerProfile, command: String, timeoutMs: Long, projectPath: String? = null): CommandResult? {
+    internal suspend fun runCommandOnProfile(
+        profile: ContainerProfile, command: String, timeoutMs: Long, projectPath: String? = null
+    ): CommandResult? {
         if (!containerInstaller.isInstalledFor(profile)) return null
         val result = execCaptured(command, projectPath, timeoutMs, profile)
         return CommandResult(result.output, result.exitCode, result.truncated, result.injectedEnv)
@@ -520,7 +518,9 @@ class LinuxContainerEngine @Inject constructor(
      * 启动进程。rootfs/proot 安装就绪则用 PRoot 进入容器；
      * 否则回退到 Android 原生 shell（rootfs 缺失时的兜底）。
      */
-    private fun startContainerProcess(command: String, projectPath: String?, profile: ContainerProfile): StartedContainerProcess {
+    private fun startContainerProcess(
+        command: String, projectPath: String?, profile: ContainerProfile
+    ): StartedContainerProcess {
         ensureHostsForCommand(command, profile)
         val useProot = containerInstaller.isInstalledFor(profile)
         val invocation = if (useProot) buildProotInvocation(command, projectPath, profile) else null
@@ -741,7 +741,9 @@ class LinuxContainerEngine @Inject constructor(
         extraEnv: Map<String, String> = emptyMap(),
         profile: ContainerProfile? = null
     ): Process {
-        val invocation = buildStdioInvocation(program, programArgs, projectPath, extraEnv, profile ?: profileResolver.forWorkspace(projectPath))
+        val invocation = buildStdioInvocation(
+            program, programArgs, projectPath, extraEnv, profile ?: profileResolver.forWorkspace(projectPath)
+        )
         val pb = buildProcessBuilder(invocation)
         // 刻意不 redirectErrorStream：stdout 留给 JSON-RPC，stderr 由调用方单独消费。
         // 同样刻意不重定向 stdin：这里的 stdin 就是 JSON-RPC 的请求通道，接 /dev/null 会让 server 立刻收到 EOF 退出。
@@ -800,9 +802,7 @@ class LinuxContainerEngine @Inject constructor(
         buildProotInvocation(command, projectPath, profileResolver.forTerminal(projectPath))
 
     private fun buildProotInvocation(
-        command: String,
-        projectPath: String?,
-        profile: ContainerProfile
+        command: String, projectPath: String?, profile: ContainerProfile
     ): ProotInvocation {
         val argv = buildBaseProotArgv(projectPath, profile)
         val shell = defaultShellFor(profile)

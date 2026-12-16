@@ -108,8 +108,7 @@ object AgentDefinitionParser {
     /** keywordInjection: [{keywords: [a,b], inject: "..."}] 列表。非法子项整体跳过。 */
     private fun parseKeywordInjections(raw: Any?): List<KeywordInjection> {
         val list = raw as? List<*> ?: return emptyList()
-        if (list.isEmpty()) return emptyList()
-        return list.mapNotNull { raw ->
+        return if (list.isEmpty()) emptyList() else list.mapNotNull { raw ->
             val map = raw as? Map<*, *> ?: return@mapNotNull null
             val keywordsRaw = map["keywords"]
             val injectRaw = map["inject"]?.toString()?.trim()
@@ -148,7 +147,9 @@ object AgentDefinitionParser {
         tags: List<String> = emptyList(),
         allowedAgents: List<String> = emptyList()
     ): String = buildString {
-        require(AgentDefinition.validTags(tags)) { "Invalid role tags (maximum 24 tags, 64 characters each; no commas or control characters)" }
+        require(AgentDefinition.validTags(tags)) {
+            "Invalid role tags (maximum 24 tags, 64 characters each; no commas or control characters)"
+        }
         appendLine("---")
         appendLine("name: ${Frontmatter.quote(name)}")
         appendLine("description: ${Frontmatter.quote(description)}")
@@ -158,9 +159,11 @@ object AgentDefinitionParser {
         mode?.let { appendLine("mode: ${it.name.lowercase()}") }
         if (allowedTools.isNotEmpty()) appendLine("tools: [${allowedTools.joinToString(", ")}]")
         if (disallowedTools.isNotEmpty()) appendLine("disallowedTools: [${disallowedTools.joinToString(", ")}] ")
-        if (allowedAgents.isNotEmpty()) appendLine("allowedAgents: [${allowedAgents.joinToString(", ") { Frontmatter.quote(it) }}]")
+        if (allowedAgents
+            .isNotEmpty()) appendLine("allowedAgents: [${allowedAgents.joinToString(", ") { Frontmatter.quote(it) }}]")
         if (skills.isNotEmpty()) appendLine("skills: [${skills.joinToString(", ") { Frontmatter.quote(it) }}]")
-        if (tags.isNotEmpty()) appendLine("tags: [${AgentDefinition.normalizeTags(tags).joinToString(", ") { Frontmatter.quote(it) }}]")
+        if (tags.isNotEmpty())
+            appendLine("tags: [${AgentDefinition.normalizeTags(tags).joinToString(", ") { Frontmatter.quote(it) }}]")
         if (keywordInjections.isNotEmpty()) {
             appendLine("keywordInjection:")
             for (k in keywordInjections) {

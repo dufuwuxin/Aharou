@@ -180,7 +180,7 @@ class ContainerDoctor @Inject constructor(
             summaryRes = R.string.container_health_stale_found,
             summaryArgs = listOf(stale.size, stopped),
             detailRes = R.string.container_health_stale_detail,
-            detailArgs = listOf(stale.take(3).joinToString("、") { "pid ${it.pid}" }),
+            detailArgs = listOf(stale.take(n = 3).joinToString("、") { "pid ${it.pid}" }),
         )
     }
 
@@ -296,7 +296,7 @@ class ContainerDoctor @Inject constructor(
                 }
             }
             val deadline = System.currentTimeMillis() + timeoutMs
-            while (process.isAlive && System.currentTimeMillis() < deadline) delay(100)
+            while (process.isAlive && System.currentTimeMillis() < deadline) delay(timeMillis = 100)
             if (process.isAlive) {
                 process.destroyForcibly()
                 pump.cancel()
@@ -306,7 +306,7 @@ class ContainerDoctor @Inject constructor(
             }
             val exitCode = runCatching { process.waitFor() }.getOrDefault(-1)
             // 进程已退但管道里可能还剩最后几行没读完，给它一点时间再下结论。
-            withTimeoutOrNull(2_000) { pump.join() }
+            withTimeoutOrNull(timeMillis = 2_000) { pump.join() }
             pump.cancel()
             // 阻塞中的 readLine 不会被协程取消打断，关流才算真正放开这个子进程。
             runCatching { process.inputStream.close() }
@@ -424,7 +424,7 @@ class ContainerDoctor @Inject constructor(
         command = "curl -sS -o /dev/null -w '%{http_code}' --max-time 12 https://api.github.com",
         timeoutMs = 30_000,
     ) { output, exitCode ->
-        val code = output.trim().takeLast(3)
+        val code = output.trim().takeLast(n = 3)
         if (exitCode == 0 && code.startsWith("2")) {
             HealthItem(
                 id = ID_NETWORK,

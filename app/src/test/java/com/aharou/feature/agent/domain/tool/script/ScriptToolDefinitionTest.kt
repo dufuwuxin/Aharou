@@ -59,7 +59,9 @@ class ScriptToolDefinitionTest {
     }
 
     @Test fun legacyDefinitionDefaultsToOrdinaryTool() {
-        val loaded = Json.decodeFromString<ScriptToolDefinition>("""{"name":"old","description":"Legacy","command":"cat"}""")
+        val loaded = Json.decodeFromString<ScriptToolDefinition>(
+            """{"name":"old","description":"Legacy","command":"cat"}"""
+        )
         assertEquals(ScriptToolType.TOOL, loaded.type)
         assertEquals(10, loaded.timeoutSeconds)
         assertEquals(8192, loaded.outputLimit)
@@ -72,8 +74,10 @@ class ScriptToolDefinitionTest {
         assertEquals(original, Json.decodeFromString<ScriptToolDefinition>(encoded))
     }
 
-    @Test(expected = IllegalArgumentException::class) fun invalidTimeoutRejected() { definition().copy(timeoutSeconds = 0) }
-    @Test(expected = IllegalArgumentException::class) fun invalidLimitRejected() { definition().copy(outputLimit = 65537) }
+    @Test(expected = IllegalArgumentException::class)
+    fun invalidTimeoutRejected() { definition().copy(timeoutSeconds = 0) }
+    @Test(expected = IllegalArgumentException::class)
+    fun invalidLimitRejected() { definition().copy(outputLimit = 65537) }
 
     @Test fun jsonRoundTripPreservesDefinitions() {
         val original = listOf(definition("cat\nprintf '%s' 'done'").copy(enabled = false))

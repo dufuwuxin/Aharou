@@ -4,6 +4,10 @@ import java.net.URI
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+private const val MAX_PAGE_SIZE = 100
+private const val REF_SEGMENT = 3
+private const val MIN_TREE_SEGMENTS = 4
+
 @Serializable
 internal data class OperitPage(
     val ok: Boolean = false,
@@ -53,15 +57,20 @@ internal object OperitCatalog {
         path(type, page)
         val result = json.decodeFromString<OperitPage>(text)
         require(result.ok && result.marketVersion == 2 && result.page == page &&
-            result.sort == "updated" && result.pageSize in 1..100 && result.total >= 0 &&
+            result.sort == "updated" && result.pageSize in 1..MAX_PAGE_SIZE && result.total >= 0 &&
             result.items.size <= result.pageSize && result.generatedAt.isNotBlank())
-        require(result.items.all { it.id.isNotBlank() && it.type in types.drop(1) && (type == "all" || it.type == type) })
+        require(
+            result.items.all {
+                it.id.isNotBlank() && it.type in types.drop(1) && (type == "all" || it.type == type)
+            }
+        )
         require(result.items.map { it.id }.distinct().size == result.items.size)
         return result
     }
     fun filter(items: List<OperitEntry>, query: String): List<OperitEntry> = items.filter {
         val key = query.trim()
-        key.isEmpty() || listOf(it.title, it.description, it.author?.login.orEmpty()).any { value -> value.contains(key, true) }
+        key.isEmpty() || listOf(it.title, it.description, it.author?.login.orEmpty()).any { value -> value.contains(key,
+            true) }
     }
 }
 
@@ -69,15 +78,25 @@ internal data class OperitGitHub(val owner: String, val repo: String, val ref: S
     companion object {
         fun parse(url: String): OperitGitHub {
             val uri = URI(url)
-            require(uri.scheme == "https" && uri.host == "github.com" && uri.userInfo == null && uri.query == null && uri.fragment == null)
+            require(uri.scheme == "https" && uri.host == "github.com" && uri.userInfo == null && uri.query == null &&
+                uri.fragment == null)
             val parts = uri.rawPath.trim('/').split('/').map {
                 java.net.URLDecoder.decode(it.replace("+", "%2B"), "UTF-8")
             }
-            require(parts.size >= 2 && parts.all { it.isNotBlank() && it != "." && it != ".." && '\\' !in it && ':' !in it })
-            require(parts.filterIndexed { index, _ -> index != 3 }.none { '/' in it })
+            require(
+                parts.size >= 2 && parts.all {
+                    it.isNotBlank() && it != "." && it != ".." && '\\' !in it && ':' !in it
+                }
+            )
+            require(parts.filterIndexed { index, _ -> index != REF_SEGMENT }.none { '/' in it })
             require(parts.take(2).all { Regex("[A-Za-z0-9_.-]+").matches(it) })
-            require(parts.size == 2 || (parts.size >= 4 && parts[2] == "tree"))
-            return OperitGitHub(parts[0], parts[1].removeSuffix(".git"), parts.getOrNull(3), parts.drop(4).joinToString("/"))
+            require(parts.size == 2 || (parts.size >= MIN_TREE_SEGMENTS && parts[2] == "tree"))
+            return OperitGitHub(
+                parts[0],
+                parts[1].removeSuffix(".git"),
+                parts.getOrNull(index = 3),
+                parts.drop(n = 4).joinToString("/")
+            )
         }
     }
 }

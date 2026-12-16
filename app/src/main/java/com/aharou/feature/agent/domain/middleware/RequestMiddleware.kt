@@ -10,6 +10,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
+private const val MAX_CACHED_CONFIGS = 32
+
 /**
  * 请求中间件的纯求值器：`(配置, 上下文, 请求体) -> 新请求体`，不碰网络、不碰 Android。
  */
@@ -28,6 +30,7 @@ object RequestMiddleware {
         isLenient = true
     }
 
+    private val shortcutJson = Json { ignoreUnknownKeys = true }
     private val configCache = LinkedHashMap<String, MiddlewareConfig>()
 
     @Synchronized
@@ -44,7 +47,7 @@ object RequestMiddleware {
         val key = rawJson?.takeIf { it.isNotBlank() } ?: return null
         configCache[key]?.let { return it }
         val parsed = decodeConfig(key) ?: return null
-        if (configCache.size >= 32) configCache.remove(configCache.keys.first())
+        if (configCache.size >= MAX_CACHED_CONFIGS) configCache.remove(configCache.keys.first())
         configCache[key] = parsed
         return parsed
     }
@@ -54,7 +57,7 @@ object RequestMiddleware {
         if (raw.isEmpty()) return null
         // 配置通道的字符串字段可能把 JSON 再包一层甚至两层（落盘成 "\"{...}\"" 这种），
         // 逐层剥到能按对象解析为止；剥不开就当没配，不让坏配置拦住请求。
-        repeat(3) {
+        repeat(times = 3) {
             runCatching { json.decodeFromString(MiddlewareConfig.serializer(), raw) }.getOrNull()
                 ?.let { return it.takeIf { config -> config.version == 1 } }
             raw = runCatching { json.decodeFromString(String.serializer(), raw) }.getOrNull()?.trim()
@@ -68,8 +71,8 @@ object RequestMiddleware {
     fun shortcutRoot(rawJson: String): JsonObject {
         var element = if (rawJson.isBlank()) JsonObject(emptyMap()) else Json.parseToJsonElement(rawJson)
         repeat(2) {
-            if (element is JsonPrimitive && (element as JsonPrimitive).isString) {
-                element = Json.parseToJsonElement((element as JsonPrimitive).content)
+            if (element is JsonPrimitive && element.isString) {
+                element = Json.parseToJsonElement(element.content)
             }
         }
         val root = element as? JsonObject ?: throw IllegalArgumentException("Expected middleware object")
@@ -81,7 +84,7 @@ object RequestMiddleware {
             if (field == "parallelToolCalls" && value == JsonNull) continue
             require(value is JsonPrimitive && !value.isString && value.booleanOrNull != null) { "Expected boolean" }
         }
-        val config = Json { ignoreUnknownKeys = true }.decodeFromString(MiddlewareConfig.serializer(), root.toString())
+        val config = shortcutJson.decodeFromString(MiddlewareConfig.serializer(), root.toString())
         require(config.version == 1) { "Unsupported middleware version" }
         return root
     }
@@ -162,8 +165,8 @@ object RequestMiddleware {
         val model = rule.whenModel
         if (model != null && !model.equals(ctx.requestedModel, true) && !model.equals(actualModel, true)) return false
         val provider = rule.whenProvider
-        if (provider != null && !provider.equals(ctx.providerId, true) && !provider.equals(ctx.providerType, true)) return false
-        return true
+        return if (provider != null && !provider.equals(ctx.providerId, true) && !provider.equals(ctx.providerType,
+            true)) false else true
     }
 
     /** 返回 null 表示该路径上有非对象节点挡路，规则无法落地（交给调用方按「跳过」处理）。 */

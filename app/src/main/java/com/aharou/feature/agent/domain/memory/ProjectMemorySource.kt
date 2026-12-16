@@ -1,6 +1,9 @@
 package com.aharou.feature.agent.domain.memory
 
-import com.aharou.feature.agent.domain.context.*
+import com.aharou.feature.agent.domain.context.ContextCategory
+import com.aharou.feature.agent.domain.context.ContextKind
+import com.aharou.feature.agent.domain.context.ContextLoad
+import com.aharou.feature.agent.domain.context.WorldbookRules
 import com.aharou.feature.agent.domain.container.ContainerInstaller
 import com.aharou.feature.settings.data.repository.ExecutionMode
 import com.aharou.feature.settings.data.repository.ExecutionModeHolder
@@ -77,7 +80,8 @@ class ProjectMemorySource(
         }
         return MemoryFileStorage.saveChecked(
             memoryRoot, MemoryScope.PROJECT, name, description, content, type, expiresAt, pending,
-            keywords, expectedVersion, contextKind, contextLoad, contextCategory, contextFolder, contextSessionId, contextRequest, worldbook
+            keywords, expectedVersion, contextKind, contextLoad, contextCategory, contextFolder, contextSessionId,
+                contextRequest, worldbook
         )
     }
 
@@ -85,7 +89,8 @@ class ProjectMemorySource(
         name: String, description: String, content: String, type: MemoryType?,
         keywords: List<String>, expiresAt: Long?, pending: Boolean
     ): Boolean = root?.let {
-        MemorySource.writeArchiveFile(it, name, description, content, "ProjectMemorySource", type, keywords, expiresAt, pending)
+        MemorySource.writeArchiveFile(it, name, description, content, "ProjectMemorySource", type, keywords, expiresAt,
+            pending)
     } != null
 
     override fun deleteMemory(name: String): Boolean = synchronized(MemoryFileStorage.lock) {

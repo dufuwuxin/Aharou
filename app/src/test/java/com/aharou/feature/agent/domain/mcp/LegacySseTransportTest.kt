@@ -226,7 +226,11 @@ class LegacySseTransportTest {
         server.enqueue(streamingResponse(
             eventStream("""{"jsonrpc":"2.0","id":1,"result":{}}""") + reply +
                 "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[]}}\n\n" + reply +
-                "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"ready\"}]}}\n\n"
+                (
+                    "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":3," +
+                    "\"result\":{\"content\":[{\"type\":\"text\"," +
+                    "\"text\":\"ready\"}]}}\n\n"
+                )
         ))
         repeat(4) { server.enqueue(MockResponse().setResponseCode(202)) }
 

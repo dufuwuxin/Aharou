@@ -135,7 +135,8 @@ fun AskUserQuestionPanel(
                 Spacer(Modifier.width(Spacing.xs))
                 ExpandableChevronIcon(
                     expanded = expanded,
-                    contentDescription = if (expanded) stringResource(R.string.common_collapse_action) else stringResource(R.string.common_expand),
+                    contentDescription = if (expanded) stringResource(R.string
+                        .common_collapse_action) else stringResource(R.string.common_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     size = 18.dp
                 )
@@ -143,8 +144,8 @@ fun AskUserQuestionPanel(
 
             AnimatedVisibility(
                 visible = effectiveExpanded,
-                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                enter = fadeIn(tween(durationMillis = 180)) + expandVertically(tween(durationMillis = 220)),
+                exit = fadeOut(tween(durationMillis = 140)) + shrinkVertically(tween(durationMillis = 180))
             ) {
                 Column(
                     modifier = Modifier

@@ -17,7 +17,13 @@ class SkillInstallRepositoryTest {
         assertTrue(mayOverwriteUnmodifiedMarketSkill("fingerprint-a", installed, "catalog"))
         assertFalse(mayOverwriteUnmodifiedMarketSkill("fingerprint-b", installed, "catalog"))
         assertFalse(mayOverwriteUnmodifiedMarketSkill("fingerprint-a", installed, "other"))
-        assertFalse(mayOverwriteUnmodifiedMarketSkill("fingerprint-a", SkillInstallRecord("catalog", "1", 5), "catalog"))
+        assertFalse(
+            mayOverwriteUnmodifiedMarketSkill(
+                "fingerprint-a",
+                SkillInstallRecord("catalog", "1", 5),
+                "catalog"
+            )
+        )
         assertFalse(mayOverwriteUnmodifiedMarketSkill(null, installed, "catalog"))
     }
     @Test

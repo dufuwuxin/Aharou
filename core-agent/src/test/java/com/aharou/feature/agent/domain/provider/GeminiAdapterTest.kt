@@ -222,7 +222,13 @@ class GeminiAdapterTest {
                 user("hi"),
                 AgentMessage.AssistantMessage(
                     content = "上轮答案",
-                    toolCalls = listOf(ToolCall(id = "call-1", name = "readFile", arguments = KxJsonObject(emptyMap()))),
+                    toolCalls = listOf(
+                        ToolCall(
+                            id = "call-1",
+                            name = "readFile",
+                            arguments = KxJsonObject(emptyMap())
+                        )
+                    ),
                     thinkingBlocksJson = snapshot
                 ),
                 AgentMessage.ToolResultMessage(id = "call-1", toolName = "readFile", result = "body")
@@ -284,7 +290,13 @@ class GeminiAdapterTest {
                 user("hi"),
                 AgentMessage.AssistantMessage(
                     content = "",
-                    toolCalls = listOf(ToolCall(id = "readFile", name = "readFile", arguments = KxJsonObject(emptyMap())))
+                    toolCalls = listOf(
+                        ToolCall(
+                            id = "readFile",
+                            name = "readFile",
+                            arguments = KxJsonObject(emptyMap())
+                        )
+                    )
                 ),
                 // 旧数据里 tool 结果的 id 就是函数名，此时不该再发 id。
                 AgentMessage.ToolResultMessage(id = "readFile", toolName = "readFile", result = "body")

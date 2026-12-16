@@ -16,6 +16,9 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MAX_QUERY_LIMIT = 201
+private const val MAX_EDIT_RECEIPT_CHARS = 12_000
+
 /**
  * 工具调用回执的落库入口。
  *
@@ -87,7 +90,7 @@ class ToolCallReceiptRepository @Inject constructor(
         sessionId: String, workspace: String, tool: String? = null, status: String? = null,
         after: Long? = null, before: Long? = null, limit: Int = 40, offset: Int = 0
     ): List<ToolCallReceiptEntity> {
-        require(offset >= 0 && limit in 1..201)
+        require(offset >= 0 && limit in 1..MAX_QUERY_LIMIT)
         require(after == null || before == null || after <= before)
         return dao.querySession(sessionId, workspace, tool, status, after, before, limit, offset)
     }
@@ -120,7 +123,7 @@ class ToolCallReceiptRepository @Inject constructor(
                 result.data is JsonObject && (result.data as JsonObject)["hunks"] != null) {
                 // Keep valid JSON for small edit receipts so the project UI can display actual result hunks.
                 // Never persist an unbounded diff or infer changes from requested arguments.
-                VaultRedactor.redact(summary).takeIf { it.length <= 12_000 } ?: truncate(summary)
+                VaultRedactor.redact(summary).takeIf { it.length <= MAX_EDIT_RECEIPT_CHARS } ?: truncate(summary)
             } else truncate(summary),
             outputPath = OUTPUT_PATH_REGEX.find(summary)?.groupValues?.get(1),
             durationMs = durationMs,

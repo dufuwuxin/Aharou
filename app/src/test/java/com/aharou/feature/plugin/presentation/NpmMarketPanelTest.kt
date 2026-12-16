@@ -274,7 +274,15 @@ class NpmMarketPanelTest {
         assertEquals(listOf("details:@scope/example:1.2.3-beta.1"), source.calls)
         assertEquals("1.2.3-beta.1", owner.state.value.detail?.version)
         assertEquals(NpmLoadStatus.READY, owner.state.value.detailStatus)
-        assertEquals(setOf("search", "packageVersion"), NpmMarketSource::class.java.declaredMethods.map { it.name }.toSet())
+        assertEquals(
+            setOf(
+                "search",
+                "packageVersion"
+            ),
+            NpmMarketSource::class.java.declaredMethods.map {
+                it.name
+            }.toSet()
+        )
     }
 
     @Test fun rateLimitedDetailsRetryOnlyWhenRequested() = runTest {
@@ -367,7 +375,16 @@ class NpmMarketPanelTest {
         )
         val fields = npmMetadataFields(metadata)
         assertEquals(NpmMetadataField.values().toList(), fields.map { it.first })
-        assertEquals(listOf("fixture", "1.0.0", "<script>fixture</script>", "MIT", "javascript:fixture", "deprecated", "sha512-fixture"),
+        assertEquals(
+            listOf(
+                "fixture",
+                "1.0.0",
+                "<script>fixture</script>",
+                "MIT",
+                "javascript:fixture",
+                "deprecated",
+                "sha512-fixture"
+            ),
             fields.map { it.second })
         assertTrue(npmMetadataFields(metadata.copy(name = null, version = null, description = null,
             license = null, repository = null, deprecated = null, integrity = null)).all { it.second == null })
@@ -383,6 +400,14 @@ class NpmMarketPanelTest {
 
     companion object {
         private fun metadata(name: String = "fixture", version: String = "1.0.0") =
-            NpmPackageMetadata(name, version, "Description", "MIT", "https://example.invalid/repo", null, "sha512-fixture")
+            NpmPackageMetadata(
+                name,
+                version,
+                "Description",
+                "MIT",
+                "https://example.invalid/repo",
+                null,
+                "sha512-fixture"
+            )
     }
 }

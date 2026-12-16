@@ -1,15 +1,27 @@
 package com.aharou.feature.agent.domain.subagent
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TeamFlowGraphTest {
     private fun node(s: String) = TeamFlowNode(s, "t")
     private fun team(routes: List<TeamRoute>, admins: List<String> = listOf("worker")) = AgentTeam(
-        "test", "", listOf("a", "b", "c").map { TeamStage(it, listOf(TeamTask(agent = "worker", prompt = "p", id = "t")), id = it) },
+        "test",
+        "",
+        listOf("a", "b", "c").map {
+            TeamStage(it, listOf(TeamTask(agent = "worker", prompt = "p", id = "t")), id = it)
+        },
         "", admins = admins, members = listOf(TeamMemberRef("worker")), routes = routes)
     @Test fun forwardCyclesAndUnknownEndpointsAreRejected() {
-        assertNotNull(TeamFlowGraph.validate(team(listOf(TeamRoute(node("a"), node("b")), TeamRoute(node("b"), node("a"))))))
+        assertNotNull(
+            TeamFlowGraph.validate(
+                team(listOf(TeamRoute(node("a"), node("b")), TeamRoute(node("b"), node("a"))))
+            )
+        )
         assertNotNull(TeamFlowGraph.validate(team(listOf(TeamRoute(node("a"), node("missing"))))))
     }
     @Test fun exactlyOneAdministratorIsRequired() {
@@ -22,7 +34,11 @@ class TeamFlowGraphTest {
     }
     @Test fun stageEditsKeepNamedTaskIdsAndPreserveIndependentSelectors() {
         val selector = AgentTeamTaskForm(department = "review", prompt = "independent", id = "selector")
-        val stage = AgentTeamStageForm(members = listOf("worker"), prompt = "first", tasks = listOf(selector)).withFlowTasks()
+        val stage = AgentTeamStageForm(
+            members = listOf("worker"),
+            prompt = "first",
+            tasks = listOf(selector)
+        ).withFlowTasks()
         val edited = stage.copy(title = "renamed", prompt = "second").withFlowTasks()
         assertEquals(stage.id, edited.id)
         assertEquals(stage.tasks.map { it.id }, edited.tasks.map { it.id })
@@ -39,8 +55,16 @@ class TeamFlowGraphTest {
     }
     @Test fun configuredRejectionCanCrossBranchesAndIsBounded() {
         val forward = TeamRoute(node("a"), node("b"), TeamRouteAction.REVIEW)
-        assertNull(TeamFlowGraph.validate(team(listOf(forward, TeamRoute(node("b"), node("a"), TeamRouteAction.REJECT)))))
-        assertNull(TeamFlowGraph.validate(team(listOf(forward, TeamRoute(node("c"), node("a"), TeamRouteAction.REJECT)))))
+        assertNull(
+            TeamFlowGraph.validate(
+                team(listOf(forward, TeamRoute(node("b"), node("a"), TeamRouteAction.REJECT)))
+            )
+        )
+        assertNull(
+            TeamFlowGraph.validate(
+                team(listOf(forward, TeamRoute(node("c"), node("a"), TeamRouteAction.REJECT)))
+            )
+        )
         assertTrue(TeamFlowGraph.canRework(1))
         assertFalse(TeamFlowGraph.canRework(2))
     }
@@ -58,9 +82,25 @@ class TeamFlowGraphTest {
         assertNull(TeamFlowGraph.validate(t))
         assertFalse(TeamFlowGraph.isReview(t, node("a")))
         assertTrue(TeamFlowGraph.predecessors(t, node("a")).isEmpty())
-        assertNull(TeamFlowGraph.validateHandoff(t, node("c"), TeamHandoff(feedback = TeamFeedback(node("a"), TeamRouteAction.REVIEW))))
-        assertNotNull(TeamFlowGraph.validateHandoff(t, node("c"), TeamHandoff(feedback = TeamFeedback(node("a"), TeamRouteAction.REJECT))))
-        assertNotNull(TeamFlowGraph.validate(t.copy(routes = t.routes + TeamRoute(node("c"), node("a"), feedback = true))))
+        assertNull(
+            TeamFlowGraph.validateHandoff(
+                t,
+                node("c"),
+                TeamHandoff(feedback = TeamFeedback(node("a"), TeamRouteAction.REVIEW))
+            )
+        )
+        assertNotNull(
+            TeamFlowGraph.validateHandoff(
+                t,
+                node("c"),
+                TeamHandoff(feedback = TeamFeedback(node("a"), TeamRouteAction.REJECT))
+            )
+        )
+        assertNotNull(
+            TeamFlowGraph.validate(
+                t.copy(routes = t.routes + TeamRoute(node("c"), node("a"), feedback = true))
+            )
+        )
     }
 
 }

@@ -92,8 +92,14 @@ class DefaultModelSettingsRepository @Inject constructor(
             return resolveRoute(selection, recipientId, providers)
         }
         if (session?.parentId != null && routeGroupRepository.isAllocatedMember(session.id)) {
-            val provider = session.providerId?.let { providers.getProviderById(it) } ?: error("MODEL_ROUTE_ASSIGNED_PROVIDER_REMOVED")
-            check(provider.isEnabled && provider.hasUsableApiKey && session.model in provider.models) { "MODEL_ROUTE_ASSIGNED_MODEL_UNAVAILABLE" }
+            val provider = session.providerId?.let {
+                providers.getProviderById(it)
+            } ?: error("MODEL_ROUTE_ASSIGNED_PROVIDER_REMOVED")
+            check(
+                provider.isEnabled && provider.hasUsableApiKey && session.model in provider.models
+            ) {
+                "MODEL_ROUTE_ASSIGNED_MODEL_UNAVAILABLE"
+            }
             return provider.copy(selectedModel = requireNotNull(session.model))
         }
         return null
@@ -112,7 +118,8 @@ class DefaultModelSettingsRepository @Inject constructor(
         val ordered = allocation.rankedOrder(group) ?: group.models
         val available = ordered.mapNotNull { member ->
             val provider = providers.getProviderById(member.providerId) ?: return@mapNotNull null
-            if (!provider.isEnabled || !provider.hasUsableApiKey || member.model !in provider.models) return@mapNotNull null
+            if (!provider.isEnabled || !provider.hasUsableApiKey || member.model !in
+                provider.models) return@mapNotNull null
             member
         }
         if (available.isEmpty()) error("MODEL_ROUTE_MODEL_UNAVAILABLE")
@@ -125,7 +132,9 @@ class DefaultModelSettingsRepository @Inject constructor(
             replaceExisting = replaceExisting,
         )
         val provider = providers.getProviderById(assigned.providerId) ?: error("MODEL_ROUTE_PROVIDER_REMOVED")
-        check(provider.isEnabled && provider.hasUsableApiKey && assigned.model in provider.models) { "MODEL_ROUTE_MODEL_UNAVAILABLE" }
+        check(provider.isEnabled && provider.hasUsableApiKey && assigned.model in provider.models) {
+            "MODEL_ROUTE_MODEL_UNAVAILABLE"
+        }
         return provider.copy(selectedModel = assigned.model)
     }
 
@@ -145,7 +154,9 @@ class DefaultModelSettingsRepository @Inject constructor(
         val selectedProvider = providerId ?: session.providerId.orEmpty()
         val selectedModel = model ?: session.model.orEmpty()
         if (selectedProvider.isBlank() || selectedModel.isBlank()) return false
-        val weight = group.models.firstOrNull { it.providerId == selectedProvider && it.model == selectedModel }?.weight ?: 1
+        val weight = group.models.firstOrNull {
+            it.providerId == selectedProvider && it.model == selectedModel
+        }?.weight ?: 1
         routeGroupRepository.commitRecipientRoute(
             recipientId = sessionId,
             groupId = id,
@@ -182,7 +193,8 @@ class DefaultModelSettingsRepository @Inject constructor(
             member = ModelRouteMember(
                 replacement.id,
                 replacement.effectiveModel,
-                group.models.firstOrNull { it.providerId == replacement.id && it.model == replacement.effectiveModel }?.weight ?: 1,
+                group.models.firstOrNull { it.providerId == replacement.id && it.model ==
+                    replacement.effectiveModel }?.weight ?: 1,
             ),
         )
         return true

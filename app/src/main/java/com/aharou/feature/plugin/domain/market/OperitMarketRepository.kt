@@ -35,6 +35,22 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
+private const val CONNECT_SECONDS = 20L
+private const val READ_SECONDS = 30L
+private const val CALL_SECONDS = 120L
+private const val NANOS_PER_MILLI = 1_000_000
+private const val REQUEST_GAP_MS = 700L
+private const val HTTP_MOVED = 301
+private const val HTTP_FOUND = 302
+private const val HTTP_SEE_OTHER = 303
+private const val HTTP_TEMP_REDIRECT = 307
+private const val HTTP_PERM_REDIRECT = 308
+private const val HTTPS_PORT = 443
+private const val IPV6_BYTES = 16
+private const val ULA_MASK = 0xfe
+private const val ULA_PREFIX = 0xfc
+private const val MAX_ENTRIES = 2000
+
 internal data class OperitDownload(val url: String, val name: String, val sha256: String?, val subPath: String? = null)
 
 internal class OperitMarketRepository internal constructor(
@@ -44,8 +60,8 @@ internal class OperitMarketRepository internal constructor(
 ) {
     @Inject constructor(@ApplicationContext context: Context, skills: SkillRepository) : this(context, skills,
         OkHttpClient.Builder().proxySelector(AppProxy.selector)
-            .proxyAuthenticator(AppProxy.okHttpAuthenticator).connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS).callTimeout(120, TimeUnit.SECONDS)
+            .proxyAuthenticator(AppProxy.okHttpAuthenticator).connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(READ_SECONDS, TimeUnit.SECONDS).callTimeout(CALL_SECONDS, TimeUnit.SECONDS)
             .followRedirects(false).followSslRedirects(false).build())
 
     private val requestMutex = Mutex()
@@ -67,7 +83,8 @@ internal class OperitMarketRepository internal constructor(
             val source = entry.source ?: error("missing_source")
             require(source.kind == "github_repo")
             val repo = OperitGitHub.parse(source.url)
-            val ref = repo.ref ?: Json.parseToJsonElement(text("https://api.github.com/repos/${repo.owner}/${repo.repo}"))
+            val ref = repo.ref ?:
+                Json.parseToJsonElement(text("https://api.github.com/repos/${repo.owner}/${repo.repo}"))
                 .jsonObject["default_branch"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
                 ?: error("missing_default_branch")
             val url = "https://codeload.github.com/${repo.owner}/${repo.repo}/zip/".toHttpUrl()
@@ -115,7 +132,7 @@ internal class OperitMarketRepository internal constructor(
         val staged = stage(download)
         var validated: File? = null
         try {
-            val fallback = safeName(entry.title.ifBlank { entry.id }).take(64)
+            val fallback = safeName(entry.title.ifBlank { entry.id }).take(n = 64)
             if (download.name.endsWith(".md", true)) {
                 require(staged.length() <= MAX_TEXT)
                 currentCoroutineContext().ensureActive()
@@ -150,24 +167,28 @@ internal class OperitMarketRepository internal constructor(
         }
     }
 
-    internal suspend fun text(url: String, referer: String = "https://operit.app/"): String = request(url, referer) { input ->
+    internal suspend fun text(url: String, referer: String = "https://operit.app/"): String = request(
+        url,
+        referer
+    ) { input ->
         val output = java.io.ByteArrayOutputStream()
         copyBounded(input, output, MAX_TEXT)
         output.toString("UTF-8")
     }
 
-    private suspend fun <T> request(url: String, referer: String = "https://operit.app/", consume: suspend (InputStream) -> T): T = coroutineScope {
+    private suspend fun <T> request(url: String, referer: String = "https://operit.app/",
+        consume: suspend (InputStream) -> T): T = coroutineScope {
         var target = url
-        repeat(6) {
+        repeat(times = 6) {
             currentCoroutineContext().ensureActive()
             publicUrl(target)
             val request = Request.Builder().url(target).header("User-Agent", "Aharou-OperitMarket/1.0")
                 .header("Referer", referer).build()
             requestMutex.withLock {
-                val now = System.nanoTime() / 1_000_000
-                val wait = 700L - (now - lastRequestAt)
+                val now = System.nanoTime() / NANOS_PER_MILLI
+                val wait = REQUEST_GAP_MS - (now - lastRequestAt)
                 if (wait > 0) delay(wait)
-                lastRequestAt = System.nanoTime() / 1_000_000
+                lastRequestAt = System.nanoTime() / NANOS_PER_MILLI
             }
             val call = client.newCall(request)
             val cancellation = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -176,7 +197,8 @@ internal class OperitMarketRepository internal constructor(
             try {
                 // Keep cancellation wired through the complete response-body consumption.
                 call.execute().use { response ->
-                    if (response.code in listOf(301, 302, 303, 307, 308)) {
+                    if (response.code in listOf(HTTP_MOVED, HTTP_FOUND, HTTP_SEE_OTHER, HTTP_TEMP_REDIRECT,
+                        HTTP_PERM_REDIRECT)) {
                         target = response.header("Location")?.let { response.request.url.resolve(it)?.toString() }
                             ?: error("invalid_redirect")
                     } else {
@@ -194,16 +216,19 @@ internal class OperitMarketRepository internal constructor(
         private const val MAX_DOWNLOAD = 64L * 1024 * 1024
         private const val MAX_TEXT = 8L * 1024 * 1024
         fun safeName(raw: String): String = raw.substringAfterLast('/').substringAfterLast('\\')
-            .replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').take(120).ifBlank { "operit-download.zip" }
+            .replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').take(n = 120).ifBlank { "operit-download.zip" }
 
         fun publicUrl(raw: String) {
             val url = raw.toHttpUrl()
-            require(url.scheme == "https" && url.username.isEmpty() && url.password.isEmpty() && url.port == 443)
-            require(url.host.isNotBlank() && url.host != "localhost" && !url.host.endsWith(".localhost") && !url.host.endsWith(".local"))
+            require(url.scheme == "https" && url.username.isEmpty() && url.password.isEmpty() && url.port == HTTPS_PORT)
+            require(url.host.isNotBlank() && url.host != "localhost" && !url.host.endsWith(".localhost") &&
+                !url.host.endsWith(".local"))
             if (':' in url.host || url.host.all { it.isDigit() || it == '.' }) {
                 val address = java.net.InetAddress.getByName(url.host)
-                val uniqueLocal = address.address.size == 16 && (address.address[0].toInt() and 0xfe) == 0xfc
-                require(!uniqueLocal && !address.isAnyLocalAddress && !address.isLoopbackAddress && !address.isLinkLocalAddress &&
+                val uniqueLocal = address.address.size == IPV6_BYTES && (address.address[0].toInt() and ULA_MASK) ==
+                    ULA_PREFIX
+                require(!uniqueLocal && !address.isAnyLocalAddress && !address.isLoopbackAddress &&
+                    !address.isLinkLocalAddress &&
                     !address.isSiteLocalAddress && !address.isMulticastAddress)
             }
         }
@@ -221,9 +246,10 @@ internal class OperitMarketRepository internal constructor(
             return parts.joinToString("/")
         }
 
-        suspend fun copyBounded(input: InputStream, output: OutputStream, limit: Long, digest: MessageDigest? = null): Long {
+        suspend fun copyBounded(input: InputStream, output: OutputStream, limit: Long,
+            digest: MessageDigest? = null): Long {
             var total = 0L
-            val buffer = ByteArray(16 * 1024)
+            val buffer = ByteArray(size = 16 * 1024)
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val count = input.read(buffer)
@@ -249,7 +275,7 @@ internal class OperitMarketRepository internal constructor(
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val entry = zip.nextEntry ?: break
-                    require(++entries <= 2000)
+                    require(++entries <= MAX_ENTRIES)
                     val path = archivePath(entry.name)
                     if (subPath != null) {
                         val top = path.substringBefore('/')

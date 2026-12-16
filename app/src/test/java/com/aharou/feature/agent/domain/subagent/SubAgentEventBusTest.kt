@@ -188,8 +188,16 @@ class SubAgentEventBusTest {
         val registry = com.aharou.feature.agent.domain.tool.subagent.TeamRunRegistry()
         val bus = SubAgentEventBus(MaxRunningSource { 5 }, CommunicationEnabledSource { true }, registry)
         val tasks = kotlinx.serialization.json.buildJsonArray {
-            add(kotlinx.serialization.json.buildJsonObject { put("id", kotlinx.serialization.json.JsonPrimitive("first")) })
-            add(kotlinx.serialization.json.buildJsonObject { put("id", kotlinx.serialization.json.JsonPrimitive("second")) })
+            add(
+                kotlinx.serialization.json.buildJsonObject {
+                    put("id", kotlinx.serialization.json.JsonPrimitive("first"))
+                }
+            )
+            add(
+                kotlinx.serialization.json.buildJsonObject {
+                    put("id", kotlinx.serialization.json.JsonPrimitive("second"))
+                }
+            )
         }
         val run = registry.begin("parent", tasks)
         val other = registry.begin("parent", tasks)

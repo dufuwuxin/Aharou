@@ -42,7 +42,8 @@ internal fun ChatRouteGroupChoices(onSelect: (String, String) -> Unit, onDismiss
         Text(stringResource(R.string.route_groups_title), style = MaterialTheme.typography.titleSmall)
         Column(Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())) {
             groups.forEach { group ->
-                TextButton(enabled = enabled, onClick = { onSelect(group.selectionId, group.id); onDismiss() }, modifier = Modifier.testTag("chat_route_group_${group.id}")) {
+                TextButton(enabled = enabled, onClick = { onSelect(group.selectionId, group.id); onDismiss() },
+                    modifier = Modifier.testTag("chat_route_group_${group.id}")) {
                     Text(group.name)
                 }
             }

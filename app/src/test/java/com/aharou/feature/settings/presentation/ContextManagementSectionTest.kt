@@ -8,7 +8,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
 import com.aharou.feature.settings.data.repository.ContextPreferences
@@ -30,7 +35,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.*
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35], qualifiers = "w411dp-h891dp")
@@ -105,7 +113,8 @@ class ContextManagementSectionTest {
         val savedTools = mutableListOf<Int>()
         compose.setContent { MaterialTheme {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ContextManagementContent(ContextPreferences(), {}, {}, { savedSoft += it }, {}, {}, { savedTools += it })
+                ContextManagementContent(ContextPreferences(), {
+                }, {}, { savedSoft += it }, {}, {}, { savedTools += it })
             }
         } }
         compose.onNodeWithTag("context_custom").performClick()

@@ -20,6 +20,8 @@ import com.aharou.desktop.DesktopSettings
 import com.aharou.desktop.DesktopSettingsStore
 import java.io.File
 
+private const val PREVIEW_LIMIT_BYTES = 512 * 1024L
+
 /** 三栏外壳：左文件树、中预览、右对话。 */
 @Composable
 fun AppShell() {
@@ -70,9 +72,8 @@ fun AppShell() {
 }
 
 private fun readPreview(file: File): String = runCatching {
-    val limit = 512 * 1024L
-    if (file.length() > limit) {
-        "（文件大于 512KB，只显示开头部分）\n\n" + file.readText().take(limit.toInt())
+    if (file.length() > PREVIEW_LIMIT_BYTES) {
+        "（文件大于 512KB，只显示开头部分）\n\n" + file.readText().take(PREVIEW_LIMIT_BYTES.toInt())
     } else {
         file.readText()
     }

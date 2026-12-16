@@ -122,29 +122,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+private const val PANEL_REFRESH_GAP_MS = 4_000L
+private const val NANOS_PER_MILLISECOND = 1_000_000L
+private const val PREFETCH_THRESHOLD = 3
+private const val RECENT_TOOL_MESSAGES = 8
+private const val LONG_SESSION_TOKENS = 400_000
+private const val TOKENS_PER_WAN = 10_000
+private const val SLIDE_DIVISOR = 3
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AIChatPanel(
     viewModel: AIAgentViewModel,
     bodyOverride: (@Composable (() -> Unit) -> Unit)? = null, projectConversation: (@Composable () -> Unit)? = null,
-    floatingComposer: Boolean = false,
-    composerSessionId: String? = null,
-    onNavigateToTerminal: () -> Unit = {},
-    onNavigateToGit: () -> Unit = {},
-    onNavigateToBrowser: () -> Unit = {},
-    onNavigateToSandbox: () -> Unit = {},
+    floatingComposer: Boolean = false, composerSessionId: String? = null, onNavigateToTerminal: () -> Unit = {},
+    onNavigateToGit: () -> Unit = {}, onNavigateToBrowser: () -> Unit = {}, onNavigateToSandbox: () -> Unit = {},
     onNavigateToShared: () -> Unit = {},
     /** 打开只读观察面板；观察目标由面板自己从 [ObserveTargetHolder] 取。 */
-    onNavigateToObserve: () -> Unit = {},
-    settingsViewModel: SettingsViewModel? = null,
+    onNavigateToObserve: () -> Unit = {}, settingsViewModel: SettingsViewModel? = null,
     workspaceViewModel: WorkspaceViewModel? = null,
     /** 从会话详情页顶部返回到会话列表页；null 表示当前没有该入口（如大屏常驻侧栏场景）。 */
-    onBackToSessions: (() -> Unit)? = null,
-    onOpenSidebar: (() -> Unit)? = null,
-    onCreateTask: (() -> Unit)? = null,
+    onBackToSessions: (() -> Unit)? = null, onOpenSidebar: (() -> Unit)? = null, onCreateTask: (() -> Unit)? = null,
     /** 大屏右栏当前开的是终端 / Git 时，顶栏对应图标高亮。 */
-    terminalActive: Boolean = false,
-    gitActive: Boolean = false,
+    terminalActive: Boolean = false, gitActive: Boolean = false,
     browserActive: Boolean = false,
     currentFile: String? = null,
     selectedCode: String? = null,
@@ -167,11 +167,8 @@ fun AIChatPanel(
     val computerSheetTarget = computerSheetMessageId
     if (computerSheetTarget != null) {
         AharouComputerSheet(
-            messages = messages,
-            initialMessageId = computerSheetTarget,
-            browserPool = viewModel.browserTabPool,
-            vdCapture = { viewModel.captureVdFrame(it) },
-            onDismiss = { computerSheetMessageId = null },
+            messages = messages, initialMessageId = computerSheetTarget, browserPool = viewModel.browserTabPool,
+            vdCapture = { viewModel.captureVdFrame(it) }, onDismiss = { computerSheetMessageId = null },
         )
     }
     // [Aharou] 配置通道：写入前的用户确认弹窗（120 秒窗口）
@@ -185,11 +182,11 @@ fun AIChatPanel(
         )
     }
     val currentSessionId by viewModel.currentSessionId.collectAsStateWithLifecycle()
-    val pluginViewModel: com.aharou.feature.plugin.presentation.PluginViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val pluginViewModel: com.aharou.feature.plugin.presentation.PluginViewModel =
+        androidx.hilt.navigation.compose.hiltViewModel()
     val modelSelectionSessionId = currentSessionId
     val diagnosticsSessionId = diagnosticSessionId(currentSessionId, bodyOverride != null, composerSessionId)
     // 顶栏中轴展示的会话标题：取当前会话在会话列表里的标题，未命中（新会话未命名）则不显示。
-    val allSessions by viewModel.sessions.collectAsStateWithLifecycle()
     // 软打断后 agentState 立即回到 Idle，但协程仍在后台跑当前这一步；长按强打断的入口要靠它保底。
     val activeAgentSessions by viewModel.activeAgentSessions.collectAsStateWithLifecycle()
     // 工具卡片入场调度：只排本次浏览期间新追加到尾部的 TOOL 消息，逐个错开淡入。
@@ -226,13 +223,15 @@ fun AIChatPanel(
     val currentTodoItems by viewModel.currentSessionTodoItems.collectAsStateWithLifecycle()
     val queuedRequests by viewModel.queuedRequests.collectAsStateWithLifecycle()
     val targetRewindMessageId by viewModel.targetRewindMessageId.collectAsStateWithLifecycle()
-    val providers = (settingsViewModel?.providers?.collectAsStateWithLifecycle()?.value ?: emptyList()).filter { it.isEnabled }
+    val providers =
+        (settingsViewModel?.providers?.collectAsStateWithLifecycle()?.value ?: emptyList()).filter { it.isEnabled }
     val modelMetadata = settingsViewModel?.modelMetadata?.collectAsStateWithLifecycle()?.value.orEmpty()
     val sessionProviderModel by viewModel.currentSessionProviderModel.collectAsStateWithLifecycle()
     val defaultProviderId = settingsViewModel?.defaultModelProviderId?.collectAsStateWithLifecycle()?.value ?: ""
     val defaultModelName = settingsViewModel?.defaultModel?.collectAsStateWithLifecycle()?.value ?: ""
     // 未绑定会话回退：新会话默认模型（主页空会话中选择后记忆），未设置则为 null（UI 显示默认图标/顶栏模型名留空）。
-    val routeViewModel: com.aharou.feature.settings.presentation.ModelRouteGroupViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val routeViewModel: com.aharou.feature.settings.presentation.ModelRouteGroupViewModel =
+        androidx.hilt.navigation.compose.hiltViewModel()
     val routeGroups by routeViewModel.groups.collectAsStateWithLifecycle()
     val routeReadError by routeViewModel.readError.collectAsStateWithLifecycle()
     fun resolveRoute(selection: String?): AIProviderConfig? =
@@ -240,7 +239,8 @@ fun AIChatPanel(
     val defaultFallbackProvider = resolveRoute(defaultProviderId) ?: providers
         .find { it.id == defaultProviderId }
         ?.takeIf { it.hasUsableApiKey }
-        ?.let { if (defaultModelName.isNotBlank() && defaultModelName in it.models) it.copy(selectedModel = defaultModelName) else it }
+        ?.let { if (defaultModelName.isNotBlank() &&
+            defaultModelName in it.models) it.copy(selectedModel = defaultModelName) else it }
     val boundProvider = run {
         val (boundProviderId, boundModel) = sessionProviderModel
         if (boundProviderId?.startsWith("route:") == true) resolveRoute(boundProviderId)
@@ -278,7 +278,8 @@ fun AIChatPanel(
     val pendingAttachments by viewModel.pendingAttachments.collectAsState()
     val pastedTexts by viewModel.pastedTexts.collectAsStateWithLifecycle()
     LaunchedEffect(pendingAttachments) {
-        FileLogger.i("ChatAttachDbg", "附件状态变化 -> ${pendingAttachments.size} 项：${pendingAttachments.joinToString { it.fileName }}")
+        FileLogger.i("ChatAttachDbg", "附件状态变化 -> ${pendingAttachments.size} 项：" +
+            "${pendingAttachments.joinToString { it.fileName }}")
     }
     // 外部分享进来的文件（ACTION_SEND）：MainActivity 已拷进工作区，这里并入附件列表。
     val appContext = LocalContext.current.applicationContext
@@ -349,7 +350,6 @@ fun AIChatPanel(
     val runningToolIds by remember { derivedStateOf { runningTool.mapTo(HashSet()) { it.messageId } } }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val isBusy = agentState is AgentUIState.Loading || agentState is AgentUIState.Streaming
     // 拆块 + 工具分组：超长助手消息展开成多条有界 item（单条滚动轴、外观连续），
     // 连续的工具调用折成一个「N 次工具调用」分组；chatItems 的顺序即 LazyColumn item 顺序。
@@ -374,16 +374,13 @@ fun AIChatPanel(
         else messages.lastOrNull { it.isTurnHead() }?.let { turnKeyOf(it.id) }
     }
     val chatItems = rememberChatRenderItems(
-        messages = messages,
-        groupOverrides = toolGroupOverrideSnapshot,
-        turnOverrides = turnOverrideSnapshot,
-        activeTurnKey = activeTurnKey,
-        cancelledTurnKey = cancelledTurnKey,
-        sessionId = currentSessionId,
-        turnKeys = turnKeys,
+        messages = messages, groupOverrides = toolGroupOverrideSnapshot,
+        turnOverrides = turnOverrideSnapshot, activeTurnKey = activeTurnKey,
+        cancelledTurnKey = cancelledTurnKey, sessionId = currentSessionId, turnKeys = turnKeys,
     )
     val injectedContextText = rememberInjectedContextText(diagnosticsSessionId)
-    val lastUserMessageId = remember(chatItems) { chatItems.lastOrNull { it.message.role == MessageRole.USER }?.message?.id }
+    val lastUserMessageId =
+        remember(chatItems) { chatItems.lastOrNull { it.message.role == MessageRole.USER }?.message?.id }
     // 每轮任务的总耗时（用户发送 → 本轮 AI 收工）与 token 合计，都只挂在轮末助手气泡下方
     val taskDurations = remember(messages, isBusy) {
         computeTaskDurations(messages, lastTurnFinished = !isBusy)
@@ -421,7 +418,8 @@ fun AIChatPanel(
     // 这比直接「launch → 等」更安全：picker 弹出前一定保证 projectRoot 非空，避免
     // handlePickedAttachments 读到空 workspace 而直接 toast 退回。
     val reasoningEffort by viewModel.currentSessionReasoningEffort.collectAsStateWithLifecycle()
-    val providerDashboards by (settingsViewModel?.providerDashboards?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(emptyMap()) })
+    val providerDashboards by (settingsViewModel?.providerDashboards?.collectAsStateWithLifecycle() ?:
+        remember { mutableStateOf(emptyMap()) })
     val currentDashboardState = activeProvider?.let { providerDashboards[it.id] } ?: ProviderDashboardState.Idle
 
     // 余额/待办面板展开状态：展开时叠加面板联动折叠，避免输入框被双重顶开
@@ -435,15 +433,12 @@ fun AIChatPanel(
     // 上报链路中断无法复位，直接拿它做 forceCollapse 会把授权/询问/计划面板永久压成收起态。
     // 故叠加可见性，只在面板当前可见且展开时才折叠叠加面板。
     val dashboardBarVisible = activeProvider?.dashboardScriptPath?.isNotBlank() == true
-    val dashboardCollapseActive = (dashboardExpanded && dashboardBarVisible) || (todoExpanded && currentTodoItems.isNotEmpty())
+    val dashboardCollapseActive = (dashboardExpanded &&
+        dashboardBarVisible) || (todoExpanded && currentTodoItems.isNotEmpty())
 
     fun buildDashboardContext(
-        lastInput: Int = 0,
-        lastOutput: Int = 0,
-        lastCached: Int = 0,
-        refreshReason: String = "",
-        buttonTitle: String = "",
-        buttonValue: String = ""
+        lastInput: Int = 0, lastOutput: Int = 0, lastCached: Int = 0, refreshReason: String = "",
+        buttonTitle: String = "", buttonValue: String = ""
     ): DashboardContext {
         val curSessionId = currentSessionId.orEmpty()
         val agentStateStr = when (agentState) {
@@ -521,7 +516,7 @@ fun AIChatPanel(
         // 流式响应期间每个 chunk 都会产生一个 llmCallEvent。以前每个事件都 force 跑一遍面板脚本，
         // 而脚本要起 proot 进程，一两秒一遍会把主线程拖到 ANR（实测 2026-09-30 23:56 触发过）。
         // 这里做节流：同一轮里最多每 4 秒跑一次，脚本本身仍按需刷新。
-        val minGapMs = 4_000L
+        val minGapMs = PANEL_REFRESH_GAP_MS
         var lastPanelRefreshAt = 0L
         viewModel.llmCallEvents.collect { callEvent ->
             if (callEvent.inputTokens > 0) lastInputTokens = callEvent.inputTokens
@@ -531,10 +526,7 @@ fun AIChatPanel(
             if (now - lastPanelRefreshAt < minGapMs) return@collect
             lastPanelRefreshAt = now
             val context = latestBuildDashboardContext(
-                callEvent.inputTokens,
-                callEvent.outputTokens,
-                callEvent.cachedTokens,
-                "llm"
+                callEvent.inputTokens, callEvent.outputTokens, callEvent.cachedTokens, "llm"
             )
             settingsViewModel?.refreshProviderDashboard(provider, context = context, force = true)
         }
@@ -674,9 +666,10 @@ fun AIChatPanel(
     }
     LaunchedEffect(projectRoot, pendingUploadType) {
         if (projectRoot.isNotBlank() && pendingUploadType != null) {
-            when (val intent = pendingUploadType!!) {
+            when (pendingUploadType!!) {
                 UploadIntent.FILE -> filePicker.launch(arrayOf("*/*"))
-                UploadIntent.IMAGE -> imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                UploadIntent.IMAGE ->
+                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 UploadIntent.PHOTO -> takePhoto()
             }
             pendingUploadType = null
@@ -701,10 +694,10 @@ fun AIChatPanel(
         val currentReasoning = streamingReasoning ?: retainedStreamingReasoning
         // 前缀确认就是本轮那段文字，长度约束挡掉前缀偶然相同的旧消息
         val textSettled = currentText.isNullOrBlank() ||
-            (lastAssistantMsg.content.trimStart().startsWith(currentText.trimStart().take(20)) &&
+            (lastAssistantMsg.content.trimStart().startsWith(currentText.trimStart().take(n = 20)) &&
                 lastAssistantMsg.content.length >= currentText.length)
         val reasoningSettled = currentReasoning.isNullOrBlank() ||
-            (lastAssistantMsg.reasoning?.trimStart()?.startsWith(currentReasoning.trimStart().take(20)) == true)
+            (lastAssistantMsg.reasoning?.trimStart()?.startsWith(currentReasoning.trimStart().take(n = 20)) == true)
         textSettled && reasoningSettled
     }
 
@@ -827,7 +820,7 @@ fun AIChatPanel(
     // 逐帧解重判、反复抢回底部）。
     LaunchedEffect(pointerDown, userScrollGesture, nestedFling, listState.isScrollInProgress) {
         if (!pointerDown && userScrollGesture && !nestedFling && !listState.isScrollInProgress) {
-            delay(150)
+            delay(timeMillis = 150)
             val start = scrollGestureStart
             scrollGestureStart = null
             userScrollGesture = false
@@ -851,7 +844,7 @@ fun AIChatPanel(
                     // 松手后延迟判定是否恢复跟随：等惯性滚动稳定，
                     // 避免「松手在底部但惯性上滑」被立即拉回。
                     scope.launch {
-                        delay(150)
+                        delay(timeMillis = 150)
                         if (!userScrollGesture) followBottom = isAtBottom
                     }
                 }
@@ -932,7 +925,7 @@ fun AIChatPanel(
                     }
                 } else {
                     // 收工那一刻内容未必已稳定（md 异步解析往往落在后面），再兜一小段再收手。
-                    val deadline = System.nanoTime() + CALIBRATE_TAIL_MS * 1_000_000L
+                    val deadline = System.nanoTime() + CALIBRATE_TAIL_MS * NANOS_PER_MILLISECOND
                     while (System.nanoTime() < deadline) {
                         withFrameNanos { }
                         calibrateToAnchor()
@@ -973,9 +966,7 @@ fun AIChatPanel(
                 modelRequest = modelRequest,
                 currentFile = currentFile,
                 selectedCode = selectedCode,
-                projectRoot = projectRoot,
-                inputImages = images,
-                targetSessionId = composerSessionId,
+                projectRoot = projectRoot, inputImages = images, targetSessionId = composerSessionId,
                 inputAttachments = attachments.toAgentAttachments()
             )
             viewModel.clearInputDraft()
@@ -993,7 +984,8 @@ fun AIChatPanel(
     val forceInsertMessage: (String) -> Unit = { rawText ->
         val text = viewModel.expandPastes(rawText).trim()
         if (composer.canSend && text.isNotEmpty()) {
-            viewModel.forceInsertAgentRequest(request = text, projectRoot = projectRoot, targetSessionId = composerSessionId)
+            viewModel.forceInsertAgentRequest(request = text,
+                projectRoot = projectRoot, targetSessionId = composerSessionId)
             viewModel.clearInputDraft()
             followBottom = true
             scope.launch {
@@ -1035,9 +1027,8 @@ fun AIChatPanel(
         snapshotFlow {
             val ms = latestMessagesState.value
             Triple(
-                listState.firstVisibleItemIndex <= 3 && ms.hasMore && !ms.isLoadingMore,
-                ms.sessionId,
-                ms.limit
+                listState.firstVisibleItemIndex <= PREFETCH_THRESHOLD && ms.hasMore && !ms.isLoadingMore,
+                ms.sessionId, ms.limit
             )
         }
             .distinctUntilChanged()
@@ -1198,7 +1189,8 @@ fun AIChatPanel(
                 mode = currentSession?.mode ?: com.aharou.feature.agent.domain.model.AgentMode.BUILD,
                 isCurrentBinding = {
                     viewModel.currentSessionId.value == currentSessionId &&
-                        viewModel.currentSessionState.value?.workspacePath.orEmpty() == currentSession?.workspacePath.orEmpty() &&
+                        viewModel.currentSessionState.value?.workspacePath.orEmpty() ==
+                            currentSession?.workspacePath.orEmpty() &&
                         viewModel.currentSessionState.value?.mode == currentSession?.mode
                 }
             )
@@ -1207,16 +1199,29 @@ fun AIChatPanel(
                 mode = currentSession?.mode ?: com.aharou.feature.agent.domain.model.AgentMode.BUILD,
                 isCurrentBinding = {
                     viewModel.currentSessionId.value == currentSessionId &&
-                        viewModel.currentSessionState.value?.workspacePath.orEmpty() == currentSession?.workspacePath.orEmpty() &&
+                        viewModel.currentSessionState.value?.workspacePath.orEmpty() ==
+                            currentSession?.workspacePath.orEmpty() &&
                         viewModel.currentSessionState.value?.mode == currentSession?.mode
                 }
             )
             Box(modifier = Modifier.weight(1f)) {
                 if (bodyOverride != null) {
-                    Box(Modifier.fillMaxSize().padding(bottom = with(LocalDensity.current) { floatingLayerHeightPx.toDp() })) {
-                        ProjectChatMenuHost(sessionId = diagnosticsSessionId?.takeIf { sessionReady && currentSession?.parentId == null }, onTerminal = onNavigateToTerminal, onGit = onNavigateToGit, onBrowser = onNavigateToBrowser, onSandbox = onNavigateToSandbox, onShared = onNavigateToShared, onDiagnostics = { showSessionDiagnostics = true }, unifiedDiagnostics = projectConversation != null, inputTokens = sessionInputTokens, outputTokens = sessionOutputTokens, contextStatus = {
-                            SessionContextStatus(sessionContextMetrics(contextUsages[diagnosticsSessionId], if (diagnosticsSessionId == null) 0 else sessionLastInputTokens,
-                                activeModelMetadata?.takeIf { diagnosticsSessionId != null }?.let { com.aharou.feature.settings.domain.model.ModelContextPolicy.effectiveInputBudget(it) } ?: 0),
+                    Box(Modifier.fillMaxSize().padding(bottom =
+                        with(LocalDensity.current) { floatingLayerHeightPx.toDp() })) {
+                        ProjectChatMenuHost(
+                            sessionId = diagnosticsSessionId?.takeIf { sessionReady &&
+                                currentSession?.parentId == null },
+                            onTerminal = onNavigateToTerminal, onGit = onNavigateToGit,
+                            onBrowser = onNavigateToBrowser, onSandbox = onNavigateToSandbox,
+                            onShared = onNavigateToShared, onDiagnostics = { showSessionDiagnostics = true },
+                            unifiedDiagnostics = projectConversation != null,
+                            inputTokens = sessionInputTokens, outputTokens = sessionOutputTokens,
+                            contextStatus = {
+                            SessionContextStatus(sessionContextMetrics(contextUsages[diagnosticsSessionId],
+                                if (diagnosticsSessionId == null) 0 else sessionLastInputTokens,
+                                activeModelMetadata?.takeIf { diagnosticsSessionId !=
+                                    null }?.let { com.aharou.feature.settings.domain.model
+                                        .ModelContextPolicy.effectiveInputBudget(it) } ?: 0),
                                 onClick = { showSessionDiagnostics = true })
                         }) { bodyOverride(composer::collapse) }
                     }
@@ -1225,8 +1230,7 @@ fun AIChatPanel(
                         // 本地模式读库偏慢时的占位：以前这里什么都不画，切会话会先闪一下空白。
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             androidx.compose.material3.CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(24.dp), strokeWidth = 2.dp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -1238,8 +1242,7 @@ fun AIChatPanel(
                     )
                 } else {
                     LazyColumn(
-                        state = listState,
-                        modifier = Modifier
+                        state = listState, modifier = Modifier
                             .fillMaxSize()
                             .nestedScroll(userScrollConnection)
                             .pointerInput(listState) {
@@ -1256,13 +1259,12 @@ fun AIChatPanel(
                                 }
                             },
                         contentPadding = PaddingValues(
-                            start = Spacing.lg,
-                            end = Spacing.lg,
-                            top = Spacing.md,
+                            start = Spacing.lg, end = Spacing.lg, top = Spacing.md,
                             bottom = with(LocalDensity.current) { inputBarReservePx.toDp() }
                         )
                     ) {
-                        itemsIndexed(chatItems, key = { _, it -> it.key }, contentType = { _, it -> it.contentType }) { _, item ->
+                        itemsIndexed(chatItems, key = { _, item -> item.key },
+                            contentType = { _, item -> item.contentType }) { _, item ->
                             RenderChatItem(item)
                         }
                         val reasoning = displayStreamingReasoning
@@ -1274,8 +1276,10 @@ fun AIChatPanel(
                         // 只有一行思考卡时用户看不出模型在准备哪个工具。
                         val showThinking = !showStreaming && !isCompacting && isBusy && pendingPermission == null &&
                             pendingQuestion == null && (!showReasoning || preparingTool != null)
-                        val showRetrying = retryState != null && isBusy && !isCompacting && !showStreaming && !showReasoning
-                        val showKeySwitched = keySwitchState != null && isBusy && !isCompacting && !showStreaming && !showReasoning
+                        val showRetrying = retryState != null && isBusy &&
+                            !isCompacting && !showStreaming && !showReasoning
+                        val showKeySwitched = keySwitchState != null && isBusy &&
+                            !isCompacting && !showStreaming && !showReasoning
                         val tailKind = when {
                             showStreaming -> TailKind.STREAMING
                             isCompacting -> TailKind.COMPACTING
@@ -1297,16 +1301,14 @@ fun AIChatPanel(
                                         !showStreaming && preparingTool == null
                                     ReasoningBubble(
                                         text = typewriterReasoning.text,
-                                        cache = markdownCache,
-                                        showTimer = reasoningLive,
+                                        cache = markdownCache, showTimer = reasoningLive,
                                         durationMs = reasoningTiming?.let { (start, end) -> end?.minus(start) },
                                         timerStartMs = reasoningTiming?.first,
-                                        preRendered = true,
-                                        sessionKey = currentSessionId,
-                                        live = reasoningLive,
+                                        preRendered = true, sessionKey = currentSessionId, live = reasoningLive,
                                         // 流式思考尚未落库：展开态先挂会话级临时 key，落库时迁到真实消息 id（见 ViewModel）。
                                         expandedOverride = reasoningOverrideSnapshot[streamingReasoningKey],
-                                        onExpandedChange = { viewModel.setReasoningExpanded(streamingReasoningKey, it) },
+                                        onExpandedChange = { viewModel.setReasoningExpanded(streamingReasoningKey,
+                                            it) },
                                     )
                                 }
                                 when (tailKind) {
@@ -1315,7 +1317,8 @@ fun AIChatPanel(
                                     TailKind.COMPACTING -> CompactionProgressBubble()
                                     TailKind.RETRYING -> {
                                         val rs = retryState
-                                        if (rs != null) RetryingBubble(rs.attempt, rs.maxRetries, rs.error) else Box(Modifier)
+                                        if (rs != null) RetryingBubble(rs.attempt,
+                                            rs.maxRetries, rs.error) else Box(Modifier)
                                     }
                                     TailKind.KEY_SWITCHED -> {
                                         val ks = keySwitchState
@@ -1333,7 +1336,7 @@ fun AIChatPanel(
             // 悬浮层：错误气泡 / 面板 / 输入框（蒙版在 ChatInputBar 内部，跟随键盘上移）
             val floatingPanelAlpha by animateFloatAsState(
                 targetValue = if (listState.isScrollInProgress) 0.4f else 1f,
-                animationSpec = tween(200),
+                animationSpec = tween(durationMillis = 200),
                 label = "floating-panel-alpha"
             )
             Column(
@@ -1387,23 +1390,20 @@ fun AIChatPanel(
             AnimatedVisibility(
                 visible = planApproval != null,
                 modifier = Modifier.graphicsLayer { alpha = floatingPanelAlpha },
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()
             ) {
                 planForPanel?.let { state ->
                     PlanApprovalPanel(
-                        state = state,
-                        onApprove = { viewModel.approvePlanAndBuild(it) },
+                        state = state, onApprove = { viewModel.approvePlanAndBuild(it) },
                         onRefine = { viewModel.refinePlan(it) },
-                        forceCollapse = dashboardCollapseActive,
-                        sessionTitle = planApprovalTitle
+                        forceCollapse = dashboardCollapseActive, sessionTitle = planApprovalTitle
                     )
                 }
             }
 
             // [Aharou] 小屏幕：底部浮动工具条（最近工具 + 实时迷你终端缩略图）
             val toolMessagesForScreen = remember(messages) {
-                messages.filter { it.role == MessageRole.TOOL }.takeLast(8)
+                messages.filter { it.role == MessageRole.TOOL }.takeLast(RECENT_TOOL_MESSAGES)
             }
             val anyToolRunning = runningTool.isNotEmpty()
             val lastMessageIsTool = messages.lastOrNull()?.role == MessageRole.TOOL
@@ -1412,17 +1412,15 @@ fun AIChatPanel(
                     toolMessages = toolMessagesForScreen,
                     liveOutputFor = { id -> runningTool.firstOrNull { it.messageId == id }?.text },
                     onOpenDetail = { id -> ToolComputerSignal.request(id) },
-                    onStop = { viewModel.stopAgent() },
-                    browserPool = viewModel.browserTabPool,
-                    vdCapture = { viewModel.captureVdFrame(it) },
-                    modifier = Modifier
+                    onStop = { viewModel.stopAgent() }, browserPool = viewModel.browserTabPool,
+                    vdCapture = { viewModel.captureVdFrame(it) }, modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 6.dp),
                 )
             }
 
             // Long contexts suggest a fresh session before the input budget is exhausted.
-            if (lastInputTokens >= 400_000) {
+            if (lastInputTokens >= LONG_SESSION_TOKENS) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1432,11 +1430,8 @@ fun AIChatPanel(
                 ) {
                     Text(
                         text = stringResource(
-                            R.string.chat_long_session_hint,
-                            lastInputTokens / 10_000,
-                        ),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            R.string.chat_long_session_hint, lastInputTokens / TOKENS_PER_WAN,
+                        ), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = { onCreateTask?.invoke() ?: onBackToSessions?.invoke() }) {
@@ -1446,8 +1441,7 @@ fun AIChatPanel(
             }
 
             FileMentionMenu(
-                state = fileMentionState, busy = isBusy,
-                onSelect = { viewModel.applyFileMention(it) }
+                state = fileMentionState, busy = isBusy, onSelect = { viewModel.applyFileMention(it) }
             )
             DashboardInputsProvider(
                 inputs = dashboardInputs,
@@ -1455,8 +1449,7 @@ fun AIChatPanel(
             ) {
                 FloatingProjectComposer(composer) { inputFocus ->
                 ChatInputBar(
-                    focusRequester = inputFocus,
-                    value = inputText,
+                    focusRequester = inputFocus, value = inputText,
                     onValueChange = viewModel::updateInputDraft,
                     onSend = { text -> sendMessage(text) },
                     onForceInsert = { text -> forceInsertMessage(text) },
@@ -1489,24 +1482,20 @@ fun AIChatPanel(
                     pastedTexts = pastedTexts,
                     onStashPaste = { viewModel.stashPastedText(it) },
                     onRemovePaste = { viewModel.removePastedText(it) },
-                    canUploadFiles = canUploadFiles,
-                    canUploadImages = canUploadImages,
-                    onUploadFile = ::requestUploadFile,
-                    onUploadImage = ::requestUploadImage,
-                    onTakePhoto = ::requestTakePhoto,
-                    slashCommands = slashCommands,
-                    queuedRequests = queuedRequests,
+                    canUploadFiles = canUploadFiles, canUploadImages = canUploadImages,
+                    onUploadFile = ::requestUploadFile, onUploadImage = ::requestUploadImage,
+                    onTakePhoto = ::requestTakePhoto, slashCommands = slashCommands, queuedRequests = queuedRequests,
                     onRemoveQueued = { viewModel.removeQueuedRequest(it) },
                     onMoveQueued = { from, to -> viewModel.moveQueuedRequest(from, to) },
                     onEditQueued = { queuedEditing = it },
                     onInterjectQueued = { viewModel.interjectQueuedRequest(it) },
                     dashboardState = currentDashboardState,
-                    todoItems = currentTodoItems,
-                    sessionId = currentSessionId.orEmpty(),
+                    todoItems = currentTodoItems, sessionId = currentSessionId.orEmpty(),
                     onTodoExpandedChange = { todoExpanded = it },
                     // 键盘弹出不再强制收起：面板自己会在展开前先收键盘（不然点了没反应）。
                     // 这里只保留弹窗/提问/审批这类遮罩场景的强制收起。
-                    forceCollapseDashboard = pendingPermission != null || pendingQuestion != null || planApproval != null,
+                    forceCollapseDashboard = pendingPermission != null ||
+                        pendingQuestion != null || planApproval != null,
                     onDashboardExpandedChange = { dashboardExpanded = it },
                     onRefreshDashboard = {
                         activeProvider?.let {
@@ -1517,14 +1506,13 @@ fun AIChatPanel(
                     onRefreshDashboardByButton = { buttonTitle, buttonValue ->
                         activeProvider?.let {
                             val context = buildDashboardContext(
-                                refreshReason = "button",
-                                buttonTitle = buttonTitle,
+                                refreshReason = "button", buttonTitle = buttonTitle,
                                 buttonValue = buttonValue.orEmpty()
                             )
                             settingsViewModel?.refreshProviderDashboard(it, context = context, force = true)
                         }
-                    },
-                    tokenEstimated = contextUsages[currentSessionId]?.estimated ?: (sessionLastInputTokens <= 0 && currentSessionId != null),
+                    }, tokenEstimated = contextUsages[currentSessionId]?.estimated ?: (sessionLastInputTokens <= 0 &&
+                        currentSessionId != null),
                     tokenProgress = run {
                         val contextLimit = activeModelMetadata?.let {
                             com.aharou.feature.settings.domain.model.ModelContextPolicy.effectiveInputBudget(it)
@@ -1533,12 +1521,10 @@ fun AIChatPanel(
                         if (contextLimit > 0) {
                             (usage?.inputTokens ?: sessionLastInputTokens).toFloat() / contextLimit
                         } else 0f
-                    },
-                    isScrolling = listState.isScrollInProgress,
+                    }, isScrolling = listState.isScrollInProgress,
                     forceOpenModelSheet = onboardingStep == OnboardingStep.SIMULATE_CHOOSE_MODEL,
                     onSelectModelInOnboarding = onSelectModelInOnboarding,
-                    onModelSheetDismiss = onDismissModelSheetInOnboarding,
-                    modifier = Modifier
+                    onModelSheetDismiss = onDismissModelSheetInOnboarding, modifier = Modifier
                         .fillMaxWidth()
                         .onboardingTarget(OnboardingStep.SEND_MESSAGE)
                 )
@@ -1553,23 +1539,25 @@ fun AIChatPanel(
             val anyPermissionPending = pendingPermission != null || pendingBatch != null
             var permissionPanelHeightPx by remember { mutableStateOf(0) }
             AnimatedVisibility(
-                visible = anyPermissionPending,
-                modifier = Modifier
+                visible = anyPermissionPending, modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(bottom = with(LocalDensity.current) { floatingLayerHeightPx.toDp() } + Spacing.xs)
                     .onGloballyPositioned { permissionPanelHeightPx = if (anyPermissionPending) it.size.height else 0 },
-                enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 3 } + scaleIn(initialScale = 0.96f, animationSpec = tween(220)),
-                exit = fadeOut(tween(160)) + slideOutVertically(tween(160)) { it / 3 } + scaleOut(targetScale = 0.96f, animationSpec = tween(160))
+                enter = fadeIn(tween(durationMillis = 220)) +
+                    slideInVertically(tween(durationMillis = 220)) { it / SLIDE_DIVISOR } +
+                    scaleIn(initialScale = 0.96f, animationSpec = tween(durationMillis = 220)),
+                exit = fadeOut(tween(durationMillis = 160)) +
+                    slideOutVertically(tween(durationMillis = 160)) { it / SLIDE_DIVISOR } +
+                    scaleOut(targetScale = 0.96f, animationSpec = tween(durationMillis = 160))
             ) {
                 PermissionOverlayContent(
-                    batch = batchForPanel,
-                    request = permissionForPanel,
-                    sessionTitle = pendingPermissionSessionTitle,
-                    forceCollapse = dashboardCollapseActive,
-                    isScrolling = listState.isScrollInProgress,
-                    onBatchChoice = { choice -> batchForPanel?.let { viewModel.resolveToolPermissionBatch(it.id, choice) } },
-                    onRequestChoice = { choice -> permissionForPanel?.let { viewModel.resolveToolPermission(it.id, choice) } }
+                    batch = batchForPanel, request = permissionForPanel, sessionTitle = pendingPermissionSessionTitle,
+                    forceCollapse = dashboardCollapseActive, isScrolling = listState.isScrollInProgress,
+                    onBatchChoice = { choice -> batchForPanel?.let { viewModel.resolveToolPermissionBatch(it.id,
+                        choice) } },
+                    onRequestChoice = { choice -> permissionForPanel?.let { viewModel.resolveToolPermission(it.id,
+                        choice) } }
                 )
             }
 
@@ -1591,10 +1579,8 @@ fun AIChatPanel(
                 )
                 if (showConversationNavigation) {
                     ConversationNavigationPopup(
-                        sessionId = currentSessionId,
-                        messagesState = messagesState,
-                        bodyVisible = bodyOverride == null,
-                        canLocate = { findChatMessageIndex(chatItems, it) >= 0 },
+                        sessionId = currentSessionId, messagesState = messagesState,
+                        bodyVisible = bodyOverride == null, canLocate = { findChatMessageIndex(chatItems, it) >= 0 },
                         onJump = { id ->
                             val index = findChatMessageIndex(chatItems, id)
                             val valid = messagesReady && bodyOverride == null && index >= 0 &&
@@ -1602,7 +1588,8 @@ fun AIChatPanel(
                             if (valid) {
                                 followBottom = false
                                 scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                    if (viewModel.currentSessionId.value == currentSessionId) listState.scrollToItem(index)
+                                    if (viewModel.currentSessionId.value ==
+                                        currentSessionId) listState.scrollToItem(index)
                                 }
                             }
                             valid
@@ -1610,9 +1597,7 @@ fun AIChatPanel(
                         onScrollToBottom = {
                             followBottom = true
                             scope.launch { snapToBottom() }
-                        },
-                        onLoadMore = viewModel::loadMoreMessages,
-                        onDismiss = { showConversationNavigation = false }
+                        }, onLoadMore = viewModel::loadMoreMessages, onDismiss = { showConversationNavigation = false }
                     )
                 }
             }
@@ -1627,19 +1612,22 @@ fun AIChatPanel(
                 val targetMsg = messages.find { it.id == targetId }
                 RewindOptionsBottomSheet(
                     promptSnippet = targetMsg?.content ?: "",
-                    undoRecordCount = rewindUndoRecords.size,
-                    onShowTimeline = { showUndoTimeline = true },
+                    undoRecordCount = rewindUndoRecords.size, onShowTimeline = { showUndoTimeline = true },
                     onOptionSelected = { option ->
-                        if (option == RewindOption.RESTORE_CODE || option == RewindOption.RESTORE_CODE_AND_CONVERSATION) {
+                        if (option == RewindOption.RESTORE_CODE ||
+                            option == RewindOption.RESTORE_CODE_AND_CONVERSATION) {
                             pendingCodeRewind = option
                         } else {
                             viewModel.executeRewindOption(targetId, option) { text, attachments ->
                                 viewModel.updateInputDraft(text)
-                                scope.launch { viewModel.setPendingAttachments(withContext(Dispatchers.IO) { attachments.map { it.toPendingAttachment() } }) } // 附件要解码图片 + 重编码 + base64，不能压主线程
+                                scope.launch {
+                                    viewModel.setPendingAttachments(withContext(Dispatchers.IO) {
+                                        attachments.map { it.toPendingAttachment() }
+                                    })
+                                } // 附件要解码图片 + 重编码 + base64，不能压主线程
                             }
                         }
-                    },
-                    onDismissRequest = { viewModel.dismissRewindMenu() }
+                    }, onDismissRequest = { viewModel.dismissRewindMenu() }
                 )
             }
 
@@ -1654,8 +1642,7 @@ fun AIChatPanel(
                         Text(
                             stringResource(
                                 R.string.checkpoint_confirm_rewind_body,
-                                formatRewindTime(targetTime),
-                                rewindPreviewFiles
+                                formatRewindTime(targetTime), rewindPreviewFiles
                             )
                         )
                     },
@@ -1666,7 +1653,11 @@ fun AIChatPanel(
                             if (targetId != null) {
                                 viewModel.executeRewindOption(targetId, option) { text, attachments ->
                                     viewModel.updateInputDraft(text)
-                                    scope.launch { viewModel.setPendingAttachments(withContext(Dispatchers.IO) { attachments.map { it.toPendingAttachment() } }) }
+                                    scope.launch {
+                                        viewModel.setPendingAttachments(withContext(Dispatchers.IO) {
+                                            attachments.map { it.toPendingAttachment() }
+                                        })
+                                    }
                                 }
                             }
                         }) { Text(stringResource(R.string.checkpoint_confirm_rewind_action)) }
@@ -1752,58 +1743,66 @@ fun AIChatPanel(
                 val copyScope = rememberCoroutineScope()
                 MessageActionsBottomSheet(
                     message = message,
-                    onContinueClick = if (com.aharou.feature.agent.presentation.showContinuationAction(messagesState, currentSessionId,
+                    onContinueClick = if (com.aharou.feature.agent.presentation.showContinuationAction(messagesState,
+                        currentSessionId,
                             message.id, isBusy || currentSessionId in activeAgentSessions))
                         ({ currentSessionId?.let { viewModel.continueExecution(it, message.id) } }) else null,
-                    onDismiss = { messageForMenu = null },
-                    onEditClick = { editingMessage = message },
+                    onDismiss = { messageForMenu = null }, onEditClick = { editingMessage = message },
                     onRegenerateClick = { viewModel.regenerateMessage(message.id) },
                     onForkClick = { viewModel.forkSessionFromMessage(message.id) },
                     forks = currentSessionId?.let(viewModel::forksForSource).orEmpty()
                         .filter { it.forkAnchorMessageId == message.id },
                     onSelectFork = { viewModel.selectSession(it.id) },
                     onCopyClick = {
-                        copyScope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", message.content))) }
-                    },
-                    onQuoteClick = if (quoteReplyEnabled)
+                        copyScope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message",
+                            message.content))) }
+                    }, onQuoteClick = if (quoteReplyEnabled)
                         ({ viewModel.updateInputDraft(buildQuoteDraft(message.content, inputText)) }) else null,
                     onCrossCheckClick = { crossCheckMessage = message },
                     onDeleteClick = { viewModel.deleteMessage(message.id) }
                 )
             }
 
-            crossCheckMessage?.let { message -> CrossCheckSheet(message, currentSessionId) { crossCheckMessage = null } }
+            crossCheckMessage?.let { message -> CrossCheckSheet(message,
+                currentSessionId) { crossCheckMessage = null } }
             key(diagnosticsSessionId) {
                 val conversationMapScope = rememberCoroutineScope()
                 if (showSessionDiagnostics) {
                     val receipts by viewModel.currentSessionReceipts.collectAsStateWithLifecycle()
                     val treeFlow = remember(diagnosticsSessionId, messagesState.limit) {
                         diagnosticsSessionId?.let(viewModel::executionHistoryFlow)
-                            ?: kotlinx.coroutines.flow.flowOf(com.aharou.feature.agent.presentation.SessionExecutionHistory(null))
+                            ?: kotlinx.coroutines.flow.flowOf(
+                                com.aharou.feature.agent.presentation.SessionExecutionHistory(null))
                     }
                     val executionHistory by treeFlow.collectAsStateWithLifecycle(
-                        initialValue = com.aharou.feature.agent.presentation.SessionExecutionHistory(diagnosticsSessionId))
-                    SessionDiagnosticsSheet(diagnosticsSessionId, currentSession?.takeIf { it.id == diagnosticsSessionId }, messagesState, receipts,
-                        sessionContextMetrics(contextUsages[diagnosticsSessionId], if (diagnosticsSessionId == null) 0 else sessionLastInputTokens,
-                            activeModelMetadata?.takeIf { diagnosticsSessionId != null }?.let { com.aharou.feature.settings.domain.model.ModelContextPolicy.effectiveInputBudget(it) } ?: 0),
-                        injectedContextText, bodyOverride == null, projectConversation = projectConversation, executionHistory = executionHistory,
+                        initialValue =
+                            com.aharou.feature.agent.presentation.SessionExecutionHistory(diagnosticsSessionId))
+                    SessionDiagnosticsSheet(diagnosticsSessionId,
+                        currentSession?.takeIf { it.id == diagnosticsSessionId }, messagesState, receipts,
+                        sessionContextMetrics(contextUsages[diagnosticsSessionId],
+                            if (diagnosticsSessionId == null) 0 else sessionLastInputTokens,
+                            activeModelMetadata?.takeIf { diagnosticsSessionId !=
+                                null }?.let { com.aharou.feature.settings.domain.model
+                                    .ModelContextPolicy.effectiveInputBudget(it) } ?: 0),
+                        injectedContextText, bodyOverride == null,
+                            projectConversation = projectConversation, executionHistory = executionHistory,
                     canLocate = { findChatMessageIndex(chatItems, it) >= 0 },
                     onJump = { id ->
                         val index = findChatMessageIndex(chatItems, id)
-                        val valid = messagesReady && bodyOverride == null && index >= 0 && viewModel.currentSessionId.value == currentSessionId
+                        val valid = messagesReady && bodyOverride == null &&
+                            index >= 0 && viewModel.currentSessionId.value == currentSessionId
                         if (valid) {
                             followBottom = false
-                            conversationMapScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { if (viewModel.currentSessionId.value == currentSessionId) listState.scrollToItem(index) }
+                            conversationMapScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { if (
+                                viewModel.currentSessionId.value == currentSessionId) listState.scrollToItem(index) }
                         }
                         valid
-                    },
-                    onDismiss = { showSessionDiagnostics = false })
+                    }, onDismiss = { showSessionDiagnostics = false })
                 }
             }
             editingMessage?.let { message ->
                 EditMessageDialog(
-                    initialText = message.content,
-                    onDismiss = { editingMessage = null },
+                    initialText = message.content, onDismiss = { editingMessage = null },
                     onConfirm = { newContent ->
                         viewModel.updateMessageContent(message.id, newContent)
                         editingMessage = null
@@ -1817,8 +1816,7 @@ fun AIChatPanel(
                     onDismiss = { viewModel.dismissSkillEvolutionDraft(sessionId) },
                     onSave = { name, description, instructions, scope ->
                         viewModel.saveSkillEvolutionDraft(
-                            sessionId,
-                            suggestion,
+                            sessionId, suggestion,
                             suggestion.copy(name = name, description = description, instructions = instructions),
                             scope
                         )

@@ -332,8 +332,12 @@ def manifest(output: Path) -> None:
         entries.append(entry)
     if sum(entry["sizeBytes"] for entry in entries) > 1536 * 1024 * 1024:
         raise ValueError("artifact set exceeds application total budget")
-    result = {"schemaVersion": 1, "platform": vendor.PLATFORM, "sourceSetSha256": fingerprint}
-    result["extensions"] = entries
+    result = {
+        "schemaVersion": 1,
+        "platform": vendor.PLATFORM,
+        "sourceSetSha256": fingerprint,
+        "extensions": entries,
+    }
     destination.write_text(json.dumps(result, indent=2) + "\n")
 
 

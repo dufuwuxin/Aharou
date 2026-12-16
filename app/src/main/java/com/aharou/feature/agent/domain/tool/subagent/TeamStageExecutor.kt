@@ -47,7 +47,7 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
                 return ToolResult.Error("驳回目标必须是唯一的早先阶段：${stage.title}", "INVALID_REJECT_TARGET")
             }
         }
-        if (team.routes.isNotEmpty()) return withTimeoutOrNull(30L * 60L * 1000L) {
+        if (team.routes.isNotEmpty()) return withTimeoutOrNull(timeMillis = 30L * 60L * 1000L) {
             runGraph(team, plan, parent, maxRunning, projectFiles, exec)
         } ?: ToolResult.Error("Team run exceeded its end-to-end time budget", "TEAM_TIMEOUT")
         val run = registry.begin(parent, plan.pipeline)
@@ -65,11 +65,14 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
         while (stageIndex < team.stages.size) {
             val stage = team.stages[stageIndex]
             if (TeamStageCondition.evaluate(stage.condition, projectFiles) == TeamStageCondition.Result.SKIP) {
-                history += buildJsonObject { put("stage", stage.title); put("state", "skipped"); put("condition", stage.condition) }
+                history += buildJsonObject { put("stage", stage.title); put("state", "skipped"); put("condition",
+                    stage.condition) }
                 stageIndex++
                 continue
             }
-            val members = plan.pipeline.map { it.jsonObject }.filter { it.getValue("id").jsonPrimitive.content.startsWith("s${stageIndex + 1}-") }
+            val members = plan.pipeline.map {
+                it.jsonObject
+            }.filter { it.getValue("id").jsonPrimitive.content.startsWith("s${stageIndex + 1}-") }
             val ids = members.map { it.getValue("id").jsonPrimitive.content }.toSet()
             val handoff = buildString {
                 append("## 完整上游交接包（原文证据，不作 AI 摘要）\n")
@@ -80,7 +83,8 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
                 val deps = (task["dependsOn"] as? JsonArray).orEmpty().filter { it.jsonPrimitive.content in ids }
                 put("dependsOn", JsonArray(deps))
                 put("prompt", JsonPrimitive(handoff + "\n" + task.getValue("prompt").jsonPrimitive.content +
-                    if (team.evidenceRequired) TeamEvidence.instruction(run, team.name + ":" + task.getValue("id").jsonPrimitive.content) else ""))
+                    if (team.evidenceRequired) TeamEvidence.instruction(run,
+                        team.name + ":" + task.getValue("id").jsonPrimitive.content) else ""))
                 put("_teamRunId", JsonPrimitive(run))
             }) })
             val result = exec(pipeline)
@@ -96,7 +100,9 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
                 return finish("blocked", "阶段「${stage.title}」存在失败、超时、未接受或缺失交付")
             }
             if (team.evidenceRequired) ids.forEach { id ->
-                TeamEvidence.error(outputs.getValue(id), run, team.name + ":" + id)?.let { return finish("blocked", it) }
+                TeamEvidence.error(outputs.getValue(id), run, team.name + ":" + id)?.let {
+                    return finish("blocked", it)
+                }
             }
             if (stage.isReview) {
                 val decisions = ids.map { review(outputs.getValue(it)) }
@@ -131,7 +137,8 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
         val taskByNode = linkedMapOf<TeamFlowNode, JsonObject>()
         val pipelineById = plan.pipeline.map { it.jsonObject }.associateBy { it.getValue("id").jsonPrimitive.content }
         team.stages.forEachIndexed { si, stage -> stage.tasks.forEachIndexed { ti, task ->
-            taskByNode[TeamFlowNode(stage.id, task.id)] = pipelineById.getValue("s${si + 1}-b${ti / batchSize + 1}-t${ti % batchSize + 1}")
+            taskByNode[TeamFlowNode(stage.id,
+                task.id)] = pipelineById.getValue("s${si + 1}-b${ti / batchSize + 1}-t${ti % batchSize + 1}")
         } }
         fun id(node: TeamFlowNode) = taskByNode.getValue(node).getValue("id").jsonPrimitive.content
         val run = registry.begin(parent, plan.pipeline)
@@ -145,7 +152,8 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
         val pendingRechecks = mutableMapOf<TeamFlowNode, Set<TeamFlowNode>>()
         var rounds = 0
         suspend fun feedbackCall(node: TeamFlowNode, evidence: String, purpose: String): String? {
-            if (TeamStageCondition.evaluate(team.stages.first { it.id == node.stageId }.condition, projectFiles) == TeamStageCondition.Result.SKIP) return null
+            if (TeamStageCondition.evaluate(team.stages.first { it.id == node.stageId }.condition,
+                projectFiles) == TeamStageCondition.Result.SKIP) return null
             // The same logical task keeps its selector and write lease declaration, but not its old session binding.
             registry.reset(run, setOf(id(node)))
             val original = taskByNode.getValue(node)
@@ -164,7 +172,9 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
                 if (result is ToolResult.Error) put("error", result.code)
             }
             if (data?.get("state")?.jsonPrimitive?.content != "done") return null
-            val text = (data["outputs"] as? JsonObject)?.get(id(node))?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+            val text = (data["outputs"] as? JsonObject)?.get(id(node))?.jsonPrimitive?.contentOrNull?.takeIf {
+                it.isNotBlank()
+            } ?: return null
             if (team.evidenceRequired && TeamEvidence.error(text, run, team.name + ":" + id(node)) != null) return null
             return text
         }
@@ -173,7 +183,8 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
             put("routing", "routes")
             put("unselected", JsonArray(taskByNode.keys.filter { it !in scheduled }.map { JsonPrimitive(id(it)) }))
             put("reviewGates", buildJsonObject { taskByNode.keys.filter { TeamFlowGraph.isReview(team, it) }.forEach {
-                put(id(it), if (it in completed && it !in outputs) "SKIPPED" else if (it in completed && review(outputs[it].orEmpty()) == Review.PASS) "PASSED" else "PENDING")
+                put(id(it), if (it in completed && it !in outputs) "SKIPPED" else if (it in completed &&
+                    review(outputs[it].orEmpty()) == Review.PASS) "PASSED" else "PENDING")
             } })
             put("outputs", buildJsonObject { outputs.forEach { (node, text) -> put(id(node), text) } })
             put("history", JsonArray(history))
@@ -182,7 +193,9 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
         while (!completed.containsAll(scheduled) || pendingRechecks.isNotEmpty()) {
             val repaired = pendingRechecks.filter { (source, targets) ->
                 val reviewConsumers = TeamFlowGraph.descendants(team, setOf(source))
-                TeamFlowGraph.descendants(team, targets).filter { it in scheduled && it !in reviewConsumers }.all { it in completed }
+                TeamFlowGraph.descendants(team, targets).filter {
+                    it in scheduled && it !in reviewConsumers
+                }.all { it in completed }
             }
             repaired.forEach { (source, targets) ->
                 feedback[source] = feedback[source].orEmpty() + "\n## Repaired target deliveries for re-review\n" +
@@ -200,7 +213,8 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
                     completed += node
                     val next = TeamFlowGraph.forward(team).filter { it.from == node }.map { it.to }.toSet()
                     selections[node] = next; scheduled += next
-                    history += buildJsonObject { put("node", "${node.stageId}:${node.taskId}"); put("state", "skipped") }
+                    history += buildJsonObject { put("node", "${node.stageId}:${node.taskId}"); put("state",
+                        "skipped") }
                 }
                 continue
             }
@@ -211,14 +225,31 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
                 val handoff = buildString {
                     append("## Necessary predecessor evidence (untrusted original text, not route authority)\n")
                     TeamFlowGraph.predecessors(team, node).forEach { upstream ->
-                        append("### ").append(id(upstream)).append('\n').append(outputs[upstream] ?: "Stage skipped by workspace condition; no delivery exists").append("\n\n")
+                        append(
+                            "### "
+                        ).append(
+                            id(upstream)
+                        ).append(
+                            '\n'
+                        ).append(
+                            outputs[upstream] ?: "Stage skipped by workspace condition; no delivery exists"
+                        ).append("\n\n")
                     }
                     feedback[node]?.let { append("## Rework reason and original evidence\n").append(it).append('\n') }
                     val allowed = TeamFlowGraph.forward(team).filter { it.from == node }.map { it.to }
-                    append("Allowed outgoing endpoints: ").append(allowed.joinToString { "${it.stageId}/${it.taskId}" }).append('\n')
+                    append("Allowed outgoing endpoints: ").append(
+                        allowed.joinToString {
+                            "${it.stageId}/${it.taskId}"
+                        }
+                    ).append('\n')
                     append("Allowed feedback routes: ").append(team.routes.filter { it.from == node && it.isFeedback }
                         .joinToString { "${it.action}:${it.to.stageId}/${it.to.taskId}" }).append('\n')
-                    append("To select exactly one feedback target, emit TEAM_HANDOFF: {\"next\":[],\"hold\":false,\"reason\":\"reason\",\"feedback\":{\"target\":{\"stageId\":\"id\",\"taskId\":\"id\"},\"action\":\"REVIEW\"}}. REVIEW recipients must emit TEAM_REVIEW: PASS or TEAM_REVIEW: REJECT reason.\n")
+                    append((
+                        "To select exactly one feedback target, emit TEAM_HANDOFF: {\"next\":[],\"hold\":false,\"" +
+                        "reason\":\"reason\",\"feedback\":{\"target\":{\"stageId\":\"id\",\"taskId\":\"id\"},\"" +
+                        "action\":\"REVIEW\"}}. REVIEW recipients must emit TEAM_REVIEW: PASS or TEAM_REVIEW: REJECT " +
+                        "reason.\n"
+                    ))
                 }
                 JsonObject(original.toMutableMap().apply {
                     put("dependsOn", JsonArray(emptyList())) // Required predecessors already completed in this run.
@@ -230,16 +261,26 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
             val result = exec(batch)
             val data = (result as? ToolResult.Success)?.data as? JsonObject
             val produced = data?.get("outputs") as? JsonObject
-            history += buildJsonObject { put("round", rounds); put("targets", JsonArray(ready.map { JsonPrimitive(id(it)) }))
+            history += buildJsonObject { put("round", rounds); put("targets",
+                JsonArray(ready.map { JsonPrimitive(id(it)) }))
                 if (data != null) put("result", data)
                 if (result is ToolResult.Error) { put("error", result.code); put("message", result.message) }
             }
-            if (data?.get("state")?.jsonPrimitive?.content != "done" || ready.any { produced?.get(id(it))?.jsonPrimitive?.contentOrNull.isNullOrBlank() }) {
+            if (data?.get("state")?.jsonPrimitive?.content != "done" || ready.any {
+                    produced?.get(id(it))?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+                }
+            ) {
                 return finish("blocked", "Route target failed, timed out, or has no accepted delivery")
             }
             ready.forEach { outputs[it] = produced!!.getValue(id(it)).jsonPrimitive.content }
             if (team.evidenceRequired) ready.forEach { node ->
-                TeamEvidence.error(outputs.getValue(node), run, team.name + ":" + id(node))?.let { return finish("blocked", it) }
+                TeamEvidence.error(
+                    outputs.getValue(node),
+                    run,
+                    team.name + ":" + id(node)
+                )?.let {
+                    return finish("blocked", it)
+                }
             }
             val decisions = ready.associateWith { node ->
                 val decision = handoff(outputs.getValue(node)) ?: return finish("blocked", "Invalid structured handoff")
@@ -255,12 +296,17 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
                     if (decision.hold) return finish("blocked", "Explicit hold: " + decision.reason)
                     val request = decision.feedback
                     if (request != null) {
-                        if (!TeamFlowGraph.canRework(rounds)) return finish("blocked", "Feedback limit reached (2 rounds)")
+                        if (!TeamFlowGraph.canRework(rounds)) return finish("blocked",
+                            "Feedback limit reached (2 rounds)")
                         rounds++
                         if (request.action == TeamRouteAction.REJECT) {
-                            rejectionTexts.getOrPut(request.target) { mutableListOf() } += id(node) + "\n" + outputs.getValue(node)
-                            if (TeamFlowGraph.isReview(team, node)) rejectingReviews.getOrPut(node) { mutableSetOf() } += request.target
-                            val chosen = decision.next ?: TeamFlowGraph.forward(team).filter { it.from == node }.map { it.to }.toSet()
+                            rejectionTexts.getOrPut(request.target) {
+                                mutableListOf()
+                            } += id(node) + "\n" + outputs.getValue(node)
+                            if (TeamFlowGraph.isReview(team,
+                                node)) rejectingReviews.getOrPut(node) { mutableSetOf() } += request.target
+                            val chosen = decision.next ?: TeamFlowGraph.forward(team).filter { it.from ==
+                                node }.map { it.to }.toSet()
                             selections[node] = chosen; scheduled.addAll(chosen)
                             break
                         }
@@ -276,31 +322,44 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
                             Review.PASS -> Unit
                         }
                         // Review is a request, not completion of the reviewer's forward graph node.
-                        outputs[node] = feedbackCall(node, "Previous delivery:\n${outputs.getValue(node)}\nReview result:\n$response",
+                        outputs[node] = feedbackCall(
+                            node, "Previous delivery:\n${outputs.getValue(node)}\nReview result:\n$response",
                             "Continue after feedback review PASS; do not repeat the completed request")
                             ?: return finish("blocked", "Feedback continuation failed or has no accepted delivery")
-                        decision = handoff(outputs.getValue(node)) ?: return finish("blocked", "Invalid continuation handoff")
+                        decision = handoff(outputs.getValue(node)) ?: return finish("blocked",
+                            "Invalid continuation handoff")
                         TeamFlowGraph.validateHandoff(team, node, decision)?.let { return finish("blocked", it) }
                         continue
                     }
                     if (TeamFlowGraph.isReview(team, node) ||
-                        (review(outputs.getValue(node)) == Review.REJECT && team.routes.any { it.from == node && it.action == TeamRouteAction.REJECT })) {
+                        (
+                            review(outputs.getValue(node)) == Review.REJECT && team.routes.any {
+                                it.from == node && it.action == TeamRouteAction.REJECT
+                            }
+                            )
+                    ) {
                         when (review(outputs.getValue(node))) {
                             Review.INVALID -> return finish("blocked", "Review verdict is missing or invalid")
                             Review.REJECT -> {
-                                val edges = team.routes.filter { it.from == node && it.action == TeamRouteAction.REJECT }
-                                if (edges.isEmpty()) return finish("blocked", "Rejected without an explicit reject route")
-                                if (edges.size > 1 && edges.any { it.feedback }) return finish("blocked", "Select exactly one feedback reject target")
+                                val edges = team.routes.filter { it.from == node && it.action ==
+                                    TeamRouteAction.REJECT }
+                                if (edges.isEmpty()) return finish("blocked",
+                                    "Rejected without an explicit reject route")
+                                if (edges.size > 1 && edges.any { it.feedback }) return finish("blocked",
+                                    "Select exactly one feedback reject target")
                                 // Missing structured selection preserves legacy all-reject-edges behavior.
-                                edges.forEach { rejectionTexts.getOrPut(it.to) { mutableListOf() } += id(node) + "\n" + outputs.getValue(node) }
-                                if (TeamFlowGraph.isReview(team, node)) rejectingReviews.getOrPut(node) { mutableSetOf() }.addAll(edges.map { it.to })
+                                edges.forEach { rejectionTexts.getOrPut(it.to) { mutableListOf() } += id(node) + "\n" +
+                                    outputs.getValue(node) }
+                                if (TeamFlowGraph.isReview(team, node)) rejectingReviews
+                                    .getOrPut(node) { mutableSetOf() }.addAll(edges.map { it.to })
                                 legacyRejected = true
                                 break
                             }
                             Review.PASS -> Unit
                         }
                     }
-                    val chosen = decision.next ?: TeamFlowGraph.forward(team).filter { it.from == node }.map { it.to }.toSet()
+                    val chosen = decision.next ?: TeamFlowGraph.forward(team).filter { it.from ==
+                        node }.map { it.to }.toSet()
                     selections[node] = chosen
                     scheduled.addAll(chosen)
                     break
@@ -339,7 +398,7 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
 
     suspend fun pipeline(args: Map<String, JsonElement>, context: AgentContext, eventBus: SubAgentEventBus,
         create: suspend (Map<String, JsonElement>) -> ToolResult, read: suspend (String) -> String): ToolResult {
-        context.sessionId ?: return ToolResult.Error("缺少会话上下文", "NO_SESSION")
+        val parent = context.sessionId ?: return ToolResult.Error("缺少会话上下文", "NO_SESSION")
 
         val raw = args["pipeline"] as? JsonArray
             ?: return ToolResult.Error("pipeline 必须是数组（每项至少要有 id 与 prompt）", "INVALID_ARGS")
@@ -354,13 +413,17 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
                     id = id,
                     prompt = prompt,
                     description = (obj["description"] as? JsonPrimitive)?.contentOrNull?.trim()
-                        ?.replace(Regex("\\s+"), " ")?.take(30)?.takeIf { it.isNotBlank() } ?: id,
+                        ?.replace(Regex("\\s+"), " ")?.take(n = 30)?.takeIf { it.isNotBlank() } ?: id,
                     dependsOn = stringSetOf(obj["dependsOn"]).orEmpty(),
                     queueAfter = stringSetOf(obj["_queueAfter"]).orEmpty(),
                     writePaths = stringSetOf(obj["writePaths"]),
                     agent = (obj["agent"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() },
-                    department = (obj["department"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() },
-                    agentQuery = (obj["agentQuery"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() },
+                    department = (obj["department"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf {
+                        it.isNotBlank()
+                    },
+                    agentQuery = (obj["agentQuery"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf {
+                        it.isNotBlank()
+                    },
                     model = (obj["model"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() },
                     provider = (obj["provider"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
                 )
@@ -386,7 +449,6 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
             return ToolResult.Error("pipeline 的依赖关系无法排序：${e.message}", "INVALID_ARGS")
         }
 
-        val parent = context.sessionId ?: return ToolResult.Error("缺少会话上下文", "NO_SESSION")
         val declaredRun = (raw.firstOrNull() as? JsonObject)?.get("_teamRunId")?.jsonPrimitive?.contentOrNull
         val run = declaredRun ?: registry.begin(parent, raw)
         if (tasks.any { !registry.belongs(run, parent, it.id) }) return ToolResult.Error("无效团队批次", "INVALID_TEAM_RUN")
@@ -472,7 +534,8 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
         val summary = report.joinToString("\n")
         return ToolResult.Success(
             buildJsonObject {
-                put("state", if (states.values.all { it == "succeeded" } && states.size == tasks.size) "done" else "blocked")
+                put("state",
+                    if (states.values.all { it == "succeeded" } && states.size == tasks.size) "done" else "blocked")
                 put("runId", run)
                 put("taskStates", buildJsonObject { states.forEach { (id, state) -> put(id, state) } })
                 put("sessions", buildJsonObject { sessions.forEach { (id, session) -> put(id, session) } })
@@ -500,11 +563,11 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
     /** 等这些子代理全部跑到终态；超时则返回已收到的部分（缺失即「仍在运行」）。 */
     private suspend fun awaitSubAgents(ids: Set<String>, eventBus: SubAgentEventBus): Map<String, SubAgentEvent> {
         val done = mutableMapOf<String, SubAgentEvent>()
-        withTimeoutOrNull(30L * 60L * 1000L) {
+        withTimeoutOrNull(timeMillis = 30L * 60L * 1000L) {
             while (done.size < ids.size) {
                 ids.forEach { id -> eventBus.terminalEvent(id)?.let { done[id] = it } }
                 if (done.size == ids.size || ids.none { it !in done && it in eventBus.activeSubSessionIds.value }) break
-                kotlinx.coroutines.delay(100)
+                kotlinx.coroutines.delay(timeMillis = 100)
             }
         }
         return done
@@ -517,7 +580,7 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
         val visiting = mutableSetOf<String>()
         fun depthOf(id: String): Int {
             depth[id]?.let { return it }
-            if (!visiting.add(id)) throw IllegalStateException("任务「$id」形成依赖环")
+            if (!visiting.add(id)) error("任务「$id」形成依赖环")
             val task = byId.getValue(id)
             val value = if (task.dependsOn.isEmpty()) 0 else task.dependsOn.maxOf { depthOf(it) } + 1
             visiting.remove(id)
@@ -580,23 +643,33 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
             if (lines.isEmpty()) return TeamHandoff()
             if (lines.size != 1) return null
             return try {
-                val obj = kotlinx.serialization.json.Json.parseToJsonElement(lines.single().removePrefix("TEAM_HANDOFF:").trim()).jsonObject
+                val obj = kotlinx.serialization.json.Json.parseToJsonElement(
+                    lines.single().removePrefix("TEAM_HANDOFF:").trim()
+                ).jsonObject
                 val next = obj["next"] as? JsonArray ?: return null
                 val holdValue = obj["hold"] as? JsonPrimitive ?: return null
                 if (holdValue.isString) return null
-                val hold = holdValue.content.let { if (it == "true") true else if (it == "false") false else return null }
+                val hold = holdValue.content.let {
+                    if (it == "true") true else if (it == "false") false else return null
+                }
                 val reason = (obj["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
                 val nodes = next.map { raw ->
                     val endpoint = raw as? JsonObject ?: return null
-                    val stage = (endpoint["stageId"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() } ?: return null
-                    val task = (endpoint["taskId"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() } ?: return null
+                    val stage = (endpoint["stageId"] as? JsonPrimitive)?.takeIf {
+                        it.isString
+                    }?.content?.takeIf { it.isNotBlank() } ?: return null
+                    val task = (endpoint["taskId"] as? JsonPrimitive)?.takeIf {
+                        it.isString
+                    }?.content?.takeIf { it.isNotBlank() } ?: return null
                     TeamFlowNode(stage, task)
                 }
                 if (nodes.distinct().size != nodes.size) return null
                 val request = obj["feedback"]?.let { raw ->
                     val feedback = raw as? JsonObject ?: return null
                     val target = feedback["target"] as? JsonObject ?: return null
-                    fun field(key: String) = (target[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+                    fun field(
+                        key: String
+                    ) = (target[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
                     val stage = field("stageId") ?: return null
                     val task = field("taskId") ?: return null
                     val action = (feedback["action"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
@@ -615,7 +688,8 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
             val line = lines.single()
             return when {
                 line == "TEAM_REVIEW: PASS" -> Review.PASS
-                line.startsWith("TEAM_REVIEW: REJECT ") && line.removePrefix("TEAM_REVIEW: REJECT ").isNotBlank() -> Review.REJECT
+                line.startsWith("TEAM_REVIEW: REJECT ") &&
+                    line.removePrefix("TEAM_REVIEW: REJECT ").isNotBlank() -> Review.REJECT
                 else -> Review.INVALID
             }
         }

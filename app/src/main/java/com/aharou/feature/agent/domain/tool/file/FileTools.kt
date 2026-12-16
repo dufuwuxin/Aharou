@@ -89,9 +89,11 @@ class ReadFileTool @Inject constructor(
     override val description = "读取文件内容（工作区文件或容器绝对路径的系统文件）。单次读取有行数与字节上限，超出可用 start_line 分段续读。"
     override val capabilities = setOf(ToolCapability.READ_WORKSPACE)
     override val parameters = mapOf(
-        "path" to ToolParameter("path", ParameterType.STRING, "文件路径：~/workspace/... 为项目文件；其它绝对路径（如 /etc/...、/root/...）为容器系统文件。", required = true),
+        "path" to ToolParameter("path", ParameterType.STRING,
+            "文件路径：~/workspace/... 为项目文件；其它绝对路径（如 /etc/...、/root/...）为容器系统文件。", required = true),
         "start_line" to ToolParameter("start_line", ParameterType.INTEGER, "开始行号（从 1 计）。", required = false),
-        "end_line" to ToolParameter("end_line", ParameterType.INTEGER, "结束行号；与 start_line 的跨度最多 2000 行，超出按 2000 行截断。", required = false)
+        "end_line" to ToolParameter("end_line", ParameterType.INTEGER, "结束行号；与 start_line 的跨度最多 2000 行，超出按 2000 行截断。",
+            required = false)
     )
 
     override suspend fun executeWithContext(
@@ -204,7 +206,8 @@ class ReadFileTool @Inject constructor(
             // 用户想要的窗口末行：给了 end_line 取 min(end_line, EOF)，否则到 EOF。
             // 我们只发到了 lastEmittedLine，若它落在窗口末行之前，说明被截断、还有内容可读。
             val wantedEnd = if (requestedEnd != null) minOf(requestedEnd, totalLines) else totalLines
-            val truncated = (emittedLines > 0 && lastEmittedLine < wantedEnd) || firstLineClipped || truncatedLineNo != null
+            val truncated = (emittedLines > 0 && lastEmittedLine < wantedEnd) || firstLineClipped || truncatedLineNo !=
+                null
             val note = when {
                 !truncated -> null
                 firstLineClipped -> "第 $startLine 行达到单行或字节读取上限，当前只返回该行前缀。请用 Bash 对该行做流式分段读取，不要把前缀当成完整行。"
@@ -213,7 +216,10 @@ class ReadFileTool @Inject constructor(
                 else -> "已达 $MAX_LINES 行上限被截断；从第 ${lastEmittedLine + 1} 行起用 start_line 继续读取。"
             }
 
-            FileLogger.v(TAG, "read_file 成功 path=$path total=$totalLines emitted=$emittedLines bytes=$byteCount truncated=$truncated")
+            FileLogger.v(
+                TAG,
+                "read_file 成功 path=$path total=$totalLines emitted=$emittedLines bytes=$byteCount truncated=$truncated"
+            )
             val resultMap = mutableMapOf<String, JsonElement>(
                 "content" to JsonPrimitive(sb.toString()),
                 "total_lines" to JsonPrimitive(totalLines),
@@ -269,9 +275,11 @@ class WriteFileTool @Inject constructor(
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.WRITE_WORKSPACE)
     override val parameters = mapOf(
-        "path" to ToolParameter("path", ParameterType.STRING, "文件路径：~/workspace/... 为项目文件；其它绝对路径（如 /etc/...、/root/...）为容器系统文件。", required = true),
+        "path" to ToolParameter("path", ParameterType.STRING,
+            "文件路径：~/workspace/... 为项目文件；其它绝对路径（如 /etc/...、/root/...）为容器系统文件。", required = true),
         "content" to ToolParameter("content", ParameterType.STRING, "文件内容", required = true),
-        "overwrite" to ToolParameter("overwrite", ParameterType.BOOLEAN, "目标已存在时是否覆盖。默认 true；设为 false 时若文件已存在则报错。", required = false)
+        "overwrite" to ToolParameter("overwrite", ParameterType.BOOLEAN, "目标已存在时是否覆盖。默认 true；设为 false 时若文件已存在则报错。",
+            required = false)
     )
 
     override fun buildPermissionRequest(
@@ -449,7 +457,10 @@ class WriteFileTool @Inject constructor(
                 ))
             ))
 
-            FileLogger.v(TAG, "write_file 成功 path=$path created=${!existed} lines=${content.lines().size} (+$added -$removed)")
+            FileLogger.v(
+                TAG,
+                "write_file 成功 path=$path created=${!existed} lines=${content.lines().size} (+$added -$removed)"
+            )
             ToolResult.Success(
                 JsonObject(mapOf(
                     "path" to JsonPrimitive(access.toDisplayPath(path)),
@@ -478,11 +489,10 @@ class WriteFileTool @Inject constructor(
         val newLines = newContent.split("\n")
         if (!existed) return newLines.joinToString("\n") { "+$it" }
         val oldLines = oldContent.split("\n")
-        if (maxOf(oldLines.size, newLines.size) > MAX_DIFF_LINES) {
+        return if (maxOf(oldLines.size, newLines.size) > MAX_DIFF_LINES) {
             FileLogger.w(TAG, "write_file 文件过大跳过 LCS 差异 (old=${oldLines.size}, new=${newLines.size})")
-            return newLines.joinToString("\n") { "+$it" }
-        }
-        return LineDiff.toUnified(oldContent, newContent)
+            newLines.joinToString("\n") { "+$it" }
+        } else LineDiff.toUnified(oldContent, newContent)
     }
 
     private companion object {

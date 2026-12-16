@@ -30,7 +30,10 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import okio.BufferedSource
 import okio.Timeout
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CloudMemorySearchTest {
@@ -43,8 +46,14 @@ class CloudMemorySearchTest {
     private val tool = CloudMemorySearchTool(client)
 
     @Test fun realRequestContainsOnlyExplicitQueryAndLimitAndResultsStayUntrusted() = runBlocking {
-        factory.body = """{"results":[{"title":"external","content":"reference text","source":"/not/a/local/path","confidence":1}]}"""
-        val result = tool.execute(mapOf("query" to JsonPrimitive("explicit query"), "ignored" to JsonPrimitive("private")))
+        factory.body =
+            (
+            """{"results":[{"title":"external","content":"reference text",""" +
+            """"source":"/not/a/local/path","confidence":1}]}"""
+        )
+        val result = tool.execute(
+            mapOf("query" to JsonPrimitive("explicit query"), "ignored" to JsonPrimitive("private"))
+        )
         assertTrue(result is ToolResult.Success)
         val request = factory.requests.single()
         assertEquals("POST", request.method)
@@ -73,8 +82,15 @@ class CloudMemorySearchTest {
         every { settings.cloudSearchEnabled } returns true
         every { settings.cloudSearchEndpoint } returns ""
         assertError("CLOUD_ENDPOINT_MISSING")
-        listOf("http://memory.example.invalid", "https://u:p@memory.example.invalid", "https://@memory.example.invalid", "https://memory.example.invalid/#fragment",
-            "https://memory.example.invalid/?token=secret", "not-a-url", "https:\\memory.example.invalid").forEach { endpoint ->
+        listOf(
+            "http://memory.example.invalid",
+            "https://u:p@memory.example.invalid",
+            "https://@memory.example.invalid",
+            "https://memory.example.invalid/#fragment",
+            "https://memory.example.invalid/?token=secret",
+            "not-a-url",
+            "https:\\memory.example.invalid"
+        ).forEach { endpoint ->
             every { settings.cloudSearchEndpoint } returns endpoint
             assertError("INVALID_ENDPOINT")
         }
@@ -89,7 +105,14 @@ class CloudMemorySearchTest {
         }
         assertEquals("INVALID_QUERY", (tool.execute(emptyMap()) as ToolResult.Error).code)
         listOf(JsonPrimitive(0), JsonPrimitive(21), JsonPrimitive("5"), JsonPrimitive(1.5), JsonNull).forEach { limit ->
-            assertEquals("INVALID_LIMIT", (tool.execute(mapOf("query" to JsonPrimitive("q"), "limit" to limit)) as ToolResult.Error).code)
+            assertEquals(
+                "INVALID_LIMIT",
+                (
+                    tool.execute(
+                        mapOf("query" to JsonPrimitive("q"), "limit" to limit)
+                    ) as ToolResult.Error
+                    ).code
+            )
         }
         assertTrue(factory.requests.isEmpty())
     }

@@ -2,7 +2,10 @@ package com.aharou.feature.agent.domain.memory
 
 import java.io.File
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -41,15 +44,26 @@ class MemoryStorageFolderBoundaryTest {
         file.writeText(MemoryParser.format("entry", "说明", "before", contextFolder = "资料"))
         val before = file.readText()
         val original = MemoryParser.parse(file, MemoryScope.GLOBAL)!!
-        assertFalse(MemoryFileStorage.renameChecked(original, original.copy(name = "renamed", contextFolder = "资料//接口"), original.version))
+        assertFalse(
+            MemoryFileStorage.renameChecked(
+                original,
+                original.copy(name = "renamed", contextFolder = "资料//接口"),
+                original.version
+            )
+        )
         assertEquals(before, file.readText())
         assertFalse(MemorySource.resolveMemoryFile(temp.root, "renamed").exists())
     }
 
     @Test fun legacyMigrationAndFolderMovesPreserveExactBodyBytesAndUserMetadata() {
         val file = MemorySource.resolveMemoryFile(temp.root, "custom")
-        val payload = MemoryParser.format("改名", "用户摘要", "body", contextCategory = com.aharou.feature.agent.domain.context.ContextCategory.RULE,
-            contextFolder = "requests/agent/custom.md", contextLoad = com.aharou.feature.agent.domain.context.ContextLoad.OFF,
+        val payload = MemoryParser.format(
+            "改名",
+            "用户摘要",
+            "body",
+            contextCategory = com.aharou.feature.agent.domain.context.ContextCategory.RULE,
+            contextFolder = "requests/agent/custom.md",
+            contextLoad = com.aharou.feature.agent.domain.context.ContextLoad.OFF,
             pending = true, expiresAt = 1L)
         val body = "  用户正文\r\ncontext_folder: body-only\r\ncontext_request: body-only\r\n\r\n尾部空格  \r\n\r\n"
         file.writeText(payload.substringBeforeLast("---\n").replace("\n", "\r\n") + "---\r\n" + body)
@@ -84,9 +98,18 @@ class MemoryStorageFolderBoundaryTest {
         }
         val saved = MemoryParser.parse(file, MemoryScope.GLOBAL)!!
         assertEquals("agent/custom.md", saved.contextRequest)
-        assertEquals(MemoryEditResult.Success, source.editMemory("entry", listOf(MemoryEdit("saved", "edited", false)), saved.version))
+        assertEquals(
+            MemoryEditResult.Success,
+            source.editMemory("entry", listOf(MemoryEdit("saved", "edited", false)), saved.version)
+        )
         val edited = MemoryParser.parse(file, MemoryScope.GLOBAL)!!
-        assertTrue(MemoryFileStorage.renameChecked(edited, edited.copy(name = "renamed", contextFolder = "任意"), edited.version))
+        assertTrue(
+            MemoryFileStorage.renameChecked(
+                edited,
+                edited.copy(name = "renamed", contextFolder = "任意"),
+                edited.version
+            )
+        )
         val renamed = MemoryParser.parse(MemorySource.resolveMemoryFile(temp.root, "renamed"), MemoryScope.GLOBAL)!!
         assertEquals("agent/custom.md", renamed.contextRequest)
         assertEquals("edited", renamed.content)
@@ -113,9 +136,15 @@ class MemoryStorageFolderBoundaryTest {
 
     @Test fun existingRequestKeyStillMigratesLegacyFolderAndSecondRunIsStable() {
         val file = MemorySource.resolveMemoryFile(temp.root, "existing-key")
-        file.writeText(MemoryParser.format("existing-key", "说明", "body", contextCategory = com.aharou.feature.agent.domain.context.ContextCategory.RULE,
+        file.writeText(
+            MemoryParser.format(
+                "existing-key",
+                "说明",
+                "body",
+                contextCategory = com.aharou.feature.agent.domain.context.ContextCategory.RULE,
             contextFolder = "requests/agent/existing.md", contextRequest = "agent/existing.md"))
-        val migrated = MemoryFileStorage.migrateContextLayout(listOf(MemoryParser.parse(file, MemoryScope.GLOBAL)!!)).single()
+        val migrated = MemoryFileStorage.migrateContextLayout(listOf(MemoryParser.parse(file,
+            MemoryScope.GLOBAL)!!)).single()
         assertEquals("辅助请求", migrated.contextFolder)
         assertEquals("agent/existing.md", migrated.contextRequest)
         val bytes = file.readText()
@@ -144,7 +173,12 @@ class MemoryStorageFolderBoundaryTest {
         assertTrue(temp.root.listFiles().orEmpty().none { it.name.startsWith(".context-layout-restore-") })
         MemoryFileStorage.beforeMetadataWrite = {}
         assertTrue(MemoryFileStorage.rewriteContextMetadata(original.map { it.copy(contextFolder = "新") }))
-        assertEquals(listOf("新", "新"), listOf(first, second).map { MemoryParser.parse(it, MemoryScope.GLOBAL)!!.contextFolder })
+        assertEquals(
+            listOf("新", "新"),
+            listOf(first, second).map {
+                MemoryParser.parse(it, MemoryScope.GLOBAL)!!.contextFolder
+            }
+        )
     }
 
     @Test fun committedFolderDeletionRecoversWithoutMovingEntriesBack() {
@@ -156,7 +190,8 @@ class MemoryStorageFolderBoundaryTest {
             true
         })
         var commitFaults = 0
-        MemoryFileStorage.beforeMetadataCommit = { commitFaults++; throw RuntimeException("simulated post-marker interruption") }
+        MemoryFileStorage.beforeMetadataCommit =
+            { commitFaults++; throw RuntimeException("simulated post-marker interruption") }
         assertFalse(MemoryFileStorage.rewriteContextMetadata(listOf(original.copy(contextFolder = "旧")),
             finish = { true }))
         assertEquals(1, commitFaults)
@@ -182,7 +217,8 @@ class MemoryStorageFolderBoundaryTest {
         })
         MemoryFileStorage.folderJournal = recovery()
         var commitFaults = 0
-        MemoryFileStorage.beforeMetadataCommit = { commitFaults++; throw RuntimeException("simulated post-commit interruption") }
+        MemoryFileStorage.beforeMetadataCommit =
+            { commitFaults++; throw RuntimeException("simulated post-commit interruption") }
         assertFalse(MemoryFileStorage.rewriteContextMetadata(listOf(original.copy(contextFolder = "新")),
             finish = {
                 marker.writeText("new-marker")
@@ -210,7 +246,8 @@ class MemoryStorageFolderBoundaryTest {
         val file = MemorySource.resolveMemoryFile(temp.root, "root")
         file.writeText(MemoryParser.format("root", "说明", "context_request: body-only",
             contextCategory = com.aharou.feature.agent.domain.context.ContextCategory.RULE, contextFolder = "requests"))
-        val migrated = MemoryFileStorage.migrateContextLayout(listOf(MemoryParser.parse(file, MemoryScope.GLOBAL)!!)).single()
+        val migrated = MemoryFileStorage.migrateContextLayout(listOf(MemoryParser.parse(file,
+            MemoryScope.GLOBAL)!!)).single()
         assertEquals("辅助请求", migrated.contextFolder)
         assertNull(migrated.contextRequest)
         assertEquals("context_request: body-only", migrated.content)

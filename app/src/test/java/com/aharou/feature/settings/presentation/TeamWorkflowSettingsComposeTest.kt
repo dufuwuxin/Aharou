@@ -2,7 +2,17 @@ package com.aharou.feature.settings.presentation
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.viewModelScope
 import com.aharou.R
@@ -22,7 +32,11 @@ import io.mockk.spyk
 import java.io.File
 import kotlinx.coroutines.cancel
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -61,7 +75,9 @@ class TeamWorkflowSettingsComposeTest {
                 .mapNotNull { TeamWorkflowParser.parse(provider, it.absolutePath) }
             TeamWorkflowRepository.mergeAll(scan(AgentDefinitionScope.GLOBAL), scan(AgentDefinitionScope.PROJECT))
         }
-        compose.runOnUiThread { viewModel = TeamWorkflowSettingsViewModel(repository, teams, kotlinx.coroutines.Dispatchers.Unconfined) }
+        compose.runOnUiThread {
+            viewModel = TeamWorkflowSettingsViewModel(repository, teams, kotlinx.coroutines.Dispatchers.Unconfined)
+        }
     }
 
     @After fun cleanup() {
@@ -71,7 +87,14 @@ class TeamWorkflowSettingsComposeTest {
     @Test fun editorClicksKeepAnInvalidChainOpenThenPersistAndDisplayTheCorrectedPreset() {
         val name = "click-release"
         val file = File(repository.workflowsRoot(AgentDefinitionScope.GLOBAL), "$name.md")
-        compose.setContent { MaterialTheme { TeamWorkflowsSection(viewModel, availableMembers = listOf("coordinator-role")) } }
+        compose.setContent {
+            MaterialTheme {
+                TeamWorkflowsSection(
+                    viewModel,
+                    availableMembers = listOf("coordinator-role")
+                )
+            }
+        }
         awaitRepositoryIdle()
         assertEquals(listOf("build", "review"), viewModel.state.value.availableTeams)
         assertTrue(repository.listAll().isEmpty())

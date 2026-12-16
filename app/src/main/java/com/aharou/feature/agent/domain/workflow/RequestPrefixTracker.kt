@@ -5,6 +5,11 @@ import com.aharou.feature.agent.domain.tool.AgentTool
 import com.google.gson.Gson
 import java.security.MessageDigest
 
+private const val INITIAL_CAPACITY = 16
+private const val LOAD_FACTOR = 0.75f
+private const val MAX_FINGERPRINTS = 128
+private const val BYTE_MASK = 255
+
 /** Bounded, metadata-only diagnostics. Retains hashes, never prompt text, tool arguments or credentials. */
 internal class RequestPrefixTracker {
     data class Fingerprint(val system: String, val tools: String, val messages: List<String>,
@@ -12,7 +17,7 @@ internal class RequestPrefixTracker {
     data class Change(val systemChanged: Boolean, val toolsChanged: Boolean,
         val unchangedMessages: Int, val previousMessages: Int, val currentMessages: Int,
         val estimatedReusableTokens: Int)
-    private val previous = LinkedHashMap<String, Fingerprint>(16, 0.75f, true)
+    private val previous = LinkedHashMap<String, Fingerprint>(INITIAL_CAPACITY, LOAD_FACTOR, true)
     private val gson = Gson()
 
     @Synchronized
@@ -36,15 +41,23 @@ internal class RequestPrefixTracker {
                 images.joinToString { it.mimeType + hash(it.base64Data) })
         }, messages.map(ContextTokenEstimator::estimate), ContextTokenEstimator.estimate(system, emptyList(), tools))
         val old = previous.put(key, next)
-        while (previous.size > 128) previous.remove(previous.keys.first())
+        while (previous.size > MAX_FINGERPRINTS) previous.remove(previous.keys.first())
         if (old == null) return null
         val unchanged = old.messages.zip(next.messages).takeWhile { it.first == it.second }.size
         val fixedChanged = old.system != next.system || old.tools != next.tools
-        val reusable = if (fixedChanged) 0 else (next.fixedTokens.toLong() + next.messageTokens.take(unchanged).sumOf { it.toLong() })
+        val reusable = if (fixedChanged) 0 else (next.fixedTokens.toLong() +
+            next.messageTokens.take(unchanged).sumOf { it.toLong() })
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        return Change(old.system != next.system, old.tools != next.tools, unchanged, old.messages.size, next.messages.size, reusable)
+        return Change(
+            old.system != next.system,
+            old.tools != next.tools,
+            unchanged,
+            old.messages.size,
+            next.messages.size,
+            reusable
+        )
     }
 
     private fun hash(text: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and BYTE_MASK) }
 }

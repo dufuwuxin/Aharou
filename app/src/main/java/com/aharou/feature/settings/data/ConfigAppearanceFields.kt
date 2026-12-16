@@ -12,7 +12,6 @@ import com.aharou.core.config.fields.DataStoreStrField
 import com.aharou.core.util.LogLevel
 import com.aharou.feature.editor.data.EditorSettingsRepository
 import com.aharou.feature.settings.data.repository.AgentSoundSettingsRepository
-import com.aharou.feature.settings.data.repository.AppThemeMode
 import com.aharou.feature.settings.data.repository.BackgroundSettingsRepository
 import com.aharou.feature.settings.data.repository.KeepaliveSettingsRepository
 import com.aharou.feature.settings.data.repository.LogSettingsRepository
@@ -48,9 +47,9 @@ class ConfigAppearanceFields @Inject constructor(
             DataStoreEnumField(
                 path = "appearance.theme_mode",
                 displayName = "主题模式",
-                description = "深浅色：auto=跟随系统 / dark=深色 / light=浅色。",
+                description = "界面配色固定为 light（浅色）。",
                 flow = themeSettings.themeModeFlow.map { it.name.lowercase() },
-                setter = { themeSettings.setThemeMode(AppThemeMode.valueOf(it.uppercase())) },
+                setter = { themeSettings.setThemeMode() },
                 cases = listOf("auto", "dark", "light"),
             ),
         )

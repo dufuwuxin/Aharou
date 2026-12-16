@@ -14,6 +14,11 @@ import com.aharou.feature.agent.domain.tool.script.ScriptToolManager
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MAX_TIMEOUT_SECONDS = 1800
+private const val MAX_OUTPUT_LIMIT = 65536
+private const val DEFAULT_TIMEOUT_SECONDS = 10
+private const val DEFAULT_OUTPUT_LIMIT = 8192
+
 @Singleton
 class ConfigScriptToolFields @Inject constructor(private val manager: ScriptToolManager) {
     fun registerInto(registry: ConfigRegistry) { registry.register(Scripts()) }
@@ -43,7 +48,11 @@ class ConfigScriptToolFields @Inject constructor(private val manager: ScriptTool
         override fun childIds() = manager.definitions.value.map { it.name }
         override fun fields(forId: String): List<ConfigField> {
             if (manager.definitions.value.none { it.name == forId }) return emptyList()
-            fun text(segment: String, read: (ScriptToolDefinition) -> String, apply: (ScriptToolDefinition, String) -> ScriptToolDefinition) = ClosureField(
+            fun text(
+                segment: String,
+                read: (ScriptToolDefinition) -> String,
+                apply: (ScriptToolDefinition, String) -> ScriptToolDefinition
+            ) = ClosureField(
                 path = "$basePath.$forId.$segment",
                 displayName = segment,
                 description = "Script $segment",
@@ -55,21 +64,35 @@ class ConfigScriptToolFields @Inject constructor(private val manager: ScriptTool
                     mutate(forId) { apply(it, text) }
                 },
             )
-            fun number(segment: String, max: Int, read: (ScriptToolDefinition) -> Int, apply: (ScriptToolDefinition, Int) -> ScriptToolDefinition) = ClosureField(
+            fun number(
+                segment: String,
+                max: Int,
+                read: (ScriptToolDefinition) -> Int,
+                apply: (ScriptToolDefinition, Int) -> ScriptToolDefinition
+            ) = ClosureField(
                 path = "$basePath.$forId.$segment", displayName = segment, description = "Live context execution bound",
                 valueSchema = ConfigSchema.Int(1, max), risk = ConfigRisk.SENSITIVE,
                 reader = { ConfigValue.Int(read(current(forId))) },
-                writer = { value -> mutate(forId) { apply(it, (value as? ConfigValue.Int)?.value ?: throw ConfigError.TypeMismatch("integer")) } },
+                writer = { value -> mutate(forId) { apply(it,
+                    (value as? ConfigValue.Int)?.value ?: throw ConfigError.TypeMismatch("integer")) } },
             )
             return listOf(
                 ClosureField(
-                    path = "$basePath.$forId.type", displayName = "Type", description = "Function tool or per-request live context",
+                    path = "$basePath.$forId.type",
+                    displayName = "Type",
+                    description = "Function tool or per-request live context",
                     valueSchema = ConfigSchema.StrEnum(listOf("tool", "live_context")), risk = ConfigRisk.SENSITIVE,
-                    reader = { ConfigValue.Str(if (current(forId).type == ScriptToolType.TOOL) "tool" else "live_context") },
-                    writer = { value -> mutate(forId) { it.copy(type = parseType((value as? ConfigValue.Str)?.value ?: throw ConfigError.TypeMismatch("string"))) } },
+                    reader = {
+                        ConfigValue.Str(
+                            if (current(forId).type == ScriptToolType.TOOL) "tool" else "live_context"
+                        )
+                    },
+                    writer = { value -> mutate(forId) { it.copy(type = parseType((value as? ConfigValue.Str)?.value ?:
+                        throw ConfigError.TypeMismatch("string"))) } },
                 ),
-                number("timeout_seconds", 1800, { it.timeoutSeconds }, { d, v -> d.copy(timeoutSeconds = v) }),
-                number("output_limit", 65536, { it.outputLimit }, { d, v -> d.copy(outputLimit = v) }),
+                number("timeout_seconds", MAX_TIMEOUT_SECONDS,
+                    { it.timeoutSeconds }, { d, v -> d.copy(timeoutSeconds = v) }),
+                number("output_limit", MAX_OUTPUT_LIMIT, { it.outputLimit }, { d, v -> d.copy(outputLimit = v) }),
                 text("description", { it.description }, { d, value -> d.copy(description = value) }),
                 text("command", { it.command }, { d, value -> d.copy(command = value) }),
                 ClosureField(
@@ -89,12 +112,23 @@ class ConfigScriptToolFields @Inject constructor(private val manager: ScriptTool
 
         override fun add(payload: ConfigValue): String = checked {
             val obj = (payload as? ConfigValue.Obj)?.value ?: throw ConfigError.TypeMismatch("object")
-            fun text(key: String) = (obj[key] as? ConfigValue.Str)?.value ?: throw ConfigError.InvalidValue("Missing $key")
-            val enabled = obj["enabled"]?.let { (it as? ConfigValue.Bool)?.value ?: throw ConfigError.TypeMismatch("boolean") } ?: true
-            fun number(key: String, default: Int) = obj[key]?.let { (it as? ConfigValue.Int)?.value ?: throw ConfigError.TypeMismatch("integer") } ?: default
-            val type = obj["type"]?.let { parseType((it as? ConfigValue.Str)?.value ?: throw ConfigError.TypeMismatch("string")) } ?: ScriptToolType.TOOL
+            fun text(
+                key: String
+            ) = (obj[key] as? ConfigValue.Str)?.value ?: throw ConfigError.InvalidValue("Missing $key")
+            val enabled = obj["enabled"]?.let {
+                (it as? ConfigValue.Bool)?.value ?: throw ConfigError.TypeMismatch("boolean")
+            } ?: true
+            fun number(
+                key: String,
+                default: Int
+            ) = obj[key]?.let {
+                (it as? ConfigValue.Int)?.value ?: throw ConfigError.TypeMismatch("integer")
+            } ?: default
+            val type = obj["type"]?.let {
+                parseType((it as? ConfigValue.Str)?.value ?: throw ConfigError.TypeMismatch("string"))
+            } ?: ScriptToolType.TOOL
             val definition = ScriptToolDefinition(text("name"), text("description"), text("command"), enabled,
-                type, number("timeout_seconds", 10), number("output_limit", 8192))
+                type, number("timeout_seconds", DEFAULT_TIMEOUT_SECONDS), number("output_limit", DEFAULT_OUTPUT_LIMIT))
             manager.add(definition)
             definition.name
         }

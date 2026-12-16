@@ -7,7 +7,7 @@ import com.aharou.feature.settings.data.ExperimentSettings
 
 /** 引用草稿：把消息首行摘要以引用块形式接到当前草稿前面。 */
 internal fun buildQuoteDraft(content: String, draft: String): String {
-    val excerpt = content.trim().lineSequence().firstOrNull().orEmpty().take(120)
+    val excerpt = content.trim().lineSequence().firstOrNull().orEmpty().take(n = 120)
     return "> " + excerpt + "\n\n" + draft
 }
 

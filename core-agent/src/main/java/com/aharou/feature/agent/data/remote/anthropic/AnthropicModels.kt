@@ -1,17 +1,26 @@
 package com.aharou.feature.agent.data.remote.anthropic
 
+import com.google.gson.annotations.SerializedName
+import kotlin.jvm.JvmName
+
 data class AnthropicMessageRequest(
     val model: String,
     val messages: List<AnthropicMessage>,
     // 纯文本或内容块数组（打 cache_control 断点时用块数组）。
     val system: Any? = null,
-    val max_tokens: Int = 16384,
+    @field:SerializedName("max_tokens")
+    @get:JvmName("getMax_tokens")
+    val maxTokens: Int = 16384,
     // 开启 extended thinking 时不能携带 temperature（官方要求），置 null 由 Gson 跳过该字段。
     val temperature: Float? = null,
-    val top_p: Float? = null,
+    @field:SerializedName("top_p")
+    @get:JvmName("getTop_p")
+    val topP: Float? = null,
     val thinking: AnthropicThinkingConfig? = null,
     // adaptive thinking 的 effort 档位（新模型，如 opus-4.7+/sonnet-5）。
-    val output_config: AnthropicOutputConfig? = null,
+    @field:SerializedName("output_config")
+    @get:JvmName("getOutput_config")
+    val outputConfig: AnthropicOutputConfig? = null,
     val tools: List<AnthropicToolDefinition>? = null,
     val stream: Boolean = false
 )
@@ -25,7 +34,9 @@ data class AnthropicMessageRequest(
  */
 data class AnthropicThinkingConfig(
     val type: String = "enabled",
-    val budget_tokens: Int? = null,
+    @field:SerializedName("budget_tokens")
+    @get:JvmName("getBudget_tokens")
+    val budgetTokens: Int? = null,
     val display: String? = null
 )
 
@@ -46,20 +57,30 @@ data class AnthropicContentBlock(
     val id: String? = null, // for tool_use
     val name: String? = null, // for tool_use
     val input: Map<String, Any>? = null, // for tool_use
-    val tool_use_id: String? = null, // for tool_result
+    @field:SerializedName("tool_use_id")
+    @get:JvmName("getTool_use_id")
+    val toolUseId: String? = null, // for tool_result
     val content: Any? = null, // for tool_result: String or List<AnthropicContentBlock>
-    val is_error: Boolean? = null, // for tool_result
+    @field:SerializedName("is_error")
+    @get:JvmName("is_error")
+    val isError: Boolean? = null, // for tool_result
     val thinking: String? = null, // for thinking block：思考摘要文本
     val signature: String? = null, // for thinking block：加密签名，多轮/工具循环须原样回传
     val data: String? = null, // for redacted_thinking：不透明加密串，同样必须原样回传
-    val cache_control: Map<String, String>? = null // 显式缓存断点，仅 {type: ephemeral}
+    @field:SerializedName("cache_control")
+    @get:JvmName("getCache_control")
+    val cacheControl: Map<String, String>? = null // 显式缓存断点，仅 {type: ephemeral}
 )
 
 data class AnthropicToolDefinition(
     val name: String,
     val description: String,
-    val input_schema: Map<String, Any>,
-    val cache_control: Map<String, String>? = null // 显式缓存断点，仅最后一个工具打点
+    @field:SerializedName("input_schema")
+    @get:JvmName("getInput_schema")
+    val inputSchema: Map<String, Any>,
+    @field:SerializedName("cache_control")
+    @get:JvmName("getCache_control")
+    val cacheControl: Map<String, String>? = null // 显式缓存断点，仅最后一个工具打点
 )
 
 data class AnthropicMessageResponse(
@@ -68,10 +89,16 @@ data class AnthropicMessageResponse(
     val role: String,
     val content: List<AnthropicContentBlock>,
     val model: String,
-    val stop_reason: String?,
-    val stop_sequence: String?,
+    @field:SerializedName("stop_reason")
+    @get:JvmName("getStop_reason")
+    val stopReason: String?,
+    @field:SerializedName("stop_sequence")
+    @get:JvmName("getStop_sequence")
+    val stopSequence: String?,
     /** 拒答等非正常结束时的结构化说明（stop_reason=refusal 时正文可能为空，理由只在这里）。 */
-    val stop_details: AnthropicStopDetails? = null,
+    @field:SerializedName("stop_details")
+    @get:JvmName("getStop_details")
+    val stopDetails: AnthropicStopDetails? = null,
     val usage: AnthropicUsage
 )
 
@@ -80,14 +107,24 @@ data class AnthropicStopDetails(
     val type: String? = null,
     val category: String? = null,
     val explanation: String? = null,
-    val recommended_model: String? = null
+    @field:SerializedName("recommended_model")
+    @get:JvmName("getRecommended_model")
+    val recommendedModel: String? = null
 )
 
 data class AnthropicUsage(
-    val input_tokens: Int,
-    val output_tokens: Int,
+    @field:SerializedName("input_tokens")
+    @get:JvmName("getInput_tokens")
+    val inputTokens: Int,
+    @field:SerializedName("output_tokens")
+    @get:JvmName("getOutput_tokens")
+    val outputTokens: Int,
     /** 命中缓存的前缀 token 数（prompt caching 生效时返回）。 */
-    val cache_read_input_tokens: Int? = null,
+    @field:SerializedName("cache_read_input_tokens")
+    @get:JvmName("getCache_read_input_tokens")
+    val cacheReadInputTokens: Int? = null,
     /** 本次写入缓存的新增 token 数。 */
-    val cache_creation_input_tokens: Int? = null
+    @field:SerializedName("cache_creation_input_tokens")
+    @get:JvmName("getCache_creation_input_tokens")
+    val cacheCreationInputTokens: Int? = null
 )

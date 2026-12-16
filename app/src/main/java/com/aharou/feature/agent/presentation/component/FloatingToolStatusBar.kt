@@ -48,11 +48,11 @@ import compose.icons.feathericons.X
 import kotlinx.coroutines.delay
 
 // ── 小屏幕配色（对齐 原版 的迷你终端缩略图）──
-private val MiniScreenBg = Color(0xFF1A1A1E)
-private val MiniScreenGreen = Color(0xFF34C759)
-private val MiniScreenRed = Color(0xFFFF6666)
-private val MiniScreenBorder = Color(0x33808080)
-private val MiniStopRed = Color(0xFFE53935)
+private val MiniScreenBg = Color(color = 0xFF1A1A1E)
+private val MiniScreenGreen = Color(color = 0xFF34C759)
+private val MiniScreenRed = Color(color = 0xFFFF6666)
+private val MiniScreenBorder = Color(color = 0x33808080)
+private val MiniStopRed = Color(color = 0xFFE53935)
 
 private val MiniMono = FontFamily(Font(R.font.jetbrains_mono_nl))
 
@@ -233,7 +233,7 @@ private fun ToolMiniScreenThumbnail(
         // takeLast(12) 只按「行」截：工具输出常整条只有一行（压缩 JSON / 无换行长串），
         // 那样取到的就是整段几万字符，缩略图的文本排版同样会被拖垮。这里再补一层字符上限。
         // 顺序不能反：先切尾巴再 lines()，否则每次 live 更新都要把整段输出去行切一遍。
-        text.takeLast(MINI_BODY_SCAN_CHARS).lines().takeLast(12)
+        text.takeLast(MINI_BODY_SCAN_CHARS).lines().takeLast(n = 12)
             .joinToString("\n")
             .takeLast(MINI_BODY_MAX_CHARS)
     }
@@ -304,7 +304,7 @@ private fun BrowserMiniScreen(
                 }.getOrNull()
                 if (shot != null) frame = shot
             }
-            delay(2000)
+            delay(timeMillis = 2000)
         }
     }
     val bmp = frame
@@ -344,7 +344,7 @@ private fun VdMiniScreen(
         while (true) {
             val shot = capture?.let { runCatching { it(MINI_VD_SAMPLE) }.getOrNull() }
             if (shot != null) frame = shot
-            delay(2000)
+            delay(timeMillis = 2000)
         }
     }
     val bmp = frame

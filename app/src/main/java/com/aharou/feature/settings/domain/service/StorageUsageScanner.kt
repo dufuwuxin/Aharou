@@ -136,7 +136,8 @@ class StorageUsageScanner @Inject constructor(
         var total = 0L
         var largest: Pair<File, Long>? = null
         dirs.forEach { dir ->
-            val id = if (dir.name == "rootfs_ubuntu") ContainerProfile.BUILTIN_ID else dir.name.removePrefix("${ROOTFS_DIR}_")
+            val id = if (dir.name ==
+                "rootfs_ubuntu") ContainerProfile.BUILTIN_ID else dir.name.removePrefix("${ROOTFS_DIR}_")
             val size = dirSize(dir, cancelled)
             total += size
             val label = nameById[id]

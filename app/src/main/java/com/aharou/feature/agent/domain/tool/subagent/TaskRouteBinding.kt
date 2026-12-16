@@ -42,9 +42,12 @@ class TaskRouteBinding @Inject constructor(
         } else null
         val id = explicitRouteId ?: inheritedRouteId
         if (id == null) {
-            if (provider.isNullOrBlank() && model.isNullOrBlank()) return Selection(RouteModelBinding(provider, model), recipientId, null, false)
+            if (provider.isNullOrBlank() && model.isNullOrBlank()) return Selection(RouteModelBinding(provider, model),
+                recipientId, null, false)
             val all = providers.getAllProviders().first()
-            val chosenProvider = provider ?: all.firstOrNull { model in it.models && it.isEnabled && it.hasUsableApiKey }?.id
+            val chosenProvider = provider ?: all.firstOrNull {
+                model in it.models && it.isEnabled && it.hasUsableApiKey
+            }?.id
                 ?: error("MODEL_ROUTE_FIXED_MODEL_UNAVAILABLE")
             val config = all.firstOrNull { it.id == chosenProvider } ?: error("MODEL_ROUTE_PROVIDER_REMOVED")
             check(config.isEnabled && config.hasUsableApiKey) { "MODEL_ROUTE_MODEL_UNAVAILABLE" }
@@ -86,7 +89,14 @@ class TaskRouteBinding @Inject constructor(
         } catch (failure: Throwable) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 if (selection.ordered) {
-                    try { groups.clearRecipientAllocation(selection.recipientId, selection.group.id) } catch (cleanupFailure: Throwable) {
+                    try {
+                        groups.clearRecipientAllocation(
+                            selection.recipientId,
+                            selection.group.id
+                        )
+                    } catch (
+                        cleanupFailure: Throwable
+                    ) {
                         if (cleanupFailure !== failure) failure.addSuppressed(cleanupFailure)
                     }
                     try { groups.bindSessionRoute(session.id, null) } catch (cleanupFailure: Throwable) {

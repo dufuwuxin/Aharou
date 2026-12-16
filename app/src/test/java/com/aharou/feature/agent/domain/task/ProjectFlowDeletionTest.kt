@@ -18,7 +18,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
@@ -51,7 +54,15 @@ class ProjectFlowDeletionTest {
             }
         }
         coEvery { workflow.run("p", "/other") } coAnswers { awaitCancellation() }
-        flows.runProjectTask(ProjectTask(id = "t", workspace = "/first", title = "t", requirement = "r", projectId = "p"))
+        flows.runProjectTask(
+            ProjectTask(
+                id = "t",
+                workspace = "/first",
+                title = "t",
+                requirement = "r",
+                projectId = "p"
+            )
+        )
         runCurrent()
         flows.startProject("p", "/first")
         flows.startProject("p", "/other")
@@ -65,7 +76,15 @@ class ProjectFlowDeletionTest {
         assertFalse(deletion.isCompleted)
         assertTrue(ProjectRunKey("/other", "p") in flows.state.value.projects)
         flows.startProject("p", "/first")
-        flows.runProjectTask(ProjectTask(id = "new", workspace = "/first", title = "t", requirement = "r", projectId = "p"))
+        flows.runProjectTask(
+            ProjectTask(
+                id = "new",
+                workspace = "/first",
+                title = "t",
+                requirement = "r",
+                projectId = "p"
+            )
+        )
         runCurrent()
         coVerify(exactly = 1) { workflow.run("p", "/first") }
         coVerify(exactly = 0) { workflow.run("p", "/first", "new") }

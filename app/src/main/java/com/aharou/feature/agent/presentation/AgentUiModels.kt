@@ -8,6 +8,20 @@ import com.aharou.feature.workspace.domain.FileEntry
 import com.aharou.feature.workspace.domain.WorkspaceSearchHit
 import kotlinx.serialization.Serializable
 
+private const val HANGUL_CHOSEONG_FILLER = 0x115F
+private const val HANGUL_JUNGSEONG_FILLER = 0x1160
+private const val HANGUL_FILLER = 0x3164
+private const val HALFWIDTH_HANGUL_FILLER = 0xFFA0
+private const val BRAILLE_BLANK = 0x2800
+private const val COMBINING_GRAPHEME_JOINER = 0x034F
+private const val KHMER_INHERENT_AQ = 0x17B4
+private const val KHMER_INHERENT_AA = 0x17B5
+private const val WORD_JOINER = 0x2060
+private const val BYTE_ORDER_MARK = 0xFEFF
+private const val ZERO_WIDTH_SPACE = 0x200B
+private const val ZERO_WIDTH_NON_JOINER = 0x200C
+private const val ZERO_WIDTH_JOINER = 0x200D
+
 /**
  * 侧边栏文件树的根节点：工作区根与当前容器根各一个。
  * 根节点不可重命名/删除，只能在其下新建。
@@ -249,12 +263,13 @@ data class ChatMessagesState(
  * 纯工具调用轮次吐出 U+3164 等填充字符，每调一次工具就漏出一个空气泡。
  */
 internal val BLANK_GLYPH_CODE_POINTS: Set<Char> = setOf(
-    0x115F, 0x1160, 0x3164, 0xFFA0, // Hangul filler（Lo，零宽，按类别抓不到）
-    0x2800,                         // Braille pattern blank（So，纯空点）
-    0x034F,                         // 组合用字位连接符 CGJ
-    0x17B4, 0x17B5,                 // Khmer 固有元音（零宽）
-    0x2060, 0xFEFF,                 // 词连接符 / BOM（Cf，冗余兜底）
-    0x200B, 0x200C, 0x200D,         // 零宽空格 / ZWNJ / ZWJ（Cf，冗余兜底）
+    HANGUL_CHOSEONG_FILLER, HANGUL_JUNGSEONG_FILLER, HANGUL_FILLER,
+    HALFWIDTH_HANGUL_FILLER, // Hangul filler（Lo，零宽，按类别抓不到）
+    BRAILLE_BLANK, // Braille pattern blank（So，纯空点）
+    COMBINING_GRAPHEME_JOINER, // 组合用字位连接符 CGJ
+    KHMER_INHERENT_AQ, KHMER_INHERENT_AA, // Khmer 固有元音（零宽）
+    WORD_JOINER, BYTE_ORDER_MARK, // 词连接符 / BOM（Cf，冗余兜底）
+    ZERO_WIDTH_SPACE, ZERO_WIDTH_NON_JOINER, ZERO_WIDTH_JOINER, // 零宽空格 / ZWNJ / ZWJ（Cf，冗余兜底）
 ).mapTo(HashSet()) { it.toChar() }
 
 /**
@@ -286,7 +301,12 @@ fun CharSequence.hasVisibleContent(): Boolean {
  * 命令逐行 stdout；命令结束后清空，最终完整结果走正常 persist 落库。
  */
 @Immutable
-data class RunningToolOutput(val messageId: String, val text: String, val toolName: String = "", val toolArgs: String = "")
+data class RunningToolOutput(
+    val messageId: String,
+    val text: String,
+    val toolName: String = "",
+    val toolArgs: String = ""
+)
 
 data class QueuedRequest(
     val id: String,

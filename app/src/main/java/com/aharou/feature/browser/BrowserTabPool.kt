@@ -26,6 +26,11 @@ import java.io.File
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 
+private const val MILLIS_PER_MINUTE = 60_000L
+private const val CONNECT_TIMEOUT_MS = 15_000
+private const val READ_TIMEOUT_MS = 30_000
+private const val MILLIS_PER_SECOND = 1000L
+
 /**
  * Manages up to 3 browser tabs for the agent, mirroring iOS BrowserTabPool.
  * All tabs share the same cookie store by default on Android.
@@ -193,7 +198,7 @@ class BrowserTabPool(private val context: Context) {
      * `BrowserTabPool.idleTimeout` (hardcoded 15 min on iOS; made configurable here).
      */
     @Volatile
-    private var idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MINUTES * 60_000L
+    private var idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MINUTES * MILLIS_PER_MINUTE
 
     init {
         // Restore persisted User-Agent profile from SharedPreferences so pool-owned
@@ -215,7 +220,7 @@ class BrowserTabPool(private val context: Context) {
 
         // Load user-configured idle timeout (default 15 min, matches iOS).
         val storedMinutes = prefs.getInt(PREF_IDLE_TIMEOUT_MINUTES, DEFAULT_IDLE_TIMEOUT_MINUTES)
-        idleTimeoutMs = storedMinutes.coerceIn(MIN_IDLE_TIMEOUT_MINUTES, MAX_IDLE_TIMEOUT_MINUTES) * 60_000L
+        idleTimeoutMs = storedMinutes.coerceIn(MIN_IDLE_TIMEOUT_MINUTES, MAX_IDLE_TIMEOUT_MINUTES) * MILLIS_PER_MINUTE
 
         // Start idle tab eviction timer (60-second interval, matching iOS)
         evictionJob = evictionScope.launch {
@@ -231,7 +236,7 @@ class BrowserTabPool(private val context: Context) {
      * read the active value without parsing SharedPreferences themselves.
      */
     val idleTimeoutMinutes: Int
-        get() = (idleTimeoutMs / 60_000L).toInt()
+        get() = (idleTimeoutMs / MILLIS_PER_MINUTE).toInt()
 
     /**
      * Update the idle-eviction timeout. Persists to SharedPreferences and
@@ -240,7 +245,7 @@ class BrowserTabPool(private val context: Context) {
      */
     fun setIdleTimeoutMinutes(minutes: Int) {
         val clamped = minutes.coerceIn(MIN_IDLE_TIMEOUT_MINUTES, MAX_IDLE_TIMEOUT_MINUTES)
-        idleTimeoutMs = clamped * 60_000L
+        idleTimeoutMs = clamped * MILLIS_PER_MINUTE
         val prefs = context.getSharedPreferences("browser_prefs", Context.MODE_PRIVATE)
         prefs.edit().putInt(PREF_IDLE_TIMEOUT_MINUTES, clamped).apply()
         Log.i(TAG, "Idle timeout set to $clamped min")
@@ -396,8 +401,8 @@ class BrowserTabPool(private val context: Context) {
         val job = downloadScope.launch {
             try {
                 val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                conn.connectTimeout = 15_000
-                conn.readTimeout = 30_000
+                conn.connectTimeout = CONNECT_TIMEOUT_MS
+                conn.readTimeout = READ_TIMEOUT_MS
                 conn.instanceFollowRedirects = true
                 userAgent?.takeIf { it.isNotEmpty() }?.let { conn.setRequestProperty("User-Agent", it) }
                 // Reuse the WebView's cookies so authenticated downloads work.
@@ -407,7 +412,7 @@ class BrowserTabPool(private val context: Context) {
                 val total = if (contentLength > 0) contentLength else conn.contentLengthLong
                 conn.inputStream.use { input ->
                     dest.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
+                        val buf = ByteArray(size = 64 * 1024)
                         var copied = 0L
                         while (true) {
                             // Makes cancelDownload() actually stop mid-stream
@@ -604,7 +609,7 @@ class BrowserTabPool(private val context: Context) {
             context.getString(
                 R.string.browser_use_tab_busy_timeout,
                 tabId,
-                (TAB_SERIAL_WAIT_TIMEOUT_MS / 1000L).toInt(),
+                (TAB_SERIAL_WAIT_TIMEOUT_MS / MILLIS_PER_SECOND).toInt(),
             ),
         )
     }
@@ -1026,19 +1031,6 @@ class BrowserTabPool(private val context: Context) {
         return tab
     }
 
-    private fun normalizeUrlForMatch(raw: String): String {
-        if (raw.isEmpty()) return ""
-        return try {
-            val uri = android.net.Uri.parse(raw)
-            val scheme = uri.scheme?.lowercase() ?: ""
-            val host = uri.host?.lowercase() ?: ""
-            val path = (uri.path ?: "").trimEnd('/')
-            "$scheme://$host$path"
-        } catch (_: Exception) {
-            raw.trimEnd('/')
-        }
-    }
-
     /**
      * Ensure at least one tab exists (for user-facing browser sheet).
      * Does NOT mark as inUse. Must be called on the main thread.
@@ -1115,14 +1107,14 @@ class BrowserTabPool(private val context: Context) {
      * Resolved viewport for new WebViews. Priority (matches iOS
      * `resolvedViewportSize()`): session override > global custom > UA profile default.
      */
-    fun resolvedViewportSize(): Pair<Int, Int> {
-        if (_sessionViewportWidth.value > 0 && _sessionViewportHeight.value > 0) {
-            return _sessionViewportWidth.value to _sessionViewportHeight.value
+    fun resolvedViewportSize(): Pair<Int, Int> = when {
+        _sessionViewportWidth.value > 0 && _sessionViewportHeight.value > 0 -> {
+            _sessionViewportWidth.value to _sessionViewportHeight.value
         }
-        if (_customViewportWidth.value > 0 && _customViewportHeight.value > 0) {
-            return _customViewportWidth.value to _customViewportHeight.value
+        _customViewportWidth.value > 0 && _customViewportHeight.value > 0 -> {
+            _customViewportWidth.value to _customViewportHeight.value
         }
-        return userAgentProfile.viewportSize
+        else -> userAgentProfile.viewportSize
     }
 
     /**
@@ -1191,7 +1183,8 @@ class BrowserTabPool(private val context: Context) {
         }
     }
 
-    private suspend fun handleSetViewport(input: BrowserActionInput): BrowserActionResult = withContext(Dispatchers.Main) {
+    private suspend fun handleSetViewport(input: BrowserActionInput): BrowserActionResult =
+        withContext(Dispatchers.Main) {
         if (input.reset) {
             resetSessionViewport()
             val (w, h) = resolvedViewportSize()

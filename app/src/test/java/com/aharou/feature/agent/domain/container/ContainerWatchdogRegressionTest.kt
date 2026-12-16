@@ -8,7 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.*
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -21,7 +21,9 @@ class ContainerWatchdogRegressionTest {
         val process = mockk<Process>(relaxed = true)
         every { process.isAlive } returns false
         val timedOut = AtomicBoolean(false)
-        val method = LinuxContainerEngine::class.java.getDeclaredMethod("launchKillWatchdog", CoroutineScope::class.java,
+        val method = LinuxContainerEngine::class.java.getDeclaredMethod(
+            "launchKillWatchdog",
+            CoroutineScope::class.java,
             Process::class.java, ProcessIdentity.Handle::class.java, java.lang.Long.TYPE,
             AtomicBoolean::class.java, String::class.java).apply { isAccessible = true }
         val watchdog = method.invoke(engine, this, process, null, 100L, timedOut, "fixture-only") as Job

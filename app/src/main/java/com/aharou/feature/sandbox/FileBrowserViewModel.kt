@@ -20,6 +20,12 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+private const val HOURS_PER_DAY = 24L
+private const val MINUTES_PER_HOUR = 60
+private const val SECONDS_PER_MINUTE = 60
+private const val MILLIS_PER_SECOND = 1000
+private const val LAST_WEEKDAY_OFFSET = 6
+
 /** Mirrors iOS FileSortKey. */
 enum class FileSortKey { NAME, MODIFIED, SIZE, KIND }
 
@@ -142,8 +148,9 @@ data class FileItem(
             val isYesterday = yesterday.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
                 yesterday.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
             if (isYesterday) return "Yesterday"
-            val daysAgo = (now.timeInMillis - then.timeInMillis) / (24L * 60 * 60 * 1000)
-            if (daysAgo in 0..6) return weekdayFormatter.format(date)
+            val daysAgo = (now.timeInMillis - then.timeInMillis) / (HOURS_PER_DAY * MINUTES_PER_HOUR *
+                SECONDS_PER_MINUTE * MILLIS_PER_SECOND)
+            if (daysAgo in 0..LAST_WEEKDAY_OFFSET) return weekdayFormatter.format(date)
             return shortDateFormatter.format(date)
         }
 

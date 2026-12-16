@@ -79,11 +79,8 @@ def key_out_white(img: Image.Image) -> Image.Image:
 
 def trim(img: Image.Image) -> Image.Image:
     """按 alpha 的实际范围裁紧。"""
-    alpha = np.asarray(img)[..., 3]
-    ys, xs = np.nonzero(alpha)
-    if len(xs) == 0:
-        return img
-    return img.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+    bounds = img.getchannel("A").getbbox()
+    return img.crop(bounds) if bounds is not None else img
 
 
 def fit_max(img: Image.Image, max_size: int) -> Image.Image:

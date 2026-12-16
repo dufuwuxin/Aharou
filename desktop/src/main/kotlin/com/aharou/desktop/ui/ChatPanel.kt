@@ -33,11 +33,14 @@ import com.aharou.desktop.DesktopStorage
 import com.aharou.desktop.TurnEvent
 import com.aharou.desktop.runAgentTurn
 import com.aharou.desktop.tool.DesktopToolbox
+import com.aharou.feature.agent.data.local.entity.AgentMessageEntity
 import com.aharou.feature.agent.domain.model.AgentMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+private const val APPROVAL_ARGUMENT_PREVIEW_LENGTH = 800
 
 private data class ChatEntry(val role: String, val text: String, val note: String = "")
 
@@ -82,22 +85,7 @@ fun ChatPanel(
         }
         loaded.onSuccess { (sid, stored) ->
             sessionId = sid
-            entries.clear()
-            history.clear()
-            stored.forEach { entity ->
-                entries += ChatEntry(if (entity.role == "USER") "你" else "Aharou", entity.content)
-                when (entity.role) {
-                    "USER" -> history += AgentMessage.UserMessage(id = entity.id, content = entity.content)
-                    "ASSISTANT" -> if (entity.content.isNotBlank()) {
-                        history += AgentMessage.AssistantMessage(
-                            id = entity.id,
-                            content = entity.content,
-                            reasoning = entity.reasoning ?: "",
-                            signature = entity.signature ?: ""
-                        )
-                    }
-                }
-            }
+            restoreChatHistory(stored, entries, history)
         }.onFailure { status = "历史会话读取失败：${it.message}" }
     }
 
@@ -124,44 +112,18 @@ fun ChatPanel(
             val reply = StringBuilder()
 
             try {
-                runAgentTurn(provider, SYSTEM_PROMPT, history, toolbox, approve = { name, args -> gate.ask(name, args) }).collect { event ->
-                    when (event) {
-                        is TurnEvent.Text -> {
-                            reply.append(event.delta)
-                            withContext(Dispatchers.Main) {
-                                entries[replyIndex] = ChatEntry("Aharou", reply.toString())
-                            }
-                        }
-                        is TurnEvent.ToolStart -> withContext(Dispatchers.Main) {
-                            status = "调用 ${event.name}…"
-                        }
-                        is TurnEvent.ToolDone -> withContext(Dispatchers.Main) {
-                            status = "${event.name} ${if (event.ok) "完成" else "失败"}"
-                        }
-                        is TurnEvent.Done -> {
-                            val content = event.assistant.content.ifEmpty { reply.toString() }
-                            runCatching {
-                                activeSession?.let {
-                                    DesktopStorage.appendAssistantMessage(
-                                        sessionId = it,
-                                        content = content,
-                                        reasoning = event.assistant.reasoning,
-                                        signature = event.assistant.signature,
-                                        thinkingBlocksJson = event.assistant.thinkingBlocksJson,
-                                        inputTokens = event.assistant.inputTokens
-                                    )
-                                }
-                            }
-                            withContext(Dispatchers.Main) {
-                                entries[replyIndex] = ChatEntry("Aharou", content)
-                                status = ""
-                            }
-                        }
-                        is TurnEvent.Failed -> withContext(Dispatchers.Main) {
-                            entries[replyIndex] = ChatEntry("Aharou", "出错了：${event.message}")
-                            status = ""
-                        }
-                    }
+                runAgentTurn(
+                    provider,
+                    SYSTEM_PROMPT,
+                    history,
+                    toolbox,
+                    approve = { name, args -> gate.ask(name, args) }
+                ).collect { event ->
+                    handleTurnEvent(
+                        event, reply, activeSession,
+                        onReply = { entries[replyIndex] = ChatEntry("Aharou", it) },
+                        onStatus = { status = it }
+                    )
                 }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
@@ -174,31 +136,9 @@ fun ChatPanel(
     }
 
     Column(modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("对话", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text(settings.model.ifBlank { "未配置模型" }, style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onOpenSettings) { Text("设置") }
-        }
+        ChatHeader(settings.model, onOpenSettings)
         DividerLine()
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(12.dp)) {
-            itemsIndexed(entries) { _, entry ->
-                Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                    Text(entry.role, style = MaterialTheme.typography.labelSmall)
-                    Text(entry.text, style = MaterialTheme.typography.bodyMedium)
-                    if (entry.note.isNotBlank()) {
-                        Text(
-                            entry.note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
+        ChatMessages(entries, Modifier.weight(1f).fillMaxWidth())
         if (status.isNotBlank()) {
             Text(
                 status,
@@ -206,29 +146,143 @@ fun ChatPanel(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("说点什么") },
-                maxLines = 5
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = { send() }, enabled = !busy) {
-                Text(if (busy) "…" else "发送")
+        ChatInput(input, { input = it }, busy, { send() })
+    }
+
+    ToolApprovalDialog(gate)
+}
+
+private fun restoreChatHistory(
+    stored: List<AgentMessageEntity>,
+    entries: MutableList<ChatEntry>,
+    history: MutableList<AgentMessage>
+) {
+    entries.clear()
+    history.clear()
+    stored.forEach { entity ->
+        entries += ChatEntry(if (entity.role == "USER") "你" else "Aharou", entity.content)
+        when (entity.role) {
+            "USER" -> history += AgentMessage.UserMessage(id = entity.id, content = entity.content)
+            "ASSISTANT" -> if (entity.content.isNotBlank()) {
+                history += AgentMessage.AssistantMessage(
+                    id = entity.id,
+                    content = entity.content,
+                    reasoning = entity.reasoning ?: "",
+                    signature = entity.signature ?: ""
+                )
             }
         }
     }
+}
 
+private suspend fun handleTurnEvent(
+    event: TurnEvent,
+    reply: StringBuilder,
+    activeSession: String?,
+    onReply: (String) -> Unit,
+    onStatus: (String) -> Unit
+) {
+    when (event) {
+        is TurnEvent.Text -> {
+            reply.append(event.delta)
+            withContext(Dispatchers.Main) {
+                onReply(reply.toString())
+            }
+        }
+        is TurnEvent.ToolStart -> withContext(Dispatchers.Main) {
+            onStatus("调用 ${event.name}…")
+        }
+        is TurnEvent.ToolDone -> withContext(Dispatchers.Main) {
+            onStatus("${event.name} ${if (event.ok) "完成" else "失败"}")
+        }
+        is TurnEvent.Done -> {
+            val content = event.assistant.content.ifEmpty { reply.toString() }
+            runCatching {
+                activeSession?.let {
+                    DesktopStorage.appendAssistantMessage(it, event.assistant.copy(content = content))
+                }
+            }
+            withContext(Dispatchers.Main) {
+                onReply(content)
+                onStatus("")
+            }
+        }
+        is TurnEvent.Failed -> withContext(Dispatchers.Main) {
+            onReply("出错了：${event.message}")
+            onStatus("")
+        }
+    }
+}
+
+@Composable
+private fun ChatHeader(model: String, onOpenSettings: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("对话", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(model.ifBlank { "未配置模型" }, style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.width(8.dp))
+        TextButton(onClick = onOpenSettings) { Text("设置") }
+    }
+}
+
+@Composable
+private fun ChatMessages(entries: List<ChatEntry>, modifier: Modifier) {
+    LazyColumn(modifier, contentPadding = PaddingValues(12.dp)) {
+        itemsIndexed(entries) { _, entry ->
+            Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Text(entry.role, style = MaterialTheme.typography.labelSmall)
+                Text(entry.text, style = MaterialTheme.typography.bodyMedium)
+                if (entry.note.isNotBlank()) {
+                    Text(
+                        entry.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatInput(
+    input: String,
+    onInputChange: (String) -> Unit,
+    busy: Boolean,
+    onSend: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        OutlinedTextField(
+            value = input,
+            onValueChange = onInputChange,
+            modifier = Modifier.weight(1f),
+            placeholder = { Text("说点什么") },
+            maxLines = 5
+        )
+        Spacer(Modifier.width(8.dp))
+        Button(onClick = onSend, enabled = !busy) {
+            Text(if (busy) "…" else "发送")
+        }
+    }
+}
+
+@Composable
+private fun ToolApprovalDialog(gate: ApprovalGate) {
     gate.current.value?.let { request ->
         AlertDialog(
             onDismissRequest = { gate.reply(false) },
             title = { Text("允许执行 ${request.toolName}？") },
-            text = { Text(request.args.take(800), style = MaterialTheme.typography.bodySmall) },
+            text = {
+                Text(
+                    request.args.take(APPROVAL_ARGUMENT_PREVIEW_LENGTH),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { gate.reply(true) }) { Text("允许") }
             },

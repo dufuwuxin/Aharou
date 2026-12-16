@@ -14,6 +14,8 @@ import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val CACHE_LOAD_FACTOR = 0.75f
+
 /**
  * Tesseract 本地 OCR：把图片转成本机识别的纯文字，供不支持图片输入的模型使用。
  *
@@ -29,12 +31,11 @@ class TesseractOcrEngine @Inject constructor(
     private val tessdataManager: TessdataManager,
 ) {
 
-    private val initLock = Mutex()
     private val recognizeLock = Mutex()
     private var api: TessBaseAPI? = null
 
     /** 有序 LRU：按图片内容哈希缓存识别结果。 */
-    private val cache = object : LinkedHashMap<String, String>(CACHE_SIZE, 0.75f, true) {
+    private val cache = object : LinkedHashMap<String, String>(CACHE_SIZE, CACHE_LOAD_FACTOR, true) {
         override fun removeEldestEntry(eldest: Map.Entry<String, String>) = size > CACHE_SIZE
     }
 
@@ -91,7 +92,7 @@ class TesseractOcrEngine @Inject constructor(
         val dataParent = tessdataManager.dataParent()
         val engine = TessBaseAPI()
         if (!engine.init(dataParent.absolutePath, TessdataPack.LANGUAGE_TAG)) {
-            throw IllegalStateException("Tesseract 初始化失败: ${dataParent.absolutePath}")
+            error("Tesseract 初始化失败: ${dataParent.absolutePath}")
         }
         FileLogger.i(TAG, "Tesseract 就绪，语言=${TessdataPack.LANGUAGE_TAG}")
         return engine

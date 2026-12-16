@@ -6,17 +6,34 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ProjectPlannerTest {
     private val workflow = mockk<AgentWorkflow>()
-    private val prompts = mockk<PromptFileResolver>().also { every { it.resolve(any()) } returns "<!-- note -->\nplan as json" }
+    private val prompts = mockk<PromptFileResolver>().also {
+        every { it.resolve(any()) } returns "<!-- note -->\nplan as json"
+    }
     private val planner = ProjectPlanner(prompts, workflow, mockk())
-    private val project = ProjectPlan(id = "p", workspace = "w", title = "app", requirements = "first line\nsecond line", createdAt = 10)
+    private val project =
+        ProjectPlan(
+            id = "p",
+            workspace = "w",
+            title = "app",
+            requirements = "first line\nsecond line",
+            createdAt = 10
+        )
 
     private fun answer(text: String?) { coEvery { workflow.completeOnce(any(), any(), any()) } returns text }
-    private fun task(id: String, parent: String? = null) = ProjectTask(id = id, workspace = "w", projectId = "p", title = id,
+    private fun task(
+        id: String,
+        parent: String? = null
+    ) = ProjectTask(
+        id = id, workspace = "w", projectId = "p", title = id,
         requirement = id, parentId = parent, version = 1, order = 1, createdAt = 1)
 
     @Test fun planningAndRevisionReceivePurposeAsBackgroundWithoutTurningItIntoWork() = runBlocking {
@@ -61,7 +78,11 @@ class ProjectPlannerTest {
         assertEquals("old", child.parentId)
         assertEquals(listOf("old"), child.dependencyIds)
         assertEquals("Existing child", child.requirement)
-        assertTrue(result.tasks.all { it.projectId == "p" && it.workspace == "w" && it.status == ProjectTaskStatus.DRAFT })
+        assertTrue(
+            result.tasks.all {
+                it.projectId == "p" && it.workspace == "w" && it.status == ProjectTaskStatus.DRAFT
+            }
+        )
     }
 
     @Test fun oversizedAndOverdeepAnswersFallBackInsteadOfSavingAPartialPlan() = runBlocking {
@@ -91,7 +112,15 @@ class ProjectPlannerTest {
         assertTrue(rules.ruleFallback)
         assertTrue(rules.tasks.all { it.parentId == "old" })
         val chain = (0..ProjectTaskGraph.MAX_TREE_DEPTH).map { task("c$it", if (it == 0) null else "c${it - 1}") }
-        assertTrue(planner.plan(project, "one", chain, emptyList(), parentId = "c${ProjectTaskGraph.MAX_TREE_DEPTH}").tasks.isEmpty())
+        assertTrue(
+            planner.plan(
+                project,
+                "one",
+                chain,
+                emptyList(),
+                parentId = "c${ProjectTaskGraph.MAX_TREE_DEPTH}"
+            ).tasks.isEmpty()
+        )
     }
 
     @Test fun aDependencyCycleIsRejectedAndFallsBack() = runBlocking {
@@ -119,14 +148,22 @@ class ProjectPlannerTest {
 
     @Test fun revisionWithoutAModelRerunsTheAnchorWithoutCopyingTheSupplement() = runBlocking {
         val anchor = task("anchor")
-        for (raw in listOf(null, "{\"operations\":[]}", "{\"operations\":[{\"op\":\"edit\",\"taskId\":\"elsewhere\",\"requirement\":\"x\"}]}")) {
+        for (raw in listOf(
+            null,
+            "{\"operations\":[]}",
+            "{\"operations\":[{\"op\":\"edit\",\"taskId\":\"elsewhere\",\"requirement\":\"x\"}]}"
+        )) {
             answer(raw)
             val revision = planner.revise(project, anchor, listOf(anchor), "also handle offline", emptyList())
             assertTrue(raw.toString(), revision.ruleFallback)
             assertEquals(listOf("anchor"), revision.touched)
             assertEquals("anchor", revision.change(anchor).task.requirement)
             assertTrue(revision.change(anchor).force)
-            val prompt = ProjectWorkflowPlan.prompt(revision.change(anchor.copy(supplements = listOf("also handle offline"))).task, listOf(anchor), "r")
+            val prompt = ProjectWorkflowPlan.prompt(
+                revision.change(anchor.copy(supplements = listOf("also handle offline"))).task,
+                listOf(anchor),
+                "r"
+            )
             assertEquals(1, Regex.fromLiteral("also handle offline").findAll(prompt).count())
         }
     }
@@ -141,7 +178,14 @@ class ProjectPlannerTest {
     }
 
     @Test fun aForcedRerunInvalidatesDeliveredWorkWithoutAFieldChange() {
-        val done = task("anchor").copy(status = ProjectTaskStatus.DONE, acceptance = "ok", evidenceRefs = listOf("e"), acceptedRequirementsVersion = 1)
+        val done = task(
+            "anchor"
+        ).copy(
+            status = ProjectTaskStatus.DONE,
+            acceptance = "ok",
+            evidenceRefs = listOf("e"),
+            acceptedRequirementsVersion = 1
+        )
         val unchanged = ProjectTaskGraph.revise(done, done, 2)
         assertEquals(1L, unchanged.requirementsVersion)
         assertEquals(ProjectTaskStatus.DONE, unchanged.status)
@@ -159,7 +203,11 @@ class ProjectPlannerTest {
             {"title":"nested","parentKey":"n"}]}""")
         val model = planner.plan(project, "new", listOf(branch, sibling), emptyList(), branch.id)
         assertFalse(model.ruleFallback)
-        assertTrue(model.tasks.all { it.id in ProjectTaskGraph.subtree(branch.id, listOf(branch, sibling) + model.tasks).map { t -> t.id } })
+        assertTrue(
+            model.tasks.all {
+                it.id in ProjectTaskGraph.subtree(branch.id, listOf(branch, sibling) + model.tasks).map { t -> t.id }
+            }
+        )
         assertTrue(model.tasks.none { it.parentId == sibling.id })
         answer(null)
         val fallback = planner.plan(project, "one\ntwo", listOf(branch, sibling), emptyList(), branch.id)
@@ -190,7 +238,13 @@ class ProjectPlannerTest {
                 !it.contains("B_CHILD_PRIVATE") && !it.contains("b1")
         }, any()) }
         answer(null)
-        val fallback = planner.plan(project.copy(requirements = "ROOT_ONLY"), "NEW_B_WORK", all, emptyList(), sibling.id)
+        val fallback = planner.plan(
+            project.copy(requirements = "ROOT_ONLY"),
+            "NEW_B_WORK",
+            all,
+            emptyList(),
+            sibling.id
+        )
         assertTrue(fallback.ruleFallback)
         assertTrue(fallback.tasks.all { it.parentId == sibling.id })
         io.mockk.coVerify { workflow.completeOnce(any(), match {
@@ -206,8 +260,10 @@ class ProjectPlannerTest {
         val all = listOf(anchor, branch, own, outside)
         for (op in listOf("edit", "rerun")) {
             answer("""{"operations":[{"op":"$op","taskId":"branch","requirement":"overwrite"}]}""")
-            try { planner.revise(project, anchor, all, "supplement", emptyList()); fail("container mutation must reject") }
-            catch (expected: IllegalStateException) { assertEquals("BRANCH_REVISION_REQUIRES_APPEND", expected.message) }
+            try { planner.revise(project, anchor, all, "supplement",
+                emptyList()); fail("container mutation must reject") }
+            catch (expected: IllegalStateException) { assertEquals("BRANCH_REVISION_REQUIRES_APPEND",
+                expected.message) }
         }
         answer("""{"operations":[{"op":"add","key":"n1","title":"Within branch","parentKey":"branch","dependsOn":["own","outside"]},
             {"op":"add","key":"n2","title":"Next","parentKey":"n1","dependsOn":["n1","outside"]}]}""")

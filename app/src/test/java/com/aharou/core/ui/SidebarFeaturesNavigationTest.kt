@@ -12,7 +12,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.navigation.compose.NavHost
@@ -36,7 +50,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.*
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TranslationSettingsTestApplication::class, sdk = [35], qualifiers = "w411dp-h891dp")
@@ -77,12 +94,13 @@ class SidebarFeaturesNavigationTest {
                             Text(entry.arguments?.getString("section").orEmpty(), Modifier.testTag("destination"))
                         }
                     }
-                    if (!drawerOpen) Button(onClick = { drawerOpen = true }, modifier = Modifier.testTag("open_drawer")) {
+                    if (!drawerOpen) Button(onClick = { drawerOpen = true },
+                        modifier = Modifier.testTag("open_drawer")) {
                         Text("open")
                     }
                     AppSidebar(
                         projects = emptyList(), sessions = emptyList(), selectedIndex = 0,
-                        onIndexSelected = {}, onProjectSelected = {}, onSessionSelected = {},
+                        onIndexSelected = {}, onProjectSelected = { _, _ -> }, onSessionSelected = {},
                         drawerOpen = drawerOpen,
                         featuresContent = {
                             SidebarFeaturesIndex(
@@ -110,11 +128,15 @@ class SidebarFeaturesNavigationTest {
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithTag("projects").assertExists()
             compose.onNodeWithTag("open_drawer").performClick()
-            compose.onNodeWithText(compose.activity.getString(R.string.sidebar_feature_ai_title)).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(
+                compose.activity.getString(R.string.sidebar_feature_ai_title)
+            ).performScrollTo().assertIsDisplayed()
         }
         compose.onAllNodesWithTag("translation_settings_entry").assertCountEquals(1)
         compose.onNodeWithTag("translation_settings_entry").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(compose.activity.getString(R.string.sidebar_feature_terminal)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(
+            compose.activity.getString(R.string.sidebar_feature_terminal)
+        ).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun searchRetainsEveryAiDestinationAndRestoresItsQuery() {
@@ -145,7 +167,9 @@ class SidebarFeaturesNavigationTest {
         compose.onNode(hasSetTextAction()).assertTextContains(title)
         compose.onNode(hasText(title, substring = false) and !hasSetTextAction()).assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performTextReplacement("双向翻译")
-        compose.onNode(hasText(compose.activity.getString(R.string.translation_bilingual_title)) and !hasSetTextAction())
+        compose.onNode(
+            hasText(compose.activity.getString(R.string.translation_bilingual_title)) and !hasSetTextAction()
+        )
             .performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.translation_description)).assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.translation_model)).assertIsDisplayed()

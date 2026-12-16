@@ -43,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -73,10 +72,15 @@ import compose.icons.feathericons.Trash2
 import java.io.File
 import kotlinx.coroutines.launch
 
+private const val BYTES_PER_KIBIBYTE = 1_024L
+private const val BYTES_PER_MEBIBYTE = BYTES_PER_KIBIBYTE * BYTES_PER_KIBIBYTE
+private const val BYTES_PER_GIBIBYTE = BYTES_PER_MEBIBYTE * BYTES_PER_KIBIBYTE
+
 private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1024L * 1024 * 1024 -> "%.1f GB".format(bytes / 1024.0 / 1024 / 1024)
-    bytes >= 1024L * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024)
-    bytes >= 1024L -> "%.1f KB".format(bytes / 1024.0)
+    bytes >= BYTES_PER_GIBIBYTE -> "%.1f GB".format(bytes / BYTES_PER_KIBIBYTE.toDouble() / BYTES_PER_KIBIBYTE /
+        BYTES_PER_KIBIBYTE)
+    bytes >= BYTES_PER_MEBIBYTE -> "%.1f MB".format(bytes / BYTES_PER_KIBIBYTE.toDouble() / BYTES_PER_KIBIBYTE)
+    bytes >= BYTES_PER_KIBIBYTE -> "%.1f KB".format(bytes / BYTES_PER_KIBIBYTE.toDouble())
     else -> "$bytes B"
 }
 
@@ -154,7 +158,11 @@ internal fun ContainerImageDownloadSection(
     // 每次重组都 stat 一遍整个目录既贵也无意义：目录项与已下载记录不变时结果就不会变。
     val downloadedIdSet = remember(downloadedImages, visibleCatalog) {
         visibleCatalog
-            .filter { entry -> downloadedImages[entry.id]?.let { File(Uri.parse(it.fileUri).path ?: "").exists() } == true }
+            .filter { entry ->
+                downloadedImages[entry.id]?.let {
+                    File(Uri.parse(it.fileUri).path ?: "").exists()
+                } == true
+            }
             .map { it.id }
             .toSet()
     }
@@ -332,7 +340,6 @@ private fun DownloadImageRow(
     onToggleSelect: () -> Unit = {},
     onLongClick: (() -> Unit)? = null
 ) {
-    val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
     val downloading = state as? ContainerImageDownloadUiState.Downloading
 
@@ -433,7 +440,9 @@ private fun DownloadImageRow(
                     )
                 } ?: run {
                     Text(
-                        text = entry.description.ifBlank { if (isDownloaded) stringResource(R.string.container_download_done) else "" },
+                        text = entry.description.ifBlank {
+                            if (isDownloaded) stringResource(R.string.container_download_done) else ""
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -556,7 +565,10 @@ private fun ImageDetailSheet(
                 )
             }
 
-            Column(modifier = Modifier.padding(top = Spacing.md), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.padding(top = Spacing.md),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
+            ) {
                 if (entry.sizeBytes > 0) {
                     Text(
                         text = stringResource(R.string.container_download_size, formatBytes(entry.sizeBytes)),
@@ -565,7 +577,10 @@ private fun ImageDetailSheet(
                     )
                 }
                 Text(
-                    text = stringResource(R.string.container_download_architecture, Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"),
+                    text = stringResource(
+                        R.string.container_download_architecture,
+                        Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -76,7 +76,8 @@ internal class RemoteBuiltinAssetStore(private val access: Access, private val v
     private fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it.toInt() and 255) }
 
-    class SftpAccess(private val client: SFTPClient, private val root: String, private val current: () -> Unit) : Access {
+    class SftpAccess(private val client: SFTPClient, private val root: String,
+        private val current: () -> Unit) : Access {
         private fun resolve(path: String): String {
             current()
             require(path.isNotBlank() && !path.startsWith('/') && path.split('/').all {
@@ -101,7 +102,7 @@ internal class RemoteBuiltinAssetStore(private val access: Access, private val v
             if (client.statExistence(target) == null) return null
             return client.open(target).use { file ->
                 val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
+                val buffer = ByteArray(size = 8192)
                 var offset = 0L
                 while (true) {
                     current()

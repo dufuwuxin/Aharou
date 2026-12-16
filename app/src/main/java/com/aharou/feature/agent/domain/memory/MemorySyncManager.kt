@@ -174,7 +174,7 @@ class MemorySyncManager @Inject constructor(
             // 远端分支在不在、有没有新提交，先问一次，别拿「拉不到」当「没有」。
             val ls = run("git ls-remote --heads origin ${quote("refs/heads/$branch")}")
             if (ls.exitCode != 0) {
-                val reason = ls.output.trim().takeLast(400).ifBlank { "git 退出码 ${ls.exitCode}" }
+                val reason = ls.output.trim().takeLast(n = 400).ifBlank { "git 退出码 ${ls.exitCode}" }
                 return finish(outcomeOf(false, "无法访问远端仓库：$reason", collectDetail, distributeDetail))
             }
             val remoteRef = ls.output.lineSequence()
@@ -189,7 +189,7 @@ class MemorySyncManager @Inject constructor(
             if (remoteRef != null) {
                 val fetch = run("git fetch --quiet origin ${quote(branch)}")
                 if (fetch.exitCode != 0) {
-                    val reason = fetch.output.trim().takeLast(400).ifBlank { "git 退出码 ${fetch.exitCode}" }
+                    val reason = fetch.output.trim().takeLast(n = 400).ifBlank { "git 退出码 ${fetch.exitCode}" }
                     return finish(outcomeOf(false, "拉取远端失败：$reason", collectDetail, distributeDetail))
                 }
                 remotePaths = readRemotePaths(remoteRef)
@@ -201,7 +201,7 @@ class MemorySyncManager @Inject constructor(
                 if (rebase.exitCode != 0) {
                     if (conflictedPaths().isEmpty() && !rebaseInProgress(repoDir)) {
                         // 不是冲突能解释的失败（无共同祖先、工作树不干净、网络等）：干净中止并回报。
-                        val reason = rebase.output.trim().takeLast(400).ifBlank { "git 退出码 ${rebase.exitCode}" }
+                        val reason = rebase.output.trim().takeLast(n = 400).ifBlank { "git 退出码 ${rebase.exitCode}" }
                         return finish(outcomeOf(false, "拉取失败：$reason", collectDetail, distributeDetail))
                     }
                     val resolution = resolveRebaseConflicts(repoDir, locallyModified)
@@ -219,7 +219,7 @@ class MemorySyncManager @Inject constructor(
             val restored = distributeDetail.restored
             val push = run("git push -u origin ${quote(branch)}")
             if (push.exitCode != 0) {
-                val reason = push.output.trim().takeLast(400).ifBlank { "git 退出码 ${push.exitCode}" }
+                val reason = push.output.trim().takeLast(n = 400).ifBlank { "git 退出码 ${push.exitCode}" }
                 return finish(outcomeOf(false, "推送失败：$reason", collectDetail, distributeDetail, conflicts))
             }
             // 删除同步：本机真实删除的条目已在 collect 之后从仓库移除（见 deletedLocally）；
@@ -229,7 +229,7 @@ class MemorySyncManager @Inject constructor(
             finish(outcomeOf(true, message, collectDetail, distributeDetail, conflicts, pending))
         } catch (e: Exception) {
             FileLogger.w(TAG, "记忆同步失败: ${e.message}", e)
-            val reason = e.message.orEmpty().take(400).ifBlank { "同步失败" }
+            val reason = e.message.orEmpty().take(n = 400).ifBlank { "同步失败" }
             finish(MemorySyncOutcome(false, reason))
         }
     }
@@ -473,7 +473,7 @@ class MemorySyncManager @Inject constructor(
         val text = runCatching { file.readText() }.getOrNull() ?: return
         val normalized = text.replace("\r\n", "\n")
         val headEnd = if (normalized.startsWith("---\n")) normalized.indexOf("\n---", startIndex = 4) else -1
-        val head = if (headEnd >= 0) normalized.substring(4, headEnd) else ""
+        val head = if (headEnd >= 0) normalized.substring(startIndex = 4, headEnd) else ""
         if (PENDING_LINE.containsMatchIn(head)) return
         val date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
         val marker = side.marker(date)
@@ -581,8 +581,7 @@ class MemorySyncManager @Inject constructor(
 
     /** 内容比对：长度或内容不同即视为不同（不用 mtime——它跨设备、拷来拷去都不可信）。 */
     private fun sameContent(a: File, b: File): Boolean {
-        if (!a.isFile) return false
-        if (a.length() != b.length()) return false
+        if ((!a.isFile) || (a.length() != b.length())) return false
         return runCatching { a.readBytes().contentEquals(b.readBytes()) }.getOrDefault(false)
     }
 
@@ -594,7 +593,7 @@ class MemorySyncManager @Inject constructor(
         if (run("git rev-parse --is-inside-work-tree").exitCode == 0) return
         val init = run("git init -b main")
         if (init.exitCode != 0) {
-            throw IllegalStateException("初始化仓库失败：${init.output.trim().take(200)}")
+            error("初始化仓库失败：${init.output.trim().take(n = 200)}")
         }
     }
 
@@ -611,10 +610,14 @@ class MemorySyncManager @Inject constructor(
 
     private suspend fun addAndCommit() {
         val add = run("git add -A")
-        if (add.exitCode != 0) throw IllegalStateException("暂存失败：${add.output.trim().take(200)}")
+        if (add.exitCode != 0) error("暂存失败：${add.output.trim().take(n = 200)}")
         // 没有改动时 commit 会非零退出，这不是错误，故不判退出码。
         // 用 -c 传署名而不是写进仓库配置：这个仓库是用户的，别留下我们的痕迹。
-        run("git -c user.name=$GIT_AUTHOR_NAME -c user.email=$GIT_AUTHOR_EMAIL commit -m ${quote("memory: ${timestamp()}")}")
+        run(
+            "git -c user.name=$GIT_AUTHOR_NAME -c user.email=$GIT_AUTHOR_EMAIL commit -m ${quote(
+                "memory: ${timestamp()}"
+            )}"
+        )
     }
 
     /** 仓库工作树（宿主路径）。 */
@@ -633,7 +636,7 @@ class MemorySyncManager @Inject constructor(
      */
     private fun projectKey(ws: Workspace): String {
         val identity = gitRemoteOf(ws.path) ?: ws.name
-        return "${sanitize(ws.name).take(40)}-${shortHash(identity)}"
+        return "${sanitize(ws.name).take(n = 40)}-${shortHash(identity)}"
     }
 
     /** 直接读 `.git/config` 的 remote 地址作为项目身份；没有 git 或没配 remote 时返回 null。 */
@@ -658,7 +661,7 @@ class MemorySyncManager @Inject constructor(
         MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray())
             .joinToString("") { "%02x".format(it) }
-            .take(8)
+            .take(n = 8)
 
     /** 命令自带 cd，不依赖引擎的路径映射（仓库目录不在工作区映射表里）。 */
     private suspend fun run(command: String): CommandResult =

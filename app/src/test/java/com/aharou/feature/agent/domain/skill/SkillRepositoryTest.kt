@@ -7,7 +7,9 @@ import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
 import java.io.File
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -85,12 +87,14 @@ class SkillRepositoryTest {
             every { projectSource.skillsRoot } returns projectRoot.path
             every { globalSource.listSkills() } answers {
                 globalRoot.walkTopDown().filter { it.isFile && it.name.equals("SKILL.md", true) }.map { file ->
-                    SkillParser.parseText(file.readText(), file.parentFile?.name.orEmpty()).copy(dirPath = file.parentFile?.path)
+                    SkillParser.parseText(file.readText(),
+                        file.parentFile?.name.orEmpty()).copy(dirPath = file.parentFile?.path)
                 }.toList()
             }
             every { projectSource.listSkills() } answers {
                 projectRoot.walkTopDown().filter { it.isFile && it.name.equals("SKILL.md", true) }.map { file ->
-                    SkillParser.parseText(file.readText(), file.parentFile?.name.orEmpty()).copy(dirPath = file.parentFile?.path)
+                    SkillParser.parseText(file.readText(),
+                        file.parentFile?.name.orEmpty()).copy(dirPath = file.parentFile?.path)
                 }.toList()
             }
             assertNull(repository.save(SkillForm("draft-global", "desc", "instructions"), SkillScope.GLOBAL))
@@ -153,7 +157,11 @@ class SkillRepositoryTest {
         try {
             val dir = File(temp, "editable").apply { mkdirs() }
             val file = File(dir, "SKILL.md").apply {
-                writeText("---\nname: editable\ndescription_zh: translated\ncustom_key: keep\nrequired_tools: [Bash]\n---\nbody")
+                writeText(
+                    (
+                    "---\nname: editable\ndescription_zh: translated\ncustom_key: " +
+                    "keep\nrequired_tools: [Bash]\n---\nbody"
+                ))
             }
             every { globalSource.listSkills() } answers {
                 listOf(SkillParser.parseText(file.readText(), "editable").copy(dirPath = dir.path))
@@ -178,7 +186,12 @@ class SkillRepositoryTest {
     fun editorSave_rejectsEmptyKeywordsAndBoundSkillWithoutUnbinding() {
         assertEquals(SkillSaveError.EMPTY_KEYWORDS, repository.save(
             SkillForm("conditional", "", "body", keywordEnabled = true, keywords = listOf(" ")), SkillScope.GLOBAL))
-        val owner = com.aharou.feature.agent.domain.subagent.AgentDefinition("owner", "", skills = listOf("conditional"), prompt = "role")
+        val owner = com.aharou.feature.agent.domain.subagent.AgentDefinition(
+            "owner",
+            "",
+            skills = listOf("conditional"),
+            prompt = "role"
+        )
         every { agents.listAll() } returns listOf(com.aharou.feature.agent.domain.subagent.AgentDefinitionEntry(
             owner, com.aharou.feature.agent.domain.subagent.AgentDefinitionScope.GLOBAL))
         assertEquals(SkillSaveError.BOUND_KEYWORD_POLICY, repository.save(
@@ -203,27 +216,36 @@ class SkillRepositoryTest {
             }
             val repo = SkillRepository(builtinSource, globalSource, projectSource, config, failing, agents)
             val original = file.readText()
-            assertEquals(SkillSaveError.IO_FAILED, repo.save(SkillForm("editable", "", "new"), SkillScope.GLOBAL, "editable"))
+            assertEquals(
+                SkillSaveError.IO_FAILED,
+                repo.save(SkillForm("editable", "", "new"), SkillScope.GLOBAL, "editable")
+            )
             assertEquals(original, file.readText())
         } finally { temp.deleteRecursively() }
     }
 
     @Test
     fun boundSkillRename_isRejectedWithoutMakingItPublic() {
-        val owner = com.aharou.feature.agent.domain.subagent.AgentDefinition("owner", "", skills = listOf("private"), prompt = "role")
+        val owner = com.aharou.feature.agent.domain.subagent.AgentDefinition("owner", "", skills = listOf("private"),
+            prompt = "role")
         every { agents.listAll() } returns listOf(com.aharou.feature.agent.domain.subagent.AgentDefinitionEntry(
             owner, com.aharou.feature.agent.domain.subagent.AgentDefinitionScope.GLOBAL))
         every { globalSource.listSkills() } returns listOf(skill("private"))
-        assertEquals(SkillSaveError.BOUND_RENAME, repository.save(SkillForm("renamed", "desc", "body"), SkillScope.GLOBAL, "private"))
+        assertEquals(
+            SkillSaveError.BOUND_RENAME,
+            repository.save(SkillForm("renamed", "desc", "body"), SkillScope.GLOBAL, "private")
+        )
         assertTrue(repository.listSkillsForAgent(null).isEmpty())
     }
 
     @Test
     fun commandDirectory_keepsConditionalPublicButHidesExclusiveSkills() {
-        val owner = com.aharou.feature.agent.domain.subagent.AgentDefinition("owner", "", skills = listOf("private"), prompt = "role")
+        val owner = com.aharou.feature.agent.domain.subagent.AgentDefinition("owner", "", skills = listOf("private"),
+            prompt = "role")
         every { agents.listAll() } returns listOf(com.aharou.feature.agent.domain.subagent.AgentDefinitionEntry(
             owner, com.aharou.feature.agent.domain.subagent.AgentDefinitionScope.GLOBAL))
-        every { globalSource.listSkills() } returns listOf(skill("private"), skill("conditional").copy(keywordEnabled = true, keywords = listOf("Kotlin")))
+        every { globalSource.listSkills() } returns listOf(skill("private"),
+            skill("conditional").copy(keywordEnabled = true, keywords = listOf("Kotlin")))
         assertEquals(listOf("conditional"), repository.listCommandSkills().map { it.name })
         assertTrue(repository.listSkills().isEmpty())
     }
@@ -240,17 +262,45 @@ class SkillRepositoryTest {
         val tool = com.aharou.feature.agent.domain.tool.skill.LoadSkillTool(repository, mockk(relaxed = true))
         val args = mapOf("skill_name" to kotlinx.serialization.json.JsonPrimitive("private"))
         val main = com.aharou.feature.agent.domain.model.AgentContext(null, null, "/project", null)
-        assertEquals("SKILL_NOT_ALLOWED", (tool.executeWithContext(args, main) as com.aharou.feature.agent.domain.tool.ToolResult.Error).code)
-        assertTrue(tool.executeWithContext(args, main.copy(agentDefinition = owner)) is com.aharou.feature.agent.domain.tool.ToolResult.Success)
-        assertEquals("SKILL_NOT_ALLOWED", (tool.executeWithContext(args, main.copy(agentDefinition = owner.copy(name = "other", skills = emptyList())))
+        assertEquals(
+            "SKILL_NOT_ALLOWED",
+            (
+                tool.executeWithContext(
+                    args,
+                    main
+                ) as com.aharou.feature.agent.domain.tool.ToolResult.Error
+                ).code
+        )
+        assertTrue(
+            tool.executeWithContext(
+                args,
+                main.copy(agentDefinition = owner)
+            ) is com.aharou.feature.agent.domain.tool.ToolResult.Success
+        )
+        assertEquals(
+            "SKILL_NOT_ALLOWED",
+            (
+                tool.executeWithContext(
+                    args,
+                    main.copy(agentDefinition = owner.copy(name = "other", skills = emptyList()))
+                )
             as com.aharou.feature.agent.domain.tool.ToolResult.Error).code)
         val history = listOf(
             com.aharou.feature.agent.domain.model.AgentMessage.UserMessage(content = "Kotlin"),
-            com.aharou.feature.agent.domain.model.AgentMessage.ToolResultMessage(toolName = "readFile", result = "Kotlin"))
+            com.aharou.feature.agent.domain.model.AgentMessage.ToolResultMessage(
+                toolName = "readFile",
+                result = "Kotlin"
+            )
+        )
         val conditionalArgs = mapOf("skill_name" to kotlinx.serialization.json.JsonPrimitive("conditional"))
         assertEquals("SKILL_NOT_ALLOWED", (tool.executeWithContext(conditionalArgs, main.copy(history = history,
             currentUserText = "Write a poem")) as com.aharou.feature.agent.domain.tool.ToolResult.Error).code)
-        assertTrue(tool.executeWithContext(conditionalArgs, main.copy(currentUserText = "Kotlin task")) is com.aharou.feature.agent.domain.tool.ToolResult.Success)
+        assertTrue(
+            tool.executeWithContext(
+                conditionalArgs,
+                main.copy(currentUserText = "Kotlin task")
+            ) is com.aharou.feature.agent.domain.tool.ToolResult.Success
+        )
     }
 
     @Test
@@ -259,18 +309,39 @@ class SkillRepositoryTest {
         try {
             val agentRoot = File(temp, "agents").apply { mkdirs() }
             val skillDir = File(temp, "skills/conditional").apply { mkdirs() }
-            File(skillDir, "SKILL.md").writeText(SkillParser.serialize("conditional", "", emptyList(), "body", true, listOf("test")))
+            File(
+                skillDir,
+                "SKILL.md"
+            ).writeText(
+                SkillParser.serialize("conditional", "", emptyList(), "body", true, listOf("test"))
+            )
             val global = mockk<com.aharou.feature.agent.domain.subagent.GlobalDirectoryAgentSource>()
             val project = mockk<com.aharou.feature.agent.domain.subagent.ProjectDirectoryAgentSource>()
             every { global.agentsRoot } returns agentRoot.path
             every { project.agentsRoot } returns File(temp, "other/agents").path
-            val member = com.aharou.feature.agent.domain.subagent.AgentDefinition("owner", "", prompt = "body", filePath = File(agentRoot, "owner.md").path)
+            val member = com.aharou.feature.agent.domain.subagent.AgentDefinition(
+                "owner",
+                "",
+                prompt = "body",
+                filePath = File(agentRoot, "owner.md").path
+            )
             every { global.listDefinitions() } returns listOf(member)
             every { project.listDefinitions() } returns emptyList()
             val config = mockk<com.aharou.feature.agent.domain.subagent.AgentDefinitionConfigRepository>()
-            val agentRepo = com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository(global, project, config, provider)
+            val agentRepo = com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository(
+                global,
+                project,
+                config,
+                provider
+            )
             assertEquals(com.aharou.feature.agent.domain.subagent.AgentSaveError.IO_FAILED,
-                agentRepo.setSkillBinding("owner", com.aharou.feature.agent.domain.subagent.AgentDefinitionScope.GLOBAL, "conditional", true))
+                agentRepo.setSkillBinding(
+                    "owner",
+                    com.aharou.feature.agent.domain.subagent.AgentDefinitionScope.GLOBAL,
+                    "conditional",
+                    true
+                )
+            )
             assertTrue(!File(member.filePath!!).exists())
         } finally { temp.deleteRecursively() }
     }
@@ -283,19 +354,43 @@ class SkillRepositoryTest {
             val file = File(dir, "SKILL.md").apply { writeText("---\nname: conditional\n---\nbody") }
             val memberFile = File(temp, "member.md").apply { writeText("original member") }
             val definition = com.aharou.feature.agent.domain.subagent.AgentDefinition(
-                name = "owner", description = "", skills = listOf("conditional"), prompt = "role", filePath = memberFile.path)
+                name = "owner",
+                description = "",
+                skills = listOf("conditional"),
+                prompt = "role",
+                filePath = memberFile.path
+            )
             val entry = com.aharou.feature.agent.domain.subagent.AgentDefinitionEntry(
                 definition, com.aharou.feature.agent.domain.subagent.AgentDefinitionScope.GLOBAL)
             every { agents.listAll() } returns listOf(entry)
             every { globalSource.listSkills() } returns listOf(skill("conditional").copy(dirPath = dir.path))
-            assertTrue(runCatching { repository.setKeywordPolicy("conditional", SkillScope.GLOBAL, true, listOf("test")) }.isFailure)
+            assertTrue(
+                runCatching {
+                    repository.setKeywordPolicy(
+                        "conditional",
+                        SkillScope.GLOBAL,
+                        true,
+                        listOf("test")
+                    )
+                }.isFailure
+            )
             assertEquals("original member", memberFile.readText())
             every { agents.setSkillBinding("owner", entry.scope, "conditional", false) } answers {
                 memberFile.writeText("partial write")
                 com.aharou.feature.agent.domain.subagent.AgentSaveError.IO_FAILED
             }
             val original = file.readText()
-            assertTrue(runCatching { repository.setKeywordPolicy("conditional", SkillScope.GLOBAL, true, listOf("test"), true) }.isFailure)
+            assertTrue(
+                runCatching {
+                    repository.setKeywordPolicy(
+                        "conditional",
+                        SkillScope.GLOBAL,
+                        true,
+                        listOf("test"),
+                        true
+                    )
+                }.isFailure
+            )
             assertEquals(original, file.readText())
             assertEquals("original member", memberFile.readText())
         } finally { temp.deleteRecursively() }
@@ -306,10 +401,17 @@ class SkillRepositoryTest {
         val temp = java.nio.file.Files.createTempDirectory("keyword-policy").toFile()
         try {
             val dir = File(temp, "conditional").apply { mkdirs() }
-            val file = File(dir, "SKILL.md").apply { writeText("---\nname: conditional\ndescription_zh: 保留翻译\n---\nbody") }
+            val file = File(dir, "SKILL.md").apply {
+                writeText("---\nname: conditional\ndescription_zh: 保留翻译\n---\nbody")
+            }
             val memberFile = File(temp, "owner.md").apply { writeText("bound member") }
             var bound = true
-            val owner = com.aharou.feature.agent.domain.subagent.AgentDefinition("owner", "", prompt = "role", filePath = memberFile.path)
+            val owner = com.aharou.feature.agent.domain.subagent.AgentDefinition(
+                "owner",
+                "",
+                prompt = "role",
+                filePath = memberFile.path
+            )
             val scope = com.aharou.feature.agent.domain.subagent.AgentDefinitionScope.GLOBAL
             every { agents.listAll() } answers { listOf(com.aharou.feature.agent.domain.subagent.AgentDefinitionEntry(
                 owner.copy(skills = if (bound) listOf("conditional") else emptyList()), scope)) }
@@ -318,7 +420,9 @@ class SkillRepositoryTest {
                 memberFile.writeText("unbound member")
                 null
             }
-            every { globalSource.listSkills() } answers { listOf(SkillParser.parseText(file.readText(), "conditional").copy(dirPath = dir.path)) }
+            every {
+                globalSource.listSkills()
+            } answers { listOf(SkillParser.parseText(file.readText(), "conditional").copy(dirPath = dir.path)) }
             repository.setKeywordPolicy("conditional", SkillScope.GLOBAL, true, listOf(" test "), true)
             assertTrue(!bound)
             assertTrue(SkillParser.parseText(file.readText(), "conditional").keywordEnabled)
@@ -357,7 +461,15 @@ class SkillRepositoryTest {
             skill("conditional").copy(keywordEnabled = true, keywords = listOf("Kotlin", "Android")),
             skill("legacy")
         )
-        assertEquals(listOf("conditional", "legacy"), repository.listSkillsForAgent(null, "Fix ANDROID bug").map { it.name })
+        assertEquals(
+            listOf(
+                "conditional",
+                "legacy"
+            ),
+            repository.listSkillsForAgent(null, "Fix ANDROID bug").map {
+                it.name
+            }
+        )
         assertEquals(listOf("legacy"), repository.listSkillsForAgent(null, "Write a poem").map { it.name })
         assertEquals(listOf("legacy"), repository.listSkillsForAgent(null, "").map { it.name })
     }
@@ -582,11 +694,23 @@ class SkillRepositoryTest {
             val both = File(temp, "both").apply { mkdirs() }
             File(both, "CLAUDE.md").writeText("x")
             File(both, "skill.md").writeText("x")
-            assertEquals("skill.md", SkillRepository.instructionFile(provider, both.absolutePath)?.substringAfterLast('/'))
+            assertEquals(
+                "skill.md",
+                SkillRepository.instructionFile(
+                    provider,
+                    both.absolutePath
+                )?.substringAfterLast('/')
+            )
 
             val claudeOnly = File(temp, "claude-only").apply { mkdirs() }
             File(claudeOnly, "CLAUDE.md").writeText("x")
-            assertEquals("CLAUDE.md", SkillRepository.instructionFile(provider, claudeOnly.absolutePath)?.substringAfterLast('/'))
+            assertEquals(
+                "CLAUDE.md",
+                SkillRepository.instructionFile(
+                    provider,
+                    claudeOnly.absolutePath
+                )?.substringAfterLast('/')
+            )
 
             val empty = File(temp, "empty").apply { mkdirs() }
             assertEquals(null, SkillRepository.instructionFile(provider, empty.absolutePath))
@@ -603,7 +727,9 @@ class SkillRepositoryTest {
             val typed = skill("editable").copy(dirPath = existing.path)
             every { globalSource.listSkills() } returns listOf(typed)
             val types = mockk<SkillTypeRepository>()
-            every { types.get("general", SkillScope.GLOBAL) } returns SkillType("general", "General", "common", "functions")
+            every {
+                types.get("general", SkillScope.GLOBAL)
+            } returns SkillType("general", "General", "common", "functions")
             val repo = SkillRepository(builtinSource, globalSource, projectSource, config, provider, agents, types)
             val tags = listOf("标签: #1", "quote \" \\ path")
             val form = SkillForm("editable", "desc", "specialty", tags = tags, typeId = "general")
@@ -612,7 +738,13 @@ class SkillRepositoryTest {
             assertEquals(tags, parsed.tags)
             assertEquals("general", parsed.typeId)
             val destination = File(temp, "imported").path
-            val imported = SkillImporter.importMarkdown(provider, destination, emptySet(), File(existing, "SKILL.md").readText(), "imported")
+            val imported = SkillImporter.importMarkdown(
+                provider,
+                destination,
+                emptySet(),
+                File(existing, "SKILL.md").readText(),
+                "imported"
+            )
             assertEquals(listOf("editable"), imported.imported)
             assertNull(imported.fatal)
             assertTrue(imported.failures.isEmpty())
@@ -620,7 +752,13 @@ class SkillRepositoryTest {
             assertEquals(tags, SkillParser.parse(provider, importedDir.path, "editable")!!.tags)
             val zip = repo.exportZip("editable", SkillScope.GLOBAL)!!
             val restoredRoot = File(temp, "restored").path
-            val restoredReport = SkillImporter.importArchive(provider, restoredRoot, emptySet(), zip.inputStream(), "restored")
+            val restoredReport = SkillImporter.importArchive(
+                provider,
+                restoredRoot,
+                emptySet(),
+                zip.inputStream(),
+                "restored"
+            )
             assertEquals(listOf("editable"), restoredReport.imported)
             assertNull(restoredReport.fatal)
             assertTrue(restoredReport.failures.isEmpty())
@@ -635,13 +773,21 @@ class SkillRepositoryTest {
         val types = mockk<SkillTypeRepository>()
         val localSkill = skill("typed").copy(typeId = "general", instructions = "specialty")
         every { projectSource.listSkills() } returns listOf(localSkill)
-        every { types.get("general", SkillScope.PROJECT) } returns SkillType("general", "General", "common semantics", "common functions")
+        every {
+            types.get("general", SkillScope.PROJECT)
+        } returns SkillType("general", "General", "common semantics", "common functions")
         val repo = SkillRepository(builtinSource, globalSource, projectSource, config, provider, agents, types)
         assertEquals("common semantics\n\ncommon functions\n\nspecialty", repo.loadInstructions("typed"))
-        assertEquals("common semantics\n\ncommon functions\n\nspecialty", repo.loadInstructionsForAgent("typed", null, "", true))
+        assertEquals(
+            "common semantics\n\ncommon functions\n\nspecialty",
+            repo.loadInstructionsForAgent("typed", null, "", true)
+        )
         every { types.get("general", SkillScope.PROJECT) } returns null
         assertNull(repo.loadInstructions("typed"))
-        assertEquals(SkillSaveError.UNKNOWN_TYPE, repo.save(SkillForm("new", "", "body", typeId = "general"), SkillScope.PROJECT))
+        assertEquals(
+            SkillSaveError.UNKNOWN_TYPE,
+            repo.save(SkillForm("new", "", "body", typeId = "general"), SkillScope.PROJECT)
+        )
         every { config.disabledNames() } returns setOf("typed")
         assertNull(repo.loadInstructionsForAgent("typed", null, "", true))
     }
@@ -649,7 +795,12 @@ class SkillRepositoryTest {
     @Test
     fun exactTagAndTypeSearch_keepsKeywordSearchIndependent() {
         val item = com.aharou.feature.settings.presentation.SkillUiEntry("report", "description", SkillScope.GLOBAL,
-            disabled = false, instructions = "body", keywordEnabled = true, keywords = listOf("Kotlin"), tags = listOf("tag one"), typeId = "general", typeName = "General type")
+            disabled = false, instructions = "body", keywordEnabled = true,
+            keywords = listOf(
+                "Kotlin"
+            ),
+            tags = listOf("tag one"), typeId = "general", typeName = "General type"
+        )
         with(item) {
             assertTrue(matchesSkillQuery("tag:\"tag one\" type:general"))
             assertTrue(matchesSkillQuery("type:\"General type\" Kotlin"))
@@ -665,8 +816,12 @@ class SkillRepositoryTest {
         try {
             val dir = File(root, "editable").apply { mkdirs() }
             val instruction = File(dir, "SKILL.md").apply { writeText("---\nname: editable\n---\nold") }
-            val untouched = File(dir, "code/original.bin").apply { parentFile.mkdirs(); writeBytes(byteArrayOf(0, 7, 8)) }
-            every { globalSource.listSkills() } answers { listOf(SkillParser.parseText(instruction.readText(), "editable").copy(dirPath = dir.path)) }
+            val untouched = File(dir, "code/original.bin").apply {
+                checkNotNull(parentFile).mkdirs()
+                writeBytes(byteArrayOf(0, 7, 8))
+            }
+            every { globalSource.listSkills() } answers { listOf(SkillParser.parseText(instruction.readText(),
+                "editable").copy(dirPath = dir.path)) }
             assertNull(repository.save(SkillForm("editable", "desc", "new", listOf("Bash"),
                 resourceEdits = mapOf("scripts/nested/run.py" to "print('ok')")), SkillScope.GLOBAL, "editable"))
             assertEquals("print('ok')", File(dir, "scripts/nested/run.py").readText())
@@ -685,8 +840,12 @@ class SkillRepositoryTest {
         try {
             val dir = File(root, "editable").apply { mkdirs() }
             val instruction = File(dir, "SKILL.md").apply { writeText("---\nname: editable\n---\nold") }
-            val script = File(dir, "scripts/run.py").apply { parentFile.mkdirs(); writeText("old script") }
-            every { globalSource.listSkills() } answers { listOf(SkillParser.parseText(instruction.readText(), "editable").copy(dirPath = dir.path)) }
+            val script = File(dir, "scripts/run.py").apply {
+                checkNotNull(parentFile).mkdirs()
+                writeText("old script")
+            }
+            every { globalSource.listSkills() } answers { listOf(SkillParser.parseText(instruction.readText(),
+                "editable").copy(dirPath = dir.path)) }
             val access = spyk(provider)
             var failOnce = true
             every { access.writeFile(instruction.path, any(), any(), any()) } answers {
@@ -694,7 +853,16 @@ class SkillRepositoryTest {
                 callOriginal()
             }
             val repo = SkillRepository(builtinSource, globalSource, projectSource, config, access, agents)
-            val form = SkillForm("editable", "", "new", resourceEdits = mapOf("scripts/run.py" to "new script", "templates/new.txt" to "new"))
+            val form =
+                SkillForm(
+                    "editable",
+                    "",
+                    "new",
+                    resourceEdits = mapOf(
+                        "scripts/run.py" to "new script",
+                        "templates/new.txt" to "new"
+                    )
+                )
             assertEquals(SkillSaveError.IO_FAILED, repo.save(form, SkillScope.GLOBAL, "editable"))
             assertEquals("old script", script.readText())
             assertFalse(File(dir, "templates/new.txt").exists())
@@ -708,7 +876,8 @@ class SkillRepositoryTest {
             val a = File(temp, "A").apply { mkdirs() }
             val b = File(temp, "B").apply { mkdirs() }
             var current = a
-            fun mapper(): com.aharou.feature.workspace.domain.WorkspacePathMapper = mockk<com.aharou.feature.workspace.domain.WorkspacePathMapper>().apply {
+            fun mapper(): com.aharou.feature.workspace.domain.WorkspacePathMapper =
+                mockk<com.aharou.feature.workspace.domain.WorkspacePathMapper>().apply {
                 every { toHostFile(any(), any()) } answers {
                     val root = secondArg<String?>()?.let(::File) ?: current
                     val path = firstArg<String>()
@@ -721,7 +890,8 @@ class SkillRepositoryTest {
                 every { toContainerPath(any(), any()) } answers { firstArg<String>() }
             }
             val local = com.aharou.feature.workspace.domain.LocalFileAccess(mapper())
-            val fileA = File(a, ".aharou/skills/existing/SKILL.md").apply { parentFile!!.mkdirs(); writeText("---\nname: duplicate\n---\nA") }
+            val fileA = File(a, ".aharou/skills/existing/SKILL.md").apply { parentFile!!
+                .mkdirs(); writeText("---\nname: duplicate\n---\nA") }
             every { projectSource.skillsRoot } returns "~/workspace/.aharou/skills"
             val repo = SkillRepository(builtinSource, globalSource, projectSource, config, local, agents)
             val markdown = "---\nname: pinned\n---\nbody"
@@ -731,11 +901,25 @@ class SkillRepositoryTest {
             assertTrue(File(a, ".aharou/skills/pinned/SKILL.md").isFile)
             assertFalse(File(b, ".aharou/skills/pinned/SKILL.md").exists())
             assertTrue(fileA.isFile)
-            assertEquals(SkillImportError.NAME_CONFLICT, repo.importMarkdown("---\nname: duplicate\n---\nbody", "duplicate",
+            assertEquals(
+                SkillImportError.NAME_CONFLICT,
+                repo.importMarkdown(
+                    "---\nname: duplicate\n---\nbody",
+                    "duplicate",
                 SkillScope.PROJECT, expectedWorkspace = a.path).fatal)
-            val zip = requireNotNull(SkillExporter.zipOf("zipped", mapOf("SKILL.md" to "---\nname: zipped\n---\nbody".toByteArray(), "scripts/run.py" to "old".toByteArray())))
+            val zip =
+                requireNotNull(
+                    SkillExporter.zipOf(
+                        "zipped",
+                        mapOf(
+                            "SKILL.md" to "---\nname: zipped\n---\nbody".toByteArray(),
+                            "scripts/run.py" to "old".toByteArray()
+                        )
+                    )
+                )
             current = a
-            val imported = repo.importZip(zip.inputStream(), "zipped", SkillScope.PROJECT, expectedWorkspace = a.path, authorizeWrite = { current = b })
+            val imported = repo.importZip(zip.inputStream(), "zipped", SkillScope.PROJECT, expectedWorkspace = a.path,
+                authorizeWrite = { current = b })
             assertEquals(listOf("zipped"), imported.imported)
             assertEquals("old", File(a, ".aharou/skills/zipped/scripts/run.py").readText())
             assertFalse(File(b, ".aharou/skills/zipped").exists())
@@ -779,14 +963,20 @@ class SkillRepositoryTest {
                     require(!relative.startsWith('/') && relative.split('/').none { it == ".." })
                 }
             }
-            val instruction = File(root, "demo/SKILL.md").apply { parentFile!!.mkdirs(); writeText("---\nname: demo\n---\nold") }
+            val instruction = File(root,
+                "demo/SKILL.md").apply { parentFile!!.mkdirs(); writeText("---\nname: demo\n---\nold") }
             val script = File(root, "demo/scripts/run.py").apply { parentFile!!.mkdirs(); writeText("old script") }
             val repo = SkillRepository(builtinSource, globalSource, projectSource, config, provider, agents)
             val zip = requireNotNull(SkillExporter.zipOf("demo", linkedMapOf(
-                "SKILL.md" to "---\nname: demo\n---\nnew".toByteArray(), "scripts/run.py" to "new script".toByteArray())))
+                "SKILL.md" to "---\nname: demo\n---\nnew".toByteArray(),
+                "scripts/run.py" to "new script".toByteArray()
+            )
+        )
+    )
             var scriptChecks = 0
             try {
-                repo.importZip(zip.inputStream(), "demo", SkillScope.GLOBAL, overwrite = true, authorizeWrite = { path ->
+                repo.importZip(zip.inputStream(), "demo", SkillScope.GLOBAL, overwrite = true,
+                    authorizeWrite = { path ->
                     if (path.endsWith("run.py") && ++scriptChecks == 2) throw SecurityException("WRITE_LEASE_DENIED")
                 })
                 fail("Revocation after preflight must reject the remaining writes")
@@ -810,10 +1000,14 @@ class SkillRepositoryTest {
             val context = mockk<android.content.Context>(relaxed = true)
             val apkAssets = mockk<android.content.res.AssetManager>()
             every { context.assets } returns apkAssets
-            every { apkAssets.open("skills/retained/scripts/new.py") } answers { "different-new-apk-code".byteInputStream() }
+            every {
+                apkAssets.open("skills/retained/scripts/new.py")
+            } answers { "different-new-apk-code".byteInputStream() }
             val coordinator = com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator(temp, 2, true)
             coordinator.choose(false)
-            every { com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator.initialize(context) } returns coordinator
+            every {
+                com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator.initialize(context)
+            } returns coordinator
             val source = BuiltinSkillSource(context, language)
             val root = File(temp, "global").absolutePath
             every { globalSource.skillsRoot } returns root
@@ -833,10 +1027,20 @@ class SkillRepositoryTest {
             val retainedFiles = listOf("SKILL.md", "scripts/old.py", "asset.bin")
             assertEquals(retainedFiles.map { "retained/$it" }.toSet(), entries.keys)
             for (path in retainedFiles) {
-                org.junit.Assert.assertArrayEquals(path, File(dir, path).readBytes(), entries.getValue("retained/$path"))
+                org.junit.Assert.assertArrayEquals(
+                    path,
+                    File(dir, path).readBytes(),
+                    entries.getValue("retained/$path")
+                )
             }
             val unpacked = File(temp, "imported").absolutePath
-            val imported = SkillImporter.importArchive(provider, unpacked, emptySet(), exported.inputStream(), "retained")
+            val imported = SkillImporter.importArchive(
+                provider,
+                unpacked,
+                emptySet(),
+                exported.inputStream(),
+                "retained"
+            )
             assertEquals(listOf("retained"), imported.imported)
             assertEquals("old code", File(unpacked, "retained/scripts/old.py").readText())
             assertTrue(binary.contentEquals(File(unpacked, "retained/asset.bin").readBytes()))

@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
+private const val COMPILE_TIMEOUT_MS = 600_000L
+
 @Singleton
 class HostPluginCompiler @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -23,6 +25,8 @@ class HostPluginCompiler @Inject constructor(
     private val installer: ContainerInstaller,
     private val loader: HostPluginLoader,
 ) {
+    private val manifestJson = Json { ignoreUnknownKeys = true }
+
     /** The returned directory is unpublished; the manager owns commit/rollback and cleanup. */
     suspend fun compile(root: File, manifest: PluginManifest): File = withContext(Dispatchers.IO) {
         val spec = requireNotNull(manifest.hostRuntime) { "Not a host plugin" }
@@ -34,19 +38,26 @@ class HostPluginCompiler @Inject constructor(
             copyPayload(File(root, "payload"), File(stage, "payload"))
             File(root, "manifest.json").copyTo(File(stage, "manifest.json"), overwrite = true)
             copyAsset("plugin-sdk", File(stage, "sdk"))
-            require(File(stage, "payload").canonicalFile.parentFile == stage.canonicalFile) { "Staged payload escaped compilation directory" }
+            require(File(stage, "payload").canonicalFile.parentFile == stage.canonicalFile) {
+                "Staged payload escaped compilation directory"
+            }
             val artifact = loader.payloadFile(stage, if (spec.runtime == "dex") spec.artifact else spec.entry)
             check(!artifact.exists() || artifact.delete()) { "Cannot remove previous staged artifact" }
             if (!engine.isContainerInstalled()) engine.ensureInstalled()
             val directory = "/root/.aharou/plugins/${stage.name}"
-            val command = "cd ${quote(directory)} && export AHAROU_PLUGIN_SDK=${quote("$directory/sdk")} && " + spec.compileCommand
-            val result = engine.runCommandSyncWithExit(command, null, 600_000L)
+            val command = "cd ${quote(directory)} && export AHAROU_PLUGIN_SDK=${quote("$directory/sdk")} && " +
+                spec.compileCommand
+            val result = engine.runCommandSyncWithExit(command, null, COMPILE_TIMEOUT_MS)
             log.writeText("exitCode=${result.exitCode}\n${result.output}", Charsets.UTF_8)
-            check(result.exitCode == 0) { "Plugin compilation failed (exit ${result.exitCode}); see data/compile-output.txt" }
-            val stagedManifest = Json { ignoreUnknownKeys = true }.decodeFromString<PluginManifest>(
+            check(result.exitCode == 0) {
+                "Plugin compilation failed (exit ${result.exitCode}); see data/compile-output.txt"
+            }
+            val stagedManifest = manifestJson.decodeFromString<PluginManifest>(
                 File(stage, "manifest.json").readText(Charsets.UTF_8),
             )
-            require(stagedManifest == manifest) { "Compilation must preserve manifest identity and runtime declaration" }
+            require(stagedManifest == manifest) {
+                "Compilation must preserve manifest identity and runtime declaration"
+            }
             loader.validate(stage, spec)
             stage
         } catch (cancelled: CancellationException) {
@@ -60,7 +71,9 @@ class HostPluginCompiler @Inject constructor(
     }
 
     private fun copyPayload(source: File, destination: File) {
-        require(Files.isDirectory(source.toPath(), LinkOption.NOFOLLOW_LINKS)) { "Plugin payload root must be a directory, not a symbolic link" }
+        require(Files.isDirectory(source.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            "Plugin payload root must be a directory, not a symbolic link"
+        }
         Files.walk(source.toPath()).use { paths ->
             paths.forEach { path ->
                 val target = destination.toPath().resolve(source.toPath().relativize(path))

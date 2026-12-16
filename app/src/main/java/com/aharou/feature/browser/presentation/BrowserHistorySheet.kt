@@ -71,7 +71,7 @@ fun BrowserHistorySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.8f)
+                .fillMaxHeight(fraction = 0.8f)
                 .imePadding()
                 .navigationBarsPadding(),
         ) {

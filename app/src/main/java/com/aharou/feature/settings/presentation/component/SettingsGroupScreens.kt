@@ -21,8 +21,6 @@ import com.aharou.feature.onboarding.presentation.onboardingTarget
 import com.aharou.core.theme.Spacing
 import com.aharou.core.theme.semanticColors
 import com.aharou.core.ui.AppSwitch
-import com.aharou.feature.settings.data.repository.AppThemeMode
-import com.aharou.feature.settings.presentation.RulesUiState
 import com.aharou.feature.settings.presentation.RulesViewModel
 import com.aharou.feature.settings.presentation.TerminalCleanupSettingsViewModel
 import com.aharou.feature.terminal.data.repository.TerminalSettings
@@ -39,7 +37,7 @@ import compose.icons.feathericons.Key
 import compose.icons.feathericons.Lock
 import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.Tool
-import compose.icons.feathericons.Moon
+import compose.icons.feathericons.Sun
 import compose.icons.feathericons.PieChart
 import compose.icons.feathericons.RefreshCw
 import compose.icons.feathericons.Save
@@ -76,33 +74,8 @@ internal fun SettingsAharouRows(onOpen: (SettingsSection) -> Unit) {
         }
     }}
 
-/** 规则入口的摘要：没配显示「未配置」，否则给出各作用域的字数或片段数（对齐简云的做法）。 */
-@Composable
-private fun rulesSummary(state: RulesUiState): String {
-    val parts = ArrayList<String>()
-    state.global?.let { doc ->
-        val chars = doc.content.trim().length
-        when {
-            chars > 0 -> parts.add(stringResource(R.string.rules_summary_global_chars, chars))
-            doc.fragments.isNotEmpty() ->
-                parts.add(stringResource(R.string.rules_summary_global_fragments, doc.fragments.size))
-        }
-    }
-    state.project?.let { doc ->
-        val chars = doc.content.trim().length
-        when {
-            chars > 0 -> parts.add(stringResource(R.string.rules_summary_project_chars, chars))
-            doc.fragments.isNotEmpty() ->
-                parts.add(stringResource(R.string.rules_summary_project_fragments, doc.fragments.size))
-        }
-    }
-    if (parts.isEmpty()) return stringResource(R.string.rules_summary_none)
-    return parts.joinToString(" · ")
-}
-
 @Composable
 internal fun SettingsGeneralRows(
-    themeMode: AppThemeMode,
     terminalSettings: TerminalSettings,
     onOpenTheme: () -> Unit,
     onOpenTerminalSettings: () -> Unit,
@@ -123,13 +96,13 @@ internal fun SettingsGeneralRows(
             )
             SettingsDivider()
             SettingsRow(
-                icon = FeatherIcons.Moon,
+                icon = FeatherIcons.Sun,
                 title = stringResource(R.string.settings_theme_title),
                 onClick = onOpenTheme,
                 trailing = {
                     val colorLabel = stringResource(R.string.skin_xiaocheng)
                     Text(
-                        text = "${stringResource(themeMode.labelRes)} · $colorLabel",
+                        text = "${stringResource(R.string.theme_light)} · $colorLabel",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.semanticColors.subtleText
                     )

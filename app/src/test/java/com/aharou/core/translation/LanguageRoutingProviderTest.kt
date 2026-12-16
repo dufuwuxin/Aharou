@@ -24,16 +24,29 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LanguageRoutingProviderTest {
     private class RecordingProvider {
         var arguments: Array<out Any?> = emptyArray()
-        val response = AIResponse("Original reply", reasoning = "Original reasoning", signature = "opaque", thinkingBlocksJson = "[]")
+        val response =
+            AIResponse(
+                "Original reply",
+                reasoning = "Original reasoning",
+                signature = "opaque",
+                thinkingBlocksJson = "[]"
+            )
         val events = listOf(AIStreamChunk.TextDelta("Hello"), AIStreamChunk.ReasoningDelta("raw"),
             AIStreamChunk.ToolCallDeclared("Bash"), AIStreamChunk.Final(response))
-        val provider = Proxy.newProxyInstance(AIProvider::class.java.classLoader, arrayOf(AIProvider::class.java)) { _, method, args ->
+        val provider = Proxy.newProxyInstance(
+            AIProvider::class.java.classLoader,
+            arrayOf(AIProvider::class.java)
+        ) { _, method, args ->
             when (method.name) {
                 "complete" -> { arguments = args!!; response }
                 "completeStream" -> { arguments = args!!; flowOf(*events.toTypedArray()) }
@@ -56,7 +69,11 @@ class LanguageRoutingProviderTest {
                 )),
             ),
         ),
-        "\$defs" to Json.parseToJsonElement("""{"保留类型":{"type":"string","description":"${prefix}定义说明","const":{"description":"原始常量"}}}"""),
+        "\$defs" to Json.parseToJsonElement(
+            (
+            """{"保留类型":{"type":"string","description":"${prefix}定义说明",""" +
+            """"const":{"description":"原始常量"}}}"""
+        )),
     )
 
     private class RecordingTool(val schema: Map<String, Any>) : AgentTool(), StreamingAgentTool {
@@ -78,8 +95,16 @@ class LanguageRoutingProviderTest {
         override fun effectiveCapabilities(args: Map<String, JsonElement>) = setOf(ToolCapability.NETWORK_WRITE)
         override fun isCallSensitive(args: Map<String, JsonElement>) = true
         override fun permissionCommand(args: Map<String, JsonElement>) = "raw command"
-        override fun buildPermissionRequest(callId: String, args: Map<String, JsonElement>, argsPreview: String) = permission
-        override suspend fun buildPermissionPreview(callId: String, args: Map<String, JsonElement>, context: AgentContext) = permission
+        override fun buildPermissionRequest(
+            callId: String,
+            args: Map<String, JsonElement>,
+            argsPreview: String
+        ) = permission
+        override suspend fun buildPermissionPreview(
+            callId: String,
+            args: Map<String, JsonElement>,
+            context: AgentContext
+        ) = permission
         override suspend fun execute(args: Map<String, JsonElement>): ToolResult { receivedArgs = args; return result }
         override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
             receivedArgs = args; receivedContext = context; return result
@@ -92,7 +117,8 @@ class LanguageRoutingProviderTest {
         val calls = mutableListOf<Pair<String, String>>()
         val originalSchema = toolSchema()
         val tool = RecordingTool(originalSchema)
-        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.ENGLISH }, ProviderTextTranslator { text, target ->
+        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.ENGLISH },
+            ProviderTextTranslator { text, target ->
             calls += text to target; "en:$text"
         })
         assertSame(fake.response, routed.complete("系统", emptyList(), listOf(tool)))
@@ -135,7 +161,11 @@ class LanguageRoutingProviderTest {
         val fake = RecordingProvider()
         val calls = mutableListOf<Pair<String, String>>()
         val tool = RecordingTool(toolSchema())
-        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.CHINESE }, ProviderTextTranslator { text, target ->
+        val routed =
+            LanguageRoutingProvider(
+                fake.provider,
+                { ProviderLanguagePolicy.CHINESE },
+                ProviderTextTranslator { text, target ->
             calls += text to target; "zh:$text"
         })
         val events = routed.completeStream("System", emptyList(), listOf(tool)).toList()
@@ -155,14 +185,16 @@ class LanguageRoutingProviderTest {
             override val description = "内置说明"
             override val parameters = mapOf("payload" to ToolParameter("payload", ParameterType.STRING, structured))
         }
-        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.ENGLISH }, ProviderTextTranslator { text, _ ->
+        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.ENGLISH },
+            ProviderTextTranslator { text, _ ->
             calls += text; "en:$text"
         })
         routed.complete("System", emptyList(), listOf(tool))
         @Suppress("UNCHECKED_CAST") val sent = (fake.arguments[2] as List<AgentTool>).single()
         val original = tool.toJsonSchema()
         @Suppress("UNCHECKED_CAST") val originalProperties = original["properties"] as Map<String, Map<String, Any>>
-        @Suppress("UNCHECKED_CAST") val sentProperties = sent.toJsonSchema()["properties"] as Map<String, Map<String, Any>>
+        @Suppress("UNCHECKED_CAST")
+        val sentProperties = sent.toJsonSchema()["properties"] as Map<String, Map<String, Any>>
         val titleDescription = originalProperties.getValue("tool_title").getValue("description") as String
         assertEquals("en:$titleDescription", sentProperties.getValue("tool_title")["description"])
         assertTrue(titleDescription in calls)
@@ -177,7 +209,8 @@ class LanguageRoutingProviderTest {
     @Test fun nativeKeepsExecutableToolListInBothRequestPaths() = runBlocking {
         val fake = RecordingProvider()
         val tools = listOf(RecordingTool(toolSchema()))
-        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.NATIVE }, ProviderTextTranslator { _, _ -> error("must not translate") })
+        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.NATIVE },
+            ProviderTextTranslator { _, _ -> error("must not translate") })
         routed.complete("System", emptyList(), tools)
         assertSame(tools, fake.arguments[2])
         routed.completeStream("System", emptyList(), tools).toList()
@@ -187,7 +220,8 @@ class LanguageRoutingProviderTest {
     @Test(expected = CancellationException::class) fun toolProjectionCancellationDoesNotSendRequest() = runBlocking {
         val fake = RecordingProvider()
         val tool = RecordingTool(toolSchema())
-        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.ENGLISH }, ProviderTextTranslator { text, _ ->
+        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.ENGLISH },
+            ProviderTextTranslator { text, _ ->
             if (text == "工具说明") throw CancellationException("cancel tool projection") else text
         })
         try { routed.complete("System", emptyList(), listOf(tool)) }
@@ -198,13 +232,23 @@ class LanguageRoutingProviderTest {
     @Test fun completeRoutesSystemAndOrderedBodiesButKeepsTransportFields() = runBlocking {
         val fake = RecordingProvider()
         val calls = mutableListOf<Pair<String, String>>()
-        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.ENGLISH }, ProviderTextTranslator { text, target ->
+        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.ENGLISH },
+            ProviderTextTranslator { text, target ->
             calls += text to target; "translated:$text"
         })
         val image = AgentImage("image/png", "image-data", "/tmp/image.png")
         val user = AgentMessage.UserMessage(content = "你好世界", images = listOf(image))
-        val assistant = AgentMessage.AssistantMessage(content = "先前回答", reasoning = "思考", signature = "opaque", thinkingBlocksJson = "[]")
-        val tool = AgentMessage.ToolResultMessage(toolName = "Bash", result = "\"Hello world\"", modelResult = "{\"ok\":true}")
+        val assistant = AgentMessage.AssistantMessage(
+            content = "先前回答",
+            reasoning = "思考",
+            signature = "opaque",
+            thinkingBlocksJson = "[]"
+        )
+        val tool = AgentMessage.ToolResultMessage(
+            toolName = "Bash",
+            result = "\"Hello world\"",
+            modelResult = "{\"ok\":true}"
+        )
         val source = listOf(user, assistant, tool)
         val result = routed.complete("系统说明", source, emptyList(), "high")
         assertSame(fake.response, result)
@@ -221,7 +265,8 @@ class LanguageRoutingProviderTest {
     @Test fun nativeBypassesTranslationAndRetainsListIdentity() = runBlocking {
         val fake = RecordingProvider()
         val source = listOf(AgentMessage.UserMessage(content = "Hello"))
-        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.NATIVE }, ProviderTextTranslator { _, _ -> error("must not translate") })
+        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.NATIVE },
+            ProviderTextTranslator { _, _ -> error("must not translate") })
         routed.complete("System", source)
         assertSame(source, fake.arguments[1])
     }
@@ -229,7 +274,8 @@ class LanguageRoutingProviderTest {
         val fake = RecordingProvider()
         var selected = ProviderLanguagePolicy.CHINESE
         val calls = mutableListOf<String>()
-        val routed = LanguageRoutingProvider(fake.provider, { selected }, ProviderTextTranslator { text, target -> calls += target; "中文:$text" })
+        val routed = LanguageRoutingProvider(fake.provider, { selected }, ProviderTextTranslator { text,
+            target -> calls += target; "中文:$text" })
         val source = listOf(AgentMessage.UserMessage(content = "Hello world"))
         val events = routed.completeStream("System prompt", source).toList()
         assertEquals(listOf("zh", "zh"), calls)
@@ -243,13 +289,18 @@ class LanguageRoutingProviderTest {
     @Test fun structuredUserBodySkipsTranslator() = runBlocking {
         val fake = RecordingProvider()
         val source = listOf(AgentMessage.UserMessage(content = "{\"message\":\"Hello\"}"))
-        val routed = LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.ENGLISH }, ProviderTextTranslator { text, _ -> text })
+        val routed =
+            LanguageRoutingProvider(fake.provider, {
+                ProviderLanguagePolicy.ENGLISH
+            }, ProviderTextTranslator { text, _ -> text })
         routed.complete("", source)
         assertEquals(source, fake.arguments[1])
     }
     @Test(expected = CancellationException::class) fun cancellationNeverBecomesSuccessfulCompletion() = runBlocking {
         val fake = RecordingProvider()
-        LanguageRoutingProvider(fake.provider, { ProviderLanguagePolicy.ENGLISH }, ProviderTextTranslator { _, _ -> throw CancellationException("cancel") })
+        LanguageRoutingProvider(fake.provider, {
+            ProviderLanguagePolicy.ENGLISH
+        }, ProviderTextTranslator { _, _ -> throw CancellationException("cancel") })
             .complete("Translate this", emptyList())
         Unit
     }

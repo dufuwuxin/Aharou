@@ -3,7 +3,18 @@ package com.aharou.feature.plugin.runtime
 import java.lang.reflect.AccessibleObject
 import java.lang.reflect.Field
 import java.util.UUID
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 
 /** Trusted same-UID bridge, not a sandbox or a DEX method-body rewriter. */
 class HostPluginReflection(private val applicationContext: () -> Any) {
@@ -90,14 +101,14 @@ class HostPluginReflection(private val applicationContext: () -> Any) {
         if (value is JsonObject || value == JsonNull) return resolve(value)
         val text = value.jsonPrimitive.content
         return when (type) {
-            java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> text.toBooleanStrict()
-            java.lang.Byte.TYPE, java.lang.Byte::class.java -> text.toByte()
-            java.lang.Short.TYPE, java.lang.Short::class.java -> text.toShort()
-            java.lang.Integer.TYPE, java.lang.Integer::class.java -> text.toInt()
-            java.lang.Long.TYPE, java.lang.Long::class.java -> text.toLong()
-            java.lang.Float.TYPE, java.lang.Float::class.java -> text.toFloat()
-            java.lang.Double.TYPE, java.lang.Double::class.java -> text.toDouble()
-            java.lang.Character.TYPE, java.lang.Character::class.java -> text.single()
+            java.lang.Boolean.TYPE, Boolean::class.javaObjectType -> text.toBooleanStrict()
+            java.lang.Byte.TYPE, Byte::class.javaObjectType -> text.toByte()
+            java.lang.Short.TYPE, Short::class.javaObjectType -> text.toShort()
+            java.lang.Integer.TYPE, Int::class.javaObjectType -> text.toInt()
+            java.lang.Long.TYPE, Long::class.javaObjectType -> text.toLong()
+            java.lang.Float.TYPE, Float::class.javaObjectType -> text.toFloat()
+            java.lang.Double.TYPE, Double::class.javaObjectType -> text.toDouble()
+            java.lang.Character.TYPE, Char::class.javaObjectType -> text.single()
             else -> resolve(value)
         }
     }
@@ -105,7 +116,8 @@ class HostPluginReflection(private val applicationContext: () -> Any) {
     private fun resolve(value: JsonElement): Any? = when (value) {
         JsonNull -> null
         is JsonObject -> objects[value.getValue("handle").jsonPrimitive.content] ?: error("Unknown plugin handle")
-        is JsonPrimitive -> if (value.isString) value.content else value.booleanOrNull ?: value.longOrNull ?: value.doubleOrNull
+        is JsonPrimitive -> if (value.isString) value.content else value.booleanOrNull ?: value.longOrNull ?:
+            value.doubleOrNull
         else -> error("Pass object references as handles")
     }
 

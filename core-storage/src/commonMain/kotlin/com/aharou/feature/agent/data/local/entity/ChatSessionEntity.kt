@@ -11,7 +11,13 @@ import com.aharou.feature.agent.domain.model.ReasoningEffort
     tableName = "chat_sessions",
     // (parentId, isPinned, updatedAt)：parentId 用于子会话查询与 getAllRootSessions 的 parentId IS NULL 过滤，
     // 后两列让根会话列表（按置顶/更新时间排序）走索引顺序，免去全表扫描 + 临时排序。
-    indices = [Index(value = ["workspacePath"]), Index(value = ["parentId", "isPinned", "updatedAt"]), Index(value = ["forkParentSessionId", "updatedAt"])]
+    indices = [
+        Index(
+            value = ["workspacePath"]
+        ), Index(
+            value = ["parentId", "isPinned", "updatedAt"]
+        ), Index(value = ["forkParentSessionId", "updatedAt"])
+    ]
 )
 data class ChatSessionEntity(
     @PrimaryKey val id: String,
@@ -54,7 +60,9 @@ data class ChatSessionEntity(
         workspacePath = workspacePath,
         mode = AgentMode.fromStored(mode) ?: AgentMode.BUILD,
         modeBeforePlan = AgentMode.fromStored(modeBeforePlan),
-        reasoningEffort = runCatching { ReasoningEffort.valueOf(reasoningEffort) }.getOrDefault(ReasoningEffort.DEFAULT),
+        reasoningEffort = runCatching {
+            ReasoningEffort.valueOf(reasoningEffort)
+        }.getOrDefault(ReasoningEffort.DEFAULT),
         providerId = providerId,
         model = model,
         totalInputTokens = totalInputTokens,

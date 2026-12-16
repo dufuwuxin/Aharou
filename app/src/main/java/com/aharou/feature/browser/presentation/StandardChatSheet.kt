@@ -59,7 +59,7 @@ fun StandardChatSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val configuration = LocalConfiguration.current
-    val sheetHeight = (configuration.screenHeightDp * heightFraction.coerceIn(0.1f, 1f)).dp
+    val sheetHeight = (configuration.screenHeightDp * heightFraction.coerceIn(minimumValue = 0.1f, 1f)).dp
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

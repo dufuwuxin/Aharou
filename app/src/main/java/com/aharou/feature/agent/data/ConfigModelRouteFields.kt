@@ -36,17 +36,44 @@ class ConfigModelRouteFields @Inject constructor(
                 displayName = "路由组完整表单",
                 description = "完整替换名称、策略、执行开关和模型列表；只影响之后分配的成员。",
                 valueSchema = ConfigSchema.Json,
-                reader = { ConfigValue.decode(ModelRouteGroupCodec.form(runBlocking { repository.get(forId) } ?: throw ConfigError.InvalidValue("模型路由组不存在")).toString())!! },
+                reader = {
+                    ConfigValue.decode(
+                        ModelRouteGroupCodec.form(
+                            runBlocking {
+                                repository.get(forId)
+                            } ?: throw ConfigError.InvalidValue("模型路由组不存在")
+                        ).toString()
+                    )!!
+                },
                 writer = { value ->
                     val form = parse(value)
-                    runBlocking { repository.update(forId, form.name, form.models, form.strategy, form.retryOtherOnFailure, form.raceAllModels, form.raceWifiOnly) }
+                    runBlocking {
+                        repository.update(
+                            forId,
+                            form.name,
+                            form.models,
+                            form.strategy,
+                            form.retryOtherOnFailure,
+                            form.raceAllModels,
+                            form.raceWifiOnly
+                        )
+                    }
                 },
             ))
         }
 
         override fun add(payload: ConfigValue): String {
             val form = parse(payload)
-            return runBlocking { repository.create(form.name, form.models, form.strategy, form.retryOtherOnFailure, form.raceAllModels, form.raceWifiOnly).id }
+            return runBlocking {
+                repository.create(
+                    form.name,
+                    form.models,
+                    form.strategy,
+                    form.retryOtherOnFailure,
+                    form.raceAllModels,
+                    form.raceWifiOnly
+                ).id
+            }
         }
 
         override fun remove(id: String) {

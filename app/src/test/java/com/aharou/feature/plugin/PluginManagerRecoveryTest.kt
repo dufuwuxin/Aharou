@@ -32,7 +32,12 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -40,6 +45,8 @@ import org.junit.rules.TemporaryFolder
 
 /** No shell, container process, network or Android runtime is used by these fixtures. */
 class PluginManagerRecoveryTest {
+    private val fixtureJson = Json { ignoreUnknownKeys = true }
+
     @get:Rule val temp = TemporaryFolder()
     private val installer = mockk<ContainerInstaller>()
     private val engine = mockk<LinuxContainerEngine>()
@@ -135,7 +142,14 @@ class PluginManagerRecoveryTest {
         }
         every { terminal.tab(any()) } answers { tabs[firstArg()] }
         coEvery { terminal.closeInteractiveCommand(any()) } just Runs
-        coEvery { engine.runCommandSyncWithExit(match { it.startsWith("pkill -f '") }, any(), any()) } returns CommandResult("", 1)
+        coEvery {
+            engine.runCommandSyncWithExit(
+                match {
+                    it.startsWith("pkill -f '")
+                },
+                any(), any()
+            )
+        } returns CommandResult("", 1)
         val processManager = PluginManager(engine, installer, records, processes, terminal = terminal)
         val packageCommands = mapOf(
             "taixu.android-cli" to listOf("android"),
@@ -163,7 +177,7 @@ class PluginManagerRecoveryTest {
 
         packages.forEach { bundle ->
             val manifest = ZipFile(bundle).use { zip ->
-                Json { ignoreUnknownKeys = true }.decodeFromString<PluginManifest>(
+                fixtureJson.decodeFromString<PluginManifest>(
                     zip.getInputStream(zip.getEntry("manifest.json")).bufferedReader().readText()
                 )
             }
@@ -182,7 +196,11 @@ class PluginManagerRecoveryTest {
             if (manifest.isPty) {
                 processManager.launch(manifest.id).getOrThrow()
                 coVerify(exactly = 1) {
-                    terminal.startInteractiveCommand("/root/.aharou/plugins/${manifest.id}/bin/$expectedBinary", manifest.name, any())
+                    terminal.startInteractiveCommand(
+                        "/root/.aharou/plugins/${manifest.id}/bin/$expectedBinary",
+                        manifest.name,
+                        any()
+                    )
                 }
                 val installedPlugin = processManager.listInstalled().first { it.manifest.id == manifest.id }
                 assertEquals(PluginStatus.RUNNING, installedPlugin.status)
@@ -215,7 +233,9 @@ class PluginManagerRecoveryTest {
             processPtyArchive(""""execution":"PROCESS"""),
             processPtyArchive(""""integrity":{"payload/tool":"$fixtureSha"}"""),
             processPtyArchive(""""execution":"PROCESS","integrity":{"payload/tool":"${"0".repeat(64)}"}"""),
-            processPtyArchive(""""execution":"PROCESS","integrity":{"payload/tool":"$fixtureSha","payload/missing":"$fixtureSha"}"""),
+            processPtyArchive(
+                """"execution":"PROCESS","integrity":{"payload/tool":"$fixtureSha","payload/missing":"$fixtureSha"}"""
+            ),
             processPtyArchive(extra = true),
             processPtyArchive(environment = """{"PATH":"/tmp"}"""),
         )
@@ -261,7 +281,8 @@ class PluginManagerRecoveryTest {
 
     private val fixtureSha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
 
-    private fun processPtyArchiveWithDirectoryEntries(pluginCount: Int, directoryDepth: Int): File = temp.newFile().also { file ->
+    private fun processPtyArchiveWithDirectoryEntries(pluginCount: Int,
+        directoryDepth: Int): File = temp.newFile().also { file ->
         val payloads = (0 until pluginCount).associate { index ->
             "payload/plugin$index/${(0 until directoryDepth).joinToString("/") { "dir$it" }}/tool" to "hello"
         }
@@ -315,7 +336,10 @@ class PluginManagerRecoveryTest {
         val pluginsRoot = File(isolatedAharouDir, "plugins")
         assertTrue(isolatedManager.importPackage(processPtyArchiveWithDirectoryEntries(47, 87)).isFailure)
         assertFalse("v2 validation rejects before creating the plugin root", pluginsRoot.exists())
-        assertFalse("v2 validation rejects before creating process staging", File(isolatedAharouDir.parentFile, "aharou-process-staging").exists())
+        assertFalse(
+            "v2 validation rejects before creating process staging",
+            File(isolatedAharouDir.parentFile, "aharou-process-staging").exists()
+        )
         assertTrue(isolatedRecords.all().isEmpty())
     }
 
@@ -406,7 +430,8 @@ class PluginManagerRecoveryTest {
             verifyCommand = "", hostRuntime = com.aharou.feature.plugin.domain.model.HostRuntimeSpec("js", "new.js"))
         val archive = temp.newFile("host.txplugin")
         ZipOutputStream(archive.outputStream()).use { zip ->
-            zip.putNextEntry(ZipEntry("manifest.json")); zip.write(Json.encodeToString(next).toByteArray()); zip.closeEntry()
+            zip.putNextEntry(ZipEntry("manifest.json")); zip.write(Json.encodeToString(next).toByteArray()); zip
+                .closeEntry()
             zip.putNextEntry(ZipEntry("payload/new.js")); zip.write("var plugin = {};".toByteArray()); zip.closeEntry()
         }
         coEvery { runtime.load(any(), any()) } throws IllegalStateException("fixture failed new generation")

@@ -17,7 +17,15 @@ class ReminderMatcherTest {
 
     @Test
     fun args_regex_ignores_case_and_matches_substring() {
-        assertTrue(ReminderMatcher.matchesAll(listOf(args("git\\s+push")), MatchMode.ALL, "git push origin master", "", false))
+        assertTrue(
+            ReminderMatcher.matchesAll(
+                listOf(args("git\\s+push")),
+                MatchMode.ALL,
+                "git push origin master",
+                "",
+                false
+            )
+        )
         assertTrue(ReminderMatcher.matchesAll(listOf(args("git\\s+push")), MatchMode.ALL, "GIT PUSH", "", false))
         assertFalse(ReminderMatcher.matchesAll(listOf(args("git\\s+push")), MatchMode.ALL, "git status", "", false))
     }

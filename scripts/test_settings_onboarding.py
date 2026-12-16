@@ -29,7 +29,7 @@ class SettingsOnboardingTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.screen = SETTINGS.read_text()
-        cls.activity = (SRC / "MainActivity.kt").read_text()
+        cls.activity = (SRC / "AppNavigation.kt").read_text()
         cls.steps = (SRC / "feature/onboarding/domain/OnboardingStep.kt").read_text()
 
     def test_provider_steps_route_to_config(self):
@@ -38,25 +38,23 @@ class SettingsOnboardingTest(unittest.TestCase):
             with self.subTest(step=step):
                 match = re.search(rf"\n    {step}\(\s*route = \"([^\"]+)\"", self.steps)
                 self.assertIsNotNone(match)
-                self.assertEqual("config", match.group(1))
+                self.assertEqual("settings", match.group(1))
 
     def test_config_home_shows_provider_onboarding_target(self):
         effect = body(self.screen, "OnboardingStep.CONFIG_PROVIDER ->")
-        self.assertIn("section = SettingsSection.AiGroup", effect)
-        groups = (SETTINGS.parent / "SettingsGroupScreens.kt").read_text()
-        self.assertIn("OnboardingStep.CONFIG_PROVIDER", body(groups, "fun SettingsAiGroupScreen("))
+        self.assertIn("section = SettingsSection.Providers", effect)
+        self.assertIn("section = SettingsSection.Providers", self.screen)
 
     def test_config_receives_onboarding_and_completion_callbacks(self):
-        config = body(self.activity, 'composable("config")')
-        self.assertIn("onboardingStep = onboardingUiState.step.takeIf { onboardingUiState.active }", config)
-        added = body(config, "onOnboardingModelAdded =")
+        settings = body(self.activity, "settings =")
+        self.assertIn("onboardingStep = onboardingUiState.step.takeIf { active && onboardingUiState.active }", settings)
+        added = body(settings, "onOnboardingModelAdded =")
         self.assertIn("OnboardingStep.SIMULATE_FETCH_DIALOG", added)
         self.assertIn("navController.popBackStack()", added)
         self.assertIn("onboardingCoordinator.nextStep()", added)
-        dismissed = body(config, "onOnboardingDismissFetchDialog =")
+        dismissed = body(settings, "onOnboardingDismissFetchDialog =")
         self.assertIn("onboardingCoordinator.goToStep(OnboardingStep.PROVIDER_FETCH_MODELS)", dismissed)
-        settings = body(self.activity, 'composable("settings")')
-        self.assertNotIn("onboardingStep =", settings)
+        self.assertIn("onboardingStep =", settings)
 
     def test_both_overlay_entry_actions_open_config_and_finish_returns(self):
         overlay = body(self.activity, "\n        OnboardingOverlay", "(", ")")
@@ -64,8 +62,7 @@ class SettingsOnboardingTest(unittest.TestCase):
             with self.subTest(callback=callback):
                 action = body(overlay, callback)
                 entry = body(action, "OnboardingStep.ENTER_SETTINGS ->")
-                self.assertIn('navController.navigate("config")', entry)
-                self.assertNotIn('navController.navigate("settings")', entry)
+                self.assertIn('navController.navigate("settings")', entry)
                 finished = body(action, "OnboardingStep.SIMULATE_FETCH_DIALOG ->")
                 self.assertIn("navController.popBackStack()", finished)
                 self.assertIn("onboardingCoordinator.nextStep()", finished)
@@ -75,7 +72,7 @@ class SettingsOnboardingTest(unittest.TestCase):
         self.assertRegex(opening, r"if\s*\(target == SettingsSection.Connectors\)\s*connectorsReturnSection = section")
         self.assertIn("section = target", opening)
         self.assertIn("onBrowseDirectory = { openSection(SettingsSection.Connectors) }", self.screen)
-        self.assertRegex(self.screen, r"var connectorsReturnSection by remember.*SettingsSection.AiGroup")
+        self.assertRegex(self.screen, r"var connectorsReturnSection by remember.*SettingsSection.Menu")
 
     def test_connector_back_and_dialog_use_recorded_origin(self):
         self.assertIn("SettingsSection.Connectors -> connectorsReturnSection", self.screen)

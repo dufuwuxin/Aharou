@@ -142,7 +142,7 @@ jobs:
       - name: Check changed web UI files
         uses: uxkin/ui-check@1dba74ee6a8e63611f99539470c37667ace1a149
         with:
-          paths: docs-site/.vitepress/**/*.ts,docs-site/.vitepress/**/*.vue,docs-site/landing/**/*.css,docs-site/public/landing/**/*.html,docs-site/public/landing/**/*.css,design-preview/**/*.html
+          paths: docs-site/.vitepress/**/*.ts,docs-site/.vitepress/**/*.vue,docs-site/landing/**/*.css,docs-site/public/landing/**/*.html,docs-site/public/landing/**/*.css,docs/plans/**/*.html
           fail-on: error
 
   gosqlx-migrations:

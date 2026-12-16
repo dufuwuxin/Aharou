@@ -10,6 +10,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+private const val AES_BITS = 256
+
 /**
  * 敏感数据的对称加密：密钥存放在 Android Keystore（不可导出，有 TEE 时受硬件保护），
  * 数据用 AES-256-GCM 加密。用于私钥文件与数据库里的密码/API Key 等字段。
@@ -72,7 +74,7 @@ object KeystoreCipher {
                     )
                         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                        .setKeySize(256)
+                        .setKeySize(AES_BITS)
                         .build()
                 )
                 return generator.generateKey()

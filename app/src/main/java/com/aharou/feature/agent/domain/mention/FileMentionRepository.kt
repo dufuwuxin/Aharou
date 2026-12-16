@@ -4,6 +4,8 @@ import com.aharou.feature.workspace.domain.WorkspaceSearchEngine
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val SUBSEQUENCE_RANK = 3
+
 /** 工作区文件枚举结果。 */
 sealed interface LoadResult {
     data class Success(val files: List<String>) : LoadResult
@@ -87,7 +89,7 @@ class FileMentionRepository @Inject constructor(
         val substringAt = lower.indexOf(query)
         if (substringAt >= 0) return Rank(2, substringAt)
         val subsequenceAt = subsequenceStart(lower, query) ?: return null
-        return Rank(3, subsequenceAt)
+        return Rank(SUBSEQUENCE_RANK, subsequenceAt)
     }
 
     /** 查询字符按序出现则返回首个命中的下标（用于稳定排序），否则 null。 */

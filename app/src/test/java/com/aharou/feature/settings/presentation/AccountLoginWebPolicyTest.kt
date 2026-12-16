@@ -17,7 +17,9 @@ class AccountLoginWebPolicyTest {
     @Test fun callbackRoutingRequiresExactPendingEndpointButLeavesStateValidationToManager() {
         val callback = "http://127.0.0.1:34567/authorize"
         assertTrue(AccountLoginWebPolicy.isCallback("$callback?state=fixture&code=fixture", callback))
-        for (target in listOf("http://127.0.0.1:34568/authorize?code=x", "http://127.0.0.1:34567/authorize/extra?code=x",
+        for (target in listOf(
+            "http://127.0.0.1:34568/authorize?code=x",
+            "http://127.0.0.1:34567/authorize/extra?code=x",
             "http://127.0.0.1.evil:34567/authorize?code=x", "http://evil@127.0.0.1:34567/authorize?code=x",
             "$callback?code=x#fragment", callback, "trae://authorize?code=x")) {
             assertFalse(target, AccountLoginWebPolicy.isCallback(target, callback))

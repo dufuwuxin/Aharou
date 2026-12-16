@@ -3,7 +3,9 @@ package com.aharou.feature.agent.domain.container
 import android.content.ContextWrapper
 import io.mockk.every
 import io.mockk.mockk
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -25,7 +27,7 @@ class ContainerResetFailureTest {
         }
         val installer = ContainerInstaller(context, ContainerOsDetector(context))
         val method = ContainerInstaller::class.java.getDeclaredMethod("purgeRootfs", File::class.java,
-            File::class.java, kotlin.jvm.functions.Function1::class.java).apply { isAccessible = true }
+            File::class.java, Function1::class.java).apply { isAccessible = true }
         method.invoke(installer, link, File(link, ".installed"), { _: Int -> })
         assertFalse(java.nio.file.Files.exists(link.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
         assertEquals("KEEP", marker.readText())
@@ -46,7 +48,7 @@ class ContainerResetFailureTest {
         every { marker.delete() } returns false
         every { marker.exists() } returns true
         val method = ContainerInstaller::class.java.getDeclaredMethod("purgeRootfs", File::class.java,
-            File::class.java, kotlin.jvm.functions.Function1::class.java).apply { isAccessible = true }
+            File::class.java, Function1::class.java).apply { isAccessible = true }
         val result = runCatching { method.invoke(installer, root, marker, { _: Int -> }) }
         assertTrue("A failed delete cannot be reported as reset success", result.isFailure)
         val failure = result.exceptionOrNull() as? InvocationTargetException

@@ -9,11 +9,11 @@ From installation to your first AI conversation.
 
 ## Download & Install
 
-Download `Aharou-arm64-*.apk` from [Aharou Fork Releases](https://github.com/dufuwuxin/Aharou/releases/latest). Only the ARMv8 (`arm64-v8a`) package is currently provided; x86, x86-64, and 32-bit ARM packages are not available.
+Download the latest ARM64 package from [Codebench Releases](https://github.com/dufuwuxin/Aharou/releases/latest). Only the ARMv8 (`arm64-v8a`) package is currently provided; x86, x86-64, and 32-bit ARM packages are not available.
 
 ## 1. First Launch & Onboarding Guide
 
-Open Aharou and you will land on the chat home with a fresh empty conversation. Grant storage permission on first use — otherwise the AI cannot access files on your phone.
+Open Codebench and land on the workbench with a fresh empty conversation. Grant storage permission on first use — otherwise the AI cannot access files on your phone.
 
 On first launch, the app automatically starts an interactive spotlight onboarding guide, walking you through the complete flow: "Open sidebar → Enter Settings to configure a vendor and fetch models → Return home to select model → Send first message". In each step, you can tap the highlighted target or the "Next" button on the card to proceed, or tap "Skip" at any time. If you want to review the walkthrough later, you can restart it anytime via "Settings → Re-run onboarding".
 

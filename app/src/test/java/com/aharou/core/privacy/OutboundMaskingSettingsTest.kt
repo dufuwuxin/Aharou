@@ -5,7 +5,10 @@ import com.aharou.feature.agent.domain.privacy.maskedOutboundRequest
 import com.aharou.feature.agent.domain.privacy.outboundMaskerOrNull
 import com.aharou.feature.settings.data.repository.GeneralSettingsRepository
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,7 +36,12 @@ class OutboundMaskingSettingsTest {
             val request = maskedOutboundRequest(raw, messages, outboundMaskerOrNull(reloaded.privacyMaskingEnabled()))
             assertFalse(request.systemPrompt.contains("AbCdEf987654321"))
             repository.setPrivacyMaskingEnabled(false)
-            val unmasked = maskedOutboundRequest(raw, messages, outboundMaskerOrNull(repository.privacyMaskingEnabled()))
+            val unmasked =
+                maskedOutboundRequest(
+                    raw,
+                    messages,
+                    outboundMaskerOrNull(repository.privacyMaskingEnabled())
+                )
             assertEquals(raw, unmasked.systemPrompt)
             assertSame(messages, unmasked.messages)
         } finally { repository.setPrivacyMaskingEnabled(false) }

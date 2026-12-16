@@ -13,6 +13,16 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
+private const val QUARTER_TURN = 90f
+private const val FULL_TURN = 360f
+private const val SHADOW_RADIUS = 3f
+private const val MILLIS_PER_SECOND = 1000f
+private const val HIDDEN_PROGRESS = 0.01f
+private const val OPAQUE_ALPHA = 255
+private const val CIRCLE_ALPHA = 60
+private const val LABEL_ALPHA = 235
+private const val HIT_RADIUS_FACTOR = 1.35f
+
 /**
  * 长按头部唤出的径向菜单：围绕角色的头部画一圈圆钮。
  *
@@ -42,7 +52,7 @@ class PetRadialMenu(context: Context) : View(context) {
          * 数量不写死：加菜单项时不用再改这里（四项目时即上/右/下/左）。
          */
         private fun angleOf(index: Int, count: Int): Float =
-            -90f + 360f * index / count.coerceAtLeast(1)
+            -QUARTER_TURN + FULL_TURN * index / count.coerceAtLeast(1)
         private const val OPEN_SPEED = 6.5f      // 进度/秒，约 150ms 展开
         private const val ICON_DP = 20f
         private const val BUTTON_R_DP = 21f
@@ -80,7 +90,7 @@ class PetRadialMenu(context: Context) : View(context) {
             resources.displayMetrics,
         )
         color = Color.WHITE
-        setShadowLayer(3f, 0f, 1f, 0xAA000000.toInt())
+        setShadowLayer(SHADOW_RADIUS, 0f, 1f, 0xAA000000.toInt())
     }
     private val iconCache = mutableMapOf<Int, Drawable?>()
 
@@ -89,7 +99,7 @@ class PetRadialMenu(context: Context) : View(context) {
     private val animStep = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
-            val dt = (now - lastAnimAt).coerceAtLeast(8L) / 1000f
+            val dt = (now - lastAnimAt).coerceAtLeast(minimumValue = 8L) / MILLIS_PER_SECOND
             lastAnimAt = now
             progress = if (progress < target) {
                 (progress + OPEN_SPEED * dt).coerceAtMost(target)
@@ -147,8 +157,8 @@ class PetRadialMenu(context: Context) : View(context) {
     // ── 绘制 ────────────────────────────────────────────────
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (items.isEmpty() || progress <= 0.01f) return
-        val alpha = (255 * progress).toInt().coerceIn(0, 255)
+        if (items.isEmpty() || progress <= HIDDEN_PROGRESS) return
+        val alpha = (OPAQUE_ALPHA * progress).toInt().coerceIn(0, maximumValue = 255)
 
         items.forEachIndexed { index, item ->
             val angle = Math.toRadians(angleOf(index, items.size).toDouble())
@@ -164,7 +174,7 @@ class PetRadialMenu(context: Context) : View(context) {
             circlePaint.style = Paint.Style.STROKE
             circlePaint.strokeWidth = 1f * density
             circlePaint.color = Color.WHITE
-            circlePaint.alpha = (60 * progress).toInt()
+            circlePaint.alpha = (CIRCLE_ALPHA * progress).toInt()
             canvas.drawCircle(bx, by, buttonRadius, circlePaint)
 
             val icon = iconCache.getOrPut(item.iconRes) {
@@ -181,7 +191,7 @@ class PetRadialMenu(context: Context) : View(context) {
                 icon.draw(canvas)
             }
 
-            labelPaint.alpha = (235 * progress).toInt().coerceIn(0, 255)
+            labelPaint.alpha = (LABEL_ALPHA * progress).toInt().coerceIn(0, maximumValue = 255)
             canvas.drawText(item.label, bx, by + buttonRadius + labelGap + labelPaint.textSize, labelPaint)
         }
     }
@@ -223,7 +233,7 @@ class PetRadialMenu(context: Context) : View(context) {
             val angle = Math.toRadians(angleOf(index, items.size).toDouble())
             val bx = centerX + (cos(angle) * radius).toFloat()
             val by = centerY + (sin(angle) * radius).toFloat()
-            if (hypot(x - bx, y - by) <= buttonRadius * 1.35f) return index
+            if (hypot(x - bx, y - by) <= buttonRadius * HIT_RADIUS_FACTOR) return index
         }
         return -1
     }

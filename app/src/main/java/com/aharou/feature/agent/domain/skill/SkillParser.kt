@@ -113,7 +113,8 @@ object SkillParser {
         appendLine("---")
         appendLine("name: ${Frontmatter.quote(name)}")
         appendLine("description: ${Frontmatter.quote(description)}")
-        if (requiredTools.isNotEmpty()) appendLine("required_tools: [${requiredTools.joinToString(", ") { quoteMetadata(it) }}]")
+        if (requiredTools
+            .isNotEmpty()) appendLine("required_tools: [${requiredTools.joinToString(", ") { quoteMetadata(it) }}]")
         if (keywordEnabled || keywords.isNotEmpty()) {
             appendLine("keyword_enabled: $keywordEnabled")
             appendLine("keywords: [${keywords.joinToString(", ") { Frontmatter.quote(it) }}]")
@@ -121,7 +122,8 @@ object SkillParser {
         if (tags.isNotEmpty()) appendLine("tags: [${tags.joinToString(", ") { quoteMetadata(it) }}]")
         val selectedTypes = normalizedSkillTypeIds(typeId, typeIds)
         selectedTypes.firstOrNull()?.let { appendLine("type_id: ${quoteMetadata(it)}") }
-        if (selectedTypes.isNotEmpty()) appendLine("type_ids: [${selectedTypes.joinToString(", ") { quoteMetadata(it) }}]")
+        if (selectedTypes
+            .isNotEmpty()) appendLine("type_ids: [${selectedTypes.joinToString(", ") { quoteMetadata(it) }}]")
         appendLine("---")
         appendLine(instructions.trim())
     }

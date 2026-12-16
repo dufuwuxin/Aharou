@@ -47,27 +47,29 @@ def parse_skill(path: str):
 
 
 def check_market(errors: list[str]) -> None:
-    entries = []
+    catalogs = []
     for path in MARKET_FILES:
         rel = os.path.relpath(path, ROOT)
-        if not os.path.exists(path):
-            errors.append(f"找不到市场配置 {rel}")
-            continue
         try:
-            blob = json.load(open(path, encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            errors.append(f"{rel} 不是合法 JSON：{exc}")
+            with open(path, "rb") as stream:
+                raw = stream.read()
+            blob = json.loads(raw.decode("utf-8"))
+        except OSError as exc:
+            errors.append(f"无法读取市场配置 {rel}：{exc}")
             continue
-        sources = blob.get("sources", blob)
-        aharou = sources.get("aharou")
-        if not aharou:
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            errors.append(f"{rel} 不是合法 UTF-8 JSON：{exc}")
+            continue
+        catalogs.append(raw)
+        sources = blob.get("sources", blob) if isinstance(blob, dict) else None
+        aharou = sources.get("aharou") if isinstance(sources, dict) else None
+        if not isinstance(aharou, dict) or not aharou:
             errors.append(f"{rel} 里没有 aharou 官方源")
             continue
         if aharou.get("kind") != "directory" or aharou.get("path") != "skills":
             errors.append(f"{rel} 的 aharou 源应指向 kind=directory / path=skills")
-        entries.append(aharou)
-    if len(entries) == 2 and entries[0] != entries[1]:
-        errors.append("data/skills.json 与 app/src/main/assets/skills-market.json 的 aharou 源不一致")
+    if len(catalogs) == 2 and catalogs[0] != catalogs[1]:
+        errors.append("data/skills.json 与 app/src/main/assets/skills-market.json 的内容不一致")
 
 
 def main() -> int:

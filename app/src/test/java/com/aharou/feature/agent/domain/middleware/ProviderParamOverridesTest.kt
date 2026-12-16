@@ -71,7 +71,11 @@ class ProviderParamOverridesTest {
     @Test
     fun whenModelAlias_setMatchesRequestedModelAfterMapping() {
         applyProviderParamOverrides(
-            raw("""{"modelMap":{"friendly-alias":"actual-model"},"paramOverrides":[{"path":"temperature","op":"SET","value":0.2,"whenModel":"friendly-alias"}]}"""),
+            raw((
+                """{"modelMap":{"friendly-alias":"actual-model"},""" +
+                """"paramOverrides":[{"path":"temperature","op":"SET",""" +
+                """"value":0.2,"whenModel":"friendly-alias"}]}"""
+            )),
             "provider", "OPENAI", "friendly-alias", provider, actualModel = "actual-model"
         )
         verify(exactly = 1) { provider.temperature = 0.2f }
@@ -80,7 +84,11 @@ class ProviderParamOverridesTest {
     @Test
     fun whenModelAlias_removeMatchesRequestedModelAfterMapping() {
         applyProviderParamOverrides(
-            raw("""{"modelMap":{"friendly-alias":"actual-model"},"paramOverrides":[{"path":"max_tokens","op":"REMOVE","whenModel":"friendly-alias"}]}"""),
+            raw((
+                """{"modelMap":{"friendly-alias":"actual-model"},""" +
+                """"paramOverrides":[{"path":"max_tokens","op":"REMOVE",""" +
+                """"whenModel":"friendly-alias"}]}"""
+            )),
             "provider", "OPENAI", "friendly-alias", provider, actualModel = "actual-model"
         )
         verify(exactly = 1) { provider.maxOutputTokens = null }

@@ -99,7 +99,7 @@ internal fun ScheduledTasksSection(
     LaunchedEffect(Unit) {
         while (true) {
             now = System.currentTimeMillis()
-            delay(30_000)
+            delay(timeMillis = 30_000)
         }
     }
     if (expanded) Column(
@@ -841,13 +841,13 @@ private fun ScheduledTaskEditorSheet(
                                 onceAtMillis = onceMillis ?: 0L,
                                 triggerType = triggerType,
                                 triggerPackage = triggerPackage.trim(),
-                                triggerBatteryBelow = batteryBelow.coerceIn(-1, 100),
+                                triggerBatteryBelow = batteryBelow.coerceIn(-1, maximumValue = 100),
                                 triggerOnCharging = chargingStart,
                                 triggerSsid = ssid.trim(),
                                 conditionWindowFrom = windowFrom ?: -1,
                                 conditionWindowTo = windowTo ?: -1,
                                 condRequireCharging = requireCharging,
-                                condMinBattery = minBattery.coerceIn(-1, 100),
+                                condMinBattery = minBattery.coerceIn(-1, maximumValue = 100),
                                 debounceMinutes = debounceMinutes.coerceAtLeast(0)
                             )
                         )

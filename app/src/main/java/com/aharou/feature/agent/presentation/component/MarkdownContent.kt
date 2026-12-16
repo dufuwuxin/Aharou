@@ -85,6 +85,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val LOAD_FACTOR = 0.75f
+private const val BILLION_TOKENS = 1_000_000_000L
+private const val BILLION_SCALE = 1_000_000_000.0
+private const val MILLION_TOKENS = 1_000_000L
+private const val MILLION_SCALE = 1_000_000.0
+private const val THOUSAND_TOKENS = 1_000L
+private const val THOUSAND_SCALE = 1_000.0
+private const val LUMINANCE_THRESHOLD = 0.5f
+
 // 代码块与行内代码共用字体。系统等宽（FontFamily.Monospace）缺下标字形且不回落，
 // 内置 JetBrains Mono NL 经资源加载可走系统 fallback，能显示 ₀-₉ 等下标/上标字符。
 internal val CodeFontFamily = FontFamily(Font(R.font.jetbrains_mono_nl))
@@ -95,7 +104,7 @@ internal class WeightedLruCache<K, V>(
     private val maxItemWeight: Int,
     private val itemWeight: (K, V) -> Int,
 ) {
-    private val entries = LinkedHashMap<K, V>(maxEntries, 0.75f, true)
+    private val entries = LinkedHashMap<K, V>(maxEntries, LOAD_FACTOR, true)
     private var weight = 0
 
     @Synchronized
@@ -215,9 +224,9 @@ internal class MarkdownRenderCache(
 }
 
 internal fun formatTokenCount(tokens: Long): String = when {
-    tokens >= 1_000_000_000L -> "%.1fB".format(tokens / 1_000_000_000.0)
-    tokens >= 1_000_000L -> "%.1fM".format(tokens / 1_000_000.0)
-    tokens >= 1_000L -> "%.1fk".format(tokens / 1_000.0)
+    tokens >= BILLION_TOKENS -> "%.1fB".format(tokens / BILLION_SCALE)
+    tokens >= MILLION_TOKENS -> "%.1fM".format(tokens / MILLION_SCALE)
+    tokens >= THOUSAND_TOKENS -> "%.1fk".format(tokens / THOUSAND_SCALE)
     else -> tokens.toString()
 }
 
@@ -287,7 +296,7 @@ private fun RenderedMarkdownContent(
         return
     }
 
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = MaterialTheme.colorScheme.background.luminance() < LUMINANCE_THRESHOLD
     val semantic = MaterialTheme.semanticColors
 
     // markdownColor / markdownTypography / markdownPadding / markdownDimens / markdownComponents
@@ -307,12 +316,30 @@ private fun RenderedMarkdownContent(
     val bodyLineHeight = if (compact) 18.sp else 20.sp
     val codeSize = if (compact) 12.sp else 13.sp
     val mdTypography = markdownTypography(
-        h1 = (if (compact) typography.titleMedium else typography.headlineSmall).copy(fontWeight = FontWeight.Bold, color = color),
-        h2 = (if (compact) typography.titleSmall else typography.titleLarge).copy(fontWeight = FontWeight.Bold, color = color),
-        h3 = (if (compact) typography.bodyLarge else typography.titleMedium).copy(fontWeight = FontWeight.SemiBold, color = color),
-        h4 = (if (compact) typography.bodyMedium else typography.titleSmall).copy(fontWeight = FontWeight.SemiBold, color = color),
-        h5 = (if (compact) typography.bodySmall else typography.bodyLarge).copy(fontWeight = FontWeight.Medium, color = color),
-        h6 = (if (compact) typography.bodySmall else typography.bodyMedium).copy(fontWeight = FontWeight.Medium, color = color),
+        h1 = (if (compact) typography.titleMedium else typography.headlineSmall).copy(
+            fontWeight = FontWeight.Bold,
+            color = color
+        ),
+        h2 = (if (compact) typography.titleSmall else typography.titleLarge).copy(
+            fontWeight = FontWeight.Bold,
+            color = color
+        ),
+        h3 = (if (compact) typography.bodyLarge else typography.titleMedium).copy(
+            fontWeight = FontWeight.SemiBold,
+            color = color
+        ),
+        h4 = (if (compact) typography.bodyMedium else typography.titleSmall).copy(
+            fontWeight = FontWeight.SemiBold,
+            color = color
+        ),
+        h5 = (if (compact) typography.bodySmall else typography.bodyLarge).copy(
+            fontWeight = FontWeight.Medium,
+            color = color
+        ),
+        h6 = (if (compact) typography.bodySmall else typography.bodyMedium).copy(
+            fontWeight = FontWeight.Medium,
+            color = color
+        ),
         paragraph = body.copy(color = color, lineHeight = bodyLineHeight),
         code = TextStyle(fontFamily = CodeFontFamily, fontSize = codeSize, color = MaterialTheme.colorScheme.onSurface),
         inlineCode = TextStyle(fontFamily = CodeFontFamily, color = MaterialTheme.colorScheme.onSurface),
@@ -432,7 +459,8 @@ private fun RenderedMarkdownContent(
                         content = it.content,
                         node = it.node,
                     ) { code, language, style ->
-                        ArtifactAwareCodeBlock(code, language, style, highlightsBuilder, showHeader = true, cacheEnabled = cacheEnabled)
+                        ArtifactAwareCodeBlock(code, language, style, highlightsBuilder, showHeader = true,
+                            cacheEnabled = cacheEnabled)
                     }
                 },
                 codeBlock = {
@@ -440,7 +468,8 @@ private fun RenderedMarkdownContent(
                         content = it.content,
                         node = it.node,
                     ) { code, language, style ->
-                        ArtifactAwareCodeBlock(code, language, style, highlightsBuilder, showHeader = true, cacheEnabled = cacheEnabled)
+                        ArtifactAwareCodeBlock(code, language, style, highlightsBuilder, showHeader = true,
+                            cacheEnabled = cacheEnabled)
                     }
                 },
                 // 库默认 maxLines=1 + Ellipsis，单元格长文会被截断；这里放开为完整多行显示。
@@ -516,7 +545,7 @@ private object CodeHighlightCache {
     private data class Key(val code: String, val language: String?, val dark: Boolean)
 
     private const val MAX = 128
-    private val cache = object : LinkedHashMap<Key, AnnotatedString>(MAX, 0.75f, true) {
+    private val cache = object : LinkedHashMap<Key, AnnotatedString>(MAX, LOAD_FACTOR, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, AnnotatedString>?): Boolean = size > MAX
     }
 
@@ -537,7 +566,7 @@ internal fun SafeMarkdownHighlightedCode(
     showHeader: Boolean,
     cacheEnabled: Boolean,
 ) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = MaterialTheme.colorScheme.background.luminance() < LUMINANCE_THRESHOLD
     val cached = if (cacheEnabled) CodeHighlightCache.get(code, language, isDark) else null
     val highlighted: AnnotatedString by produceState(
         initialValue = cached ?: AnnotatedString(code),

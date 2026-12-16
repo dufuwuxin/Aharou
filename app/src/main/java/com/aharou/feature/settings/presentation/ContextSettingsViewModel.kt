@@ -16,7 +16,7 @@ class ContextSettingsViewModel @Inject constructor(
     private val repository: GeneralSettingsRepository,
 ) : ViewModel() {
     val preferences = repository.contextPreferencesFlow.stateIn(
-        viewModelScope, SharingStarted.WhileSubscribed(5_000), ContextPreferences(),
+        viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), ContextPreferences(),
     )
 
     fun applyPreset(preset: ContextPreset) { viewModelScope.launch { repository.applyContextPreset(preset) } }

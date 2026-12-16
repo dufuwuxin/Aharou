@@ -179,8 +179,8 @@ fun TodoDashboardBar(
             // 展开时展示待办列表（平滑淡入展开、向上卷折淡出）
             AnimatedVisibility(
                 visible = effectiveExpanded,
-                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                enter = fadeIn(tween(durationMillis = 180)) + expandVertically(tween(durationMillis = 220)),
+                exit = fadeOut(tween(durationMillis = 140)) + shrinkVertically(tween(durationMillis = 180))
             ) {
                 Column {
                     Spacer(Modifier.height(Spacing.xs))

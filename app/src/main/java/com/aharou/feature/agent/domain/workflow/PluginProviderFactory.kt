@@ -16,7 +16,7 @@ class PluginProviderFactory @Inject constructor(
         val (pluginId, providerId) = parts
         val registration = pluginManager.hostProviders.value.singleOrNull {
             it.pluginId == pluginId && it.id == providerId
-        } ?: throw IllegalStateException("所选插件 provider 已不可用，请重新启用该插件或选择其他供应商")
+        } ?: error("所选插件 provider 已不可用，请重新启用该插件或选择其他供应商")
         val session = sessionId?.let { sessionUseCase.getSessionById(it) }
         return PluginAIProvider(reference, PluginModelCapabilities(
             contextTokens = registration.contextTokens,

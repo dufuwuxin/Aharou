@@ -16,16 +16,14 @@ room {
 kotlin {
     android {
         namespace = "com.aharou.core.storage"
-        compileSdk {
-            version = release(37) {
-                minorApiLevel = 2
-            }
-        }
+        compileSdk = 36
         minSdk = 26
         withJava()
-        buildToolsVersion = "37.0.0"
+        buildToolsVersion = "36.0.0"
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
+            // D8's generated lambda name collides with Room's AgentMessageDao_Impl$1 adapter.
+            freeCompilerArgs.add("-Xlambdas=class")
         }
     }
     jvm()

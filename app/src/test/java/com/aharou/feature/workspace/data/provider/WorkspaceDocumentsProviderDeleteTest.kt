@@ -5,7 +5,9 @@ import android.content.pm.ProviderInfo
 import java.io.File
 import java.io.FileNotFoundException
 import java.nio.file.Files
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder

@@ -42,7 +42,8 @@ data class ContainerProfile(
 ) {
     /** Asset profiles share one builtin directory; retain user args/bindings, never the retired OS. */
     fun normalizeBuiltin(): ContainerProfile {
-        if (id != LEGACY_BUILTIN_ID && id != BUILTIN_ID && !isBuiltin && rootfsSource !is RootfsSource.Asset) return this
+        if (id != LEGACY_BUILTIN_ID && id != BUILTIN_ID && !isBuiltin &&
+            rootfsSource !is RootfsSource.Asset) return this
         val legacy = id == LEGACY_BUILTIN_ID || (rootfsSource as? RootfsSource.Asset)?.path?.contains("alpine") == true
         return copy(
             id = BUILTIN_ID,

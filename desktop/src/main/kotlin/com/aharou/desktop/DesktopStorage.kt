@@ -3,6 +3,7 @@ package com.aharou.desktop
 import com.aharou.core.storage.openAgentDatabase
 import com.aharou.feature.agent.data.local.database.AgentDatabase
 import com.aharou.feature.agent.data.local.entity.AgentMessageEntity
+import com.aharou.feature.agent.domain.model.AgentMessage
 import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import java.io.File
 import java.util.UUID
@@ -56,22 +57,18 @@ object DesktopStorage {
 
     suspend fun appendAssistantMessage(
         sessionId: String,
-        content: String,
-        reasoning: String,
-        signature: String,
-        thinkingBlocksJson: String,
-        inputTokens: Int
+        message: AgentMessage.AssistantMessage
     ): AgentMessageEntity {
         val entity = AgentMessageEntity(
             id = UUID.randomUUID().toString(),
             sessionId = sessionId,
             role = "ASSISTANT",
-            content = content,
+            content = message.content,
             timestamp = System.currentTimeMillis(),
-            reasoning = reasoning.ifBlank { null },
-            signature = signature.ifBlank { null },
-            thinkingBlocksJson = thinkingBlocksJson.ifBlank { null },
-            inputTokens = inputTokens
+            reasoning = message.reasoning.ifBlank { null },
+            signature = message.signature.ifBlank { null },
+            thinkingBlocksJson = message.thinkingBlocksJson.ifBlank { null },
+            inputTokens = message.inputTokens
         )
         database.agentMessageDao().insert(entity)
         touch(sessionId)

@@ -65,6 +65,8 @@ private const val OUTPUT_PREVIEW_SCAN_CHARS = 8_000
 
 /** 折叠预览最多显示这么多行：再多也没有阅读意义，全文靠展开。 */
 private const val OUTPUT_PREVIEW_LINES = 24
+private const val CHARS_PER_DISPLAY_KILOBYTE = 1_000
+private const val CHARS_PER_DISPLAY_MEGABYTE = 1_000_000
 
 /** 预览里单行的字符上限：一行 200KB 的压缩 JSON 交给 Text，排版成本同样与全文等大。 */
 private const val OUTPUT_PREVIEW_LINE_MAX_CHARS = 400
@@ -339,7 +341,8 @@ internal fun capLineLengths(text: String, maxChars: Int): String {
 
 /** 字符数折算成人读的大小提示；按 1 字符 ≈ 1 字节估算，够用即可。 */
 internal fun formatOutputSize(chars: Int): String = when {
-    chars >= 1_000_000 -> String.format(Locale.US, "%.1f MB", chars / 1_000_000.0)
-    chars >= 1_000 -> "${chars / 1_000} KB"
+    chars >= CHARS_PER_DISPLAY_MEGABYTE ->
+        String.format(Locale.US, "%.1f MB", chars / CHARS_PER_DISPLAY_MEGABYTE.toDouble())
+    chars >= CHARS_PER_DISPLAY_KILOBYTE -> "${chars / CHARS_PER_DISPLAY_KILOBYTE} KB"
     else -> "$chars B"
 }

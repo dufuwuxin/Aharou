@@ -106,7 +106,11 @@ class TerminalSessionTool @Inject constructor(
 
     override val name = "terminal"
     override val description =
-        "管理常驻后台终端会话（启动命令、发输入/快捷键、读输出、关闭标签）。会自行结束且需等结果的任务用 start + notify=true（结束后系统主动通知，勿轮询）；常驻服务用 notify=false，需要时再 read。中断前台进程用 key=ctrl+c。任务完成后可关闭自己创建的临时标签（close），常驻服务与用户手动开的标签不要关；一次性任务（notify=true）的标签在回合结束、进程已退出后也会被自动关闭。输出很长时 read 传 filter 正则只回匹配的行；要一次关多个临时标签用 close 的 tab_ids（与 tab_id 合并去重）。"
+        (
+            "管理常驻后台终端会话（启动命令、发输入/快捷键、读输出、关闭标签）。会自行结束且需等结果的任务用 start + notify=true（结束后系统主动通知，勿轮询）；常驻服务用 notify=false，" +
+            "需要时再 read。中断前台进程用 key=ctrl+c。任务完成后可关闭自己创建的临时标签（close），常驻服务与用户手动开的标签不要关；一次性任务（notify=true）的标签在回合结束、" +
+            "进程已退出后也会被自动关闭。输出很长时 read 传 filter 正则只回匹配的行；要一次关多个临时标签用 close 的 tab_ids（与 tab_id 合并去重）。"
+        )
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
 
@@ -121,7 +125,8 @@ class TerminalSessionTool @Inject constructor(
         "action" to ToolParameter(
             name = "action",
             type = ParameterType.STRING,
-            description = "操作类型：start=启动后台命令；send=向终端发输入；key=发送快捷键；read=读终端输出（可用 filter 正则按行筛选）；close=关闭终端标签（可用 tab_ids 批量关闭）",
+            description =
+                "操作类型：start=启动后台命令；send=向终端发输入；key=发送快捷键；read=读终端输出（可用 filter 正则按行筛选）；close=关闭终端标签（可用 tab_ids 批量关闭）",
             required = true,
             enum = listOf("start", "send", "key", "read", "close")
         ),
@@ -140,7 +145,10 @@ class TerminalSessionTool @Inject constructor(
         "notify" to ToolParameter(
             name = "notify",
             type = ParameterType.BOOLEAN,
-            description = "start 可选：命令结束后是否由系统通知 AI。true 用于编译/测试等会自行结束的任务（start 只捕获约 5 秒初始输出，结束后通知，勿轮询）；false（默认）用于 dev server 等常驻服务，标签保活可复用。",
+            description = (
+                "start 可选：命令结束后是否由系统通知 AI。true 用于编译/测试等会自行结束的任务（start 只捕获约 5 秒初始输出，结束后通知，勿轮询）；false（默认）用于 dev server " +
+                "等常驻服务，标签保活可复用。"
+            ),
             required = false
         ),
         "tab_id" to ToolParameter(
@@ -159,7 +167,8 @@ class TerminalSessionTool @Inject constructor(
         "filter" to ToolParameter(
             name = "filter",
             type = ParameterType.STRING,
-            description = "read 可选：按行筛选输出的正则表达式（Java 语法，区分大小写，可加 (?i) 忽略大小写），只返回匹配的行；无匹配时返回提示与原输出行数；非法正则返回 INVALID_REGEX",
+            description =
+                "read 可选：按行筛选输出的正则表达式（Java 语法，区分大小写，可加 (?i) 忽略大小写），只返回匹配的行；无匹配时返回提示与原输出行数；非法正则返回 INVALID_REGEX",
             required = false
         ),
         "input" to ToolParameter(
@@ -184,7 +193,10 @@ class TerminalSessionTool @Inject constructor(
         "elevate" to ToolParameter(
             name = "elevate",
             type = ParameterType.BOOLEAN,
-            description = "提权重试：start/send 的命令因内置安全防护（灾难性删除等）被拒且确有必要时，置为 true 重试，会弹窗请用户一次性授权（不可记忆）。置 true 时必须同时给 reason。PLAN 模式下无效。",
+            description = (
+                "提权重试：start/send 的命令因内置安全防护（灾难性删除等）被拒且确有必要时，置为 true 重试，会弹窗请用户一次性授权（不可记忆）。置 true 时必须同时给 reason。PLAN " +
+                "模式下无效。"
+            ),
             required = false
         ),
         "reason" to ToolParameter(
@@ -349,7 +361,10 @@ class TerminalSessionTool @Inject constructor(
         FileLogger.i(TAG, "后台命令已启动 tab=$tabId(流式捕获)")
         val redaction = withContext(Dispatchers.Main) { CaptureRedaction(tabId, initialRedaction) }
         captureOutputFor(tabId, initialOutput = "", redaction = redaction)
-        val result = withContext(Dispatchers.Main) { capturedResult(tabId, actionLabel = "start", redaction = redaction) }
+        val result =
+            withContext(Dispatchers.Main) {
+                capturedResult(tabId, actionLabel = "start", redaction = redaction)
+            }
         emit(ToolStreamEvent.Completed(result))
     }
 
@@ -385,7 +400,10 @@ class TerminalSessionTool @Inject constructor(
         FileLogger.i(TAG, "向 $tabId 发送输入(流式捕获，${input.length} 字符)")
 
         captureOutputFor(tabId, initialOutput = before, redaction = redaction)
-        val result = withContext(Dispatchers.Main) { capturedResult(tabId, actionLabel = "send", redaction = redaction) }
+        val result =
+            withContext(
+                Dispatchers.Main
+            ) { capturedResult(tabId, actionLabel = "send", redaction = redaction) }
         emit(ToolStreamEvent.Completed(result))
     }
 
@@ -442,7 +460,13 @@ class TerminalSessionTool @Inject constructor(
         val initialRedaction = containerSettings.redactEnvOutputState()
         try {
             // 新建标签绑定发起会话的工作区：proot 挂载写死在进程 argv 里，用全局工作区会在切工作区后落错仓库。
-            val tabId = sessionManager.startBackgroundCommand(command, title, notify, context?.sessionId, context?.projectRoot)
+            val tabId = sessionManager.startBackgroundCommand(
+                command,
+                title,
+                notify,
+                context?.sessionId,
+                context?.projectRoot
+            )
             FileLogger.i(TAG, "后台命令已启动 tab=$tabId")
             val redaction = CaptureRedaction(tabId, initialRedaction)
 
@@ -535,7 +559,11 @@ class TerminalSessionTool @Inject constructor(
         }
         if (ok) {
             FileLogger.i(TAG, "向 $tabId 发送快捷键: $normalized")
-            ToolResult.Success(JsonPrimitive("已向终端标签 $tabId 发送快捷键 $normalized。可用 terminal(action=\"read\", tab_id=\"$tabId\") 查看结果。"))
+            ToolResult.Success(
+                JsonPrimitive(
+                    "已向终端标签 $tabId 发送快捷键 $normalized。可用 terminal(action=\"read\", tab_id=\"$tabId\") 查看结果。"
+                )
+            )
         } else {
             val exists = sessionManager.listTabs().any { it.id == tabId }
             if (exists) {
@@ -567,8 +595,8 @@ class TerminalSessionTool @Inject constructor(
         context: com.aharou.feature.agent.domain.model.AgentContext?
     ): String? {
         val tab = sessionManager.listTabs().firstOrNull { it.id == tabId } ?: return null
-        if (!workspaceMismatch(tab, context)) return null
-        return "注意：标签 $tabId 绑定的工作区是 ${tab.workspacePath}，与当前会话工作区 ${context?.projectRoot} 不同；" +
+        return if (!workspaceMismatch(tab, context)) null
+        else "注意：标签 $tabId 绑定的工作区是 ${tab.workspacePath}，与当前会话工作区 ${context?.projectRoot} 不同；" +
             "该标签里的命令仍落在它自己那个工作区，需要在本会话工作区操作请用 start 新建标签。"
     }
 
@@ -585,7 +613,8 @@ class TerminalSessionTool @Inject constructor(
                 val state = if (it.running) "运行中" else "已结束"
                 val kind = if (it.isBackground) "后台" else "交互"
                 val mark = if (workspaceMismatch(it, context)) "  [绑定的是别的工作区：${it.workspacePath}]" else ""
-                "${it.id}  [$kind/$state]  ${it.title}" + (it.command?.let { c -> "  [命令 ${c.length} 字符]" } ?: "") + mark
+                "${it.id}  [$kind/$state]  ${it.title}" + (it.command?.let { c -> "  [命令 ${c.length} 字符]" } ?: "") +
+                    mark
             }
             return@withContext ToolResult.Success(JsonPrimitive(text))
         }

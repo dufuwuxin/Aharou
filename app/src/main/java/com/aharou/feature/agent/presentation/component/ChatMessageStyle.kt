@@ -55,6 +55,8 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private const val LUMINANCE_THRESHOLD = 0.5f
+
 /**
  * 消息区（DSH 扁平文档流风格）的共用尺寸与色板。
  *
@@ -93,7 +95,7 @@ val LocalChatAppearance = staticCompositionLocalOf { ChatAppearance() }
 
 /** 底色之上取对比色：亮度阈值法，用户选任何颜色文字都读得清。 */
 private fun bubbleContentColor(background: Color): Color =
-    if (background.luminance() > 0.5f) Color.Black.copy(alpha = 0.87f) else Color.White
+    if (background.luminance() > LUMINANCE_THRESHOLD) Color.Black.copy(alpha = 0.87f) else Color.White
 
 private fun customBubbleColor(
     followsSkin: Boolean,
@@ -371,7 +373,7 @@ internal fun ChatCopyAction(
     }
     if (copied) {
         LaunchedEffect(copied) {
-            delay(1500)
+            delay(timeMillis = 1500)
             copied = false
         }
     }

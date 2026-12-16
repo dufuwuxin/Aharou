@@ -142,7 +142,7 @@ class McpConfigRepositoryTest {
             builtinRaw = builtin,
             receiptStatus = receipt,
             readConfig = { current },
-            writePendingReceipt = { receipt = MCP_SEED_RECEIPT_PENDING; true },
+            writePendingReceipt = { receipt = it; true },
             writeConfig = { configWrites++; current = it; true },
             markSeeded = { receipt = MCP_SEED_RECEIPT_COMPLETE; true }
         ))
@@ -189,7 +189,7 @@ class McpConfigRepositoryTest {
             builtinRaw = builtin,
             receiptStatus = receipt,
             readConfig = { current },
-            writePendingReceipt = { receipt = MCP_SEED_RECEIPT_PENDING; true },
+            writePendingReceipt = { receipt = it; true },
             writeConfig = { current = it; true },
             markSeeded = { false }
         ))
@@ -209,8 +209,8 @@ class McpConfigRepositoryTest {
     }
 
     @Test
-    fun configWriteFailure_keepsReceiptAndDoesNotReseedAfterRestart() {
-        val original = """{"mcpServers":{}}"""
+    fun configWriteFailure_retriesMissingBuiltinAfterRestart() {
+        val original = """{"mcpServers":{"user":{"command":"custom","enabled":true}}}"""
         val builtin = """{"mcpServers":{"official":{"command":"npx"}}}"""
         var current = original
         var receipt: String? = null
@@ -220,24 +220,66 @@ class McpConfigRepositoryTest {
             builtinRaw = builtin,
             receiptStatus = receipt,
             readConfig = { current },
-            writePendingReceipt = { receipt = MCP_SEED_RECEIPT_PENDING; true },
+            writePendingReceipt = { receipt = it; true },
             writeConfig = { configWrites++; false },
             markSeeded = { error("failed config write must not mark receipt complete") }
         ))
-        assertEquals(MCP_SEED_RECEIPT_PENDING, receipt)
+        assertEquals(MCP_SEED_RECEIPT_CONFIG_WRITE_FAILED, receipt)
         assertEquals(original, current)
 
-        assertFalse(seedBuiltinMcpServers(
+        val receiptAfterRestart = receipt
+        assertTrue(seedBuiltinMcpServers(
             builtinRaw = builtin,
-            receiptStatus = receipt,
+            receiptStatus = receiptAfterRestart,
             readConfig = { current },
-            writePendingReceipt = { error("pending receipt must suppress receipt retry") },
-            writeConfig = { configWrites++; current = it; true },
-            markSeeded = { error("pending receipt must suppress config write") }
+            writePendingReceipt = {
+                assertEquals(MCP_SEED_RECEIPT_PENDING, it)
+                receipt = it
+                true
+            },
+            writeConfig = {
+                assertEquals(MCP_SEED_RECEIPT_PENDING, receipt)
+                configWrites++
+                current = it
+                true
+            },
+            markSeeded = { receipt = MCP_SEED_RECEIPT_COMPLETE; true }
         ))
 
-        assertEquals(original, current)
-        assertEquals(1, configWrites)
+        val servers = Json.parseToJsonElement(current).jsonObject.getValue("mcpServers").jsonObject
+        assertEquals(JsonPrimitive("custom"), servers.getValue("user").jsonObject.getValue("command"))
+        assertEquals(JsonPrimitive(false), servers.getValue("official").jsonObject.getValue("enabled"))
+        assertEquals(MCP_SEED_RECEIPT_COMPLETE, receipt)
+        assertEquals(2, configWrites)
+    }
+
+    @Test
+    fun unknownReceipt_doesNotRetrySeeding() {
+        for (receipt in listOf("", "unknown\n", "pending:unknown\n")) {
+            assertFalse(seedBuiltinMcpServers(
+                builtinRaw = """{"mcpServers":{"official":{"command":"npx"}}}""",
+                receiptStatus = receipt,
+                readConfig = { error("unknown receipt must suppress config read") },
+                writePendingReceipt = { error("unknown receipt must remain unchanged") },
+                writeConfig = { error("unknown receipt must suppress config write") },
+                markSeeded = { error("unknown receipt must suppress completion") }
+            ))
+        }
+    }
+
+    @Test
+    fun retryReceiptWriteFailure_doesNotWriteConfig() {
+        assertFalse(seedBuiltinMcpServers(
+            builtinRaw = """{"mcpServers":{"official":{"command":"npx"}}}""",
+            receiptStatus = MCP_SEED_RECEIPT_CONFIG_WRITE_FAILED,
+            readConfig = { """{"mcpServers":{}}""" },
+            writePendingReceipt = {
+                assertEquals(MCP_SEED_RECEIPT_PENDING, it)
+                false
+            },
+            writeConfig = { error("retry must lock the receipt before writing config") },
+            markSeeded = { error("unwritten config must not mark receipt complete") }
+        ))
     }
 
 }

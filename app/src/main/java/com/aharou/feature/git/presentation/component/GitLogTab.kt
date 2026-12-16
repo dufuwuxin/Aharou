@@ -86,6 +86,9 @@ import com.aharou.core.ui.AppTextField
 import com.aharou.core.ui.dialogTextFieldColors
 import kotlinx.coroutines.launch
 
+private const val PREFETCH_ITEMS = 20
+private const val MIDPOINT = 0.5f
+
 @Composable
 internal fun LogTab(
     graph: GitGraph,
@@ -137,7 +140,7 @@ internal fun LogTab(
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val totalItems = listState.layoutInfo.totalItemsCount
-            totalItems > 0 && lastVisible >= totalItems - 20
+            totalItems > 0 && lastVisible >= totalItems - PREFETCH_ITEMS
         }
     }
     LaunchedEffect(shouldLoadMore) {
@@ -182,9 +185,13 @@ internal fun LogTab(
         ) {
             itemsIndexed(commits, key = { _, c -> c.hash }) { index, c ->
                 val shape = when {
-                    index == 0 && commits.size == 1 && (!graph.hasMore || searchQuery.isNotBlank()) -> RoundedCornerShape(Radius.lg)
+                    index == 0 && commits.size == 1 && (!graph.hasMore ||
+                        searchQuery.isNotBlank()) -> RoundedCornerShape(Radius.lg)
                     index == 0 -> RoundedCornerShape(topStart = Radius.lg, topEnd = Radius.lg)
-                    index == commits.lastIndex && (!graph.hasMore || searchQuery.isNotBlank()) -> RoundedCornerShape(bottomStart = Radius.lg, bottomEnd = Radius.lg)
+                    index == commits.lastIndex && (!graph.hasMore || searchQuery.isNotBlank()) -> RoundedCornerShape(
+                        bottomStart = Radius.lg,
+                        bottomEnd = Radius.lg
+                    )
                     else -> RectangleShape
                 }
                 Surface(
@@ -197,8 +204,10 @@ internal fun LogTab(
                         commit = c,
                         lane = graph.lanes[c.hash] ?: 0,
                         edges = if (searchQuery.isBlank()) edgesByCommit[origIndex].orEmpty() else emptyList(),
-                        activeTopLanes = if (searchQuery.isBlank()) graph.activeTopLanes[c.hash].orEmpty() else emptyList(),
-                        activeBottomLanes = if (searchQuery.isBlank()) graph.activeBottomLanes[c.hash].orEmpty() else emptyList(),
+                        activeTopLanes =
+                            if (searchQuery.isBlank()) graph.activeTopLanes[c.hash].orEmpty() else emptyList(),
+                        activeBottomLanes =
+                            if (searchQuery.isBlank()) graph.activeBottomLanes[c.hash].orEmpty() else emptyList(),
                         laneColors = laneColors,
                         canvasWidth = if (searchQuery.isBlank()) canvasWidth else 0.dp,
                         laneWidth = if (searchQuery.isBlank()) laneWidth else 0.dp,
@@ -477,7 +486,7 @@ private fun GraphCanvas(
             val color = laneColors.getOrElse(edge.lane) { Color.Gray }
             val fromX = edge.fromLane * lanePx + lanePx / 2f + padPx
             val toX = edge.toLane * lanePx + lanePx / 2f + padPx
-            val midY = centerY + (size.height - centerY) * 0.5f
+            val midY = centerY + (size.height - centerY) * MIDPOINT
             val path = Path().apply {
                 if (edge.isMergeIn) {
                     // 合并入边：父支线从目标列底部弯入本节点中心
@@ -549,7 +558,8 @@ private fun RefPills(refs: List<GitGraphRef>) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (ref.isRemote) FeatherIcons.Cloud else if (ref.isBranch) FeatherIcons.GitBranch else FeatherIcons.Tag,
+                        imageVector = if (ref.isRemote) FeatherIcons.Cloud else if (ref.isBranch) FeatherIcons
+                            .GitBranch else FeatherIcons.Tag,
                         contentDescription = null,
                         tint = fg,
                         modifier = Modifier.size(11.dp)
@@ -608,7 +618,12 @@ private fun CommitFilesSummary(count: Int, indent: Dp) {
         text = stringResource(R.string.git_files_changed, count),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(start = indent, end = Spacing.lg, top = Spacing.sm, bottom = Spacing.xs)
+        modifier = Modifier.fillMaxWidth().padding(
+            start = indent,
+            end = Spacing.lg,
+            top = Spacing.sm,
+            bottom = Spacing.xs
+        )
     )
 }
 
@@ -618,14 +633,20 @@ private fun EmptyCommitFilesRow(indent: Dp) {
         text = stringResource(R.string.git_no_files_changed),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(start = indent, end = Spacing.lg, top = Spacing.sm, bottom = Spacing.sm)
+        modifier = Modifier.fillMaxWidth().padding(start = indent, end = Spacing.lg, top = Spacing.sm,
+            bottom = Spacing.sm)
     )
 }
 
 @Composable
 private fun LoadingFilesRow(indent: Dp) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = indent, end = Spacing.lg, top = Spacing.sm, bottom = Spacing.sm),
+        modifier = Modifier.fillMaxWidth().padding(
+            start = indent,
+            end = Spacing.lg,
+            top = Spacing.sm,
+            bottom = Spacing.sm
+        ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CircularProgressIndicator(

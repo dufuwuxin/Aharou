@@ -81,7 +81,7 @@ class TerminalViewModel @Inject constructor(
     val modifiers = TerminalKeyModifiers()
 
     val terminalSettings: StateFlow<TerminalSettings> = terminalSettingsRepository.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TerminalSettings())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5000), TerminalSettings())
 
     fun setTheme(themeId: String) {
         viewModelScope.launch { terminalSettingsRepository.setThemeId(themeId) }
@@ -112,7 +112,8 @@ class TerminalViewModel @Inject constructor(
                 _prepareState.value = PrepareState.Ready
             } catch (e: Exception) {
                 FileLogger.e(TAG, "终端准备失败", e)
-                _prepareState.value = PrepareState.Error(e.message ?: context.getString(R.string.terminal_prepare_error_unknown))
+                _prepareState.value = PrepareState.Error(e.message ?:
+                    context.getString(R.string.terminal_prepare_error_unknown))
             }
         }
     }
@@ -143,7 +144,8 @@ class TerminalViewModel @Inject constructor(
     fun write(text: String) = if (isRemote()) remoteManager.writeToActive(text) else localManager.writeToActive(text)
 
     /** 向当前活动标签写入原始字节（发送控制字符，如 Ctrl-C=0x03、Ctrl-D=0x04）。 */
-    fun writeBytes(vararg bytes: Int) = if (isRemote()) remoteManager.writeBytesToActive(*bytes) else localManager.writeBytesToActive(*bytes)
+    fun writeBytes(vararg bytes: Int) =
+        if (isRemote()) remoteManager.writeBytesToActive(*bytes) else localManager.writeBytesToActive(*bytes)
 
     // 注意：故意不在 onCleared 里销毁会话——会话归 Singleton 管理器所有，需常驻后台。
 }

@@ -334,7 +334,8 @@ class ModelMetadataService @Inject constructor(
                     inputTokens = (limit?.get("input") as? JsonPrimitive)?.intOrNull,
                     outputTokens = (limit?.get("output") as? JsonPrimitive)?.intOrNull,
                     supportsTools = (model["tool_call"] as? JsonPrimitive)?.booleanOrNull == true,
-                    supportsVision = "image" in inputModalities || "video" in inputModalities || "pdf" in inputModalities,
+                    supportsVision = "image" in inputModalities || "video" in inputModalities || "pdf" in
+                        inputModalities,
                     // 图像输出能力：models.dev 的 modalities.output 标注，或 Nano Banana 系 id 后缀兜底
                     // （内置快照缺 output 模态时也能识别 gemini-*-image 模型）。
                     supportsImageOutput = "image" in outputModalities || modelId.endsWith("-image"),
@@ -377,7 +378,13 @@ class ModelMetadataService @Inject constructor(
                 lookup(catalog.byProvider, preferred, listOf(name))?.let { return it }
                 lookup(catalog.lowerByProvider, preferred, listOf(name.lowercase()))?.let { return it }
                 lookup(catalog.byProvider, preferred, strippedCandidates(name).drop(1))?.let { return it }
-                lookup(catalog.lowerByProvider, preferred, strippedCandidates(name.lowercase()).drop(1))?.let { return it }
+                lookup(
+                    catalog.lowerByProvider,
+                    preferred,
+                    strippedCandidates(name.lowercase()).drop(1)
+                )?.let {
+                    return it
+                }
             }
             for (name in names) {
                 val lastDash = name.lastIndexOf('-')

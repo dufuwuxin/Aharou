@@ -28,8 +28,23 @@ class ModelSceneResolverTest {
     private val defaults = mockk<DefaultModelSettingsRepository>()
     private val resolver = ModelSceneResolver(providers, defaults, mockk(), mockk(), mockk(), mockk(), mockk())
     private val group = ModelRouteGroup("g", "Group", listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")))
-    private val a = AIProviderConfig("a", "Provider A", ProviderType.OPENAI, "fixture", baseUrl = "", defaultModel = "A", models = listOf("A"))
-    private val b = a.copy(id = "b", name = "Provider B", defaultModel = "Other", selectedModel = "Other", models = listOf("B", "Other"))
+    private val a =
+        AIProviderConfig(
+            "a",
+            "Provider A",
+            ProviderType.OPENAI,
+            "fixture",
+            baseUrl = "",
+            defaultModel = "A",
+            models = listOf("A")
+        )
+    private val b = a.copy(
+        id = "b",
+        name = "Provider B",
+        defaultModel = "Other",
+        selectedModel = "Other",
+        models = listOf("B", "Other")
+    )
 
     @Test fun mainChatRouteSkipsDisabledOrMissingFirstProvider() = runTest {
         coEvery { defaults.getDefaultProviderId() } returns group.selectionId
@@ -47,7 +62,9 @@ class ModelSceneResolverTest {
 
     @Test fun mainChatRouteReportsFailureWithoutUsingANonGroupModel() = runTest {
         val unrelated = a.copy(id = "unrelated")
-        every { providers.getAllProviders() } returns flowOf(listOf(a.copy(apiKey = ""), b.copy(models = listOf("Other")), unrelated))
+        every {
+            providers.getAllProviders()
+        } returns flowOf(listOf(a.copy(apiKey = ""), b.copy(models = listOf("Other")), unrelated))
         coEvery { defaults.getDefaultProviderId() } returns group.selectionId
         coEvery { defaults.getRouteGroup(group.id) } returns group
 
@@ -73,7 +90,9 @@ class ModelSceneResolverTest {
     @Test fun corruptMainChatRouteIsUnavailable() = runTest {
         every { providers.getAllProviders() } returns flowOf(listOf(a))
         coEvery { defaults.getDefaultProviderId() } returns group.selectionId
-        coEvery { defaults.getRouteGroup(group.id) } throws ModelRouteGroupDataException(IllegalArgumentException("broken JSON"))
+        coEvery {
+            defaults.getRouteGroup(group.id)
+        } throws ModelRouteGroupDataException(IllegalArgumentException("broken JSON"))
 
         assertEquals(
             SceneResolution.Unavailable(ModelScene.MAIN_CHAT, SceneBindingIssue.RESOLVE_FAILED),

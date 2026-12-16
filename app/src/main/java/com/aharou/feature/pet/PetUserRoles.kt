@@ -7,6 +7,13 @@ import android.provider.OpenableColumns
 import com.aharou.core.util.FileLogger
 import java.io.File
 
+private const val WIDE_MIN = 3.40f
+private const val WIDE_MAX = 3.72f
+private const val SQUARE_MIN = 1.90f
+private const val SQUARE_MAX = 2.10f
+private const val CLOCKWISE_QUARTER_TURN = 90
+private const val COUNTERCLOCKWISE_QUARTER_TURN = 270
+
 /** 视频素材的尺寸（已经按旋转元数据摆正）。 */
 data class VideoProbe(val width: Int, val height: Int) {
     val ratio: Float get() = width.toFloat() / height
@@ -45,8 +52,8 @@ object PetUserRoles {
      * 内置虎鲸娘素材是 1280×360（2 × 16:9）＝ 3.56，按规范做的素材都落在这一档；
      * 1.9~2.1 是 2 × 1:1 的写法（方形角色区），同样按拼合素材接受，只是渲染时会被拉成 16:9。
      */
-    private val DOUBLED_WIDE = 3.40f..3.72f
-    private val DOUBLED_SQUARE = 1.90f..2.10f
+    private val DOUBLED_WIDE = WIDE_MIN..WIDE_MAX
+    private val DOUBLED_SQUARE = SQUARE_MIN..SQUARE_MAX
 
     fun isSupportedRatio(ratio: Float): Boolean =
         ratio in DOUBLED_WIDE || ratio in DOUBLED_SQUARE
@@ -81,7 +88,7 @@ object PetUserRoles {
     fun create(context: Context, name: String): String {
         val root = root(context).apply { mkdirs() }
         val builtin = PetAssetStore(context)
-        val base = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(24)
+        val base = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(n = 24)
             .ifEmpty { "user" }
         var id = base
         var index = 2
@@ -97,8 +104,7 @@ object PetUserRoles {
     fun rename(context: Context, id: String, name: String): Boolean {
         if (!isValid(context, id)) return false
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) return false
-        return runCatching {
+        return if (trimmed.isEmpty()) false else runCatching {
             writeName(dir(context, id), trimmed)
             true
         }.getOrElse {
@@ -150,7 +156,7 @@ object PetUserRoles {
             if (width == null || height == null || width <= 0 || height <= 0) return null
             // 竖着拍的视频会在元数据里带旋转，按摆正后的比例判才准
             val rotated = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
-                ?.toIntOrNull()?.let { it == 90 || it == 270 } == true
+                ?.toIntOrNull()?.let { it == CLOCKWISE_QUARTER_TURN || it == COUNTERCLOCKWISE_QUARTER_TURN } == true
             if (rotated) VideoProbe(height, width) else VideoProbe(width, height)
         } catch (e: Exception) {
             FileLogger.w(TAG, "读视频尺寸失败：$uri", e)

@@ -8,6 +8,10 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
+private const val HTTP_UNAUTHORIZED = 401
+private const val HTTP_FORBIDDEN = 403
+private const val HTTP_NOT_FOUND = 404
+
 /**
  * 网络备份存储共用的文本解析与错误映射工具。
  *
@@ -43,8 +47,8 @@ internal fun mapRemoteError(e: Throwable): RemoteStorageException = when (e) {
 /** 非 2xx 响应归一成携带状态码分类的异常。 */
 internal fun httpError(response: Response): RemoteStorageException {
     val kind = when (response.code) {
-        401, 403 -> RemoteStorageErrorKind.AUTH
-        404 -> RemoteStorageErrorKind.NOT_FOUND
+        HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> RemoteStorageErrorKind.AUTH
+        HTTP_NOT_FOUND -> RemoteStorageErrorKind.NOT_FOUND
         else -> RemoteStorageErrorKind.HTTP
     }
     return RemoteStorageException(kind, "HTTP ${response.code} ${response.message}")

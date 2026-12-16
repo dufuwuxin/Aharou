@@ -7,6 +7,7 @@ import com.aharou.feature.agent.domain.skill.SkillScope
 import com.aharou.testutil.TestFileAccessProvider
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
+import android.content.ContextWrapper
 import java.security.MessageDigest
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -27,6 +28,7 @@ import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 
@@ -40,7 +42,12 @@ class SkillMarketRepositoryTest {
 
     @Test
     fun clawHubSearchParsesOfficialResultsAndEncodesQuery() = MockWebServer().use { server ->
-        server.enqueue(MockResponse().setBody("""{"results":[{"slug":"owner/pdf","displayName":"PDF","summary":"Read files","version":"1.2.0","updatedAt":12,"ownerHandle":"owner"}]}"""))
+        server.enqueue(MockResponse().setBody(
+            (
+            """{"results":[{"slug":"owner/pdf","displayName":"PDF",""" +
+            """"summary":"Read files","version":"1.2.0","updatedAt":12,""" +
+            """"ownerHandle":"owner"}]}"""
+        )))
         val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         val found = client.search("pdf & docs")
@@ -53,7 +60,13 @@ class SkillMarketRepositoryTest {
 
     @Test
     fun clawHubDetailReadsVersionOwnerAndLeavesMissingLicenseUnknown() = MockWebServer().use { server ->
-        server.enqueue(MockResponse().setBody("""{"skill":{"slug":"owner/tool","displayName":"Tool","summary":"Summary","tags":["tag"],"updatedAt":9},"latestVersion":{"version":"2.0","changelog":"Changes"},"owner":{"handle":"owner"},"moderation":null}"""))
+        server.enqueue(MockResponse().setBody(
+            (
+            """{"skill":{"slug":"owner/tool","displayName":"Tool",""" +
+            """"summary":"Summary","tags":["tag"],"updatedAt":9},""" +
+            """"latestVersion":{"version":"2.0","changelog":"Changes"},""" +
+            """"owner":{"handle":"owner"},"moderation":null}"""
+        )))
         val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         val detail = client.detail("owner/tool")
@@ -77,7 +90,12 @@ class SkillMarketRepositoryTest {
 
     @Test
     fun clawHubScanPreservesPendingSuspiciousAndMalwareStates() = MockWebServer().use { server ->
-        server.enqueue(MockResponse().setBody("""{"moderation":{"isPendingScan":true,"isSuspicious":true,"isMalwareBlocked":false,"verdict":"suspicious","reasonCodes":["review"]}}"""))
+        server.enqueue(MockResponse().setBody(
+            (
+            """{"moderation":{"isPendingScan":true,"isSuspicious":true,""" +
+            """"isMalwareBlocked":false,"verdict":"suspicious",""" +
+            """"reasonCodes":["review"]}}"""
+        )))
         val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
         val result = client.scan("owner/skill", "1.0")
@@ -105,7 +123,11 @@ class SkillMarketRepositoryTest {
     @Test
     fun clawHubApiRejectsCrossHostRedirectBeforeFollowingIt() = MockWebServer().use { server ->
         val baseUrl = server.url("/api/v1").newBuilder().host("localhost").build().toString()
-        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://127.0.0.1:${server.port}/elsewhere"))
+        server.enqueue(
+            MockResponse().setResponseCode(
+                302
+            ).setHeader("Location", "http://127.0.0.1:${server.port}/elsewhere")
+        )
         server.enqueue(MockResponse().setBody("""{"results":[]}"""))
         val client = ClawHubClient(testClient(), baseUrl)
 
@@ -130,10 +152,21 @@ class SkillMarketRepositoryTest {
         val skill = "---\nname: skill\n---\nBody".toByteArray()
         val zip = rawZip(listOf("owner-repo-abcdef123456/skill/SKILL.md" to skill))
         val baseUrl = server.url("/api/v1").newBuilder().host("localhost").build().toString()
-        val archiveUrl = server.url("/owner/repo/archive/abcdef123456.zip").newBuilder().host("localhost").build().toString()
-        val handoff = """{"sourceRef":"public-github","repo":"owner/repo","commit":"abcdef123456","path":"skill","contentHash":"${contentHash(listOf("SKILL.md" to skill))}","archiveUrl":"$archiveUrl"}"""
+        val archiveUrl =
+            server.url("/owner/repo/archive/abcdef123456.zip").newBuilder().host("localhost").build().toString()
+        val handoff =
+            (
+            """{"sourceRef":"public-github","repo":"owner/repo",""" +
+            """"commit":"abcdef123456","path":"skill",""" +
+            """"contentHash":"${contentHash(listOf("SKILL.md" to skill))}",""" +
+            """"archiveUrl":"$archiveUrl"}"""
+        )
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff))
-        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://127.0.0.1:${server.port}/artifact"))
+        server.enqueue(
+            MockResponse().setResponseCode(
+                302
+            ).setHeader("Location", "http://127.0.0.1:${server.port}/artifact")
+        )
         server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(zip)))
         val client = ClawHubClient(testClient(), baseUrl)
 
@@ -148,10 +181,21 @@ class SkillMarketRepositoryTest {
         val skill = "---\\nname: skill\\n---\\nBody".toByteArray()
         val zip = rawZip(listOf("owner-repo-abcdef123456/skill/SKILL.md" to skill))
         val baseUrl = server.url("/api/v1").newBuilder().host("localhost").build().toString()
-        val archiveUrl = server.url("/owner/repo/archive/abcdef123456.zip").newBuilder().host("localhost").build().toString()
-        val handoff = """{"sourceRef":"public-github","repo":"owner/repo","commit":"abcdef123456","path":"skill","contentHash":"${contentHash(listOf("SKILL.md" to skill))}","archiveUrl":"$archiveUrl"}"""
+        val archiveUrl =
+            server.url("/owner/repo/archive/abcdef123456.zip").newBuilder().host("localhost").build().toString()
+        val handoff =
+            (
+            """{"sourceRef":"public-github","repo":"owner/repo",""" +
+            """"commit":"abcdef123456","path":"skill",""" +
+            """"contentHash":"${contentHash(listOf("SKILL.md" to skill))}",""" +
+            """"archiveUrl":"$archiveUrl"}"""
+        )
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff))
-        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/owner/repo/archive/abcdef123456.zip?mirror=1"))
+        server.enqueue(
+            MockResponse().setResponseCode(
+                302
+            ).setHeader("Location", "/owner/repo/archive/abcdef123456.zip?mirror=1")
+        )
         server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(zip)))
         val client = ClawHubClient(testClient(), baseUrl)
 
@@ -166,11 +210,35 @@ class SkillMarketRepositoryTest {
     fun clawHubDownloadRejectsArchiveUserInfoUnexpectedPortAndHttpGithub() = MockWebServer().use { server ->
         val zip = byteArrayOf(0x50, 0x4b, 0x03, 0x04, 1, 2, 3)
         val hash = sha256(zip)
-        fun handoff(url: String) = """{"sourceRef":"public-github","repo":"owner/repo","commit":"abc","path":"skill","contentHash":"$hash","archiveUrl":"$url"}"""
-        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff("http://user@localhost:${server.port}/artifact")))
-        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff("http://localhost:${server.port + 1}/artifact")))
-        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff("http://github.com/owner/repo/archive.zip")))
-        val client = ClawHubClient(testClient(), server.url("/api/v1").newBuilder().host("localhost").build().toString())
+        fun handoff(url: String) =
+            (
+            """{"sourceRef":"public-github","repo":"owner/repo",""" +
+            """"commit":"abc","path":"skill","contentHash":"$hash",""" +
+            """"archiveUrl":"$url"}"""
+        )
+        server.enqueue(
+            MockResponse().setHeader(
+                "Content-Type",
+                "application/json"
+            ).setBody(handoff("http://user@localhost:${server.port}/artifact"))
+        )
+        server.enqueue(
+            MockResponse().setHeader(
+                "Content-Type",
+                "application/json"
+            ).setBody(handoff("http://localhost:${server.port + 1}/artifact"))
+        )
+        server.enqueue(
+            MockResponse().setHeader(
+                "Content-Type",
+                "application/json"
+            ).setBody(handoff("http://github.com/owner/repo/archive.zip"))
+        )
+        val client =
+            ClawHubClient(
+                testClient(),
+                server.url("/api/v1").newBuilder().host("localhost").build().toString()
+            )
 
         repeat(3) { assertNull(client.download("owner/skill", "1.0")) }
 
@@ -181,7 +249,12 @@ class SkillMarketRepositoryTest {
     fun clawHubDownloadRejectsHandoffWhoseArchiveDoesNotMatchRepoCommitIdentity() = MockWebServer().use { server ->
         val hash = "0".repeat(64)
         val archiveUrl = server.url("/redirect").toString()
-        val handoff = """{"sourceRef":"public-github","repo":"owner/repo","commit":"abcdef123456","path":"skill","contentHash":"$hash","archiveUrl":"$archiveUrl"}"""
+        val handoff =
+            (
+            """{"sourceRef":"public-github","repo":"owner/repo",""" +
+            """"commit":"abcdef123456","path":"skill","contentHash":"$hash",""" +
+            """"archiveUrl":"$archiveUrl"}"""
+        )
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff))
         val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
@@ -193,14 +266,23 @@ class SkillMarketRepositoryTest {
     @Test
     fun handoffRejectsRedirectToUnneededGitHubSubdomainBeforeRequestingIt() {
         val commit = "abcdef1234567890"
-        val descriptor = """{"sourceRef":"public-github","repo":"owner/repo","commit":"$commit","path":"skills/target","contentHash":"${"0".repeat(64)}","archiveUrl":"https://api.github.com/repos/owner/repo/zipball/$commit"}"""
+        val descriptor =
+            (
+            """{"sourceRef":"public-github","repo":"owner/repo",""" +
+            """"commit":"$commit","path":"skills/target",""" +
+            """"contentHash":"${"0".repeat(64)}","archiveUrl":"https://""" +
+            """api.github.com/repos/owner/repo/zipball/$commit"}"""
+        )
         val requested = mutableListOf<String>()
         val client = ClawHubClient(testClient().newBuilder().addInterceptor { chain ->
             val request = chain.request()
             requested += request.url.host
             if (request.url.host == "clawhub.ai") {
                 Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
-                    .header("Content-Type", "application/json").body(descriptor.toResponseBody("application/json".toMediaType())).build()
+                    .header(
+                        "Content-Type",
+                        "application/json"
+                    ).body(descriptor.toResponseBody("application/json".toMediaType())).build()
             } else {
                 Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(302).message("redirect")
                     .header("Location", "https://gist.github.com/owner/repo/archive/$commit.zip").build()
@@ -239,8 +321,16 @@ class SkillMarketRepositoryTest {
     @Test
     fun clawHubScanBindsSecurityHashOnlyWhenVersionExplicitlyMatches() = MockWebServer().use { server ->
         val hash = "a".repeat(64)
-        server.enqueue(MockResponse().setBody("""{"moderation":{"matchesRequestedVersion":true},"security":{"sha256hash":"$hash"}}"""))
-        server.enqueue(MockResponse().setBody("""{"moderation":{"matchesRequestedVersion":false},"security":{"sha256hash":"$hash"}}"""))
+        server.enqueue(
+            MockResponse().setBody(
+                """{"moderation":{"matchesRequestedVersion":true},"security":{"sha256hash":"$hash"}}"""
+            )
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"moderation":{"matchesRequestedVersion":false},"security":{"sha256hash":"$hash"}}"""
+            )
+        )
         server.enqueue(MockResponse().setBody("""{"moderation":null,"security":{"sha256hash":"$hash"}}"""))
         val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
@@ -267,7 +357,12 @@ class SkillMarketRepositoryTest {
         val source = "---\nname: skill\n---\nBody".toByteArray()
         val metadata = "{\"slug\":\"owner/skill\",\"version\":\"1.0\",\"publishedAt\":123}".toByteArray()
         val zip = rawZip(listOf("SKILL.md" to source, "_meta.json" to metadata))
-        val version = """{"skill":{"slug":"owner/skill"},"version":{"version":"1.0","createdAt":123,"files":[{"path":"SKILL.md","size":${source.size},"sha256":"${sha256(source)}"}]}}"""
+        val version =
+            (
+            """{"skill":{"slug":"owner/skill"},"version":{"version":"1.0",""" +
+            """"createdAt":123,"files":[{"path":"SKILL.md",""" +
+            """"size":${source.size},"sha256":"${sha256(source)}"}]}}"""
+        )
         server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(zip)))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(version))
         val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
@@ -299,7 +394,12 @@ class SkillMarketRepositoryTest {
     @Test
     fun clawHubDownloadRequiresContentHashAndRepoBoundArchive() = MockWebServer().use { server ->
         val archiveUrl = server.url("/artifact").toString()
-        val handoff = """{"sourceRef":"public-github","repo":"owner/repo","commit":"abcdef123456","path":"skill","contentHash":"${"0".repeat(64)}","archiveUrl":"$archiveUrl"}"""
+        val handoff =
+            (
+            """{"sourceRef":"public-github","repo":"owner/repo",""" +
+            """"commit":"abcdef123456","path":"skill",""" +
+            """"contentHash":"${"0".repeat(64)}","archiveUrl":"$archiveUrl"}"""
+        )
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(handoff))
         val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
 
@@ -334,7 +434,14 @@ class SkillMarketRepositoryTest {
 
         assertEquals(setOf("SKILL.md", "data.txt"), selected.map { it.first }.toSet())
         assertNull(client.selectHandoffFiles(files, "owner/repo", "abc123456789", "skills/missing"))
-        assertNull(client.selectHandoffFiles(files.mapKeys { (path, _) -> path.replace("owner-repo", "other-repo") }, "owner/repo", "abc123456789", "skills/target"))
+        assertNull(
+            client.selectHandoffFiles(
+                files.mapKeys { (path, _) -> path.replace("owner-repo", "other-repo") },
+                "owner/repo",
+                "abc123456789",
+                "skills/target"
+            )
+        )
         val hash = contentHash(selected)
         assertEquals("7c5356bda14dcb857533bcb859093ba79b82a4b137478477e630f0c334c63e00", hash)
         assertTrue(client.matchesContentHash(selected, hash))
@@ -352,10 +459,25 @@ class SkillMarketRepositoryTest {
         ))
         val selected = listOf("SKILL.md" to target)
         val archiveUrl = server.url("/owner/repo/archive/$commit.zip").toString()
-        val descriptor = """{"sourceRef":"public-github","repo":"owner/repo","commit":"$commit","path":"skills/target","contentHash":"${contentHash(selected)}","archiveUrl":"$archiveUrl"}"""
+        val descriptor =
+            (
+            """{"sourceRef":"public-github","repo":"owner/repo",""" +
+            """"commit":"$commit","path":"skills/target",""" +
+            """"contentHash":"${contentHash(selected)}",""" +
+            """"archiveUrl":"$archiveUrl"}"""
+        )
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(descriptor))
-        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/owner/repo/archive/$commit.zip?mirror=1"))
-        server.enqueue(MockResponse().setHeader("Content-Type", "application/zip").setBody(okio.Buffer().write(archive)))
+        server.enqueue(
+            MockResponse().setResponseCode(
+                302
+            ).setHeader("Location", "/owner/repo/archive/$commit.zip?mirror=1")
+        )
+        server.enqueue(
+            MockResponse().setHeader(
+                "Content-Type",
+                "application/zip"
+            ).setBody(okio.Buffer().write(archive))
+        )
         val client = ClawHubClient(testClient(), server.url("/api/v1").toString())
         val verified = client.download("target", "1.0")
         val entries = verified?.bytes?.let(client::readZip)
@@ -366,7 +488,13 @@ class SkillMarketRepositoryTest {
         assertEquals("/owner/repo/archive/$commit.zip", server.takeRequest().path)
         assertEquals("/owner/repo/archive/$commit.zip?mirror=1", server.takeRequest().path)
         assertTrue(client.isAllowedArchiveUrl("https://codeload.github.com/owner/repo/legacy.zip/$commit"))
-        assertTrue(client.archiveIdentityMatches("https://codeload.github.com/owner/repo/legacy.zip/$commit", "owner/repo", commit))
+        assertTrue(
+            client.archiveIdentityMatches(
+                "https://codeload.github.com/owner/repo/legacy.zip/$commit",
+                "owner/repo",
+                commit
+            )
+        )
     }
 
     @Test
@@ -455,9 +583,27 @@ class SkillMarketRepositoryTest {
             client.verifyHostedFiles(mapOf("SKILL.md" to skill), manifest, "owner/skill", "1.0", 123)?.map { it.first }
         )
         assertNull(client.verifyHostedFiles(emptyMap(), manifest, "owner/skill", "1.0", 123))
-        assertNull(client.verifyHostedFiles(archive + ("extra.txt" to byteArrayOf(1)), manifest, "owner/skill", "1.0", 123))
-        assertNull(client.verifyHostedFiles(archive + ("SKILL.md" to byteArrayOf(0)), manifest, "owner/skill", "1.0", 123))
-        assertNull(client.verifyHostedFiles(archive + ("_meta.json" to "{\"slug\":\"owner/other\",\"version\":\"1.0\",\"publishedAt\":123}".toByteArray()), manifest, "owner/skill", "1.0", 123))
+        assertNull(
+            client.verifyHostedFiles(
+                archive + ("extra.txt" to byteArrayOf(1)),
+                manifest,
+                "owner/skill",
+                "1.0",
+                123
+            )
+        )
+        assertNull(
+            client.verifyHostedFiles(
+                archive + ("SKILL.md" to byteArrayOf(0)),
+                manifest,
+                "owner/skill",
+                "1.0",
+                123
+            )
+        )
+        assertNull(client.verifyHostedFiles(archive + ("_meta.json" to
+            "{\"slug\":\"owner/other\",\"version\":\"1.0\",\"publishedAt\":123}".toByteArray()), manifest,
+            "owner/skill", "1.0", 123))
     }
 
     @Test
@@ -476,7 +622,11 @@ class SkillMarketRepositoryTest {
     }
 
     private fun contentHash(files: List<Pair<String, ByteArray>>): String {
-        val data = files.sortedWith { first, second -> java.text.Collator.getInstance(java.util.Locale.US).compare(first.first, second.first) }
+        val data = files.sortedWith { first, second ->
+            java.text.Collator.getInstance(
+                java.util.Locale.US
+            ).compare(first.first, second.first)
+        }
             .joinToString("\n") { (path, bytes) ->
             "$path\u0000${bytes.size}\u0000${sha256(bytes)}"
         }
@@ -489,7 +639,8 @@ class SkillMarketRepositoryTest {
         return patched.toByteArray(Charsets.ISO_8859_1)
     }
 
-    private fun rawZip(files: List<Pair<String, ByteArray>>): ByteArray = java.io.ByteArrayOutputStream().use { output ->
+    private fun rawZip(files: List<Pair<String,
+        ByteArray>>): ByteArray = java.io.ByteArrayOutputStream().use { output ->
         java.util.zip.ZipOutputStream(output).use { zip -> files.forEach { (path, bytes) ->
             zip.putNextEntry(java.util.zip.ZipEntry(path)); zip.write(bytes); zip.closeEntry()
         } }
@@ -498,4 +649,86 @@ class SkillMarketRepositoryTest {
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun taixuCatalogRejectsTruncatedTreesAndUsesVersionedCacheWithoutChangingOtherSources() = runBlocking {
+        val filesRoot = Files.createTempDirectory("taixu-market-cache-").toFile()
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getFilesDir(): java.io.File = filesRoot
+        }
+        val catalog = mockk<SkillMarketCatalog>()
+        try {
+            val cacheDir = java.io.File(context.filesDir, SkillMarketRepository.CACHE_DIR).apply { mkdirs() }
+            val oldCache = """[{"sourceId":"taixu_android","repo":"taixu-lab/taixu","branch":"main","isDirectory":true,"dir":"old","name":"old","description":""}]"""
+            java.io.File(cacheDir, "taixu_android.json").writeText(oldCache)
+            val taixuSource = SkillMarketSourceDef(
+                kind = "directory", repo = "taixu-lab/taixu", branch = "main", path = "skills"
+            )
+            every { catalog.load() } returns SkillMarketData(mapOf("taixu_android" to taixuSource))
+
+            fun clientFor(tree: String): Pair<OkHttpClient, MutableList<String>> {
+                val requests = java.util.Collections.synchronizedList(mutableListOf<String>())
+                val client = testClient().newBuilder().addInterceptor { chain ->
+                    val request = chain.request()
+                    requests += request.url.encodedPath
+                    val body = when {
+                        "/git/trees/" in request.url.encodedPath -> tree
+                        request.url.encodedPath.endsWith("/skills/demo/SKILL.md") ->
+                            "---\nname: demo\ndescription: Demo\n---\nBody"
+                        else -> ""
+                    }
+                    Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                        .code(if (body.isEmpty()) 404 else 200).message("fixture")
+                        .body(body.toResponseBody()).build()
+                }.build()
+                return client to requests
+            }
+            fun repositoryFor(client: OkHttpClient): SkillMarketRepository = SkillMarketRepository(
+                catalog = catalog,
+                installRepository = mockk(relaxed = true),
+                skillRepository = mockk(relaxed = true),
+                clawHubClient = mockk(relaxed = true),
+                context = context
+            ).also { repo ->
+                repo.javaClass.getDeclaredField("client\$delegate").apply {
+                    isAccessible = true
+                    set(repo, lazyOf(client))
+                }
+            }
+
+            val (truncatedClient, truncatedRequests) = clientFor("""{"truncated":true,"tree":[]}""")
+            val rejected = repositoryFor(truncatedClient).listSkills("taixu_android")
+            assertTrue(rejected.failed)
+            assertTrue(truncatedRequests.isNotEmpty())
+            assertTrue(java.io.File(cacheDir, "taixu_android.json").isFile)
+            assertFalse(java.io.File(cacheDir, "taixu_android-v2.json").exists())
+
+            val tree = """{"truncated":false,"tree":[{"type":"blob","path":"skills/demo/SKILL.md"}]}"""
+            val (completeClient, completeRequests) = clientFor(tree)
+            val accepted = repositoryFor(completeClient).listSkills("taixu_android")
+            assertEquals(listOf("demo"), accepted.skills.map { it.name })
+            assertFalse(accepted.failed)
+            assertTrue(completeRequests.isNotEmpty())
+            assertTrue(java.io.File(cacheDir, "taixu_android-v2.json").isFile)
+
+            val communitySource = taixuSource.copy(repo = "owner/community")
+            every { catalog.load() } returns SkillMarketData(mapOf("community" to communitySource))
+            val (ordinaryClient, ordinaryRequests) = clientFor("""{"truncated":true,"tree":[{"type":"blob","path":"skills/demo/SKILL.md"}]}""")
+            val ordinary = repositoryFor(ordinaryClient).listSkills("community")
+            assertEquals(listOf("demo"), ordinary.skills.map { it.name })
+            assertFalse(ordinary.failed)
+            assertTrue(ordinaryRequests.isNotEmpty())
+
+            val cached = """[{"sourceId":"other","repo":"owner/other","branch":"main","isDirectory":true,"dir":"cached","name":"cached","description":""}]"""
+            java.io.File(cacheDir, "other.json").writeText(cached)
+            every { catalog.load() } returns SkillMarketData(mapOf("other" to communitySource.copy(repo = "owner/other")))
+            val (hitClient, hitRequests) = clientFor("")
+            val hit = repositoryFor(hitClient).listSkills("other")
+            assertEquals(listOf("cached"), hit.skills.map { it.name })
+            assertTrue(hitRequests.isEmpty())
+        } finally {
+            filesRoot.deleteRecursively()
+        }
+    }
+
 }

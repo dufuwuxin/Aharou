@@ -49,7 +49,8 @@ internal class BuiltinSeedHistory(
             val previous = if (exists(target)) target.readBytes() else null
             val hash = sha256(bytes)
             if (previous == null && preserveMissingHistoricalSeeds && known[name].orEmpty().isNotEmpty()) continue
-            if (previous != null && !previous.contentEquals(bytes) && sha256(previous) !in known[name].orEmpty()) continue
+            if (previous != null && !previous.contentEquals(bytes) && sha256(previous) !in
+                known[name].orEmpty()) continue
             if (previous == null || !previous.contentEquals(bytes)) {
                 writeAtomically(name, bytes, previous)
                 written++
@@ -81,7 +82,11 @@ internal class BuiltinSeedHistory(
         check(value["version"]?.jsonPrimitive?.intOrNull == 1) { "Unsupported builtin seed history version" }
         if (history) {
             val sources = requireNotNull(value["sources"]).jsonArray
-            check(sources.all { it.jsonPrimitive.isString && Regex("[0-9a-f]{40}").matches(it.jsonPrimitive.content) }) {
+            check(
+                sources.all {
+                    it.jsonPrimitive.isString && Regex("[0-9a-f]{40}").matches(it.jsonPrimitive.content)
+                }
+            ) {
                 "Invalid builtin seed history sources"
             }
         }
@@ -90,7 +95,11 @@ internal class BuiltinSeedHistory(
             check(name.substringBefore('/') in setOf("agents", "teams")) { "Invalid builtin seed namespace" }
             validateRelative(name)
             val values = hashes.jsonArray.map {
-                check(it.jsonPrimitive.isString && digestPattern.matches(it.jsonPrimitive.content)) { "Invalid builtin seed digest" }
+                check(
+                    it.jsonPrimitive.isString && digestPattern.matches(it.jsonPrimitive.content)
+                ) {
+                    "Invalid builtin seed digest"
+                }
                 it.jsonPrimitive.content
             }.toSet()
             check(values.isNotEmpty()) { "Empty builtin seed evidence" }
@@ -119,17 +128,20 @@ internal class BuiltinSeedHistory(
         try {
             temporary.writeBytes(bytes)
             val checked = resolve(name)
-            check(if (previous == null) !exists(checked) else checked.isFile && checked.readBytes().contentEquals(previous)) {
+            check(if (previous == null) !exists(checked) else checked.isFile &&
+                checked.readBytes().contentEquals(previous)) {
                 "Builtin seed target changed before writing: $name"
             }
             if (name.startsWith("builtin-seed-state/")) {
                 // Do not downgrade state publication to a potentially partial copy on unsupported filesystems.
-                Files.move(temporary.toPath(), checked.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                Files.move(temporary.toPath(), checked.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING)
             } else if (previous == null) {
                 Files.move(temporary.toPath(), checked.toPath())
             } else {
                 try {
-                    Files.move(temporary.toPath(), checked.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    Files.move(temporary.toPath(), checked.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING)
                 } catch (_: AtomicMoveNotSupportedException) {
                     Files.move(temporary.toPath(), checked.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
@@ -157,7 +169,9 @@ internal class BuiltinSeedHistory(
             current = File(current, part)
             check(!Files.isSymbolicLink(current.toPath())) { "Builtin seed path is a symbolic link" }
         }
-        check(current.canonicalPath.startsWith(configDir.canonicalPath + File.separator)) { "Builtin seed path escaped config directory" }
+        check(current.canonicalPath.startsWith(configDir.canonicalPath + File.separator)) {
+            "Builtin seed path escaped config directory"
+        }
         return current
     }
 

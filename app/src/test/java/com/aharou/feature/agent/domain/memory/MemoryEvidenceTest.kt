@@ -42,7 +42,15 @@ class MemoryEvidenceTest {
     fun pendingIdentityCannotDisplaceConfirmedIdentity() {
         val source = mockk<GlobalMemorySource>()
         val confirmed = Memory("rule", "rule", MemoryScope.GLOBAL, content = "rule", type = MemoryType.IDENTITY)
-        val candidate = Memory("PRoot", "PRoot", MemoryScope.GLOBAL, content = "candidate", type = MemoryType.IDENTITY, pending = true)
+        val candidate =
+            Memory(
+                "PRoot",
+                "PRoot",
+                MemoryScope.GLOBAL,
+                content = "candidate",
+                type = MemoryType.IDENTITY,
+                pending = true
+            )
         every { source.listMemories() } returns listOf(candidate, confirmed)
         val repository = MemoryRepository(source, mockk(), mockk(), mockk(), mockk(relaxed = true))
 
@@ -60,7 +68,8 @@ class MemoryEvidenceTest {
             Memory(entry.name, "confirmed", MemoryScope.GLOBAL, content = "original", pending = false)
 
         assertEquals(0, DistilledMemoryWriter(repository, store).write(listOf(entry)))
-        verify(exactly = 0) { repository.writeMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { repository.writeMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(),
+            any()) }
     }
 
     @Test
@@ -74,7 +83,8 @@ class MemoryEvidenceTest {
             listOf(Memory("manual", "build", MemoryScope.GLOBAL, content = "original", pending = true))
 
         assertEquals(0, DistilledMemoryWriter(repository, store).write(listOf(entry)))
-        verify(exactly = 0) { repository.writeMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { repository.writeMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(),
+            any()) }
     }
 
     @Test
@@ -84,8 +94,12 @@ class MemoryEvidenceTest {
         every { store.dir } returns tempFolder.root
         val entry = DistilledEntryParser.parse("- [fact] 构建使用 JDK 17。").single().copy(pending = false)
         every { repository.findMemory(entry.name, null, MemoryScope.GLOBAL) } returns null
-        every { repository.findSimilarMemories(entry.name, entry.description, null, 1, MemoryScope.GLOBAL) } returns emptyList()
-        every { repository.writeMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns MemoryWriteResult.Success
+        every {
+            repository.findSimilarMemories(entry.name, entry.description, null, 1, MemoryScope.GLOBAL)
+        } returns emptyList()
+        every {
+            repository.writeMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } returns MemoryWriteResult.Success
 
         assertEquals(1, DistilledMemoryWriter(repository, store).write(listOf(entry)))
         verify {

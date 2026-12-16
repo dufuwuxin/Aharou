@@ -1,7 +1,11 @@
 package com.aharou.feature.agent.domain.task
 
 import kotlinx.serialization.json.Json
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ProjectWorkflowPlanTest {
@@ -41,25 +45,45 @@ class ProjectWorkflowPlanTest {
     @Test fun memberPromptMentionsProjectTasksOnlyWhenTheRoleCanCallIt() {
         val a = task("a")
         assertFalse(ProjectWorkflowPlan.prompt(a, listOf(a), "r").contains("project_tasks"))
-        assertTrue(ProjectWorkflowPlan.prompt(a, listOf(a), "r", projectTools = true).contains("project_tasks(action=\"outline\""))
+        assertTrue(
+            ProjectWorkflowPlan.prompt(
+                a,
+                listOf(a),
+                "r",
+                projectTools = true
+            ).contains("project_tasks(action=\"outline\"")
+        )
     }
 
     @Test fun tasksSavedBeforeSupplementsExistDecodeWithEmptySupplements() {
         val old = JSON.decodeFromString(ProjectTask.serializer(),
-            """{"id":"t","workspace":"w","title":"old","requirement":"old","status":"REVIEW","requirementsVersion":3,"legacyField":1}""")
+            (
+                """{"id":"t","workspace":"w","title":"old","requirement":"old",""" +
+                """"status":"REVIEW","requirementsVersion":3,"legacyField":1}"""
+            ))
         assertTrue(old.supplements.isEmpty())
         assertNull(old.createdBySessionId)
         assertEquals(3L, old.requirementsVersion)
         assertFalse(ProjectWorkflowPlan.prompt(old, listOf(old), "r").contains("User supplements"))
-        assertTrue(ProjectWorkflowPlan.prompt(old.copy(supplements = listOf("keep offline mode")), listOf(old), "r").contains("keep offline mode"))
+        assertTrue(
+            ProjectWorkflowPlan.prompt(
+                old.copy(supplements = listOf("keep offline mode")),
+                listOf(old),
+                "r"
+            ).contains("keep offline mode")
+        )
     }
 
     @Test fun oldTasksDecodeWithoutInventingAMemberRun() {
-        val old = Json.decodeFromString(ProjectTask.serializer(), """{"workspace":"w","title":"old","requirement":"old"}""")
+        val old = Json.decodeFromString(ProjectTask.serializer(),
+            """{"workspace":"w","title":"old","requirement":"old"}""")
         assertTrue(old.processSessionIds.isEmpty())
         assertNull(old.processRequirementsVersion)
         assertFalse(ProjectWorkflowPlan.delivered(old))
-        val project = Json.decodeFromString(ProjectPlan.serializer(), """{"workspace":"w","title":"old","requirements":"unchanged"}""")
+        val project = Json.decodeFromString(
+            ProjectPlan.serializer(),
+            """{"workspace":"w","title":"old","requirements":"unchanged"}"""
+        )
         assertTrue(project.flowSessionIds.isEmpty())
     }
 
@@ -78,36 +102,102 @@ class ProjectWorkflowPlanTest {
     }
 
     @Test fun memberRecordsRoundTripWithoutChangingLegacyDefaults() {
-        val old = Json.decodeFromString(ProjectTask.serializer(), """{"workspace":"w","title":"old","requirement":"old"}""")
+        val old = Json.decodeFromString(ProjectTask.serializer(),
+            """{"workspace":"w","title":"old","requirement":"old"}""")
         assertTrue(old.processMembers.isEmpty())
         assertNull(old.processParticipants)
-        val recorded = old.copy(processMembers = mapOf("s" to ProjectTaskMemberRun("builder", 1, 1, "TIMEOUT", "limit")))
+        val recorded = old.copy(
+            processMembers = mapOf("s" to ProjectTaskMemberRun("builder", 1, 1, "TIMEOUT", "limit"))
+        )
         val repositoryJson = Json { encodeDefaults = true }
-        assertEquals(recorded, repositoryJson.decodeFromString(ProjectTask.serializer(), repositoryJson.encodeToString(ProjectTask.serializer(), recorded)))
+        assertEquals(
+            recorded,
+            repositoryJson.decodeFromString(
+                ProjectTask.serializer(),
+                repositoryJson.encodeToString(ProjectTask.serializer(), recorded)
+            )
+        )
     }
 
     @Test fun laterParticipantsReceiveEarlierResults() {
         val a = task("a")
         assertFalse(ProjectWorkflowPlan.prompt(a, listOf(a), "req").contains("Earlier participants"))
-        assertTrue(ProjectWorkflowPlan.prompt(a, listOf(a), "req", "reviewer", 2, listOf("[1: builder] done")).contains("[1: builder] done"))
+        assertTrue(
+            ProjectWorkflowPlan.prompt(
+                a,
+                listOf(a),
+                "req",
+                "reviewer",
+                2,
+                listOf("[1: builder] done")
+            ).contains("[1: builder] done")
+        )
     }
 
     @Test fun blockedRetryReusesOnlyTheUnbrokenLeadOfTheLatestAttempt() {
-        fun record(role: String, ordinal: Int, outcome: String, version: Long = 1) = ProjectTaskMemberRun(role, ordinal, version, outcome)
-        fun blocked(vararg runs: Pair<String, ProjectTaskMemberRun>) = task("a").copy(owner = "builder", members = listOf("reviewer"),
-            status = ProjectTaskStatus.BLOCKED, processSessionIds = runs.map { it.first }, processMembers = runs.toMap())
+        fun record(
+            role: String,
+            ordinal: Int,
+            outcome: String,
+            version: Long = 1
+        ) = ProjectTaskMemberRun(role, ordinal, version, outcome)
+        fun blocked(
+            vararg runs: Pair<String, ProjectTaskMemberRun>
+        ) = task("a").copy(
+            owner = "builder",
+            members = listOf("reviewer"),
+            status = ProjectTaskStatus.BLOCKED,
+            processSessionIds = runs.map {
+                it.first
+            },
+            processMembers = runs.toMap()
+        )
         val builder = "m1" to record("builder", 1, "SUCCEEDED")
         val reviewer = "m2" to record("reviewer", 2, "SUCCEEDED")
-        assertEquals(listOf("m1"), ProjectWorkflowPlan.reusableRuns(blocked(builder, "m2" to record("reviewer", 2, "FAILED"))))
+        assertEquals(
+            listOf("m1"),
+            ProjectWorkflowPlan.reusableRuns(
+                blocked(builder, "m2" to record("reviewer", 2, "FAILED"))
+            )
+        )
         assertEquals(listOf("m1", "m2"), ProjectWorkflowPlan.reusableRuns(blocked(builder, reviewer)))
         // The older reviewer worked from the older builder output, so it must run again after a newer builder run.
-        assertEquals(listOf("m3"), ProjectWorkflowPlan.reusableRuns(blocked(builder, reviewer, "m3" to record("builder", 1, "SUCCEEDED"))))
-        assertEquals(listOf("m3"), ProjectWorkflowPlan.reusableRuns(blocked(builder, reviewer, "m3" to record("builder", 1, "SUCCEEDED"),
+        assertEquals(
+            listOf("m3"),
+            ProjectWorkflowPlan.reusableRuns(
+                blocked(builder, reviewer, "m3" to record("builder", 1, "SUCCEEDED"))
+            )
+        )
+        assertEquals(
+            listOf("m3"),
+            ProjectWorkflowPlan.reusableRuns(
+                blocked(
+                    builder,
+                    reviewer,
+                    "m3" to record("builder", 1, "SUCCEEDED"),
             "m4" to record("reviewer", 2, "FAILED"))))
-        assertEquals(emptyList<String>(), ProjectWorkflowPlan.reusableRuns(blocked(builder, reviewer, "m3" to record("builder", 1, "FAILED"))))
-        assertEquals(emptyList<String>(), ProjectWorkflowPlan.reusableRuns(blocked("m1" to record("builder", 1, "SUCCEEDED", version = 0))))
-        assertEquals(emptyList<String>(), ProjectWorkflowPlan.reusableRuns(blocked("m1" to record("reviewer", 1, "SUCCEEDED"))))
-        assertEquals(emptyList<String>(), ProjectWorkflowPlan.reusableRuns(blocked(builder, reviewer).copy(status = ProjectTaskStatus.REVIEW)))
+        assertEquals(
+            emptyList<String>(),
+            ProjectWorkflowPlan.reusableRuns(
+                blocked(builder, reviewer, "m3" to record("builder", 1, "FAILED"))
+            )
+        )
+        assertEquals(
+            emptyList<String>(),
+            ProjectWorkflowPlan.reusableRuns(
+                blocked("m1" to record("builder", 1, "SUCCEEDED", version = 0))
+            )
+        )
+        assertEquals(
+            emptyList<String>(),
+            ProjectWorkflowPlan.reusableRuns(blocked("m1" to record("reviewer", 1, "SUCCEEDED")))
+        )
+        assertEquals(
+            emptyList<String>(),
+            ProjectWorkflowPlan.reusableRuns(
+                blocked(builder, reviewer).copy(status = ProjectTaskStatus.REVIEW)
+            )
+        )
     }
 
     @Test fun emptyAppendPreviewIsZeroAndDoesNotBuildInvalidDrafts() {

@@ -35,12 +35,16 @@ class ToolProjectScopeTest {
             val captured = gate.snapshotForProject(File(root, "a").path)
             val source = object : CustomToolSource {
                 override fun customTools(): List<AgentTool> = error("Runtime must use captured snapshot")
-                override fun customTools(snapshot: ToolSettingsStore.Snapshot): List<AgentTool> = snapshot.tools.map { definition ->
+                override fun customTools(
+                    snapshot: ToolSettingsStore.Snapshot
+                ): List<AgentTool> = snapshot.tools.map { definition ->
                     object : AgentTool() {
                         override val name = definition.name
                         override val description = definition.description
                         override val parameters = emptyMap<String, ToolParameter>()
-                        override suspend fun execute(args: Map<String, JsonElement>): ToolResult = ToolResult.Success(JsonPrimitive(definition.command))
+                        override suspend fun execute(
+                            args: Map<String, JsonElement>
+                        ): ToolResult = ToolResult.Success(JsonPrimitive(definition.command))
                     }
                 }
             }

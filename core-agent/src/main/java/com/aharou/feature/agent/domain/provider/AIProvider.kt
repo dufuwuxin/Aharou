@@ -7,6 +7,8 @@ import com.aharou.feature.agent.domain.tool.ToolCall
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 
+private const val DEFAULT_TEMPERATURE = 0.6f
+
 @Serializable
 data class AIResponse(
     val content: String,
@@ -27,7 +29,8 @@ data class AIResponse(
     val stopDetail: String? = null,
     /** 本轮模型的完整思考过程（对应 OpenAI/DeepSeek 的 reasoning_content）。非空时需回传给 API，否则 DeepSeek 思考模式会报 400。 */
     val reasoning: String? = null,
-    /** Anthropic extended thinking 的加密签名（thinking block 的 signature）。多轮/工具循环须随 thinking 原样回传，否则 400。其他 provider 为 null。 */
+    /** Anthropic extended thinking 的加密签名（thinking block 的 signature）。多轮/工具循环须随 thinking 原样回传，否则 400。其他 provider
+     * 为 null。 */
     val signature: String? = null,
     /**
      * 本轮 provider 原生“思考 / 签名”块的原样快照（JSON 文本），下一轮需原样、原序回传：
@@ -262,7 +265,7 @@ fun fixedTemperature(modelId: String): Float? {
             if (GEMINI_MODELS_WITH_SAMPLING_DEFAULTS.any { it.containsMatchIn(id) }) 1.0f else null
         // Kimi K2 的思考型（k2-thinking / k2.5 / k2.6 …）固定 1.0，非思考的 K2 固定 0.6。
         id.contains("kimi-k2") ->
-            if (listOf("thinking", "k2.", "k2p", "k2-5").any { id.contains(it) }) 1.0f else 0.6f
+            if (listOf("thinking", "k2.", "k2p", "k2-5").any { id.contains(it) }) 1.0f else DEFAULT_TEMPERATURE
         else -> null
     }
 }

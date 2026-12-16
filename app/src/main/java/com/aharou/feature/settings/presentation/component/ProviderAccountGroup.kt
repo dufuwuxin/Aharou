@@ -83,9 +83,17 @@ internal fun ProviderAccountGroup(
     val providerId = provider.id
     val providerState = androidx.compose.runtime.rememberUpdatedState(provider)
     val context = LocalContext.current.applicationContext
-    val repository = remember(context) { EntryPointAccessors.fromApplication(context, AccountProviderEntryPoint::class.java).providerRepository() }
+    val repository =
+        remember(context) {
+            EntryPointAccessors.fromApplication(
+                context,
+                AccountProviderEntryPoint::class.java
+            ).providerRepository()
+        }
     var loggedIn by remember(providerId, kind) { mutableStateOf(false) }
-    var accounts by remember(providerId, kind) { mutableStateOf(emptyList<com.aharou.feature.settings.data.account.AccountPoolEntry>()) }
+    var accounts by remember(providerId, kind) {
+        mutableStateOf(emptyList<com.aharou.feature.settings.data.account.AccountPoolEntry>())
+    }
     var snapshot by remember(providerId, kind) { mutableStateOf<AccountSnapshot?>(null) }
     var login by remember(providerId, kind) { mutableStateOf<AccountLogin?>(null) }
     var operation by remember(providerId, kind) { mutableStateOf<Job?>(null) }
@@ -93,7 +101,9 @@ internal fun ProviderAccountGroup(
     var loginOperation by remember(providerId, kind) { mutableStateOf(false) }
     var error by remember(providerId, kind) { mutableStateOf<String?>(null) }
     var session by remember(providerId, kind) { mutableStateOf("") }
-    var checkInStatus by remember(providerId, kind) { mutableStateOf<com.aharou.feature.settings.data.account.AccountCheckInStatus?>(null) }
+    var checkInStatus by remember(providerId, kind) {
+        mutableStateOf<com.aharou.feature.settings.data.account.AccountCheckInStatus?>(null)
+    }
     val modelsCallback = androidx.compose.runtime.rememberUpdatedState(onModels)
 
     suspend fun refresh() {
@@ -155,11 +165,17 @@ internal fun ProviderAccountGroup(
                 enabled = !busy,
                 singleLine = true,
             )
-            Text(stringResource(R.string.provider_account_loomy_import_help), modifier = Modifier.padding(Spacing.md), style = MaterialTheme.typography.bodySmall)
+            Text(
+                stringResource(R.string.provider_account_loomy_import_help),
+                modifier = Modifier.padding(Spacing.md),
+                style = MaterialTheme.typography.bodySmall
+            )
         }
         SettingsRow(
             title = accountProviderName(kind),
-            subtitle = stringResource(if (loggedIn) R.string.provider_account_signed_in else R.string.provider_account_signed_out),
+            subtitle = stringResource(
+                if (loggedIn) R.string.provider_account_signed_in else R.string.provider_account_signed_out
+            ),
             trailing = {
                 TextButton(enabled = !busy, onClick = {
                     launchOperation {
@@ -181,7 +197,11 @@ internal fun ProviderAccountGroup(
                             return@launchOperation
                         }
                         if (kind.isWebSession && android.os.Build.VERSION.SDK_INT < 28) {
-                            throw com.aharou.feature.settings.data.account.AccountProviderException("isolated_login_requires_api28", "Dumate requires isolated website login", 400)
+                            throw com.aharou.feature.settings.data.account.AccountProviderException(
+                                "isolated_login_requires_api28",
+                                "Dumate requires isolated website login",
+                                httpStatus = 400
+                            )
                         }
                         loginOperation = true
                         val attempt = manager.beginLogin(providerId, kind)
@@ -198,33 +218,49 @@ internal fun ProviderAccountGroup(
                             login = null
                         }
                     }
-                }) { Text(stringResource(if (kind == AccountProviderKind.OUR_FREE_MODEL) R.string.provider_account_connect_free else if (kind == AccountProviderKind.LOOMY) R.string.provider_account_import_session else if (android.os.Build.VERSION.SDK_INT >= 28) R.string.account_provider_add_account else R.string.account_provider_add_account_legacy)) }
+                }) { Text(stringResource(if (kind == AccountProviderKind.OUR_FREE_MODEL) R.string
+                    .provider_account_connect_free else if (kind == AccountProviderKind.LOOMY) R.string
+                    .provider_account_import_session else if (android.os.Build.VERSION.SDK_INT >=
+                    28) R.string.account_provider_add_account else R.string.account_provider_add_account_legacy)) }
             },
         )
         SettingsDivider()
         SettingsRow(
             title = stringResource(R.string.provider_account_points),
-            subtitle = if (kind == AccountProviderKind.OUR_FREE_MODEL) stringResource(R.string.provider_account_free_notice)
-                else if (kind == AccountProviderKind.DEEPSEEK) stringResource(R.string.provider_account_deepseek_text_only)
+            subtitle = if (kind ==
+                AccountProviderKind.OUR_FREE_MODEL) stringResource(R.string.provider_account_free_notice)
+                else if (kind ==
+                    AccountProviderKind.DEEPSEEK) stringResource(R.string.provider_account_deepseek_text_only)
                 else if (kind == AccountProviderKind.DOUBAO) stringResource(R.string.provider_account_doubao_text_only)
-                else if (kind == AccountProviderKind.OFFICEACE) stringResource(R.string.provider_account_officeace_notice)
-                else if (kind == AccountProviderKind.CODEARTS) stringResource(R.string.provider_account_codearts_pending_verification)
-                else if (kind == AccountProviderKind.DUMATE) stringResource(R.string.provider_account_dumate_balance_unsupported)
+                else if (kind ==
+                    AccountProviderKind.OFFICEACE) stringResource(R.string.provider_account_officeace_notice)
+                else if (kind == AccountProviderKind.CODEARTS) stringResource(R.string
+                    .provider_account_codearts_pending_verification)
+                else if (kind ==
+                    AccountProviderKind.DUMATE) stringResource(R.string.provider_account_dumate_balance_unsupported)
                 else if (snapshot?.balanceError != null) stringResource(R.string.provider_account_balance_failed)
                 else snapshot?.balance ?: stringResource(R.string.provider_account_unknown),
             trailing = {
                 TextButton(enabled = loggedIn && !busy, onClick = { launchOperation { refresh() } }) {
-                    Text(stringResource(if (busy) R.string.provider_account_loading else R.string.provider_account_refresh))
+                    Text(
+                        stringResource(
+                            if (busy) R.string.provider_account_loading else R.string.provider_account_refresh
+                        )
+                    )
                 }
             },
         )
         if (!kind.isWebSession) SettingsRow(
             title = stringResource(R.string.provider_account_check_in),
             subtitle = stringResource(when (checkInStatus) {
-                com.aharou.feature.settings.data.account.AccountCheckInStatus.CLAIMED -> R.string.provider_account_check_in_claimed
-                com.aharou.feature.settings.data.account.AccountCheckInStatus.ALREADY_CHECKED -> R.string.provider_account_check_in_already
-                com.aharou.feature.settings.data.account.AccountCheckInStatus.UNKNOWN -> R.string.provider_account_check_in_unknown
-                com.aharou.feature.settings.data.account.AccountCheckInStatus.UNSUPPORTED -> R.string.provider_account_check_in_unsupported
+                com.aharou.feature.settings.data.account.AccountCheckInStatus.CLAIMED -> R.string
+                    .provider_account_check_in_claimed
+                com.aharou.feature.settings.data.account.AccountCheckInStatus.ALREADY_CHECKED -> R.string
+                    .provider_account_check_in_already
+                com.aharou.feature.settings.data.account.AccountCheckInStatus.UNKNOWN -> R.string
+                    .provider_account_check_in_unknown
+                com.aharou.feature.settings.data.account.AccountCheckInStatus.UNSUPPORTED -> R.string
+                    .provider_account_check_in_unsupported
                 null -> R.string.provider_account_check_in_help
             }),
             trailing = {
@@ -233,7 +269,8 @@ internal fun ProviderAccountGroup(
                         checkInStatus = null
                         val result = manager.checkIn(providerId, kind)
                         checkInStatus = result.status
-                        if (result.status != com.aharou.feature.settings.data.account.AccountCheckInStatus.UNSUPPORTED) refresh()
+                        if (result.status !=
+                            com.aharou.feature.settings.data.account.AccountCheckInStatus.UNSUPPORTED) refresh()
                     }
                 }) { Text(stringResource(R.string.provider_account_check_in)) }
             },
@@ -245,7 +282,8 @@ internal fun ProviderAccountGroup(
                 trailing = {
                     Row {
                         if (!kind.isWebSession) TextButton(enabled = !busy, onClick = {
-                            launchOperation { checkInStatus = manager.checkInAccount(providerId, kind, slot.accountId).status }
+                            launchOperation { checkInStatus = manager.checkInAccount(providerId, kind,
+                                slot.accountId).status }
                         }) { Text(stringResource(R.string.provider_account_check_in)) }
                         TextButton(enabled = !busy, onClick = {
                             launchOperation {
@@ -254,7 +292,16 @@ internal fun ProviderAccountGroup(
                                 if (manager.isLoggedIn(providerId)) refresh() else {
                                     val version = manager.accountVersion(providerId)
                                     val current = repository.getProviderById(providerId) ?: providerState.value
-                                    manager.persistSnapshot(providerId, version, repository, current.copy(models = emptyList(), defaultModel = "", selectedModel = ""))
+                                    manager.persistSnapshot(
+                                        providerId,
+                                        version,
+                                        repository,
+                                        current.copy(
+                                            models = emptyList(),
+                                            defaultModel = "",
+                                            selectedModel = ""
+                                        )
+                                    )
                                     modelsCallback.value(emptyList())
                                 }
                             }
@@ -263,11 +310,19 @@ internal fun ProviderAccountGroup(
                 },
             )
         }
-        Text(stringResource(R.string.account_provider_pool_hint), modifier = Modifier.padding(Spacing.md), style = MaterialTheme.typography.bodySmall)
+        Text(
+            stringResource(R.string.account_provider_pool_hint),
+            modifier = Modifier.padding(Spacing.md),
+            style = MaterialTheme.typography.bodySmall
+        )
         snapshot?.let { current ->
-            if (current.accountIssues.isNotEmpty()) Text(stringResource(R.string.account_provider_partial), modifier = Modifier.padding(Spacing.md), color = MaterialTheme.colorScheme.error)
+            if (current.accountIssues.isNotEmpty()) Text(stringResource(R.string.account_provider_partial),
+                modifier = Modifier.padding(Spacing.md), color = MaterialTheme.colorScheme.error)
             Text(
-                stringResource(R.string.provider_account_updated, DateFormat.getDateTimeInstance().format(Date(current.fetchedAt))),
+                stringResource(
+                    R.string.provider_account_updated,
+                    DateFormat.getDateTimeInstance().format(Date(current.fetchedAt))
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
@@ -287,7 +342,8 @@ internal fun ProviderAccountGroup(
                 )
             }
         }
-        if (busy && login != null) Text(stringResource(R.string.account_login_validating), modifier = Modifier.padding(Spacing.md))
+        if (busy && login != null) Text(stringResource(R.string.account_login_validating),
+            modifier = Modifier.padding(Spacing.md))
         error?.let { code ->
             Text(
                 text = stringResource(
@@ -300,14 +356,16 @@ internal fun ProviderAccountGroup(
                         "empty_catalog" -> R.string.account_catalog_failed
                         "invalid_response" -> R.string.account_response_failed
                         "isolated_login_requires_api28" -> R.string.account_provider_isolation_unavailable
-                        "login_required", "account_mismatch", "invalid_credentials" -> R.string.provider_account_auth_failed
+                        "login_required", "account_mismatch", "invalid_credentials" -> R.string
+                            .provider_account_auth_failed
                         "login_expired", "invalid_login" -> R.string.provider_account_login_failed
                         "account_changed" -> R.string.provider_account_changed
                         "account_restricted" -> R.string.provider_account_restricted
                         "channel_rejected" -> R.string.provider_account_channel_rejected
                         "quota_exhausted" -> R.string.provider_account_exhausted
                         "rate_limited" -> R.string.provider_account_rate_limited
-                        else -> if (loginOperation) R.string.account_login_validation_failed else R.string.provider_account_request_failed
+                        else -> if (loginOperation) R.string.account_login_validation_failed else R.string
+                            .provider_account_request_failed
                     }
                 ),
                 color = MaterialTheme.colorScheme.error,
@@ -355,7 +413,12 @@ internal fun ProviderAccountGroup(
 }
 
 @Composable
-private fun AccountLoginDialog(login: AccountLogin, manager: AccountProviderManager, onLaunchFailure: () -> Unit, onDismiss: () -> Unit) {
+private fun AccountLoginDialog(
+    login: AccountLogin,
+    manager: AccountProviderManager,
+    onLaunchFailure: () -> Unit,
+    onDismiss: () -> Unit
+) {
     if (android.os.Build.VERSION.SDK_INT < 28) {
         AccountLegacyLoginDialog(login, manager, onDismiss)
         return
@@ -376,7 +439,12 @@ private fun AccountLoginDialog(login: AccountLogin, manager: AccountProviderMana
                         val data = resultData ?: return
                         if (disposed || data.getString(AccountLoginActivity.LOGIN_KIND) != login.kind.wireId) {
                             data.remove(AccountLoginActivity.WEB_COOKIE)
-                            remote?.send(AccountLoginActivity.RESULT_ACK, android.os.Bundle().apply { putBoolean(AccountLoginActivity.ACCEPTED, false) })
+                            remote?.send(
+                                AccountLoginActivity.RESULT_ACK,
+                                android.os.Bundle().apply {
+                                    putBoolean(AccountLoginActivity.ACCEPTED, false)
+                                }
+                            )
                             return
                         }
                         val accepted = manager.acceptWebLogin(
@@ -385,11 +453,13 @@ private fun AccountLoginDialog(login: AccountLogin, manager: AccountProviderMana
                             data.getString(AccountLoginActivity.LOGIN_STATE).orEmpty(),
                             data.getString(AccountLoginActivity.WEB_COOKIE).orEmpty(),
                             onValidation = { failure ->
-                                if (!disposed) remote?.send(AccountLoginActivity.RESULT_ACK, AccountLoginActivity.validationAck(failure))
+                                if (!disposed) remote?.send(AccountLoginActivity.RESULT_ACK,
+                                    AccountLoginActivity.validationAck(failure))
                             },
                         )
                         data.remove(AccountLoginActivity.WEB_COOKIE)
-                        remote?.send(if (accepted) AccountLoginActivity.RESULT_PENDING else AccountLoginActivity.RESULT_ACK,
+                        remote?.send(if (accepted) AccountLoginActivity.RESULT_PENDING else AccountLoginActivity
+                            .RESULT_ACK,
                             android.os.Bundle().apply { putBoolean(AccountLoginActivity.ACCEPTED, false) })
                     }
                     AccountLoginActivity.CALLBACK -> {
@@ -399,7 +469,8 @@ private fun AccountLoginDialog(login: AccountLogin, manager: AccountProviderMana
                                 putBoolean(AccountLoginActivity.ACCEPTED, failure == null)
                             })
                         }
-                        remote?.send(if (accepted) AccountLoginActivity.RESULT_PENDING else AccountLoginActivity.RESULT_ACK,
+                        remote?.send(if (accepted) AccountLoginActivity.RESULT_PENDING else AccountLoginActivity
+                            .RESULT_ACK,
                             android.os.Bundle().apply { putBoolean(AccountLoginActivity.ACCEPTED, false) })
                     }
                     AccountLoginActivity.CANCELLED -> if (!disposed) onDismiss()

@@ -33,6 +33,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import ru.noties.jlatexmath.JLatexMathDrawable
 
+private const val LOAD_FACTOR = 0.75f
+
 /**
  * 数学感知的 [ImageTransformer]：识别 [MarkdownPreprocessor] 生成的数学链接，用 jlatexmath 渲染成位图；
  * 其余（普通图片）链接一律委托给 [delegate]。
@@ -54,7 +56,7 @@ private object LatexMeasureCache {
     // 上限取得大：每条只存一个 android.util.Size（两个 int），内存可忽略；而 fling 快速滚过
     // 长历史时，上限太小会把旧公式挤掉、导致滚回去又在主线程重新排版。512 足够盖住常见会话。
     private const val MAX = 512
-    private val sizes = object : LinkedHashMap<Key, android.util.Size>(MAX, 0.75f, true) {
+    private val sizes = object : LinkedHashMap<Key, android.util.Size>(MAX, LOAD_FACTOR, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, android.util.Size>?): Boolean = size > MAX
     }
 
@@ -89,7 +91,7 @@ private object LatexBitmapCache {
     private val renderDispatcher = Dispatchers.Default.limitedParallelism(2)
     private val scope = CoroutineScope(SupervisorJob() + renderDispatcher)
     private const val MAX = 256
-    private val bitmaps = object : LinkedHashMap<Key, Deferred<Bitmap?>>(MAX, 0.75f, true) {
+    private val bitmaps = object : LinkedHashMap<Key, Deferred<Bitmap?>>(MAX, LOAD_FACTOR, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Deferred<Bitmap?>>?): Boolean = size > MAX
     }
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

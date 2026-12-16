@@ -122,19 +122,22 @@ class ExecuteCommandTool @Inject constructor(
         "timeout" to ToolParameter(
             name = "timeout",
             type = ParameterType.INTEGER,
-            description = "命令最长执行时间（秒），超时将被强制终止。默认 $DEFAULT_TIMEOUT_SECONDS 秒，上限 $MAX_TIMEOUT_SECONDS 秒。耗时命令（如安装依赖）可适当调大。",
+            description =
+                "命令最长执行时间（秒），超时将被强制终止。默认 $DEFAULT_TIMEOUT_SECONDS 秒，上限 $MAX_TIMEOUT_SECONDS 秒。耗时命令（如安装依赖）可适当调大。",
             required = false
         ),
         "background" to ToolParameter(
             name = "background",
             type = ParameterType.BOOLEAN,
-            description = "置 true 时把命令提交到常驻后台终端并立即返回（返回 tab 号），命令结束时自动通知；适合构建/下载/部署这类长任务。默认 false（同步等结果，超过 timeout 会被强制终止）。",
+            description =
+                "置 true 时把命令提交到常驻后台终端并立即返回（返回 tab 号），命令结束时自动通知；适合构建/下载/部署这类长任务。默认 false（同步等结果，超过 timeout 会被强制终止）。",
             required = false
         ),
         "elevate" to ToolParameter(
             name = "elevate",
             type = ParameterType.BOOLEAN,
-            description = "提权重试：命令因内置安全防护（灾难性删除等）被拒且确有必要时，置为 true 重试，会弹窗请用户一次性授权（不可记忆）。置 true 时必须同时给 reason。PLAN 模式下无效。",
+            description =
+                "提权重试：命令因内置安全防护（灾难性删除等）被拒且确有必要时，置为 true 重试，会弹窗请用户一次性授权（不可记忆）。置 true 时必须同时给 reason。PLAN 模式下无效。",
             required = false
         ),
         "reason" to ToolParameter(
@@ -178,7 +181,7 @@ class ExecuteCommandTool @Inject constructor(
             val tabId = withContext(Dispatchers.Main) {
                 terminalSessionProvider.startBackgroundCommand(
                     command = command,
-                    title = command.take(40),
+                    title = command.take(n = 40),
                     notify = true,
                     workspacePath = context.projectRoot
                 )
@@ -231,7 +234,8 @@ class ExecuteCommandTool @Inject constructor(
         val redaction = containerSettings.redactEnvOutputState()
         return try {
             val result = executeForeground(args, context)
-            ToolResult.Success(JsonPrimitive(toModelOutput(result.output, result.exitCode, result.injectedEnv, redaction.enabled)))
+            ToolResult.Success(JsonPrimitive(toModelOutput(result.output, result.exitCode, result.injectedEnv,
+                redaction.enabled)))
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             FileLogger.e(TAG, "execute_command 失败", e)
@@ -239,12 +243,12 @@ class ExecuteCommandTool @Inject constructor(
         }
     }
 
-    private fun validationError(args: Map<String, JsonElement>): ToolResult.Error? {
-        if (args["command"]?.jsonPrimitive?.contentOrNull == null) return ToolResult.Error("缺少必需参数: command")
-        if (isElevation(args) && args["reason"]?.jsonPrimitive?.contentOrNull?.trim().isNullOrEmpty()) {
-            return ToolResult.Error("提权必须说明理由：在 reason 参数里写清这次为什么非执行不可（会展示给用户确认）。", "ELEVATE_REASON_REQUIRED")
+    private fun validationError(args: Map<String, JsonElement>): ToolResult.Error? = when {
+        args["command"]?.jsonPrimitive?.contentOrNull == null -> ToolResult.Error("缺少必需参数: command")
+        isElevation(args) && args["reason"]?.jsonPrimitive?.contentOrNull?.trim().isNullOrEmpty() -> {
+            ToolResult.Error("提权必须说明理由：在 reason 参数里写清这次为什么非执行不可（会展示给用户确认）。", "ELEVATE_REASON_REQUIRED")
         }
-        return null
+        else -> null
     }
 
     /** Structured status is engine-owned; stdout cannot forge exitCode or truncation. PermissionGate stays with callers. */
@@ -300,7 +304,8 @@ class ExecuteCommandTool @Inject constructor(
                         injectedEnv = event.injectedEnv
                         accumulated.append(event.text)
                         accumulated.append("\n")
-                        emit(ToolStreamEvent.Progress(redactOutput(ContainerOutputSanitizer.sanitize(event.text), injectedEnv, redaction.enabled)))
+                        emit(ToolStreamEvent.Progress(redactOutput(ContainerOutputSanitizer.sanitize(event.text),
+                            injectedEnv, redaction.enabled)))
                     }
                     is CommandEvent.Exit -> {
                         exitCode = event.code
@@ -309,7 +314,8 @@ class ExecuteCommandTool @Inject constructor(
                 }
             }
             FileLogger.v(TAG, "execute_command(流式) 完成，输出 ${accumulated.totalChars} 字符，退出码 $exitCode")
-            emit(ToolStreamEvent.Completed(ToolResult.Success(JsonPrimitive(toModelOutput(accumulated.build(), exitCode, injectedEnv, redaction.enabled)))))
+            emit(ToolStreamEvent.Completed(ToolResult.Success(JsonPrimitive(toModelOutput(accumulated.build(), exitCode,
+                injectedEnv, redaction.enabled)))))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

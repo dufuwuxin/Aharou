@@ -19,10 +19,18 @@ interface AgentMessageDao {
     @Query("SELECT * FROM agent_messages WHERE sessionId = :sessionId ORDER BY timestamp ASC")
     fun getMessagesBySession(sessionId: String): Flow<List<AgentMessageEntity>>
 
-    @Query("SELECT * FROM (SELECT * FROM agent_messages WHERE sessionId = :sessionId ORDER BY timestamp DESC LIMIT :limit) ORDER BY timestamp ASC")
+    @Query(
+        "SELECT * FROM (SELECT * FROM agent_messages WHERE sessionId = :sessionId ORDER BY " +
+            "timestamp DESC LIMIT :limit) ORDER BY timestamp ASC"
+    )
     fun getMessagesBySessionPaged(sessionId: String, limit: Int): Flow<List<AgentMessageEntity>>
 
-    @Query("SELECT * FROM (SELECT * FROM agent_messages WHERE sessionId = :sessionId AND id NOT IN (SELECT id FROM (SELECT id, role FROM agent_messages WHERE sessionId = :sessionId ORDER BY timestamp ASC, id ASC LIMIT 1) WHERE role = 'USER') ORDER BY timestamp DESC, id DESC LIMIT :limit) ORDER BY timestamp ASC, id ASC")
+    @Query(
+        "SELECT * FROM (SELECT * FROM agent_messages WHERE sessionId = :sessionId AND id NOT IN " +
+            "(SELECT id FROM (SELECT id, role FROM agent_messages WHERE sessionId = :sessionId ORDER " +
+            "BY timestamp ASC, id ASC LIMIT 1) WHERE role = 'USER') ORDER BY timestamp DESC, id DESC " +
+            "LIMIT :limit) ORDER BY timestamp ASC, id ASC"
+    )
     fun getProcessMessagesBySessionPaged(sessionId: String, limit: Int): Flow<List<AgentMessageEntity>>
 
     /** 一次性读取（非 Flow），用于跨请求重建上下文历史。 */
@@ -42,7 +50,10 @@ interface AgentMessageDao {
     @Query("DELETE FROM agent_messages WHERE sessionId = :sessionId")
     suspend fun deleteBySession(sessionId: String)
 
-    @Query("UPDATE agent_messages SET isCompacted = 1, compactedBySummaryId = :summaryId WHERE sessionId = :sessionId AND id IN (:headIds) AND isContextExcluded = 0")
+    @Query(
+        "UPDATE agent_messages SET isCompacted = 1, compactedBySummaryId = :summaryId WHERE " +
+            "sessionId = :sessionId AND id IN (:headIds) AND isContextExcluded = 0"
+    )
     suspend fun markMessagesCompactedByIds(sessionId: String, headIds: List<String>, summaryId: String)
 
     @Query("UPDATE chat_sessions SET lastInputTokens = 0 WHERE id = :sessionId")
@@ -55,17 +66,23 @@ interface AgentMessageDao {
         messages: List<AgentMessageEntity>,
         summaryId: String
     ) {
-        headIds.chunked(900).forEach { ids ->
+        headIds.chunked(size = 900).forEach { ids ->
             markMessagesCompactedByIds(sessionId, ids, summaryId)
         }
         insertAll(messages)
         resetLastInputTokens(sessionId)
     }
 
-    @Query("DELETE FROM agent_messages WHERE sessionId = :sessionId AND (isCompactionMarker = 1 OR isContextSummary = 1)")
+    @Query(
+        "DELETE FROM agent_messages WHERE sessionId = :sessionId AND (isCompactionMarker = 1 OR isContextSummary = 1)"
+    )
     suspend fun deleteCompactionMessages(sessionId: String)
 
-    @Query("UPDATE agent_messages SET isCompacted = 0, compactedBySummaryId = NULL WHERE sessionId = :sessionId AND timestamp < :cutoff AND isCompacted = 1 AND isContextExcluded = 0 AND isContextSummary = 0 AND isCompactionMarker = 0")
+    @Query(
+        "UPDATE agent_messages SET isCompacted = 0, compactedBySummaryId = NULL WHERE sessionId " +
+            "= :sessionId AND timestamp < :cutoff AND isCompacted = 1 AND isContextExcluded = 0 AND " +
+            "isContextSummary = 0 AND isCompactionMarker = 0"
+    )
     suspend fun restoreCompactedMessagesBefore(sessionId: String, cutoff: Long)
 
     @Transaction
@@ -106,7 +123,10 @@ interface AgentMessageDao {
      * 变体分组：把一组消息标记为同一 [AgentMessageEntity.variantGroupId] 的某个版本，
      * 并同步 [AgentMessageEntity.isContextExcluded]——只有当前展示的版本参与上下文回放。
      */
-    @Query("UPDATE agent_messages SET variantGroupId = :groupId, variantIndex = :variantIndex, isContextExcluded = :excluded WHERE id IN (:ids)")
+    @Query(
+        "UPDATE agent_messages SET variantGroupId = :groupId, variantIndex = :variantIndex, " +
+            "isContextExcluded = :excluded WHERE id IN (:ids)"
+    )
     suspend fun assignVariant(ids: List<String>, groupId: String, variantIndex: Int, excluded: Boolean)
 
     /** 只同步一批消息是否参与上下文回放（切换变体版本时用）。 */
@@ -135,7 +155,10 @@ interface AgentMessageDao {
      * 用于冷启动：上次进程被杀时正在执行的工具不可能仍在跑，否则其占位行会永久显示转圈。
      * 返回受影响的行数。
      */
-    @Query("UPDATE agent_messages SET content = :interruptedContent, isError = 1 WHERE role = :toolRole AND content LIKE :pendingPrefix")
+    @Query(
+        "UPDATE agent_messages SET content = :interruptedContent, isError = 1 WHERE role = " +
+            ":toolRole AND content LIKE :pendingPrefix"
+    )
     suspend fun markPendingToolsInterrupted(
         toolRole: String,
         pendingPrefix: String,
@@ -179,12 +202,24 @@ interface AgentMessageDao {
     suspend fun getAllOnce(): List<AgentMessageEntity>
 
     /** 分页读取（keyset：按 timestamp,id 字典序取 [limit] 条），供备份流式导出。 */
-    @Query("SELECT * FROM agent_messages WHERE timestamp > :lastTimestamp OR (timestamp = :lastTimestamp AND id > :lastId) ORDER BY timestamp ASC, id ASC LIMIT :limit")
+    @Query(
+        "SELECT * FROM agent_messages WHERE timestamp > :lastTimestamp OR (timestamp = " +
+            ":lastTimestamp AND id > :lastId) ORDER BY timestamp ASC, id ASC LIMIT :limit"
+    )
     suspend fun getPageAfter(lastTimestamp: Long, lastId: String, limit: Int): List<AgentMessageEntity>
 
     /** 按会话分页读取（keyset），供单会话备份流式导出。 */
-    @Query("SELECT * FROM agent_messages WHERE sessionId = :sessionId AND (timestamp > :lastTimestamp OR (timestamp = :lastTimestamp AND id > :lastId)) ORDER BY timestamp ASC, id ASC LIMIT :limit")
-    suspend fun getPageBySessionAfter(sessionId: String, lastTimestamp: Long, lastId: String, limit: Int): List<AgentMessageEntity>
+    @Query(
+        "SELECT * FROM agent_messages WHERE sessionId = :sessionId AND (timestamp > " +
+            ":lastTimestamp OR (timestamp = :lastTimestamp AND id > :lastId)) ORDER BY timestamp " +
+            "ASC, id ASC LIMIT :limit"
+    )
+    suspend fun getPageBySessionAfter(
+        sessionId: String,
+        lastTimestamp: Long,
+        lastId: String,
+        limit: Int
+    ): List<AgentMessageEntity>
 
     /**
      * 各会话消息正文占用的字节数（降序取前 [limit] 个），供存储空间页拆解「聊天记录」构成。

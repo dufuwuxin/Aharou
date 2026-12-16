@@ -23,6 +23,8 @@ import com.aharou.R
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.editor.presentation.MarkdownPreviewViewModel
 
+private const val LIGHT_BACKGROUND = 0.5f
+
 /**
  * Markdown 预览页：用 WebView 渲染完整 Markdown（含内嵌 HTML），还原 GitHub 观感。
  *
@@ -40,7 +42,7 @@ internal fun MarkdownPreviewWebView(
     viewModel: MarkdownPreviewViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dark = MaterialTheme.colorScheme.background.luminance() < LIGHT_BACKGROUND
     val bgColor = if (dark) BG_DARK else BG_LIGHT
     val exitPreview by rememberUpdatedState(onExitPreview)
 

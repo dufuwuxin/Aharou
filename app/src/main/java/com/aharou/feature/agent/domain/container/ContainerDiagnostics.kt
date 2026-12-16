@@ -44,7 +44,7 @@ internal fun dumpContainerDiagnostics(
         )
         val provisionLog = java.io.File(installer.aharouDir, "provision.log")
         if (provisionLog.isFile) {
-            val tail = runCatching { provisionLog.readLines().takeLast(20).joinToString(" | ") }.getOrDefault("")
+            val tail = runCatching { provisionLog.readLines().takeLast(n = 20).joinToString(" | ") }.getOrDefault("")
             FileLogger.i(TAG, "provision 日志尾部（$reason）：$tail")
         } else {
             FileLogger.i(TAG, "provision.log 不存在（初始化脚本从未执行）：${provisionLog.absolutePath}")

@@ -57,19 +57,13 @@ jobs:
 
     # Performs static analysis using Detekt
     - name: Run Detekt
-      run: java -jar detekt-cli.jar --input ${{ github.workspace }} --report sarif:${{ github.workspace }}/detekt.sarif.json
-
-    # Modifies the SARIF output produced by Detekt so that absolute URIs are relative
-    # This is so we can easily map results onto their source files
-    # This can be removed once relative URI support lands in Detekt: https://git.io/JLBbA
-    - name: Make artifact location URIs relative
-      if: always() && hashFiles('detekt.sarif.json') != ''
       run: |
-        jq --arg prefix "$GITHUB_WORKSPACE/" '
-          .runs[].results[]?.locations[]?.physicalLocation.artifactLocation.uri |=
-            (if type == "string" then ltrimstr($prefix) else . end)
-        ' detekt.sarif.json > "$RUNNER_TEMP/detekt.sarif.json"
-        mv "$RUNNER_TEMP/detekt.sarif.json" detekt.sarif.json
+        java -jar detekt-cli.jar \
+          --input "$GITHUB_WORKSPACE" \
+          --base-path "$GITHUB_WORKSPACE" \
+          --build-upon-default-config \
+          --config "$GITHUB_WORKSPACE/detekt.yml" \
+          --report "sarif:$GITHUB_WORKSPACE/detekt.sarif.json"
 
     # Uploads results to GitHub repository using the upload-sarif action
     - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6

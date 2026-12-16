@@ -84,7 +84,7 @@ class WorkflowRunner @Inject constructor(
                     .append("（").append(if (entry.scope.name == "GLOBAL") "全局" else "项目").append("，")
                     .append(entry.workflow.layerCount).append(" 层，最多驳回 ")
                     .append(entry.workflow.maxRejectRounds).append(" 轮）")
-                val summary = entry.workflow.description.lineSequence().first().trim().take(160)
+                val summary = entry.workflow.description.lineSequence().first().trim().take(n = 160)
                 if (summary.isNotEmpty()) append("：").append(summary)
                 append("\n  流转：")
                     .append(entry.workflow.teams.joinToString(" → ") { it.teamName })
@@ -171,9 +171,14 @@ class WorkflowRunner @Inject constructor(
                 is TeamRunner.Plan.Ready -> layerPlan.pipeline
             }
 
-            val skipped = team.stages.filter { TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.SKIP }
+            val skipped = team.stages.filter {
+                TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.SKIP
+            }
             if (skipped.isNotEmpty()) {
-                val notice = "Layer $layer skipped stages: ${skipped.joinToString { it.title }}; no delivery was produced by these stages."
+                val notice = (
+                    "Layer $layer skipped stages: ${skipped.joinToString { it.title }}; no delivery was produced by " +
+                    "these stages."
+                )
                 report += notice
                 brief = mergeBrief(brief, notice)
             }
@@ -228,7 +233,9 @@ class WorkflowRunner @Inject constructor(
                         val upstreamTeam = teams[upstreamRef.teamName.lowercase()]?.team
                         val targetExpert = verdict.targetExpert
                             ?: upstreamRef.lead
-                            ?: upstreamTeam?.stages?.firstOrNull { TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.RUN }?.tasks?.firstOrNull()?.agent
+                            ?: upstreamTeam?.stages?.firstOrNull {
+                                TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.RUN
+                            }?.tasks?.firstOrNull()?.agent
                         if (targetExpert.isNullOrBlank()) {
                             report += "  └ 驳回没有指名到具体专家，无法返工：已升级裁决"
                             return finish(
@@ -247,8 +254,12 @@ class WorkflowRunner @Inject constructor(
                             stage.tasks.any { it.agent.equals(targetExpert, ignoreCase = true) }
                         }
                         if (targetExpert != upstreamRef.lead && targetStages.isNotEmpty() &&
-                            targetStages.all { TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.SKIP }) {
-                            return ToolResult.Error("Cannot rework an expert whose stages were skipped", "WORKFLOW_REWORK_TARGET_SKIPPED")
+                            targetStages.all { TeamStageCondition.evaluate(it.condition,
+                                projectFiles) == TeamStageCondition.Result.SKIP }) {
+                            return ToolResult.Error(
+                                "Cannot rework an expert whose stages were skipped",
+                                "WORKFLOW_REWORK_TARGET_SKIPPED"
+                            )
                         }
                         val downstreamExpert = judgeName(ref, team)
                         val key = WorkflowOrchestrator.rejectKey(

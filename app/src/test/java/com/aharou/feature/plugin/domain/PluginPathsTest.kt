@@ -32,7 +32,9 @@ class PluginPathsTest {
             Files.createSymbolicLink(root.resolve("redirect").toPath(), outside.toPath())
             assertThrows(IllegalStateException::class.java) { PluginPaths.resolve(root, "redirect") }
             Files.createSymbolicLink(parent.resolve("linked-root").toPath(), outside.toPath())
-            assertThrows(IllegalStateException::class.java) { PluginPaths.resolve(parent.resolve("linked-root"), "valid") }
+            assertThrows(IllegalStateException::class.java) {
+                PluginPaths.resolve(parent.resolve("linked-root"), "valid")
+            }
         } finally { parent.deleteRecursively() }
     }
 }

@@ -8,21 +8,38 @@ import org.junit.Test
 
 class ModelRouteGroupTest {
     @Test fun `legacy storage defaults to round robin and unit weight`() {
-        val decoded = ModelRouteGroupCodec.decode("""[{"id":"legacy","name":"Old","models":[{"providerId":"p","model":"A"}]}]""").single()
+        val decoded = ModelRouteGroupCodec.decode(
+            """[{"id":"legacy","name":"Old","models":[{"providerId":"p","model":"A"}]}]"""
+        ).single()
         assertEquals(ModelRouteStrategy.ROUND_ROBIN, decoded.strategy)
         assertEquals(1, decoded.models.single().weight)
     }
 
     @Test fun `route behavior switches persist and default safely for old config`() {
-        val legacy = ModelRouteGroupCodec.decode("""[{"id":"legacy","name":"Old","models":[{"providerId":"p","model":"A"}]}]""").single()
+        val legacy = ModelRouteGroupCodec.decode(
+            """[{"id":"legacy","name":"Old","models":[{"providerId":"p","model":"A"}]}]"""
+        ).single()
         assertEquals(false, legacy.retryOtherOnFailure)
         assertEquals(false, legacy.raceAllModels)
         assertEquals(true, legacy.raceWifiOnly)
         val group = legacy.copy(retryOtherOnFailure = true, raceAllModels = true, raceWifiOnly = false)
         assertEquals(group, ModelRouteGroupCodec.decode(ModelRouteGroupCodec.encode(listOf(group))).single())
-        assertEquals(group.retryOtherOnFailure, ModelRouteGroupCodec.parseForm(ModelRouteGroupCodec.form(group).toString()).retryOtherOnFailure)
-        assertEquals(group.raceAllModels, ModelRouteGroupCodec.parseForm(ModelRouteGroupCodec.form(group).toString()).raceAllModels)
-        assertEquals(group.raceWifiOnly, ModelRouteGroupCodec.parseForm(ModelRouteGroupCodec.form(group).toString()).raceWifiOnly)
+        assertEquals(
+            group.retryOtherOnFailure,
+            ModelRouteGroupCodec.parseForm(
+                ModelRouteGroupCodec.form(group).toString()
+            ).retryOtherOnFailure
+        )
+        assertEquals(
+            group.raceAllModels,
+            ModelRouteGroupCodec.parseForm(
+                ModelRouteGroupCodec.form(group).toString()
+            ).raceAllModels
+        )
+        assertEquals(
+            group.raceWifiOnly,
+            ModelRouteGroupCodec.parseForm(ModelRouteGroupCodec.form(group).toString()).raceWifiOnly
+        )
         val wifiOnly = group.copy(raceWifiOnly = true)
         assertEquals(false, wifiOnly.raceEnabledOn(false))
         assertEquals(true, wifiOnly.raceEnabledOn(true))
@@ -54,35 +71,66 @@ class ModelRouteGroupTest {
 
     @Test fun `non-string route references are not accepted as public identifiers`() {
         for (value in listOf("true", "42", "null")) {
-            assertTrue(runCatching { ModelRouteGroupCodec.parseForm("""{"name":"Test","strategy":"round_robin","models":[{"providerId":$value,"model":"A"}]}""") }.isFailure)
-            assertTrue(runCatching { ModelRouteGroupCodec.parseForm("""{"name":"Test","strategy":"round_robin","models":[{"providerId":"p","model":$value}]}""") }.isFailure)
+            assertTrue(
+                runCatching {
+                    ModelRouteGroupCodec.parseForm(
+                        """{"name":"Test","strategy":"round_robin","models":[{"providerId":$value,"model":"A"}]}"""
+                    )
+                }.isFailure
+            )
+            assertTrue(
+                runCatching {
+                    ModelRouteGroupCodec.parseForm(
+                        """{"name":"Test","strategy":"round_robin","models":[{"providerId":"p","model":$value}]}"""
+                    )
+                }.isFailure
+            )
         }
     }
 
     @Test fun `config accepts only ordered public model references`() {
-        val form = ModelRouteGroupCodec.parseForm("""{"name":"Test","strategy":"round_robin","models":[{"providerId":"z","model":"B"},{"providerId":"a","model":"A"}]}""")
+        val form = ModelRouteGroupCodec.parseForm(
+            (
+            """{"name":"Test","strategy":"round_robin",""" +
+            """"models":[{"providerId":"z","model":"B"},{"providerId":"a",""" +
+            """"model":"A"}]}"""
+        ))
         assertEquals(listOf(ModelRouteMember("z", "B"), ModelRouteMember("a", "A")), form.models)
         assertThrows(IllegalArgumentException::class.java) {
-            ModelRouteGroupCodec.parseForm("""{"name":"Test","strategy":"round_robin","models":[{"providerId":"z","model":"B","apiKey":"private"}]}""")
+            ModelRouteGroupCodec.parseForm(
+                (
+                """{"name":"Test","strategy":"round_robin",""" +
+                """"models":[{"providerId":"z","model":"B","apiKey":"private"}]}"""
+            ))
         }
         assertThrows(IllegalArgumentException::class.java) {
             ModelRouteGroupCodec.parseForm("""{"name":"Test","strategy":"round_robin","models":[]}""")
         }
         assertThrows(IllegalStateException::class.java) {
-            ModelRouteGroupCodec.parseForm("""{"name":"Test","strategy":"random","models":[{"providerId":"z","model":"B"}]}""")
+            ModelRouteGroupCodec.parseForm(
+                """{"name":"Test","strategy":"random","models":[{"providerId":"z","model":"B"}]}"""
+            )
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ModelRouteGroupCodec.parseForm("""{"name":"Test","strategy":"weighted","models":[{"providerId":"z","model":"B","weight":0}]}""")
+            ModelRouteGroupCodec.parseForm(
+                """{"name":"Test","strategy":"weighted","models":[{"providerId":"z","model":"B","weight":0}]}"""
+            )
         }
         assertThrows(IllegalArgumentException::class.java) {
-            ModelRouteGroupCodec.parseForm("""{"name":"Test","strategy":"round_robin","models":[{"providerId":"route:nested","model":"B"}]}""")
+            ModelRouteGroupCodec.parseForm(
+                """{"name":"Test","strategy":"round_robin","models":[{"providerId":"route:nested","model":"B"}]}"""
+            )
         }
     }
 
     @Test fun `every strategy round trips through storage and form codec`() {
         for (strategy in ModelRouteStrategy.entries) {
             val group = ModelRouteGroup("s-1", "S", listOf(ModelRouteMember("p", "A")), strategy)
-            assertEquals("storage: $strategy", listOf(group), ModelRouteGroupCodec.decode(ModelRouteGroupCodec.encode(listOf(group))))
+            assertEquals(
+                "storage: $strategy",
+                listOf(group),
+                ModelRouteGroupCodec.decode(ModelRouteGroupCodec.encode(listOf(group)))
+            )
             val form = ModelRouteGroupCodec.parseForm(ModelRouteGroupCodec.form(group).toString())
             assertEquals("form: $strategy", strategy, form.strategy)
         }

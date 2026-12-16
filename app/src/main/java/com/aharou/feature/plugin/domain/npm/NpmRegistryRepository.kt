@@ -21,6 +21,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
+private const val CONNECT_SECONDS = 10L
+private const val READ_SECONDS = 10L
+private const val CALL_SECONDS = 15L
+private const val REDIRECT_MIN = 300
+private const val REDIRECT_MAX = 399
+private const val HTTP_TOO_MANY_REQUESTS = 429
+
 /**
  * Supply an application client configured with AppProxy.selector / okHttpAuthenticator.
  * Only its connection/proxy settings are reused; origin credentials, cookies, caches and
@@ -36,9 +43,9 @@ class NpmRegistryRepository internal constructor(private val calls: Call.Factory
         followRedirects(false)
         followSslRedirects(false)
         retryOnConnectionFailure(false)
-        connectTimeout(10, TimeUnit.SECONDS)
-        readTimeout(10, TimeUnit.SECONDS)
-        callTimeout(15, TimeUnit.SECONDS)
+        connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+        readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+        callTimeout(CALL_SECONDS, TimeUnit.SECONDS)
     }.build() as Call.Factory)
 
     suspend fun search(query: String, from: Int = 0, size: Int = 20): NpmSearchPage {
@@ -90,10 +97,11 @@ class NpmRegistryRepository internal constructor(private val calls: Call.Factory
     private fun read(response: Response, requestedUrl: HttpUrl): JsonObject {
         // A same-URL retry can also populate priorResponse.
         if (generateSequence(response) { it.priorResponse }.any {
-                it.request.url != requestedUrl || it.code in 300..399
+                it.request.url != requestedUrl || it.code in REDIRECT_MIN..REDIRECT_MAX
             }
         ) throw NpmRegistryException(NpmRegistryError.REDIRECT_REJECTED, response.code)
-        if (response.code == 429) throw NpmRegistryException(NpmRegistryError.RATE_LIMITED, response.code)
+        if (response.code == HTTP_TOO_MANY_REQUESTS) throw NpmRegistryException(NpmRegistryError.RATE_LIMITED,
+            response.code)
         if (!response.isSuccessful) throw NpmRegistryException(NpmRegistryError.HTTP_ERROR, response.code)
         val body = response.body ?: invalidResponse()
         if (body.contentLength() > MAX_RESPONSE_BYTES) tooLarge()

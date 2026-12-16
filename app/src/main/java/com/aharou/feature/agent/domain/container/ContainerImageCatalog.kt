@@ -147,7 +147,9 @@ data class ContainerImageCatalogData(
 private val NON_NATIVE_IMAGE = Regex("(?i)(x86|amd64|i[3-6]86|armhf|armv[4-7]|arm32)")
 
 private fun ContainerImageEntry.supportsNativeArm64(): Boolean =
-    !listOf(id, name, distro, path).any { it.contains("alpine", ignoreCase = true) || NON_NATIVE_IMAGE.containsMatchIn(it) } &&
+    !listOf(id, name, distro, path).any {
+        it.contains("alpine", ignoreCase = true) || NON_NATIVE_IMAGE.containsMatchIn(it)
+    } &&
         abiNames[ContainerImageCatalog.CURRENT_ABI] in setOf("arm64", "aarch64", "arm64v8")
 
 private fun ContainerImageCatalogData.nativeArm64Only(): ContainerImageCatalogData = copy(
@@ -161,7 +163,9 @@ private fun ContainerImageCatalogData.nativeArm64Only(): ContainerImageCatalogDa
         entry.copy(
             abiNames = entry.abiNames.filterKeys { it == ContainerImageCatalog.CURRENT_ABI },
             sha256ByAbi = entry.sha256ByAbi.filterKeys { it == ContainerImageCatalog.CURRENT_ABI },
-            paths = entry.paths.filterValues { !NON_NATIVE_IMAGE.containsMatchIn(it) && !it.contains("alpine", ignoreCase = true) }
+            paths = entry.paths.filterValues {
+                !NON_NATIVE_IMAGE.containsMatchIn(it) && !it.contains("alpine", ignoreCase = true)
+            }
         )
     }
 )

@@ -15,6 +15,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+private const val HOLIDAY_YEAR_2026 = 2026
+private const val HOLIDAY_YEAR_2027 = 2027
+private const val HOURS_PER_DAY = 24
+private const val MINUTES_PER_HOUR = 60
+private const val SECONDS_PER_MINUTE = 60
+private const val MILLIS_PER_SECOND = 1000L
+private const val STORM_MIN = 95
+private const val STORM_MAX = 99
+private const val SNOW_MIN = 71
+private const val SNOW_MAX = 77
+private const val LIGHT_SNOW_SHOWERS = 85
+private const val HEAVY_SNOW_SHOWERS = 86
+private const val HOT_CELSIUS = 33
+private const val COLD_CELSIUS = 5
+private const val UMBRELLA_PROBABILITY = 50
+private const val HIGH_UV = 7
+private const val WINDY_SPEED = 30
+private const val WEATHER_TIMEOUT_MS = 6_000
+
 /**
  * 每天早上第一次现身时报一句：节日祝福优先，其次看天气给提醒（要不要带伞、加衣服）。
  *
@@ -38,7 +57,7 @@ object PetDailyBrief {
      * **之后年份没有可靠来源，加之前必须重新查证**（农历节日每年差十几天，凭印象写必错）。
      */
     private val LUNAR: Map<Int, Map<String, Int>> = mapOf(
-        2026 to mapOf(
+        HOLIDAY_YEAR_2026 to mapOf(
             "02-17" to R.string.pet_fest_spring,
             "03-03" to R.string.pet_fest_lantern,
             "04-05" to R.string.pet_fest_qingming,
@@ -47,7 +66,7 @@ object PetDailyBrief {
             "09-25" to R.string.pet_fest_midautumn,
             "10-18" to R.string.pet_fest_double9,
         ),
-        2027 to mapOf(
+        HOLIDAY_YEAR_2027 to mapOf(
             "02-06" to R.string.pet_fest_spring,
             "02-20" to R.string.pet_fest_lantern,
             "04-05" to R.string.pet_fest_qingming,
@@ -147,7 +166,7 @@ object PetDailyBrief {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
-        val endOfDay = startOfDay + 24 * 60 * 60 * 1000L - 1
+        val endOfDay = startOfDay + HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MILLIS_PER_SECOND - 1
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
             .appendPath(startOfDay.toString())
             .appendPath(endOfDay.toString())
@@ -237,13 +256,14 @@ object PetDailyBrief {
         tMin: Double,
         tMax: Double,
     ): Int? = when {
-        code in 95..99 -> R.string.pet_brief_storm
-        code in 71..77 || code == 85 || code == 86 -> R.string.pet_brief_snow
-        tMax >= 33 -> R.string.pet_brief_hot
-        tMin <= 5 -> R.string.pet_brief_cold
-        rain >= 50 -> R.string.pet_brief_umbrella
-        uv >= 7 -> R.string.pet_brief_uv
-        wind >= 30 -> R.string.pet_brief_windy
+        code in STORM_MIN..STORM_MAX -> R.string.pet_brief_storm
+        code in SNOW_MIN..SNOW_MAX || code == LIGHT_SNOW_SHOWERS || code ==
+            HEAVY_SNOW_SHOWERS -> R.string.pet_brief_snow
+        tMax >= HOT_CELSIUS -> R.string.pet_brief_hot
+        tMin <= COLD_CELSIUS -> R.string.pet_brief_cold
+        rain >= UMBRELLA_PROBABILITY -> R.string.pet_brief_umbrella
+        uv >= HIGH_UV -> R.string.pet_brief_uv
+        wind >= WINDY_SPEED -> R.string.pet_brief_windy
         else -> null
     }
 
@@ -268,8 +288,8 @@ object PetDailyBrief {
     private fun fetch(url: String): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         return try {
-            connection.connectTimeout = 6_000
-            connection.readTimeout = 6_000
+            connection.connectTimeout = WEATHER_TIMEOUT_MS
+            connection.readTimeout = WEATHER_TIMEOUT_MS
             connection.requestMethod = "GET"
             connection.inputStream.bufferedReader().use { it.readText() }
         } finally {

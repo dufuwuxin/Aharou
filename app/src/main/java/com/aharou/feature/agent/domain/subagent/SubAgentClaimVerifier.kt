@@ -138,7 +138,11 @@ object SubAgentClaimVerifier {
 
     /** 父汇总里的裁定段：终态、逐条核验与说明。 */
     fun renderAdjudication(report: Report): String = buildString {
-        append(if (report.downgraded) "按 ${report.effectiveStatus} 处理（自报 ${report.declaredStatus}，核验后降级）" else "按 ${report.effectiveStatus} 处理")
+        append(
+            if (report.downgraded)
+                "按 ${report.effectiveStatus} 处理（自报 ${report.declaredStatus}，核验后降级）"
+            else "按 ${report.effectiveStatus} 处理"
+        )
         append("：")
         report.items.forEach { item ->
             append("\n- [")

@@ -11,6 +11,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+private const val MAX_SUMMARY_CHARS = 240
+
 /** 折叠时保留原样的“最近工具结果”条数：更早的才换成引用。 */
 const val KEEP_RECENT_TOOL_RESULTS = 8
 
@@ -47,7 +49,10 @@ fun boundedJsonForParse(raw: String, maxChars: Int = MAX_PARSED_JSON_CHARS): Str
  * 模型需要内容时能自己 readFile 取回来，语义不丢；没落盘（本来就不长）的保持原样。
  * 结果里已无 `output_path` 的条目不会被重复折叠，所以每轮调用是幂等的。
  */
-fun foldStoredToolResults(messages: List<AgentMessage>, keepRecent: Int = KEEP_RECENT_TOOL_RESULTS): List<AgentMessage> {
+fun foldStoredToolResults(
+    messages: List<AgentMessage>,
+    keepRecent: Int = KEEP_RECENT_TOOL_RESULTS
+): List<AgentMessage> {
     val toolIndexes = messages.indices.filter { messages[it] is AgentMessage.ToolResultMessage }
     if (toolIndexes.size <= keepRecent) return messages
     val foldable = toolIndexes.dropLast(keepRecent).toHashSet()
@@ -66,7 +71,8 @@ fun foldStoredToolResults(messages: List<AgentMessage>, keepRecent: Int = KEEP_R
 private fun foldedReference(message: AgentMessage.ToolResultMessage): String? {
     val raw = message.result
     // Acknowledged notifications must stay in the request; never hide them in an archive reference.
-    if (message.images.isNotEmpty() || raw.contains("\"notifications\"") || raw.isBlank() || !raw.contains("\"output_path\"")) return null
+    if (message.images.isNotEmpty() || raw.contains("\"notifications\"") || raw.isBlank() ||
+        !raw.contains("\"output_path\"")) return null
     val path = findStoredField(raw, OUTPUT_PATH_FIELD) ?: return null
     val total = findStoredField(raw, OUTPUT_TOTAL_CHARS_FIELD)?.toLongOrNull()
     return buildString {
@@ -161,6 +167,6 @@ private fun diffPreview(data: JsonObject): List<String>? {
     if (all.isEmpty()) return null
     val lines = all
         .flatMap { it.split("\n") }
-        .map { if (it.length > 240) it.take(240) + "..." else it }
-    return lines.take(6)
+        .map { if (it.length > MAX_SUMMARY_CHARS) it.take(n = 240) + "..." else it }
+    return lines.take(n = 6)
 }

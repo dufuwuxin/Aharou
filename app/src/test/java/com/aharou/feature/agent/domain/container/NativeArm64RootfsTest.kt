@@ -37,9 +37,11 @@ class NativeArm64RootfsTest {
     @Test fun elf32Aarch64Rejected() { refused(image(elfClass = 1)) }
     @Test fun alpineRejectedDespiteNativeArm64() { refused(image(distro = "alpine")) }
     @Test fun missingShellRejected() { val root = image(); File(root, "bin/sh").delete(); refused(root) }
-    @Test fun scriptInsteadOfElfRejected() { val root = image(); File(root, "bin/sh").writeText("#!/bin/bash"); refused(root) }
+    @Test fun scriptInsteadOfElfRejected() { val root = image(); File(root,
+        "bin/sh").writeText("#!/bin/bash"); refused(root) }
     @Test fun missingOsIdentityRejected() { val root = image(); File(root, "etc/os-release").delete(); refused(root) }
-    @Test fun alpineMarkerCannotBeHiddenByUbuntuIdentity() { val root = image(); File(root, "etc/alpine-release").writeText("3.24"); refused(root) }
+    @Test fun alpineMarkerCannotBeHiddenByUbuntuIdentity() { val root = image(); File(root,
+        "etc/alpine-release").writeText("3.24"); refused(root) }
 
     @Test fun absoluteShellLinkIsResolvedInsideGuest() {
         val root = image(); val dash = File(root, "bin/dash")

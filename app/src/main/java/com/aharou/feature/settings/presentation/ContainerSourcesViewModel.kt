@@ -209,8 +209,8 @@ class ContainerSourcesApplier @Inject constructor(
     /** 换源。[mode] 为 [ContainerMirrorMode.CHINA] 时由 env-common.sh 逐个探测镜像站。 */
     suspend fun applyMirror(mode: ContainerMirrorMode): ApplyResult {
         val script = when (mode) {
-            ContainerMirrorMode.OFFICIAL -> OFFICIAL_MIRROR_SCRIPT
-            ContainerMirrorMode.CHINA -> CHINA_MIRROR_SCRIPT
+            ContainerMirrorMode.OFFICIAL -> officialMirrorScript
+            ContainerMirrorMode.CHINA -> chinaMirrorScript
         }
         val step = if (mode == ContainerMirrorMode.CHINA) SourcesStep.MIRROR else SourcesStep.OFFICIAL
         // 官方源只是改文件 + 一次带 timeout 的 update，不需要给足探测镜像的 3 分钟；
@@ -363,7 +363,7 @@ class ContainerSourcesApplier @Inject constructor(
         output.lineSequence()
             .map { it.trim() }
             .filter { it.startsWith("AHAROU_") && '=' in it }
-            .associate { it.substring(7, it.indexOf('=')) to it.substring(it.indexOf('=') + 1) }
+            .associate { it.substring(startIndex = 7, it.indexOf('=')) to it.substring(it.indexOf('=') + 1) }
 
     /** 失败时给用户看的那半句：脚本自己的中文提示优先，否则取输出末尾几行。 */
     private fun tailDetail(output: String): String =
@@ -371,9 +371,9 @@ class ContainerSourcesApplier @Inject constructor(
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("AHAROU_") && !it.startsWith("[命令执行超时") }
             .toList()
-            .takeLast(3)
+            .takeLast(n = 3)
             .joinToString(" / ")
-            .take(300)
+            .take(n = 300)
 
     private fun errorText(code: String?, step: SourcesStep, result: CommandResult): String {
         val detail = tailDetail(result.output)
@@ -402,7 +402,7 @@ class ContainerSourcesApplier @Inject constructor(
      * 切国内镜像：直接复用容器里的 env-common.sh（provision.sh 与 `aicode` 命令用的同一套），
      * 选了哪个站由它按当前网络探测，App 侧不重复实现镜像列表。
      */
-    private val CHINA_MIRROR_SCRIPT = sh(
+    private val chinaMirrorScript = sh(
         """
         LIB=
         if [ -f /root/.aharou/lib/env-common.sh ]; then LIB=/root/.aharou/lib/env-common.sh; fi
@@ -434,7 +434,7 @@ class ContainerSourcesApplier @Inject constructor(
      * URL 都拼 `%s://` 而不是写字面量：LinuxContainerEngine 会扫命令里的 `http(s)://域名` 注入
      * /etc/hosts 兜底解析，镜像站/CDN 的 IP 是轮换的，钉死反而会把源弄挂。
      */
-    private val OFFICIAL_MIRROR_SCRIPT = sh(
+    private val officialMirrorScript = sh(
         """
         if command -v apk >/dev/null 2>&1; then PMGR=apk
         elif command -v apt-get >/dev/null 2>&1; then PMGR=apt

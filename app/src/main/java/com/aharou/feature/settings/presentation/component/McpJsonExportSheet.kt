@@ -107,7 +107,12 @@ fun McpJsonExportSheet(
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, json)
                     }
-                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.mcp_export_json_title)))
+                    context.startActivity(
+                        Intent.createChooser(
+                            intent,
+                            context.getString(R.string.mcp_export_json_title)
+                        )
+                    )
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {

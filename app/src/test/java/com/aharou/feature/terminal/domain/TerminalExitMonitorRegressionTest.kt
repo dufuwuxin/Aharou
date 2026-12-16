@@ -18,7 +18,10 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -60,7 +63,9 @@ class TerminalExitMonitorRegressionTest {
                 notifyOnExit = true, runState = RunState.Running, exitReceiptToken = "fixture-token")
             TerminalSessionManager::class.java.getDeclaredField("_tabs").apply { isAccessible = true }
                 .set(manager, MutableStateFlow(listOf(tab)))
-            TerminalSessionManager::class.java.getDeclaredField("monitorScope").apply { isAccessible = true }.set(manager, scope)
+            TerminalSessionManager::class.java.getDeclaredField("monitorScope").apply {
+                isAccessible = true
+            }.set(manager, scope)
             TerminalSessionManager::class.java.getDeclaredMethod("monitorBackgroundExit", String::class.java)
                 .apply { isAccessible = true }.invoke(manager, tab.id)
             runCurrent(); advanceTimeBy(4_000); runCurrent()

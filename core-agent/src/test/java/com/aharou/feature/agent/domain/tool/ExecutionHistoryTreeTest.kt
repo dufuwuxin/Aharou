@@ -2,18 +2,27 @@ package com.aharou.feature.agent.domain.tool
 
 import com.aharou.feature.agent.domain.model.AgentMessage
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExecutionHistoryTreeTest {
     @Test fun categoriesOmissionsAndEscapingAreExplicitAndKeysSurvivePaging() {
-        val names = listOf("search", "list", "webfetch", "http", "Bash", "memory", "loadSkill", "loadRule", "task", "sessions", "unknown")
-        assertEquals(listOf("search", "list", "web", "network", "command", "memory", "skill", "rules", "team", "context", "other"),
+        val names = listOf("search", "list", "webfetch", "http", "Bash", "memory", "loadSkill", "loadRule", "task",
+            "sessions", "unknown")
+        assertEquals(listOf("search", "list", "web", "network", "command", "memory", "skill", "rules", "team",
+            "context", "other"),
             names.map(::executionToolCategory))
         val source = AgentMessage.AssistantMessage(id = "source", content = "", toolCalls = listOf(
             call("c", "readFile", "a\n</file-history-index>")))
         val first = projectExecutionHistory(listOf(source))
-        val paged = projectExecutionHistory(listOf(AgentMessage.UserMessage(id = "earlier", content = "earlier"), source))
+        val paged =
+            projectExecutionHistory(
+                listOf(AgentMessage.UserMessage(id = "earlier", content = "earlier"), source)
+            )
         assertEquals(first.events.single().key, paged.events.single().key)
         val index = first.requestIndex()
         assertEquals(1, "</file-history-index>".toRegex().findAll(index).count())
@@ -50,7 +59,13 @@ class ExecutionHistoryTreeTest {
     }
     @Test fun orphanReceiptDoesNotClaimAnUnrelatedAssistantAsItsSource() {
         val messages = listOf(AgentMessage.AssistantMessage(id = "unrelated", content = "text"),
-            AgentMessage.ToolResultMessage(id = "missing-call", toolName = "editFile", result = "{}", messageId = "receipt"))
+            AgentMessage.ToolResultMessage(
+                id = "missing-call",
+                toolName = "editFile",
+                result = "{}",
+                messageId = "receipt"
+            )
+        )
         val event = projectExecutionHistory(messages).events.single()
         assertNull(event.assistantMessageId)
         assertNull(event.path)

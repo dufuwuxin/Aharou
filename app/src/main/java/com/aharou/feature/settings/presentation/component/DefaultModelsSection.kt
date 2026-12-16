@@ -85,6 +85,11 @@ import compose.icons.feathericons.Volume2
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+private const val MODEL_PROGRESS_PERCENT_SCALE = 100
+private const val TOKENS_PER_THOUSAND = 1_000
+private const val TOKENS_PER_MILLION = 1_000_000
+private const val FULLY_ROUNDED_TAG_CORNER_PERCENT = 50
+
 /**
  * 默认模型二级页：集中管理应用中的默认/特定用途模型设置（如识图模型、压缩模型）。
  */
@@ -175,7 +180,9 @@ internal fun DefaultModelsSection(
     ) {
         ModelCatalogRefreshRow()
         SettingsGroup {
-            SettingsRow(title = stringResource(R.string.route_groups_title), subtitle = stringResource(R.string.route_groups_summary),
+            SettingsRow(
+                title = stringResource(R.string.route_groups_title),
+                subtitle = stringResource(R.string.route_groups_summary),
                 onClick = { routesOpen = true }, modifier = Modifier.testTag("default_model_route_groups"))
         }
         SettingsGroup {
@@ -403,7 +410,7 @@ internal fun OcrLanguagePackRow(
         subtitle = when {
             downloading != null -> stringResource(
                 R.string.settings_ocr_pack_downloading,
-                (downloading.progress * 100).toInt()
+                (downloading.progress * MODEL_PROGRESS_PERCENT_SCALE).toInt()
             )
             status.ready -> stringResource(R.string.settings_ocr_pack_ready)
             downloadState is TessdataState.Failed -> stringResource(R.string.settings_ocr_pack_failed)
@@ -614,13 +621,21 @@ internal fun ModelSelectionSheet(
                                             ModelSelectionRow(
                                                 model = model,
                                                 // 别名没动过（等于系统原名或未设置）就显示模型名称；改过才显示别名。
-                                                alias = customMetadata[modelMetadataKey(provider.id, model)]?.let { meta ->
+                                                alias = customMetadata[
+                                                    modelMetadataKey(
+                                                        provider.id,
+                                                        model
+                                                    )
+                                                ]?.let { meta ->
                                                     val isCustom = meta.customName
                                                         ?: (meta.displayName.isNotBlank() && meta.displayName != model)
                                                     meta.displayName.takeIf { isCustom && it.isNotBlank() }
                                                 },
-                                                selected = orderedSelection?.contains(provider.id to model) ?: (provider.id == currentProviderId && model == currentModel),
-                                                order = orderedSelection?.indexOf(provider.id to model)?.takeIf { it >= 0 }?.plus(1),
+                                                selected = orderedSelection?.contains(provider.id to model) ?:
+                                                    (provider.id == currentProviderId && model == currentModel),
+                                                order = orderedSelection?.indexOf(
+                                                    provider.id to model
+                                                )?.takeIf { it >= 0 }?.plus(1),
                                                 enabled = selectionEnabled,
                                                 metadata = mergeModelMetadata(
                                                     model,
@@ -752,7 +767,7 @@ private fun ModelTag(
 
     Surface(
         color = backgroundColor,
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(FULLY_ROUNDED_TAG_CORNER_PERCENT),
         modifier = Modifier.padding(end = 4.dp)
     ) {
         Row(
@@ -779,9 +794,9 @@ private fun ModelTag(
 
 private fun formatTokenLimit(tokens: Int): String =
     when {
-        tokens >= 1_000_000 && tokens % 1_000_000 == 0 -> "${tokens / 1_000_000}M"
-        tokens >= 1_000_000 -> "${tokens / 1_000_000.0}".trimDecimal() + "M"
-        tokens >= 1_000 && tokens % 1_000 == 0 -> "${tokens / 1_000}K"
-        tokens >= 1_000 -> "${tokens / 1_000.0}".trimDecimal() + "K"
+        tokens >= TOKENS_PER_MILLION && tokens % TOKENS_PER_MILLION == 0 -> "${tokens / TOKENS_PER_MILLION}M"
+        tokens >= TOKENS_PER_MILLION -> "${tokens / TOKENS_PER_MILLION.toDouble()}".trimDecimal() + "M"
+        tokens >= TOKENS_PER_THOUSAND && tokens % TOKENS_PER_THOUSAND == 0 -> "${tokens / TOKENS_PER_THOUSAND}K"
+        tokens >= TOKENS_PER_THOUSAND -> "${tokens / TOKENS_PER_THOUSAND.toDouble()}".trimDecimal() + "K"
         else -> tokens.toString()
     }

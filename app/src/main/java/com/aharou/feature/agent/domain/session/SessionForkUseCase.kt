@@ -64,7 +64,11 @@ class SessionForkUseCase @Inject constructor(
             val answered = messages.subList(0, end).mapNotNullTo(HashSet<String>()) { it.toolCallId }
             if (last.role == MessageRole.TOOL.name) {
                 val resultId = last.toolCallId
-                val owner = resultId?.let { rid -> (end - 2 downTo 0).firstOrNull { rid in messages[it].toolCallIds() } }
+                val owner = resultId?.let { rid ->
+                    (end - 2 downTo 0).firstOrNull {
+                        rid in messages[it].toolCallIds()
+                    }
+                }
                 if (owner != null && messages[owner].toolCallIds().all { it in answered }) break
                 end = owner ?: (end - 1)
                 continue

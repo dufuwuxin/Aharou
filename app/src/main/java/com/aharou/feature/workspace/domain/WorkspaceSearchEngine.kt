@@ -121,14 +121,12 @@ class WorkspaceSearchEngine @Inject constructor(
             projectPath = projectPath,
             timeoutMs = SEARCH_TIMEOUT_MS
         )
-        if (listed != null && !isRgMissing(listed.output)) {
-            return listed.output.lineSequence()
+        return if (listed != null && !isRgMissing(listed.output)) {
+            listed.output.lineSequence()
                 .filter { it.isNotBlank() }
                 .map { it.removePrefix("./") }
                 .toList()
-        }
-
-        return runCatching {
+        } else runCatching {
             fileAccess.listFilesRecursive(WorkspacePathMapper.CONTAINER_ROOT, FALLBACK_MAX_DEPTH)
                 .filterNot { rel -> rel.split('/').any { it == ".git" } }
         }.getOrElse { error ->

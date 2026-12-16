@@ -31,6 +31,8 @@ import com.aharou.feature.agent.data.local.entity.ToolCallReceiptEntity
 import com.aharou.feature.agent.domain.task.ProjectTask
 import kotlinx.coroutines.delay
 
+private const val FULL_PERCENT = 100L
+
 private val workbenchTabs = listOf(
     "tasks" to R.string.project_workbench_tasks,
     "collaboration" to R.string.project_workbench_collaboration,
@@ -53,7 +55,8 @@ internal fun ProjectWorkbenchNavigation(selected: String, onSelect: (String) -> 
                 Column(Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.Center) {
                     Text(stringResource(label), style = MaterialTheme.typography.labelMedium,
-                        color = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme
+                            .colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -115,7 +118,7 @@ private fun ExecutionPanel(tasks: List<ProjectTask>, onOpenTask: (ProjectTask) -
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(tasks.any { it.runStartedAtEpochMs != null }) {
         if (tasks.none { it.runStartedAtEpochMs != null }) return@LaunchedEffect
-        while (true) { delay(1_000); now = System.currentTimeMillis() }
+        while (true) { delay(timeMillis = 1_000); now = System.currentTimeMillis() }
     }
     if (tasks.isEmpty()) return EmptyPanel(R.string.project_workbench_no_execution)
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -134,8 +137,10 @@ private fun ExecutionPanel(tasks: List<ProjectTask>, onOpenTask: (ProjectTask) -
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val duration = task.lastRunDurationMs
                     val elapsed = task.runStartedAtEpochMs?.let { (now - it).coerceAtLeast(0) }
-                    Text(elapsed?.let { stringResource(R.string.project_workbench_running_duration, formatTaskDuration(it)) }
-                        ?: duration?.let { stringResource(R.string.project_workbench_duration_ms, formatTaskDuration(it)) }
+                    Text(elapsed?.let { stringResource(R.string.project_workbench_running_duration,
+                        formatTaskDuration(it)) }
+                        ?: duration?.let { stringResource(R.string.project_workbench_duration_ms,
+                            formatTaskDuration(it)) }
                         ?: stringResource(R.string.project_workbench_duration_unknown),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -157,9 +162,13 @@ private fun ChangesPanel(receipts: List<ToolCallReceiptEntity>) {
             Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(item.toolName, style = MaterialTheme.typography.titleSmall)
-                    if (item.argsPreview.isNotBlank()) Text(item.argsPreview, style = MaterialTheme.typography.bodySmall)
-                    Text(item.resultPreview.ifBlank { item.errorCode.orEmpty() }, style = MaterialTheme.typography.bodySmall,
-                        color = if (item.status == "ERROR") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (item.argsPreview.isNotBlank()) Text(item.argsPreview,
+                        style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        item.resultPreview.ifBlank { item.errorCode.orEmpty() },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (item.status ==
+                            "ERROR") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(R.string.project_workbench_receipt_time,
                         java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
                             .format(java.util.Date(item.createdAt)), formatTaskDuration(item.durationMs)),
@@ -174,23 +183,31 @@ private fun ChangesPanel(receipts: List<ToolCallReceiptEntity>) {
 @Composable
 private fun UsagePanel(usage: ProjectCallUsage, tasks: List<ProjectTask>) {
     val hitRate = if (usage.cacheReportedInputTokens > 0L)
-        (usage.cachedTokens * 100 / usage.cacheReportedInputTokens).coerceAtMost(100) else null
+        (usage.cachedTokens * FULL_PERCENT / usage.cacheReportedInputTokens).coerceAtMost(FULL_PERCENT) else null
     val totalDuration = usage.durationMillis
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         MetricRow(R.string.project_workbench_input_tokens, usage.inputTokens, usage.calls > 0)
         MetricRow(R.string.project_workbench_output_tokens, usage.outputTokens, usage.calls > 0)
         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
             Row(Modifier.fillMaxWidth().padding(Spacing.md), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.project_workbench_cache_hit_rate), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(R.string.project_workbench_cache_hit_rate),
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 Text(hitRate?.let { "$it%" } ?: stringResource(R.string.project_workbench_usage_unknown),
                     style = MaterialTheme.typography.titleSmall)
             }
         }
         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
             Row(Modifier.fillMaxWidth().padding(Spacing.md), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.project_workbench_model_duration), style = MaterialTheme.typography.bodyMedium)
-                Text(if (usage.durationCalls > 0) stringResource(R.string.project_workbench_duration_ms, formatTaskDuration(totalDuration))
-                    else stringResource(R.string.project_workbench_usage_unknown), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.project_workbench_model_duration),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(if (usage.durationCalls > 0) stringResource(R.string.project_workbench_duration_ms,
+                    formatTaskDuration(totalDuration))
+                    else stringResource(R.string.project_workbench_usage_unknown),
+                        style = MaterialTheme.typography.titleSmall)
             }
         }
         Text(stringResource(R.string.project_workbench_cache_method, usage.cacheReportedCalls, usage.calls),

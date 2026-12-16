@@ -271,7 +271,7 @@ fun ImageGalleryViewer(
                         val pillShape = RoundedCornerShape(32.dp)
                         Row(
                             modifier = Modifier
-                                .background(color = Color(0xFF3A3A3C), shape = pillShape)
+                                .background(color = Color(color = 0xFF3A3A3C), shape = pillShape)
                                 .border(
                                     width = 1.dp,
                                     color = Color.White.copy(alpha = 0.15f),
@@ -359,7 +359,7 @@ private fun GalleryPage(
                 // UIScrollView naturally blocking the parent TabView swipe.
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, zoom, _ ->
-                        scale = (scale * zoom).coerceIn(1f, 8f)
+                        scale = (scale * zoom).coerceIn(1f, maximumValue = 8f)
                         if (scale > 1f) {
                             offsetX += pan.x
                             offsetY += pan.y

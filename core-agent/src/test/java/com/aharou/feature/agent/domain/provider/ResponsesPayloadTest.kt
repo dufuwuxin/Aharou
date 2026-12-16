@@ -108,7 +108,11 @@ class ResponsesPayloadTest {
             systemPrompt = "",
             systemRole = "system",
             messages = listOf(
-                AgentMessage.AssistantMessage(id = "a1", content = "", toolCalls = listOf(call("c1", "listFiles", "."))),
+                AgentMessage.AssistantMessage(
+                    id = "a1",
+                    content = "",
+                    toolCalls = listOf(call("c1", "listFiles", "."))
+                ),
                 AgentMessage.ToolResultMessage(id = "c1", toolName = "listFiles", result = "a.txt")
             )
         )
@@ -198,7 +202,9 @@ class ResponsesPayloadTest {
         assertEquals(
             listOf(
                 "assistant", ResponsesItem.FUNCTION_CALL, ResponsesItem.FUNCTION_CALL, ResponsesItem.FUNCTION_CALL,
-                ResponsesItem.FUNCTION_CALL_OUTPUT, ResponsesItem.FUNCTION_CALL_OUTPUT, ResponsesItem.FUNCTION_CALL_OUTPUT
+                ResponsesItem.FUNCTION_CALL_OUTPUT,
+                ResponsesItem.FUNCTION_CALL_OUTPUT,
+                ResponsesItem.FUNCTION_CALL_OUTPUT
             ),
             items.map { it["type"] ?: it["role"] }
         )
@@ -230,7 +236,11 @@ class ResponsesPayloadTest {
             systemPrompt = "",
             systemRole = "system",
             messages = listOf(
-                AgentMessage.AssistantMessage(id = "a1", content = "", toolCalls = listOf(call("c1", "viewImage", "a.png"))),
+                AgentMessage.AssistantMessage(
+                    id = "a1",
+                    content = "",
+                    toolCalls = listOf(call("c1", "viewImage", "a.png"))
+                ),
                 AgentMessage.ToolResultMessage(
                     id = "c1",
                     toolName = "viewImage",
@@ -328,7 +338,11 @@ class ResponsesPayloadTest {
     @Test
     fun encrypted_reasoning_snapshot_is_sent_back_when_valid() {
         // OpenAI 官方/通用 Responses 规范：当存有包含有效 encrypted_content 的快照时，回传合法 reasoning item
-        val snapshot = """{"type":"reasoning","encrypted_content":"gAAAAABtest","summary":[{"type":"summary_text","text":"已完成分析"}]}"""
+        val snapshot =
+            (
+            """{"type":"reasoning","encrypted_content":"gAAAAABtest",""" +
+            """"summary":[{"type":"summary_text","text":"已完成分析"}]}"""
+        )
         val items = buildResponsesInput(
             systemPrompt = "",
             systemRole = "system",

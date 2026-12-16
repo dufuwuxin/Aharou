@@ -46,8 +46,7 @@ class ModelCatalogCache @Inject constructor(
     // 只取未过期的缓存；maxAgeMs <= 0 表示不看过期时间（仍要求缓存存在）。
     fun readFresh(maxAgeMs: Long): Snapshot? {
         val snapshot = read() ?: return null
-        if (maxAgeMs > 0 && System.currentTimeMillis() - snapshot.fetchedAt > maxAgeMs) return null
-        return snapshot
+        return if (maxAgeMs > 0 && System.currentTimeMillis() - snapshot.fetchedAt > maxAgeMs) null else snapshot
     }
 
     // 写入正文与元数据；正文落盘失败返回 false，调用方据此决定是否认为刷新成功。

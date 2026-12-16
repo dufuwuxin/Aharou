@@ -59,6 +59,11 @@ import dev.snipme.highlights.model.SyntaxThemes
 import androidx.compose.ui.res.stringResource
 import com.aharou.R
 
+private const val MIN_GUTTER_DIGITS = 3
+private const val DIGIT_DP = 8
+private const val GUTTER_PADDING_DP = 8
+private const val TEXT_PADDING_PX = 24
+
 /**
  * diff 视图所需的数据。由 [com.aharou.feature.git.presentation.GitViewModel] 在后台线程
  * 用 [LineDiff] 计算 + Highlights 着色后填充，UI 直接渲染。
@@ -180,8 +185,8 @@ private fun DiffContent(diffData: DiffData, padding: androidx.compose.foundation
         maxOf(it.oldLineNum ?: 0, it.newLineNum ?: 0)
     } ?: 0
     val gutterWidth = remember(maxLineNum) {
-        val chars = maxOf(3, maxLineNum.toString().length)
-        (chars * 8 + 8).dp
+        val chars = maxOf(MIN_GUTTER_DIGITS, maxLineNum.toString().length)
+        (chars * DIGIT_DP + GUTTER_PADDING_DP).dp
     }
     // 横向滚动只有一个实例（外层 Box），LazyColumn 宽度取最宽行的实测宽度，整列同步滚动。
     val hScroll = rememberScrollState()
@@ -190,7 +195,7 @@ private fun DiffContent(diffData: DiffData, padding: androidx.compose.foundation
     val density = LocalDensity.current
     val contentWidth = remember(diffData, textMeasurer) {
         val maxTextPx = diffData.lines.maxOfOrNull { textMeasurer.measure(it.text, contentStyle).size.width } ?: 0
-        with(density) { (maxTextPx + 24).toDp() } + gutterWidth * 2 + 1.dp + 14.dp + Spacing.lg
+        with(density) { (maxTextPx + TEXT_PADDING_PX).toDp() } + gutterWidth * 2 + 1.dp + 14.dp + Spacing.lg
     }
 
     SelectionContainer {

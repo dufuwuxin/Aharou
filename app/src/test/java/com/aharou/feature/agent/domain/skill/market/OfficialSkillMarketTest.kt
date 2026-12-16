@@ -24,6 +24,10 @@ import java.io.InputStream
 import java.nio.file.Files
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,12 +48,13 @@ class OfficialSkillMarketTest {
         val host = RuntimeEnvironment.getApplication()
         val assets = mockk<AssetManager>()
         val files = mapOf(
-            "skills/security-audit/SKILL.md" to "---\nname: security-audit\ndescription: Offline fixture\n---\nOffline instructions.".toByteArray(),
+            "skills/security-audit/SKILL.md" to
+                "---\nname: security-audit\ndescription: Offline fixture\n---\nOffline instructions.".toByteArray(),
             "skills/security-audit/scripts/audit.py" to "print(\"ok\")\n".toByteArray(),
             "skills/security-audit/references/entropy-MIT-LICENSE.txt" to "MIT License\n".toByteArray()
         )
         every { assets.list(any()) } answers {
-            when (val path = firstArg<String>()) {
+            when (firstArg<String>()) {
                 "skills" -> arrayOf("security-audit")
                 "skills/security-audit" -> arrayOf("SKILL.md", "scripts", "references")
                 "skills/security-audit/scripts" -> arrayOf("audit.py")
@@ -77,6 +82,115 @@ class OfficialSkillMarketTest {
     }
 
     private fun repository() = SkillMarketRepository(catalog, installs, skills, mockk(relaxed = true), context)
+
+    private val taixu = MarketSkill(
+        sourceId = "taixu_android", repo = "taixu-lab/taixu", isDirectory = true,
+        branch = "3f2896d1b60076f9d21f4e58d6e514925f2c97cd",
+        dir = "assets/plugins/android-skills/payload/skills/offline-demo", name = "offline-demo", description = "",
+        files = listOf("SKILL.md", "references/note.txt"), licenseFile = "licenses/LICENSE.txt",
+        licenseSha256 = "0408e4b5aa4a8476e2929dea7ae4e5671745681a44748758667bbb78c83eb3ca"
+    )
+    private val instructions = "---\nname: offline-demo\ndescription: Android offline fixture\n---\nHello\n"
+    private val tree = """{"truncated":false,"tree":[
+        {"type":"blob","path":"${taixu.dir}/SKILL.md","sha":"35d10e555002c07bc9423afd039b2ac1e68dadbe"},
+        {"type":"blob","path":"${taixu.dir}/references/note.txt","sha":"5f955fc8f8b543b773fc70153b71cd0729f5d3dc"}
+    ]}"""
+
+    private fun offlineRepository(
+        manifest: String = tree,
+        body: String = instructions,
+        attachment: () -> String = { "hello attachment" }
+    ): SkillMarketRepository {
+        val client = OkHttpClient.Builder()
+            .connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT))
+            .addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath
+            val data = when {
+                path.endsWith("/git/trees/${taixu.branch}") -> manifest
+                path.endsWith("/${taixu.dir}/SKILL.md") -> body
+                path.endsWith("/${taixu.dir}/references/note.txt") -> attachment()
+                path.endsWith("/${taixu.licenseFile}") -> "example license\n"
+                else -> ""
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(if (data.isEmpty()) 404 else 200)
+                .message("fixture").body(data.toResponseBody()).build()
+        }.build()
+        every { skills.skillFingerprint(taixu.name, SkillScope.GLOBAL) } returns null
+        return repository().also { repo ->
+            repo.javaClass.getDeclaredField("client\$delegate").apply {
+                isAccessible = true
+                set(repo, lazyOf(client))
+            }
+        }
+    }
+
+    @Test fun changedSkillOrAttachmentNeverReachesImportOrInstallRecord() = runBlocking {
+        for (repo in listOf(offlineRepository { "hello attachment!" }, offlineRepository(body = "$instructions!"))) {
+            assertTrue(repo.install(taixu, SkillScope.GLOBAL).imported.isEmpty())
+        }
+        verify(exactly = 0) { skills.importZip(any(), any(), any(), any()) }
+        verify(exactly = 0) { installs.save(any(), any()) }
+    }
+
+    @Test fun incompletePinnedTreesNeverReachImport() = runBlocking {
+        val invalid = listOf(
+            tree.replace("false", "true"), tree.replace("\"sha\"", "\"missing\""),
+            tree.replace("references/note.txt", "references/other.txt"), "{\"files\":[]}", "{"
+        )
+        for (manifest in invalid) {
+            assertTrue(offlineRepository(manifest).install(taixu, SkillScope.GLOBAL).imported.isEmpty())
+        }
+        verify(exactly = 0) { skills.importZip(any(), any(), any(), any()) }
+        verify(exactly = 0) { installs.save(any(), any()) }
+    }
+
+    @Test fun licenseMismatchStopsBeforeImportAndRecording() = runBlocking {
+        val skill = taixu.copy(licenseSha256 = "0".repeat(taixu.licenseSha256.length))
+        val result = offlineRepository().install(skill, SkillScope.GLOBAL)
+        assertEquals(SkillImportError.SOURCE_LICENSE_UNAVAILABLE, result.fatal)
+        assertTrue(result.imported.isEmpty())
+        verify(exactly = 0) { skills.importZip(any(), any(), any(), any()) }
+        verify(exactly = 0) { installs.save(any(), any()) }
+    }
+
+    @Test fun ordinaryDirectoryImportsItsListedFilesWithoutAPinnedTree() = runBlocking {
+        val ordinary = taixu.copy(sourceId = "community", branch = "main", licenseFile = "", licenseSha256 = "")
+        val files = captureImportedFiles()
+        val result = offlineRepository(manifest = "").install(ordinary, SkillScope.GLOBAL)
+        assertEquals(listOf(ordinary.name), result.imported)
+        assertEquals(ordinary.files.toSet(), files.keys)
+        assertArrayEquals(instructions.toByteArray(), files["SKILL.md"])
+        assertArrayEquals("hello attachment".toByteArray(), files["references/note.txt"])
+        verify(exactly = 1) { installs.save(ordinary.name, match { it.source == ordinary.sourceId }) }
+    }
+
+    private fun captureImportedFiles(): Map<String, ByteArray> {
+        val files = linkedMapOf<String, ByteArray>()
+        every { skills.importZip(any(), taixu.name, SkillScope.GLOBAL, false) } answers {
+            ZipInputStream(firstArg<InputStream>()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    files[entry.name] = zip.readBytes()
+                }
+            }
+            SkillImportReport(listOf(taixu.name))
+        }
+        return files
+    }
+
+    @Test fun verifiedMirrorRestoresMissingFileListAndPackagesOriginalBytes() = runBlocking {
+        var attempts = 0
+        val repo = offlineRepository { if (++attempts == 1) "hello attachment!" else "hello attachment" }
+        val files = captureImportedFiles()
+        val result = repo.install(taixu.copy(files = emptyList()), SkillScope.GLOBAL)
+        assertEquals(listOf(taixu.name), result.imported)
+        assertEquals(2, attempts)
+        assertArrayEquals(instructions.toByteArray(), files["SKILL.md"])
+        assertArrayEquals("hello attachment".toByteArray(), files["references/note.txt"])
+        assertArrayEquals("example license\n".toByteArray(), files["LICENSE.txt"])
+        verify(exactly = 1) { installs.save(taixu.name, any()) }
+    }
 
     @Test
     fun missingRemoteCatalogStillListsAndPublishesBundledSkills() = runBlocking {
@@ -122,8 +236,17 @@ class OfficialSkillMarketTest {
                 SkillImportReport(listOf("security-audit"))
             }
             assertEquals(listOf("security-audit"), repo.install(skill, scope).imported)
-            assertTrue(files.keys.containsAll(listOf("SKILL.md", "scripts/audit.py", "references/entropy-MIT-LICENSE.txt")))
-            assertArrayEquals(context.assets.open("skills/security-audit/scripts/audit.py").use { it.readBytes() }, files["scripts/audit.py"])
+            assertTrue(
+                files.keys.containsAll(
+                    listOf("SKILL.md", "scripts/audit.py", "references/entropy-MIT-LICENSE.txt")
+                )
+            )
+            assertArrayEquals(
+                context.assets.open("skills/security-audit/scripts/audit.py").use {
+                    it.readBytes()
+                },
+                files["scripts/audit.py"]
+            )
             verify(exactly = 1) { skills.importZip(any(), "security-audit", scope, false) }
         }
     }

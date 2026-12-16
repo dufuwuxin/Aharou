@@ -1,7 +1,8 @@
 package com.aharou.core.config
 
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BuiltinSkillEditCapabilityTest {

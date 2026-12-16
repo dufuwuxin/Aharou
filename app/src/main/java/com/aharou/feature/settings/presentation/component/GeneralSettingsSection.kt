@@ -354,7 +354,8 @@ private fun StartupSessionSheet(
                         Text(
                             text = stringResource(mode.labelRes()),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme
+                                .onSurface
                         )
                         Text(
                             text = stringResource(mode.descRes()),

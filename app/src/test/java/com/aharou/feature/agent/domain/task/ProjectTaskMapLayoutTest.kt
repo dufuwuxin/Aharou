@@ -1,10 +1,16 @@
 package com.aharou.feature.agent.domain.task
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectTaskMapLayoutTest {
-    private fun task(id: String, title: String = id.uppercase(), parent: String? = null, deps: List<String> = emptyList(),
+    private fun task(
+        id: String,
+        title: String = id.uppercase(),
+        parent: String? = null,
+        deps: List<String> = emptyList(),
         order: Long = 0) = ProjectTask(id = id, workspace = "w", title = title, requirement = id, parentId = parent,
         dependencyIds = deps, order = order)
 

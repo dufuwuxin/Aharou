@@ -403,7 +403,11 @@ private fun SubAgentRow(
                     }
                 }
                 Text(
-                    text = com.aharou.core.translation.rememberTranslatedText(entry.description.ifBlank { stringResource(R.string.mcp_no_description) }),
+                    text = com.aharou.core.translation.rememberTranslatedText(
+                        entry.description.ifBlank {
+                            stringResource(R.string.mcp_no_description)
+                        }
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -417,8 +421,10 @@ private fun SubAgentRow(
                 imageVector = if (selectionMode) {
                     if (selected) FeatherIcons.CheckSquare else FeatherIcons.Square
                 } else FeatherIcons.ChevronRight,
-                contentDescription = if (selectionMode) stringResource(if (selected) R.string.subagents_selected else R.string.subagents_not_selected) else null,
-                tint = if (selectionMode && selected) MaterialTheme.colorScheme.primary else MaterialTheme.semanticColors.subtleText,
+                contentDescription = if (selectionMode) stringResource(if (selected) R.string.subagents_selected else R
+                    .string.subagents_not_selected) else null,
+                tint = if (selectionMode &&
+                    selected) MaterialTheme.colorScheme.primary else MaterialTheme.semanticColors.subtleText,
                 modifier = Modifier.size(18.dp)
             )
         }

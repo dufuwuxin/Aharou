@@ -21,7 +21,8 @@ internal object TawcrootRuntime {
     }
 
     fun availableForProfile(context: Context, profile: ContainerProfile, rootfs: File): Boolean {
-        if (!available(context) || profile.mode != com.aharou.feature.settings.data.repository.ExecutionMode.LOCAL_PROOT) return false
+        if (!available(context) || profile.mode !=
+            com.aharou.feature.settings.data.repository.ExecutionMode.LOCAL_PROOT) return false
         if (profile.isBuiltin && !rootfs.exists()) return true
         val marker = if (profile.isBuiltin) File(rootfs, ".installed") else File(rootfs, ".installed_custom")
         if (!marker.isFile) return false
@@ -33,9 +34,10 @@ internal object TawcrootRuntime {
         val release = NativeArm64Rootfs.resolveGuest(rootfs, "/etc/os-release").readLines().associate {
             it.substringBefore('=').trim() to it.substringAfter('=', "").trim().trim('"', '\'')
         }
-        if (release["ID"] != "ubuntu") throw IOException("Experimental tawcroot currently requires an Ubuntu glibc rootfs")
+        if (release["ID"] !=
+            "ubuntu") throw IOException("Experimental tawcroot currently requires an Ubuntu glibc rootfs")
         val loader = NativeArm64Rootfs.resolveGuest(rootfs, "/lib/ld-linux-aarch64.so.1")
-        val header = ByteArray(20)
+        val header = ByteArray(size = 20)
         var count = 0
         if (loader.isFile) loader.inputStream().use { input ->
             while (count < header.size) {
@@ -82,9 +84,13 @@ internal object TawcrootRuntime {
         if (argv.first().endsWith("/libtawcroot.so")) command(command, hasWorkspace) else command
 
     fun wrapCommand(argv: List<String>, command: String, hasWorkspace: Boolean, env: Map<String, String>): String =
-        ContainerDevelopmentEnvironment.wrap(commandIfEnabled(argv, command, hasWorkspace), environmentIfEnabled(argv, env))
+        ContainerDevelopmentEnvironment.wrap(
+            commandIfEnabled(argv, command, hasWorkspace),
+            environmentIfEnabled(argv, env)
+        )
 
-    fun resultEnvironment(argv: List<String>, base: Map<String, String>, overrides: Map<String, String>): Map<String, String> =
+    fun resultEnvironment(argv: List<String>, base: Map<String, String>, overrides: Map<String, String>): Map<String,
+        String> =
         environmentIfEnabled(argv, base + overrides)
 
     fun enabled(profile: ContainerProfile): Boolean =

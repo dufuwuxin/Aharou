@@ -1,7 +1,7 @@
 <p align="center">
-  <h1 align="center">Aharou Fork</h1>
+  <h1 align="center">Codebench</h1>
   <p align="center">
-    手机上的 AI 助手 · Coding Agent · 内置 Linux 环境
+    Android 本地编程工作台 · 项目、AI 会话、编辑器、Git 与终端
     <br />
     <a href="README.md">中文</a> · <a href="README.en.md">English</a>
   </p>
@@ -21,13 +21,13 @@
 
 ## 下载安装
 
-- **最新安装包**：[Releases](https://github.com/dufuwuxin/Aharou/releases/latest) 页面下载 `Aharou-arm64-*.apk`，允许「安装未知应用」后安装即可。
+- **最新安装包**：从 [Codebench Releases](https://github.com/dufuwuxin/Aharou/releases/latest) 下载最新 ARM64 APK，允许「安装未知应用」后安装。支持 Android 8.0+，无需 root。
 - 支持 Android 8.0+，无需 root；首次启动自动初始化内置 Linux 环境。
 - 模型、密钥、端点全部由你自行配置——不内置模型，不绑定供应商。
 
 ## 简介
 
-Aharou Fork 是 [Aharou](https://github.com/520huxiangli/Aharou) 的独立分支。它为 Android 提供 AI 助手、内置 Alpine 容器与多标签终端。Agent 可在本地读写文件和执行命令，也可通过 SSH 在远程环境中开发。
+Codebench 是 Android 本地编程工作台。项目、AI 会话、编辑器、Git 与终端集中在同一工作区；代码和凭据默认保存在设备上，需要远程开发时可连接 SSH。
 
 ## 功能
 
@@ -53,9 +53,9 @@ Aharou Fork 是 [Aharou](https://github.com/520huxiangli/Aharou) 的独立分支
 ## 开源说明
 
 - 本项目以 [GPL-3.0](LICENSE) 协议开源。
-- 本项目基于 AiCode 改造：部分代码版权归 AiCode contributors，新增与改动部分版权归 Aharou contributors。
+- 本项目延续 GPLv3 上游代码；版权归属和第三方组件许可见 [LICENSE](LICENSE) 与 NOTICE 文件。
 - 项目开发中使用了若干开源组件；其版权与许可声明见 [LICENSE](LICENSE) 与相关 NOTICE 文件。
 
 ## 反馈与贡献
 
-- **贡献代码**：欢迎向 [Aharou Fork 提交 Pull Request](https://github.com/dufuwuxin/Aharou/pulls)。
+- **Contributions**: open pull requests to the [Codebench GitHub repository](https://github.com/dufuwuxin/Aharou/pulls).

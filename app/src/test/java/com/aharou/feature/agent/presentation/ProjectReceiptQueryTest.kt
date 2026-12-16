@@ -30,7 +30,10 @@ class ProjectReceiptQueryTest {
         every { flows.state } returns MutableStateFlow(com.aharou.feature.agent.domain.task.ProjectFlowState())
         val workspaces = mockk<WorkspaceRepository>(relaxed = true)
         every { workspaces.workspaces } returns MutableStateFlow(emptyList())
-        return ProjectTaskViewModel(repository, mockk<SessionUseCase>(relaxed = true), mockk<AgentTurnRunner>(relaxed = true),
+        return ProjectTaskViewModel(
+            repository,
+            mockk<SessionUseCase>(relaxed = true),
+            mockk<AgentTurnRunner>(relaxed = true),
             workflow, flows, javax.inject.Provider { workspaces }, dao)
     }
 

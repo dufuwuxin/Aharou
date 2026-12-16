@@ -31,7 +31,8 @@ class EditorDocumentStore(
 
     private fun documentKey(scope: String, path: String) = "$scope\u0000$path"
 
-    suspend fun save(path: String, content: String, fallback: FileAccessProvider, force: Boolean = false, scope: String = ""): WriteResult {
+    suspend fun save(path: String, content: String, fallback: FileAccessProvider, force: Boolean = false,
+        scope: String = ""): WriteResult {
         val access = documents[documentKey(scope, path)]?.access ?: fallback
         val key = access.transactionKey(path)
         return fileLock.withLock(key) {

@@ -20,9 +20,7 @@ fun buildUsageCacheDisplay(
     if (calls <= 0) return null
     val unreportedCalls = cacheUnreportedCalls.coerceIn(0, calls)
     val reportedCalls = calls - unreportedCalls
-    if (reportedCalls == 0) return null
-
-    return UsageCacheDisplay(
+    return if (reportedCalls == 0) null else UsageCacheDisplay(
         cachedInputTokens = cachedInputTokens,
         partialCoverage = if (unreportedCalls == 0) null else
             UsageCacheDisplay.PartialCoverage(reportedCalls, calls)

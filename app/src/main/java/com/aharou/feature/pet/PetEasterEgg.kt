@@ -10,6 +10,8 @@ import com.aharou.core.util.FileLogger
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+private const val FALLBACK_SIZE_DP = 300
+
 /**
  * 桌宠彩蛋弹窗：从角色素材池随机挑一张图，随机位置盖在屏幕上，点一下就关。
  *
@@ -46,8 +48,8 @@ class PetEasterEgg private constructor(
             width = maxWidth
             height = (bitmap.height * (maxWidth.toFloat() / bitmap.width)).roundToInt()
         } else {
-            width = bitmap?.width ?: (300 * density).toInt()
-            height = bitmap?.height ?: (300 * density).toInt()
+            width = bitmap?.width ?: (FALLBACK_SIZE_DP * density).toInt()
+            height = bitmap?.height ?: (FALLBACK_SIZE_DP * density).toInt()
         }
 
         // 随机落点：窗口比屏幕还大时区间为空，nextInt 会崩，先夹一道

@@ -86,7 +86,7 @@ class WorkspaceDocumentsProvider : DocumentsProvider() {
 
     /** minSdk 26 上基类无 requireContext()，这里自取非空 context。 */
     private fun ctx() =
-        context ?: throw IllegalStateException("Provider context unavailable")
+        context ?: error("Provider context unavailable")
 
     override fun onCreate(): Boolean = true
 

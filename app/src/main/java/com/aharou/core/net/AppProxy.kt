@@ -20,6 +20,11 @@ import java.net.SocketAddress
 import java.net.URI
 import java.net.URLEncoder
 
+private const val BYTE_MASK = 0xFF
+private const val IPV4_OCTETS = 4
+private const val MAX_OCTET_DIGITS = 3
+private const val MAX_PORT = 65535
+
 /**
  * 全局 HTTP 代理接入点（无状态单例，每次读取 SharedPreferences 最新值，改设置即对新连接生效）。
  *
@@ -74,8 +79,8 @@ object AppProxy {
             return SelectedProxy(e.type, e.host, e.port, e.username, e.password)
         }
         val cfg = config()
-        if (!cfg.enabled || !cfg.valid) return null
-        return SelectedProxy(cfg.type, cfg.host, cfg.port, cfg.username, cfg.password)
+        return if (!cfg.enabled || !cfg.valid) null
+        else SelectedProxy(cfg.type, cfg.host, cfg.port, cfg.username, cfg.password)
     }
 
     private fun proxyOf(sel: SelectedProxy): Proxy {
@@ -106,7 +111,7 @@ object AppProxy {
     /** 供 OkHttpClient 构建时挂载：代理返回 407 时应答 Basic 认证，按目标 host 分派凭据（provider 优先）。 */
     val okHttpAuthenticator: Authenticator = object : Authenticator {
         override fun authenticate(route: Route?, response: okhttp3.Response): okhttp3.Request? {
-            if (response.code != 407) return null
+            if (response.code != java.net.HttpURLConnection.HTTP_PROXY_AUTH) return null
             val url = response.request.url
             providerRegistry?.findByUrl(url.host, url.encodedPath)?.takeIf { it.username.isNotBlank() }?.let { e ->
                 return response.request.newBuilder()
@@ -252,16 +257,17 @@ object AppProxy {
         val prefix = cidr.substring(slash + 1).toIntOrNull() ?: return false
         val hostBytes = parseLiteralIp(host) ?: return false
         val netBytes = parseLiteralIp(cidr.substring(0, slash)) ?: return false
-        if (hostBytes.size != netBytes.size || prefix !in 0..hostBytes.size * 8) return false
-        var i = prefix / 8
+        if (hostBytes.size != netBytes.size || prefix !in 0..hostBytes.size * Byte.SIZE_BITS) return false
+        var i = prefix / Byte.SIZE_BITS
         while (i > 0) {
             i--
             if (hostBytes[i] != netBytes[i]) return false
         }
-        val rem = prefix % 8
+        val rem = prefix % Byte.SIZE_BITS
         if (rem == 0) return true
-        val mask = (0xFF shl (8 - rem)) and 0xFF
-        return (hostBytes[prefix / 8].toInt() and mask) == (netBytes[prefix / 8].toInt() and mask)
+        val mask = (BYTE_MASK shl (Byte.SIZE_BITS - rem)) and BYTE_MASK
+        return (hostBytes[prefix / Byte.SIZE_BITS].toInt() and mask) == (netBytes[prefix / Byte.SIZE_BITS].toInt() and
+            mask)
     }
 
     private fun parseLiteralIp(s: String): ByteArray? = try {
@@ -269,7 +275,8 @@ object AppProxy {
             s.none { !it.isDigit() && it !in "abcdefABCDEF:." }
         } else {
             val parts = s.split(".")
-            parts.size == 4 && parts.all { it.isNotEmpty() && it.length <= 3 && it.all(Char::isDigit) }
+            parts.size == IPV4_OCTETS && parts.all { it.isNotEmpty() && it.length <= MAX_OCTET_DIGITS &&
+                it.all(Char::isDigit) }
         }
         if (isLiteral) java.net.InetAddress.getByName(s).address else null
     } catch (e: Exception) {
@@ -307,8 +314,11 @@ object AppProxy {
      */
     suspend fun testProxy(context: Context, cfg: ProxyConfig, probeUrl: String = PROBE_URL): ProxyTestResult =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            if (cfg.host.isBlank() || cfg.port !in 1..65535) {
-                return@withContext ProxyTestResult(false, context.getString(com.aharou.R.string.proxy_test_invalid_config))
+            if (cfg.host.isBlank() || cfg.port !in 1..MAX_PORT) {
+                return@withContext ProxyTestResult(
+                    false,
+                    context.getString(com.aharou.R.string.proxy_test_invalid_config)
+                )
             }
             probe(context, SelectedProxy(cfg.type, cfg.host, cfg.port, cfg.username, cfg.password), probeUrl)
         }
@@ -322,12 +332,25 @@ object AppProxy {
             .proxyAuthenticator(okHttpAuthenticator)
             .build()
         return try {
-            client.newCall(okhttp3.Request.Builder().url(probeUrl.ifBlank { PROBE_URL }).build()).execute().use { resp ->
+            client.newCall(
+                okhttp3.Request.Builder().url(
+                    probeUrl.ifBlank {
+                        PROBE_URL
+                    }
+                ).build()
+            ).execute().use { resp ->
                 val body = resp.body?.string().orEmpty().trim()
                 if (resp.isSuccessful) {
                     ProxyTestResult(true, context.getString(com.aharou.R.string.proxy_test_ok, resp.code))
                 } else {
-                    ProxyTestResult(false, context.getString(com.aharou.R.string.proxy_test_http_error, resp.code, body.take(120)))
+                    ProxyTestResult(
+                        false,
+                        context.getString(
+                            com.aharou.R.string.proxy_test_http_error,
+                            resp.code,
+                            body.take(n = 120)
+                        )
+                    )
                 }
             }
         } catch (e: Exception) {

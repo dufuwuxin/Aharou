@@ -39,7 +39,9 @@ class ReminderRepository @Inject constructor(
         val globalStamp = globalFile.lastModified()
         val key = projectRoot.orEmpty()
 
-        cache[key]?.let { if (it.projectStamp == projectStamp && it.globalStamp == globalStamp) return@withContext it.rules }
+        cache[key]?.let {
+            if (it.projectStamp == projectStamp && it.globalStamp == globalStamp) return@withContext it.rules
+        }
 
         val merged = merge(
             builtin = runCatching {

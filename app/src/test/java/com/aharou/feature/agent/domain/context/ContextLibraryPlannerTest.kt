@@ -1,7 +1,13 @@
 package com.aharou.feature.agent.domain.context
 
-import com.aharou.feature.agent.domain.memory.*
-import org.junit.Assert.*
+import com.aharou.feature.agent.domain.memory.MemoryFileStorage
+import com.aharou.feature.agent.domain.memory.MemoryParser
+import com.aharou.feature.agent.domain.memory.MemoryScope
+import com.aharou.feature.agent.domain.memory.MemoryWriteResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -76,12 +82,17 @@ class ContextLibraryPlannerTest {
             worldbook = WorldbookRules(priority = 99))
         val conditional = entry("conditional", ContextLoad.FULL).copy(
             worldbook = WorldbookRules(triggers = listOf("match-me"), priority = 100))
-        val temporary = entry("temporary", ContextLoad.FULL).copy(category = ContextCategory.TEMPORARY, sessionId = "s1")
+        val temporary = entry(
+            "temporary",
+            ContextLoad.FULL
+        ).copy(category = ContextCategory.TEMPORARY, sessionId = "s1")
         val search = entry("retrieval", ContextLoad.SEARCH)
-        val firstEntries = listOf(temporary, dynamic.copy(content = "value one"), search, conditional) + stable.reversed()
+        val firstEntries = listOf(temporary, dynamic.copy(content = "value one"), search,
+            conditional) + stable.reversed()
         val first = ContextLibraryPlanner.plan(firstEntries, "s1", userText = "match-me")
         assertEquals(first, ContextLibraryPlanner.plan(firstEntries, "s1", userText = "match-me"))
-        val next = ContextLibraryPlanner.plan(listOf(dynamic.copy(content = "value two"), temporary, conditional, search) + stable,
+        val next = ContextLibraryPlanner.plan(
+            listOf(dynamic.copy(content = "value two"), temporary, conditional, search) + stable,
             "s2", userText = "different query")
         val expectedPrefix = stable.map { first.renderedEntries.getValue(it.id) }.joinToString("\n\n")
         assertTrue(first.rendered.startsWith(expectedPrefix))
@@ -98,7 +109,10 @@ class ContextLibraryPlannerTest {
     }
 
     @Test fun temporaryEntriesRequireTheirActualSession() {
-        val temporary = entry("temp", ContextLoad.FULL).copy(category = ContextCategory.TEMPORARY, sessionId = "s1", folder = "work")
+        val temporary = entry(
+            "temp",
+            ContextLoad.FULL
+        ).copy(category = ContextCategory.TEMPORARY, sessionId = "s1", folder = "work")
         assertTrue(ContextLibraryPlanner.plan(listOf(temporary)).full.isEmpty())
         assertTrue(ContextLibraryPlanner.plan(listOf(temporary), "s2").full.isEmpty())
         assertEquals(listOf(temporary), ContextLibraryPlanner.plan(listOf(temporary), "s1").full)
@@ -115,7 +129,15 @@ class ContextLibraryPlannerTest {
 
     @Test fun metadataRoundTripsAndDefaultIsIndex() {
         val file = temp.newFile("a.md")
-        file.writeText(MemoryParser.format("a", "summary", "body", contextKind = ContextKind.INSTRUCTION, contextLoad = ContextLoad.FULL))
+        file.writeText(
+            MemoryParser.format(
+                "a",
+                "summary",
+                "body",
+                contextKind = ContextKind.INSTRUCTION,
+                contextLoad = ContextLoad.FULL
+            )
+        )
         val parsed = MemoryParser.parse(file, MemoryScope.GLOBAL)!!
         assertEquals(ContextKind.INSTRUCTION, parsed.contextKind)
         assertEquals(ContextLoad.FULL, parsed.contextLoad)
@@ -166,14 +188,24 @@ class ContextLibraryPlannerTest {
 
     @Test fun editAndOldSaveKeepContextFieldsAndVersionConflictsKeepData() {
         val file = temp.newFile("a.md")
-        file.writeText(MemoryParser.format("a", "summary", "old", contextKind = ContextKind.INSTRUCTION, contextLoad = ContextLoad.FULL))
+        file.writeText(
+            MemoryParser.format(
+                "a",
+                "summary",
+                "old",
+                contextKind = ContextKind.INSTRUCTION,
+                contextLoad = ContextLoad.FULL
+            )
+        )
         val before = MemoryParser.parse(file, MemoryScope.GLOBAL)!!
-        assertEquals(MemoryWriteResult.Success, MemoryFileStorage.saveChecked(temp.root, MemoryScope.GLOBAL, "a", "summary", "new", null, null, null, null, before.version))
+        assertEquals(MemoryWriteResult.Success, MemoryFileStorage.saveChecked(temp.root, MemoryScope.GLOBAL, "a",
+            "summary", "new", null, null, null, null, before.version))
         val after = MemoryParser.parse(file, MemoryScope.GLOBAL)!!
         assertEquals(ContextLoad.FULL, after.contextLoad)
         assertEquals(ContextKind.INSTRUCTION, after.contextKind)
         assertNotEquals(before.version, after.version)
-        assertTrue(MemoryFileStorage.saveChecked(temp.root, MemoryScope.GLOBAL, "a", "summary", "bad", null, null, null, null, before.version) is MemoryWriteResult.VersionConflict)
+        assertTrue(MemoryFileStorage.saveChecked(temp.root, MemoryScope.GLOBAL, "a", "summary", "bad", null, null, null,
+            null, before.version) is MemoryWriteResult.VersionConflict)
         assertEquals("new", MemoryParser.parse(file, MemoryScope.GLOBAL)!!.content)
     }
     @Test fun offRoundTripsAndYamlBooleanOffRemainsOff() {
@@ -203,7 +235,13 @@ class ContextLibraryPlannerTest {
             role.copy(id = "expired", enabled = false), role.copy(id = "search", loading = ContextLoad.SEARCH))
         val pending = role.copy(id = "pending", pending = true, content = "pending-private-body")
         val large = role.copy(id = "large", content = "z".repeat(901))
-        val wrong = (1..30).map { role.copy(id = "main-$it", category = ContextCategory.MAIN_INJECTED, content = "x".repeat(800)) }
+        val wrong = (1..30).map {
+            role.copy(
+                id = "main-$it",
+                category = ContextCategory.MAIN_INJECTED,
+                content = "x".repeat(800)
+            )
+        }
         val plan = ContextLibraryPlanner.plan(wrong + hidden + listOf(pending, large, role),
             injectionCategory = ContextCategory.ROLE_INJECTED, memoryAllowed = false)
         assertEquals(listOf(role), plan.full)
@@ -213,8 +251,16 @@ class ContextLibraryPlannerTest {
         assertTrue(hidden.all { h -> plan.omitted.any { it.first.id == h.id } })
         val many = (1..100).map { role.copy(id = "r-$it", content = "x".repeat(800), description = "s".repeat(240)) }
         val bounded = ContextLibraryPlanner.plan(many, injectionCategory = ContextCategory.ROLE_INJECTED)
-        assertTrue(bounded.full.sumOf { bounded.renderedEntries.getValue(it.id).length } <= ContextLibraryPlanner.FULL_TOTAL_CHARS)
-        assertTrue(bounded.indexed.sumOf { bounded.renderedEntries.getValue(it.id).length } <= ContextLibraryPlanner.INDEX_TOTAL_CHARS)
+        assertTrue(
+            bounded.full.sumOf {
+                bounded.renderedEntries.getValue(it.id).length
+            } <= ContextLibraryPlanner.FULL_TOTAL_CHARS
+        )
+        assertTrue(
+            bounded.indexed.sumOf {
+                bounded.renderedEntries.getValue(it.id).length
+            } <= ContextLibraryPlanner.INDEX_TOTAL_CHARS
+        )
         assertEquals(900, ContextLibraryPlanner.FULL_ENTRY_CHARS)
         assertEquals(3000, ContextLibraryPlanner.FULL_TOTAL_CHARS)
         assertEquals(6000, ContextLibraryPlanner.INDEX_TOTAL_CHARS)

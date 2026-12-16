@@ -14,7 +14,9 @@ class SafeFileAccessProvider(
     private val delegate: FileAccessProvider,
 ) : FileAccessProvider by delegate {
     override fun checked(): FileAccessProvider = delegate.checked()
-    override fun forWorkspace(workspacePath: String): FileAccessProvider = SafeFileAccessProvider(delegate.forWorkspace(workspacePath))
+    override fun forWorkspace(
+        workspacePath: String
+    ): FileAccessProvider = SafeFileAccessProvider(delegate.forWorkspace(workspacePath))
 
     private fun <T> guard(op: String, fallback: T, block: () -> T): T = try {
         block()
@@ -55,7 +57,10 @@ class SafeFileAccessProvider(
         guard("listFilesRecursive", emptyList()) { delegate.listFilesRecursive(path, maxDepth) }
 
     override fun readBytes(path: String): ByteArray = guard("readBytes", ByteArray(0)) { delegate.readBytes(path) }
-    override fun readBytesBounded(path: String, maxBytes: Int): ByteArray = delegate.checked().readBytesBounded(path, maxBytes)
+    override fun readBytesBounded(
+        path: String,
+        maxBytes: Int
+    ): ByteArray = delegate.checked().readBytesBounded(path, maxBytes)
 
     override fun writeBytes(path: String, bytes: ByteArray, overwrite: Boolean) {
         guard("writeBytes", Unit) { delegate.writeBytes(path, bytes, overwrite) }

@@ -106,7 +106,10 @@ fun FileBrowserScreen(
                 title = { Text(stringResource(R.string.filebrowser_title)) },
                 navigationIcon = {
                     IconButton(onClick = handleBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back)
+                        )
                     }
                 },
                 actions = {
@@ -293,8 +296,6 @@ private fun FileItemRow(
     // sits under a recognised PRoot bind mount (`/var/aharou/shared` or
     // `/var/aharou/mounts/<n>`). Computed lazily because the bindMounts
     // map can change while the screen is open (mount add/remove).
-    val ext = item.file.extension.lowercase()
-    val isHtml = !item.isDirectory && (ext == "html" || ext == "htm")
     var menuExpanded by remember(item.file.absolutePath) { mutableStateOf(false) }
 
     // [T-android-file-context-copy-abs-path] The file's Linux (PRoot) absolute
@@ -367,7 +368,11 @@ private fun FileItemRow(
 
         // Analysis is available for every file type, independently of its normal preview renderer.
         if (!item.isDirectory) IconButton(onClick = onAnalyze, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Filled.Code, contentDescription = stringResource(R.string.file_analysis_action), modifier = Modifier.size(18.dp))
+            Icon(
+                Icons.Filled.Code,
+                contentDescription = stringResource(R.string.file_analysis_action),
+                modifier = Modifier.size(18.dp)
+            )
         }
         // Delete button for non-directory items
         if (!item.isDirectory) {
@@ -468,7 +473,13 @@ private fun MoreMenu(
             }
             HorizontalDivider()
             DropdownMenuItem(
-                text = { Text(stringResource(if (ascending) R.string.filebrowser_sort_ascending else R.string.filebrowser_sort_descending)) },
+                text = {
+                    Text(
+                        stringResource(
+                            if (ascending) R.string.filebrowser_sort_ascending else R.string.filebrowser_sort_descending
+                        )
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         if (ascending) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,

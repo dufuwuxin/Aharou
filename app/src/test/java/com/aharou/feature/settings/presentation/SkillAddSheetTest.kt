@@ -6,7 +6,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
 import com.aharou.core.translation.OfflineTranslation
@@ -24,7 +35,8 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -152,7 +164,8 @@ class SkillAddSheetTest {
     @Test fun nameConflictAppearsInlineAndAllowsCorrectedRetry() {
         openEditor(onSave = { form, scope ->
             saves += form to scope
-            state.value = SkillSaveRequest(state.value.id + 1, if (saves.size == 1) SkillSaveState.Failed(SkillSaveError.NAME_CONFLICT) else SkillSaveState.Saving)
+            state.value = SkillSaveRequest(state.value.id + 1,
+                if (saves.size == 1) SkillSaveState.Failed(SkillSaveError.NAME_CONFLICT) else SkillSaveState.Saving)
         })
         fillRequired()
         save().performClick()

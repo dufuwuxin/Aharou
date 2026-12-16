@@ -126,17 +126,22 @@ class EventDedupStore(private val file: File) {
 
     private fun sha256Hex(value: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-        val builder = StringBuilder(32)
+        val builder = StringBuilder(DEDUP_DIGEST_BYTES * HEX_DIGITS_PER_BYTE)
         // 取前 16 字节（128 位）足够区分事件，文件里也不至于太长。
-        for (i in 0 until 16) {
-            val byte = digest[i].toInt() and 0xFF
-            builder.append(HEX[byte ushr 4]).append(HEX[byte and 0x0F])
+        for (i in 0 until DEDUP_DIGEST_BYTES) {
+            val byte = digest[i].toInt() and BYTE_UNSIGNED_MASK
+            builder.append(HEX[byte ushr HEX_NIBBLE_SHIFT]).append(HEX[byte and HEX_NIBBLE_MASK])
         }
         return builder.toString()
     }
 
     companion object {
         private const val TAG = "EventDedup"
+        private const val DEDUP_DIGEST_BYTES = 16
+        private const val HEX_DIGITS_PER_BYTE = 2
+        private const val BYTE_UNSIGNED_MASK = 0xFF
+        private const val HEX_NIBBLE_MASK = 0x0F
+        private const val HEX_NIBBLE_SHIFT = 4
 
         /** 凭据有效期一天。系统重投通知、监听重连后重放都在分钟级，给足一天是「宁判重不重跑」的取舍。 */
         const val TTL_MILLIS = 24 * 60 * 60 * 1000L

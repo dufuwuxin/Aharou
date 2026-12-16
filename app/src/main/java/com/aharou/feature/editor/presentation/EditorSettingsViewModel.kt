@@ -24,7 +24,7 @@ class EditorSettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     val settings: StateFlow<EditorSettings> = editorSettings.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), EditorSettings())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), EditorSettings())
 
     /** 语言扩展的可用状态：进页面先读缓存、没有才进容器探活；装完刷新。 */
     private val _extensionStatus = MutableStateFlow<Map<LanguageExtension, ExtensionStatus>>(emptyMap())

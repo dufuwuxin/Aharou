@@ -27,8 +27,11 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MAX_URI_LENGTH = 16_384
+private const val MAX_CHARSET_LENGTH = 128
+
 @Singleton
-class ContentProcessClient @Inject constructor(@ApplicationContext private val context: Context) {
+class ContentProcessClient @Inject constructor(@param:ApplicationContext private val context: Context) {
     suspend fun parse(bytes: ByteArray, charset: String?, baseUri: String, html: Boolean, xml: Boolean): String =
         parseWithPolicy(bytes, charset, baseUri, html, ContentProcessPolicy.capture(context), xml = xml)
 
@@ -62,7 +65,7 @@ class ContentProcessClient @Inject constructor(@ApplicationContext private val c
     private suspend fun remoteParse(
         bytes: ByteArray, charset: String?, baseUri: String, html: Boolean, xml: Boolean, zygote: Boolean
     ): String = withContext(Dispatchers.IO) {
-        require(baseUri.length <= 16_384 && (charset?.length ?: 0) <= 128)
+        require(baseUri.length <= MAX_URI_LENGTH && (charset?.length ?: 0) <= MAX_CHARSET_LENGTH)
         coroutineScope {
             val session = Session(zygote)
             // Closing pipes on cancellation releases blocking read/write even on platforms where
@@ -107,7 +110,7 @@ class ContentProcessClient @Inject constructor(@ApplicationContext private val c
         val id: String = UUID.randomUUID().toString()
         val failure = CompletableDeferred<Unit>()
         private val connected = CompletableDeferred<IContentParser>()
-        private val service = if (zygote && android.os.Build.VERSION.SDK_INT >= 29) {
+        private val service = if (zygote && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             ZygoteContentParseService::class.java
         } else ContentParseService::class.java
         private val descriptors = mutableListOf<ParcelFileDescriptor>()

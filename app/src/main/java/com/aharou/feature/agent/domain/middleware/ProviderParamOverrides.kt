@@ -34,7 +34,8 @@ fun applyProviderParamOverrides(
         when (rule.path.trim().lowercase()) {
             "temperature" -> {
                 val value = (rule.value as? JsonPrimitive)?.content?.toFloatOrNull()
-                if (rule.op == ParamOp.REMOVE) provider.temperature = null else if (value != null) provider.temperature = value
+                if (rule.op == ParamOp.REMOVE) provider.temperature = null else if (value !=
+                    null) provider.temperature = value
             }
             "max_tokens", "maxtokens", "max_output_tokens" -> {
                 val value = (rule.value as? JsonPrimitive)?.content?.toIntOrNull()

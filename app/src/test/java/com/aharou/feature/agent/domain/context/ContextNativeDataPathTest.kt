@@ -13,7 +13,9 @@ import com.aharou.feature.workspace.domain.ProjectAharouRoot
 import io.mockk.every
 import io.mockk.mockk
 import java.io.File
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -47,7 +49,13 @@ class ContextNativeDataPathTest {
         assertEquals(title, after.title)
         assertEquals("中文说明🌱", after.description)
         assertEquals("再次编辑正文", after.content)
-        assertEquals(title, MemoryParser.parse(MemorySource.resolveMemoryFile(temp.root, title), MemoryScope.GLOBAL)!!.name)
+        assertEquals(
+            title,
+            MemoryParser.parse(
+                MemorySource.resolveMemoryFile(temp.root, title),
+                MemoryScope.GLOBAL
+            )!!.name
+        )
     }
 
     @Test fun invalidFolderCreateAndSaveNeverWriteOrHideTheOriginal() {

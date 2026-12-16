@@ -69,7 +69,12 @@ class AgentTurnEndBridge @Inject constructor(
         if (current != null) {
             queues.value = queues.value + (sessionId to queue.drop(1))
             if (slashCommands.resolve(current.request) is ResolvedCommand.Action) return current
-            return current.copy(modelRequest = StewardTurnPolicy.mergeModelRequest(current.modelRequest, consumeDeferredInstruction(sessionId)))
+            return current.copy(
+                modelRequest = StewardTurnPolicy.mergeModelRequest(
+                    current.modelRequest,
+                    consumeDeferredInstruction(sessionId)
+                )
+            )
         }
         val nextProjectRoot = pendingSteward[sessionId]?.second ?: projectRoot
         return consumeDeferredInstruction(sessionId)?.let {

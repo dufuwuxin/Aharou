@@ -1,10 +1,22 @@
 package com.aharou.feature.agent.domain.context
 
-import com.aharou.feature.agent.domain.memory.*
+import com.aharou.feature.agent.domain.memory.GlobalMemorySource
+import com.aharou.feature.agent.domain.memory.MemoryEdit
+import com.aharou.feature.agent.domain.memory.MemoryEditResult
+import com.aharou.feature.agent.domain.memory.MemoryFileStorage
+import com.aharou.feature.agent.domain.memory.MemoryParser
+import com.aharou.feature.agent.domain.memory.MemoryRepository
+import com.aharou.feature.agent.domain.memory.MemoryScope
+import com.aharou.feature.agent.domain.memory.MemoryWriteResult
 import io.mockk.every
 import io.mockk.mockk
 import java.io.File
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -38,7 +50,10 @@ class ContextRelationIdentityTest {
     private fun directory(scope: MemoryScope) = if (scope == MemoryScope.GLOBAL) global
         else File(project, ".aharou/memory").also { it.mkdirs() }
     private fun entries() = library.list(project.path)
-    private fun entry(name: String, scope: MemoryScope = MemoryScope.GLOBAL) = entries().single { it.title == name && it.scope == scope }
+    private fun entry(
+        name: String,
+        scope: MemoryScope = MemoryScope.GLOBAL
+    ) = entries().single { it.title == name && it.scope == scope }
     private fun create(name: String, target: String? = null, scope: MemoryScope = MemoryScope.GLOBAL) {
         assertTrue(library.create(name, "summary", "body-$name", scope, ContextKind.REFERENCE, ContextLoad.SEARCH,
             project.path, worldbook = rules(target)))
@@ -47,7 +62,10 @@ class ContextRelationIdentityTest {
         relations = target?.let { listOf(WorldbookRelation(it)) }.orEmpty())
     private fun edge() = ContextMemoryGraph.project(entries()).edges.single { it.sourceId == entry("A").id }
     private fun legacy(name: String, target: String? = null) {
-        File(global, "$name.md").writeText(MemoryParser.format(name, "summary", "body-$name", worldbook = rules(target)))
+        File(
+            global,
+            "$name.md"
+        ).writeText(MemoryParser.format(name, "summary", "body-$name", worldbook = rules(target)))
     }
 
     @Test fun savedRelationSurvivesRenameReloadAndOldTitleReuse() {

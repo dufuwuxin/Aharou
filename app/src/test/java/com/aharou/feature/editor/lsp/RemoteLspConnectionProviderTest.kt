@@ -2,8 +2,15 @@ package com.aharou.feature.editor.lsp
 
 import com.aharou.feature.agent.domain.container.RemoteSshConnection
 import com.aharou.feature.agent.domain.container.SshCommandProcess
-import io.mockk.*
-import org.junit.Assert.*
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.verify
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -17,9 +24,19 @@ class RemoteLspConnectionProviderTest {
             RemoteLspConnectionProvider.command("/srv/a' b", "server", listOf("--stdio", "x'y")))
         assertEquals("/srv/work/42", RemoteLspConnectionProvider.remoteRoot("/local/projects/42", "/srv/work"))
         assertEquals("/srv/work/42", RemoteLspConnectionProvider.remoteRoot("/srv/work/42", "/srv/work"))
-        assertEquals("/srv/work/42/a.kt", RemoteLspConnectionProvider.filePath("~/workspace/a.kt", "/srv/work/42", "/local/42", "/home/u"))
+        assertEquals(
+            "/srv/work/42/a.kt",
+            RemoteLspConnectionProvider.filePath(
+                "~/workspace/a.kt",
+                "/srv/work/42",
+                "/local/42",
+                "/home/u"
+            )
+        )
         assertThrows(IllegalArgumentException::class.java) { RemoteLspConnectionProvider.remoteRoot("/local/42", "") }
-        assertThrows(IllegalArgumentException::class.java) { RemoteLspConnectionProvider.filePath("/other/a", "/srv/42", "/local/42", "/home/u") }
+        assertThrows(IllegalArgumentException::class.java) {
+            RemoteLspConnectionProvider.filePath("/other/a", "/srv/42", "/local/42", "/home/u")
+        }
     }
     @Test fun remoteTransportReusesProcessAndClosesOnExitOrHostChange() {
         val connection = mockk<RemoteSshConnection>()
@@ -35,7 +52,15 @@ class RemoteLspConnectionProviderTest {
         every { child.errorStream } returns ByteArrayInputStream(byteArrayOf())
         every { child.waitFor() } answers { done.await(3, TimeUnit.SECONDS); 0 }
         every { child.destroy() } just Runs
-        val provider = RemoteLspConnectionProvider(connection, target, "lsp:test", "/srv/42", "server", listOf("--stdio"))
+        val provider =
+            RemoteLspConnectionProvider(
+                connection,
+                target,
+                "lsp:test",
+                "/srv/42",
+                "server",
+                listOf("--stdio")
+            )
         try {
             provider.start()
             assertSame(input, provider.inputStream)

@@ -101,6 +101,19 @@ class FixedAppearanceContractTest(unittest.TestCase):
             self.assertNotIn(path, colors)
         self.assertIn('path = "appearance.theme_mode"', colors)
 
+    def test_appearance_theme_is_fixed_light(self):
+        repo = (JAVA / "feature/settings/data/repository/ThemeSettingsRepository.kt").read_text()
+        self.assertIn('Flow<AppThemeMode> = flowOf(AppThemeMode.LIGHT)', repo)
+        config = (JAVA / "feature/settings/data/ConfigAppearanceFields.kt").read_text()
+        self.assertIn('cases = listOf("auto", "dark", "light")', config)
+        self.assertIn('setter = { themeSettings.setThemeMode() }', config)
+        host = (JAVA / "feature/settings/presentation/component/AppThemeHost.kt").read_text()
+        self.assertIn('AIEditorTheme(content = content)', host)
+        self.assertNotIn('AppThemeMode.DARK', host)
+        widget = (JAVA / "feature/widget/WidgetContent.kt").read_text()
+        self.assertIn('AppThemePreset.DEFAULT.light', widget)
+        self.assertNotIn('AppThemeMode.DARK', widget)
+
     def test_old_backups_cannot_restore_palette(self):
         repo = (JAVA / "feature/settings/data/repository/ThemeSettingsRepository.kt").read_text()
         self.assertIn('suspend fun presetSnapshot(): String = "xiaocheng"', repo)
@@ -108,7 +121,8 @@ class FixedAppearanceContractTest(unittest.TestCase):
         for key in ("THEME_SKIN_KEY", "THEME_PRESET_KEY", "CUSTOM_SKINS_KEY", "DYNAMIC_COLOR_KEY"):
             self.assertIn('it.remove(%s)' % key, repo)
         host = (JAVA / "feature/settings/presentation/component/AppThemeHost.kt").read_text()
-        self.assertIn('AppThemeMode.AUTO -> systemDark', host)
+        self.assertNotIn('AppThemeMode.AUTO -> systemDark', host)
+        self.assertIn('AIEditorTheme(content = content)', host)
         theme = (JAVA / "core/theme/AIEditorTheme.kt").read_text()
         self.assertIn('val preset = AppThemePreset.DEFAULT', theme)
         self.assertNotIn('dynamicColor', theme)

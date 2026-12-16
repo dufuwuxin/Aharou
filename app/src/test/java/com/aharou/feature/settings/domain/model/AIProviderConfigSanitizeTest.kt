@@ -114,7 +114,10 @@ class AIProviderConfigSanitizeTest {
         assertEquals(0, config().sanitized().maxConcurrentRequests)
         assertEquals(0, config().copy(maxConcurrentRequests = -2).sanitized().maxConcurrentRequests)
         assertEquals(0,
-            config().copy(maxConcurrentRequests = PROVIDER_MAX_CONCURRENT_REQUESTS + 1).sanitized().maxConcurrentRequests)
+            config().copy(
+                maxConcurrentRequests = PROVIDER_MAX_CONCURRENT_REQUESTS + 1
+            ).sanitized().maxConcurrentRequests
+        )
     }
 
     @Test

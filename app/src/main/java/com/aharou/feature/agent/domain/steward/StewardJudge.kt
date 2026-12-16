@@ -66,7 +66,9 @@ class StewardJudge @Inject constructor(
                 session?.workspacePath, sessionId, originalInstruction, audience, role?.name,
                 role?.tags.orEmpty(), memoryAllowed).trim()
             if (systemPrompt.isEmpty() || inputTemplate.isEmpty()) {
-                FileLogger.w(TAG, "Steward judge unavailable: systemPrompt=${systemPrompt.isNotEmpty()}, inputTemplate=${inputTemplate.isNotEmpty()}; check native entry enablement and context filters")
+                FileLogger.w(TAG, "Steward judge unavailable: systemPrompt=${systemPrompt.isNotEmpty()}, " +
+                    "inputTemplate=${inputTemplate.isNotEmpty()}; " +
+                    "check native entry enablement and context filters")
                 return null
             }
             val prompt = inputTemplate
@@ -81,7 +83,7 @@ class StewardJudge @Inject constructor(
             }
             val judgement = parse(raw)
             if (judgement == null) {
-                FileLogger.w(TAG, "主管判定没回可解析的 JSON，跳过本轮续发: ${raw.take(200)}")
+                FileLogger.w(TAG, "主管判定没回可解析的 JSON，跳过本轮续发: ${raw.take(n = 200)}")
             }
             judgement
         } catch (e: CancellationException) {

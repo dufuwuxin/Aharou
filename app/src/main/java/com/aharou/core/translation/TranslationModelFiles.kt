@@ -24,10 +24,19 @@ import org.json.JSONObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+private const val CONNECT_SECONDS = 30L
+private const val READ_SECONDS = 30L
+private const val CALL_MINUTES = 20L
+
 @Singleton
 class TranslationModelFiles @Inject constructor(@param:ApplicationContext private val context: Context) {
     data class Artifact(val path: String, val size: Long, val sha256: String)
-    private data class Package(val model: String, val revision: String, val baseUrl: String, val artifacts: List<Artifact>)
+    private data class Package(
+        val model: String,
+        val revision: String,
+        val baseUrl: String,
+        val artifacts: List<Artifact>
+    )
     private val packages = mapOf("zh" to readPackage("model-manifest.json", "opus-mt-en-zh"),
         "en" to readPackage("model-manifest-zh-en.json", "opus-mt-zh-en"))
     private val root = File(context.filesDir, "translation_models")
@@ -60,8 +69,8 @@ class TranslationModelFiles @Inject constructor(@param:ApplicationContext privat
         val pack = packages.getValue(target)
         return File(root, "${pack.model}/${pack.revision}")
     }
-    private val client = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS).callTimeout(20, TimeUnit.MINUTES)
+    private val client = OkHttpClient.Builder().connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(READ_SECONDS, TimeUnit.SECONDS).callTimeout(CALL_MINUTES, TimeUnit.MINUTES)
         .followSslRedirects(false).build()
 
     suspend fun isInstalled(target: String = "zh"): Boolean = withContext(Dispatchers.IO) {
@@ -92,7 +101,7 @@ class TranslationModelFiles @Inject constructor(@param:ApplicationContext privat
                         check(body.contentLength() == -1L || body.contentLength() == artifact.size)
                         body.byteStream().use { input ->
                             output.outputStream().use { file ->
-                                val buffer = ByteArray(64 * 1024)
+                                val buffer = ByteArray(size = 64 * 1024)
                                 var count = 0L
                                 while (true) {
                                     currentCoroutineContext().ensureActive()
@@ -131,7 +140,7 @@ class TranslationModelFiles @Inject constructor(@param:ApplicationContext privat
         if (!file.isFile || file.length() != artifact.size) return false
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
+            val buffer = ByteArray(size = 64 * 1024)
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val read = input.read(buffer)

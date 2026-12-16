@@ -1,9 +1,8 @@
 package com.aharou.feature.settings.presentation.component
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,17 +72,19 @@ internal fun ProviderBasicGroup(
                     PasswordVisualTransformation()
                 },
                 trailing = {
-                    Icon(
-                        imageVector = if (apiKeyVisible) FeatherIcons.EyeOff else FeatherIcons.Eye,
-                        contentDescription = stringResource(
-                            if (apiKeyVisible) R.string.provider_hide_api_key else R.string.provider_show_api_key
-                        ),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clickable { onToggleApiKeyVisible() }
-                            .padding(2.dp)
-                    )
+                    IconButton(
+                        onClick = onToggleApiKeyVisible,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (apiKeyVisible) FeatherIcons.EyeOff else FeatherIcons.Eye,
+                            contentDescription = stringResource(
+                                if (apiKeyVisible) R.string.provider_hide_api_key else R.string.provider_show_api_key
+                            ),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             )
         }
@@ -121,7 +122,8 @@ internal fun ProviderBasicGroup(
             title = stringResource(R.string.provider_plugin_source),
             subtitle = selectedPluginProviderLabel ?: stringResource(R.string.provider_plugin_source_hint),
             onClick = onOpenPluginProvider,
-            trailing = { Text(stringResource(if (selectedPluginProviderLabel == null) R.string.provider_plugin_choose else R.string.provider_plugin_change)) }
+            trailing = { Text(stringResource(if (selectedPluginProviderLabel ==
+                null) R.string.provider_plugin_choose else R.string.provider_plugin_change)) }
         )
         if (selectedPluginProviderLabel == null) {
         SettingsDivider()

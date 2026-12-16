@@ -15,7 +15,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -46,7 +50,12 @@ class PlanApprovalManagerTest {
             var stored = session.copy(mode = "PLAN", modeBeforePlan = prior)
             coEvery { dao.getById("s") } answers { stored }
             coEvery { dao.upsert(any()) } coAnswers { stored = firstArg() }
-            assertTrue(tool.executeWithContext(args, context) is com.aharou.feature.agent.domain.tool.ToolResult.Success)
+            assertTrue(
+                tool.executeWithContext(
+                    args,
+                    context
+                ) is com.aharou.feature.agent.domain.tool.ToolResult.Success
+            )
             assertEquals(expectedMode, stored.mode)
             assertEquals(expectedPrior, stored.modeBeforePlan)
         }

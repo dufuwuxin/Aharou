@@ -110,7 +110,8 @@ internal fun ToolsSection(
                         trailing = {
                             Text(
                                 text = stringResource(
-                                    if (entry.permission == ToolPermissionPolicy.ASK) R.string.settings_tools_need_approval
+                                    if (entry.permission ==
+                                        ToolPermissionPolicy.ASK) R.string.settings_tools_need_approval
                                     else R.string.settings_tools_auto
                                 ),
                                 style = MaterialTheme.typography.labelLarge,
@@ -267,7 +268,11 @@ internal fun ToolsSection(
         viewModel.clearMessage()
     }
 
-    Column(modifier = Modifier.fillMaxWidth().then(if (embedded) Modifier else Modifier.verticalScroll(rememberScrollState()))) {
+    Column(
+        modifier = Modifier.fillMaxWidth().then(
+            if (embedded) Modifier else Modifier.verticalScroll(rememberScrollState())
+        )
+    ) {
         if (state.loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
@@ -383,7 +388,11 @@ private fun ToolRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = com.aharou.core.translation.rememberTranslatedText(entry.description.ifBlank { stringResource(R.string.tools_no_description) }),
+                    text = com.aharou.core.translation.rememberTranslatedText(
+                        entry.description.ifBlank {
+                            stringResource(R.string.tools_no_description)
+                        }
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,

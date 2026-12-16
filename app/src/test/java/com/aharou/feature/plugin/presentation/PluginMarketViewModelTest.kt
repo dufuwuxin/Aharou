@@ -21,7 +21,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -54,7 +55,8 @@ class PluginMarketViewModelTest {
         val model = viewModel()
         withTimeout(5000) { model.loading.first { !it } }
         assertFalse(model.installedVersionsReady.value)
-        model.installMarketPlugin(PluginMarketEntry(id = "pkg", version = "1.0", downloadUrl = "https://example.invalid/pkg"))
+        model.installMarketPlugin(PluginMarketEntry(id = "pkg", version = "1.0",
+            downloadUrl = "https://example.invalid/pkg"))
         failed(model)
         coVerify(exactly = 0) { market.install(any()) }
         assertFalse(model.installedVersionsReady.value)
@@ -75,7 +77,12 @@ class PluginMarketViewModelTest {
         coEvery { market.installedVersions() } returns mapOf("pkg" to "2.0")
         val model = viewModel()
         withTimeout(5000) { model.installedVersionsReady.first { it } }
-        model.installMarketPlugin(PluginMarketEntry(id = "pkg", version = "1.0", downloadUrl = "https://example.invalid/pkg"),
+        model.installMarketPlugin(
+            PluginMarketEntry(
+                id = "pkg",
+                version = "1.0",
+                downloadUrl = "https://example.invalid/pkg"
+            ),
             allowUnknownVersion = true)
         failed(model)
         coVerify(exactly = 0) { market.install(any()) }
@@ -85,7 +92,8 @@ class PluginMarketViewModelTest {
         coEvery { market.installedVersions() } returns mapOf("pkg" to "development")
         val model = viewModel()
         withTimeout(5000) { model.installedVersionsReady.first { it } }
-        model.installMarketPlugin(PluginMarketEntry(id = "pkg", version = "1.0", downloadUrl = "https://example.invalid/pkg"))
+        model.installMarketPlugin(PluginMarketEntry(id = "pkg", version = "1.0",
+            downloadUrl = "https://example.invalid/pkg"))
         failed(model)
         coVerify(exactly = 0) { market.install(any()) }
     }

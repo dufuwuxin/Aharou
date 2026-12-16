@@ -16,6 +16,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import kotlin.math.hypot
 
+private const val COLUMN_SPACING = 4.5f
+private const val ROW_SPACING = 3.2f
+
 /**
  * 全屏斜向平铺的「Beta」水印。
  *
@@ -39,8 +42,8 @@ fun BetaWatermark(modifier: Modifier = Modifier) {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             this.color = color
         }
-        val stepX = textSizePx * 4.5f
-        val stepY = textSizePx * 3.2f
+        val stepX = textSizePx * COLUMN_SPACING
+        val stepY = textSizePx * ROW_SPACING
         // 画布绕中心旋转后四角会移出可视区，平铺范围按对角线加余量扩展，保证铺满全屏。
         val reach = hypot(size.width, size.height) / 2f + textSizePx * 2f
         val canvas = drawContext.canvas.nativeCanvas

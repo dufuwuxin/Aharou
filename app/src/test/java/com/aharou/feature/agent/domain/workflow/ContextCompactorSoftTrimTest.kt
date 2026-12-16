@@ -102,6 +102,10 @@ class ContextCompactorSoftTrimTest {
             "\",\"output_path\":\"/root/.aharou/tool-output/old.txt\"}}"
         val messages = listOf(batch("old"), toolResult(raw), batch("latest"), toolResult("ok", "latest"))
         val trimmed = ContextCompactor.softTrimToolOutputs(messages)
-        assertTrue((trimmed[1] as AgentMessage.ToolResultMessage).modelResult!!.contains("/root/.aharou/tool-output/old.txt"))
+        assertTrue(
+            (trimmed[1] as AgentMessage.ToolResultMessage).modelResult!!.contains(
+                "/root/.aharou/tool-output/old.txt"
+            )
+        )
     }
 }

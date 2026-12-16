@@ -11,6 +11,8 @@ package com.aharou.feature.agent.domain.ocr
  * 那份文件字节数完全一致，升级后直接判定为就绪，不需要重下一次。
  */
 object TessdataPack {
+    private const val CHI_SIM_TRAINED_DATA_BYTES = 2_469_156L
+    private const val ENG_TRAINED_DATA_BYTES = 4_113_088L
 
     /** 父目录名：Tesseract 的 `init` 要的是「父目录」，里面还有一层 `tessdata/`。 */
     const val PARENT_DIR = "tessdata-parent"
@@ -35,8 +37,8 @@ object TessdataPack {
      * 当成就绪，Tesseract 随后 init 失败。
      */
     val FILES = listOf(
-        PackFile("chi_sim.traineddata", 2_469_156L),
-        PackFile("eng.traineddata", 4_113_088L),
+        PackFile("chi_sim.traineddata", CHI_SIM_TRAINED_DATA_BYTES),
+        PackFile("eng.traineddata", ENG_TRAINED_DATA_BYTES),
     )
 
     /** 传给 `TessBaseAPI.init` 的语言参数，多语言用 `+` 连接。 */

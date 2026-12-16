@@ -7,8 +7,12 @@ public interface AharouPlugin {
         void emit(String eventJson);
         default boolean isCancelled() { return false; }
     }
-    default void onLoad(PluginHost host) throws Exception {}
-    default void onUnload() {}
+    default void onLoad(PluginHost host) throws Exception {
+        // Optional lifecycle hook; plugins with no load work can keep the default.
+    }
+    default void onUnload() {
+        // Optional lifecycle hook; plugins with no owned resources need no cleanup.
+    }
     default String toolsJson() { return "[]"; }
     default String executeTool(String name, String argumentsJson, String contextJson) { return "null"; }
     /** JSON array of user-invoked slash commands: stable id, name, description. */

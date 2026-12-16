@@ -33,7 +33,15 @@ class AccountRetryAfterTest {
     @Test
     fun `missing malformed and overflowing values do not invent a wait time`() {
         assertNull(AccountCooldown.retryAfterMillis(Headers.Builder().build()))
-        for (value in listOf("", "nonsense", "-1", "+1", "1.5", Long.MAX_VALUE.toString(), "999999999999999999999999")) {
+        for (value in listOf(
+            "",
+            "nonsense",
+            "-1",
+            "+1",
+            "1.5",
+            Long.MAX_VALUE.toString(),
+            "999999999999999999999999"
+        )) {
             assertNull(value, AccountCooldown.retryAfterMillis(headers(value), now = 1_000L))
         }
     }
@@ -130,9 +138,15 @@ class AccountRetryAfterTest {
             val accountId = manager.accounts("id", AccountProviderKind.RACCOON).single().accountId
             val cooldown = AccountCooldown()
             val client = transport.newBuilder().addInterceptor(AccountGatewayInterceptor(manager, cooldown)).build()
-            server.enqueue(MockResponse().setBody("""{"data":{"categories":[{"type":"chat","models":[{"name":"m"}]}]}}"""))
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"data":{"categories":[{"type":"chat","models":[{"name":"m"}]}]}}"""
+                )
+            )
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "180").setBody("limited"))
-            val request = Request.Builder().url(manager.baseUrl(AccountProviderKind.RACCOON, "id") + "/chat/completions")
+            val request = Request.Builder().url(
+                manager.baseUrl(AccountProviderKind.RACCOON, "id") + "/chat/completions"
+            )
                 .post("""{"model":"m","stream":true,"messages":[]}""".toRequestBody()).build()
 
             client.newCall(request).execute().use { assertEquals(429, it.code) }

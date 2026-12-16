@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 
+private const val EVALUATION_TIMEOUT_MS = 30_000L
+
 /** One persistent native QuickJS context per installed generation. */
 class JavascriptHostPlugin(private val source: String) : AharouPlugin {
     private var engine: QuickJs? = null
@@ -17,7 +19,7 @@ class JavascriptHostPlugin(private val source: String) : AharouPlugin {
         val js = QuickJs.create(Dispatchers.Default)
         engine = js
         try {
-            js.evaluationTimeoutMillis = 30_000
+            js.evaluationTimeoutMillis = EVALUATION_TIMEOUT_MS
             js.defineBinding("__aharouProviderIsCancelled", object : FunctionBinding<String> {
                 override fun invoke(args: Array<Any?>): String {
                     require(args.isEmpty()) { "Provider cancellation probe takes no arguments" }
@@ -75,7 +77,10 @@ class JavascriptHostPlugin(private val source: String) : AharouPlugin {
 
     override fun toolsJson(): String = invoke("toolsJson", "[]")
     override fun commandsJson(): String = invoke("commandsJson", "[]")
-    override fun executeCommand(commandId: String, arguments: String): String = invoke("executeCommand", "", commandId, arguments)
+    override fun executeCommand(
+        commandId: String,
+        arguments: String
+    ): String = invoke("executeCommand", "", commandId, arguments)
     override fun streamProvider(providerId: String, requestJson: String, contextJson: String,
         emitter: AharouPlugin.ProviderEventEmitter) {
         providerEventEmitter = emitter

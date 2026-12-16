@@ -36,8 +36,20 @@ class McpOAuthEndpointPolicyTest {
     @Test fun duplicateCallbackParametersAreRejected() {
         assertEquals("one", singleOAuthQueryParameter(Uri.parse("aharou-mcp://oauth/callback?code=one"), "code"))
         assertEquals(null, singleOAuthQueryParameter(Uri.parse("aharou-mcp://oauth/callback"), "code"))
-        assertEquals(null, singleOAuthQueryParameter(Uri.parse("aharou-mcp://oauth/callback?code=one&code=two"), "code"))
-        assertEquals(null, singleOAuthQueryParameter(Uri.parse("aharou-mcp://oauth/callback?error=denied&error=other"), "error"))
+        assertEquals(
+            null,
+            singleOAuthQueryParameter(
+                Uri.parse("aharou-mcp://oauth/callback?code=one&code=two"),
+                "code"
+            )
+        )
+        assertEquals(
+            null,
+            singleOAuthQueryParameter(
+                Uri.parse("aharou-mcp://oauth/callback?error=denied&error=other"),
+                "error"
+            )
+        )
     }
 
     @Test fun requiresPresentMatchingState() {

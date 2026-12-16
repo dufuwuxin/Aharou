@@ -30,7 +30,12 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -67,8 +72,17 @@ class TeamWorkflowSettingsViewModelTest {
     }
 
     private fun vm() = TeamWorkflowSettingsViewModel(repository, teams, dispatcher).also(viewModels::add)
-    private fun form(name: String = "release") = TeamWorkflowForm(name = name, description = "description", charter = "charter",
-        teams = listOf(WorkflowTeamRefForm("build", lead = "lead"), WorkflowTeamRefForm("review", acceptsReject = false)))
+    private fun form(
+        name: String = "release"
+    ) = TeamWorkflowForm(
+        name = name,
+        description = "description",
+        charter = "charter",
+        teams = listOf(
+            WorkflowTeamRefForm("build", lead = "lead"),
+            WorkflowTeamRefForm("review", acceptsReject = false)
+        )
+    )
 
     @Test fun createPersistsExactOrderedFormAndClosesOnlyOnSuccess() = runTest(dispatcher) {
         val vm = vm(); runCurrent(); vm.state.first { !it.loading }
@@ -107,8 +121,10 @@ class TeamWorkflowSettingsViewModelTest {
         val cases = listOf(
             form() to TeamWorkflowSaveError.NAME_CONFLICT,
             form("few").copy(teams = listOf(WorkflowTeamRefForm("build"))) to TeamWorkflowSaveError.TOO_FEW_TEAMS,
-            form("duplicate").copy(teams = listOf(WorkflowTeamRefForm("build"), WorkflowTeamRefForm("BUILD"))) to TeamWorkflowSaveError.DUPLICATE_TEAM,
-            form("missing").copy(teams = listOf(WorkflowTeamRefForm("build"), WorkflowTeamRefForm("unknown"))) to TeamWorkflowSaveError.UNKNOWN_TEAM,
+            form("duplicate").copy(teams = listOf(WorkflowTeamRefForm("build"),
+                WorkflowTeamRefForm("BUILD"))) to TeamWorkflowSaveError.DUPLICATE_TEAM,
+            form("missing").copy(teams = listOf(WorkflowTeamRefForm("build"),
+                WorkflowTeamRefForm("unknown"))) to TeamWorkflowSaveError.UNKNOWN_TEAM,
             form("empty").copy(teams = form().teams + WorkflowTeamRefForm()) to TeamWorkflowSaveError.EMPTY_TEAM_REF,
             form("../invalid") to TeamWorkflowSaveError.INVALID_NAME
         )
@@ -146,7 +162,9 @@ class TeamWorkflowSettingsViewModelTest {
     }
 
     private fun configRegistry() = ConfigRegistry::class.java.getDeclaredConstructor()
-        .apply { isAccessible = true }.newInstance().also { ConfigTeamControlFields(teams, repository).registerInto(it) }
+        .apply {
+            isAccessible = true
+        }.newInstance().also { ConfigTeamControlFields(teams, repository).registerInto(it) }
 
     @Test fun configAddEditAndRemoveUseSameScopeAndPreserveLayerOptions() {
         val registry = configRegistry()

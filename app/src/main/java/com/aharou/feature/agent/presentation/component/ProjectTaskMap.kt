@@ -5,11 +5,42 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -57,6 +88,8 @@ import compose.icons.feathericons.Maximize
 import compose.icons.feathericons.Minimize
 import kotlin.math.abs
 
+private const val HEIGHT_TOLERANCE_PX = 0.5f
+
 private const val DEFAULT_ZOOM = 0.9f
 private const val MAX_ZOOM = 2f
 private const val EDGE_DP = 1.5f
@@ -76,7 +109,8 @@ private const val FOCUS_ROW = 1f / 3f
 
 private val StringSetSaver = Saver<Set<String>, ArrayList<String>>(save = { ArrayList(it) }, restore = { it.toSet() })
 
-private data class DotStyle(val color: Color, val filled: Boolean, val glow: Boolean = false, val inner: Boolean = false)
+private data class DotStyle(val color: Color, val filled: Boolean, val glow: Boolean = false,
+    val inner: Boolean = false)
 
 /**
  * Mind map in the style of a branching outline: trunk, thin fanning curves, a status dot at each branch end and one
@@ -152,7 +186,11 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
             siblingGap = Spacing.sm.value, levelGap = Spacing.xxl.value * 2, margin = Spacing.lg.value,
             maxHeaderWidth = headerLimit)
     }
-    fun chain(id: String?) = generateSequence(id?.takeIf { it in byId }) { byId[it]?.parentId?.takeIf { p -> p in byId } }
+    fun chain(
+        id: String?
+    ) = generateSequence(
+        id?.takeIf { it in byId }
+    ) { byId[it]?.parentId?.takeIf { p -> p in byId } }
         .take(tasks.size + 1)
     val pathIds = remember(focusId, tasks) { chain(focusId).toSet() }
     val hitPath = remember(hitIds, tasks) { hitIds.flatMapTo(HashSet()) { chain(it) } }
@@ -163,7 +201,11 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
     fun dotStyle(status: ProjectTaskStatus, onPath: Boolean): DotStyle = when (status) {
         ProjectTaskStatus.BLOCKED -> DotStyle(colors.error, filled = true)
         ProjectTaskStatus.RUNNING -> DotStyle(accent, filled = true, glow = true)
-        ProjectTaskStatus.REVIEW -> DotStyle(if (onPath) accent else colors.onSurfaceVariant, filled = false, inner = true)
+        ProjectTaskStatus.REVIEW -> DotStyle(
+            if (onPath) accent else colors.onSurfaceVariant,
+            filled = false,
+            inner = true
+        )
         ProjectTaskStatus.DONE -> DotStyle(if (onPath) accent else colors.onSurfaceVariant, filled = true)
         ProjectTaskStatus.READY -> DotStyle(if (onPath) accent else colors.outline, filled = false)
         ProjectTaskStatus.DRAFT -> DotStyle(if (onPath) accent else colors.outlineVariant, filled = false)
@@ -179,13 +221,29 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
     val path = remember { Path() }
     Column(modifier.onSizeChanged { viewportWidth = it.width / density }) {
         header { dismiss ->
-            DropdownMenuItem(text = { Text(stringResource(if (showSearch) R.string.project_map_search_close else R.string.project_map_search)) },
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(
+                            if (showSearch) R.string.project_map_search_close else R.string.project_map_search
+                        )
+                    )
+                },
                 modifier = Modifier.testTag("map_search_toggle"),
-                onClick = { showSearch = !showSearch; if (!showSearch) { query = ""; keyboard?.hide() }; dismiss() })
+                onClick = { showSearch = !showSearch; if (!showSearch) { query = ""; keyboard?.hide() }
+                    dismiss() })
             val allOpen = tasks.isNotEmpty() && tasks.all { it.id in expanded }
-            DropdownMenuItem(text = { Text(stringResource(if (allOpen) R.string.project_task_collapse_all else R.string.project_task_expand_all)) },
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(
+                            if (allOpen) R.string.project_task_collapse_all else R.string.project_task_expand_all
+                        )
+                    )
+                },
                 modifier = Modifier.testTag("map_expand_all"), onClick = {
-                    if (allOpen) { expanded = emptySet(); measured.clear() } else expanded = tasks.mapTo(HashSet()) { it.id }
+                    if (allOpen) { expanded = emptySet(); measured.clear() } else expanded =
+                        tasks.mapTo(HashSet()) { it.id }
                     suppressed = emptySet(); dismiss()
                 })
 
@@ -194,13 +252,22 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
         if (showSearch) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val clear: (@Composable () -> Unit)? = if (query.isEmpty()) null else { {
                 IconButton(onClick = { query = "" }) {
-                    Icon(FeatherIcons.X, stringResource(R.string.project_map_search_clear), modifier = Modifier.size(Spacing.lg))
+                    Icon(
+                        FeatherIcons.X,
+                        stringResource(R.string.project_map_search_clear),
+                        modifier = Modifier.size(Spacing.lg)
+                    )
                 }
             } }
             AppTextField(query, { query = it }, modifier = Modifier.weight(1f).testTag("map_search"),
                 placeholder = stringResource(R.string.project_map_search),
-                leadingIcon = { Icon(FeatherIcons.Search, null, modifier = Modifier.size(Spacing.lg)) }, trailingIcon = clear)
-            IconButton(onClick = { showSearch = false; query = ""; keyboard?.hide() }, modifier = Modifier.testTag("map_search_close")) {
+                leadingIcon = {
+                    Icon(FeatherIcons.Search, null, modifier = Modifier.size(Spacing.lg))
+                },
+                trailingIcon = clear
+            )
+            IconButton(onClick = { showSearch = false; query = ""; keyboard?.hide() },
+                modifier = Modifier.testTag("map_search_close")) {
                 Icon(FeatherIcons.X, stringResource(R.string.project_map_search_close))
             }
         }
@@ -208,7 +275,9 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
             style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 2,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("map_hint"))
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("map_viewport")
-            .onSizeChanged { viewportHeight = it.height / density }.pointerInput(projectId, layout.width, layout.height) {
+            .onSizeChanged {
+                viewportHeight = it.height / density
+            }.pointerInput(projectId, layout.width, layout.height) {
             detectProjectMapGestures { centroid, pan, scale, _ ->
                 onDrag()
                 if (!scale.isFinite() || scale <= 0f || !pan.x.isFinite() || !pan.y.isFinite() ||
@@ -263,7 +332,8 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
                     sources[edge.from] = sources[edge.from] == true || emphasised
                     val curve = layout.curve(edge) ?: return@forEach
                     if (!curve.intersects(left, top, right, bottom)) return@forEach
-                    val dim = searching && if (edge.dependency) edge.from !in hitIds && edge.to !in hitIds else edge.to !in hitPath
+                    val dim = searching && if (edge.dependency) edge.from !in hitIds && edge.to !in
+                        hitIds else edge.to !in hitPath
                     val color = when { emphasised -> accent; edge.dependency -> dependencyLine; else -> weakLine }
                     path.reset()
                     path.moveTo(sx(curve.x0), sy(curve.y0))
@@ -271,10 +341,16 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
                     drawPath(path, color, alpha = if (dim) DIM_ALPHA else 1f,
                         style = when { emphasised -> bold; edge.dependency -> dashed; else -> thin })
                     if (edge.dependency && layout.node(edge.to)?.forkX == curve.x3) {
-                        drawCircle(color, FORK_DOT * zoom * density, Offset(sx(curve.x3), sy(curve.y3)), alpha = if (dim) DIM_ALPHA else 1f)
+                        drawCircle(
+                            color,
+                            FORK_DOT * zoom * density,
+                            Offset(sx(curve.x3), sy(curve.y3)),
+                            alpha = if (dim) DIM_ALPHA else 1f
+                        )
                     }
                 }
-                // Trunk from the right end of the header row (badge and arrow) to the fork point where branches fan out.
+                // Trunk from the right end of the header row (badge and arrow) to the fork point where branches fan
+                // out.
                 sources.forEach { (id, emphasised) ->
                     val node = layout.node(id) ?: return@forEach
                     if (node.forkX < left || node.x > right || node.dotY < top || node.dotY > bottom) return@forEach
@@ -295,14 +371,21 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
                     val task = byId[node.id] ?: return@forEach
                     val alpha = if (searching && node.id !in hitIds) DIM_ALPHA else 1f
                     val r = ProjectTaskMapLayout.DOT_RADIUS * zoom * density
-                    if (node.id in shown) drawLine(weakLine, Offset(c.x, c.y + r), Offset(c.x, sy(node.y + node.height - Spacing.sm.value)),
+                    if (node.id in shown) drawLine(weakLine, Offset(c.x, c.y + r), Offset(c.x,
+                        sy(node.y + node.height - Spacing.sm.value)),
                         EDGE_DP * density, alpha = alpha)
                     val style = if (task.isRequirementBranch) DotStyle(weakLine, filled = false)
                         else dotStyle(task.status, node.id in pathIds)
                     if (style.glow) drawCircle(style.color, RUN_GLOW * zoom * density, c, alpha = GLOW_ALPHA * alpha)
                     if (style.filled) drawCircle(style.color, r, c, alpha = alpha)
                     else {
-                        drawCircle(style.color, (r - RING_DP * density / 2f).coerceAtLeast(0f), c, alpha = alpha, style = Stroke(RING_DP * density))
+                        drawCircle(
+                            style.color,
+                            (r - RING_DP * density / 2f).coerceAtLeast(0f),
+                            c,
+                            alpha = alpha,
+                            style = Stroke(RING_DP * density)
+                        )
                         if (style.inner) drawCircle(style.color, r * INNER_DOT, c, alpha = alpha)
                     }
                 }
@@ -319,23 +402,37 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
                     .width(node.width.dp)
                     .then(if (unfolded) Modifier.onSizeChanged { size ->
                         val h = size.height / density
-                        if (abs((measured[node.id] ?: 0f) - h) > 0.5f) measured[node.id] = h
+                        if (abs((measured[node.id] ?: 0f) - h) > HEIGHT_TOLERANCE_PX) measured[node.id] = h
                     } else Modifier.height(ProjectTaskMapLayout.NODE_HEIGHT.dp))
                     .alpha(if (searching && task != null && node.id !in hitIds) DIM_ALPHA else 1f)
                     .testTag("map_node_" + node.id)) {
                     key(node.id) {
                         if (task == null) ProjectTaskMapRootHeader(projectTitle,
-                            stringResource(R.string.project_flow_progress, tasks.count { !it.isRequirementBranch && ProjectWorkflowPlan.delivered(it) }, tasks.count { !it.isRequirementBranch }),
+                            stringResource(
+                                R.string.project_flow_progress,
+                                tasks.count {
+                                    !it.isRequirementBranch && ProjectWorkflowPlan.delivered(it)
+                                },
+                                tasks.count { !it.isRequirementBranch }
+                            ),
                             rootStyle, onClick = onOpenRoot)
                         else Column {
-                            ProjectTaskMapHeader(task.title, if (task.isRequirementBranch) stringResource(R.string.project_requirement_branch) else projectTaskStatusLabel(task.status), outlines[task.id].orEmpty().size, unfolded,
-                                emphasised = node.id in pathIds || node.id in hitIds || task.status == ProjectTaskStatus.RUNNING,
-                                titleStyle = titleStyle, onClick = { if (task.isRequirementBranch) onOpenProcess(task.id) else toggle(task.id) },
-                                onLongClick = { if (task.isRequirementBranch) onOpenProcess(task.id) else toggle(task.id) })
-                            if (unfolded) ProjectTaskOutlineView(outlines[task.id].orEmpty(), kindsOpen(task.id), linesOpen(task.id),
+                            ProjectTaskMapHeader(task.title, if (task.isRequirementBranch) stringResource(R.string
+                                .project_requirement_branch) else projectTaskStatusLabel(task.status),
+                                outlines[task.id].orEmpty().size, unfolded,
+                                emphasised = node.id in pathIds || node.id in hitIds || task.status ==
+                                    ProjectTaskStatus.RUNNING,
+                                titleStyle = titleStyle, onClick =
+                                    { if (task.isRequirementBranch) onOpenProcess(task.id) else toggle(task.id) },
+                                onLongClick =
+                                    { if (task.isRequirementBranch) onOpenProcess(task.id) else toggle(task.id) })
+                            if (unfolded) ProjectTaskOutlineView(outlines[task.id].orEmpty(), kindsOpen(task.id),
+                                linesOpen(task.id),
                                 hitLines[task.id].orEmpty(),
-                                onToggleGroup = { kind -> val k = "${task.id}#${kind.name}"; openGroups = if (k in openGroups) openGroups - k else openGroups + k },
-                                onToggleLine = { i -> val k = "${task.id}#$i"; fullLines = if (k in fullLines) fullLines - k else fullLines + k },
+                                onToggleGroup = { kind -> val k = "${task.id}#${kind.name}"; openGroups = if (k in
+                                    openGroups) openGroups - k else openGroups + k },
+                                onToggleLine = { i -> val k = "${task.id}#$i"; fullLines = if (k in
+                                    fullLines) fullLines - k else fullLines + k },
                                 onJump = { focusId = it }, onOpenProcess = { onOpenProcess(task.id) },
                                 modifier = Modifier.fillMaxWidth().testTag("map_outline_" + task.id))
                         }
@@ -345,9 +442,10 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
 
         }
     }
-    if (processId == ProjectTaskMapLayout.rootId(projectId)) AdaptiveModalBottomSheet(onDismissRequest = onDismissProcess,
+    if (processId == ProjectTaskMapLayout.rootId(projectId)) AdaptiveModalBottomSheet(onDismissRequest =
+        onDismissProcess,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).testTag("map_root_conversation")) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(fraction = 0.9f).testTag("map_root_conversation")) {
             Text(projectTitle, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(Spacing.lg))
             Box(Modifier.weight(1f).fillMaxWidth()) { rootConversation() }
         }
@@ -355,14 +453,23 @@ fun ProjectTaskMap(projectId: String, projectTitle: String, tasks: List<ProjectT
     val selected = byId[processId]?.takeUnless { it.isRequirementBranch }
     if (selected != null) AdaptiveModalBottomSheet(onDismissRequest = onDismissProcess,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).testTag("map_process_sheet")) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg), verticalAlignment = Alignment.CenterVertically,
+        Column(Modifier.fillMaxWidth().fillMaxHeight(fraction = 0.9f).testTag("map_process_sheet")) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                if (!selected.isRequirementBranch) Box(Modifier.size(Spacing.sm).background(projectTaskStatusColor(selected.status), CircleShape))
-                Text(selected.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
+                if (!selected.isRequirementBranch) Box(Modifier.size(Spacing.sm)
+                    .background(projectTaskStatusColor(selected.status), CircleShape))
+                Text(
+                    selected.title,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f))
                 TextButton(onClick = { onAddChild(selected) }) { Text(stringResource(R.string.project_node_add_child)) }
-                Text(if (selected.isRequirementBranch) stringResource(R.string.project_requirement_branch) else projectTaskStatusLabel(selected.status), style = MaterialTheme.typography.labelMedium)
+                Text(if (selected.isRequirementBranch) stringResource(R.string
+                    .project_requirement_branch) else projectTaskStatusLabel(selected.status),
+                    style = MaterialTheme.typography.labelMedium)
             }
             Box(Modifier.weight(1f).fillMaxWidth()) { process(selected) }
         }
@@ -383,11 +490,19 @@ private fun ProjectTaskMapHeader(title: String, status: String, lineCount: Int, 
         Spacer(Modifier.width(Spacing.xxl))
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = titleStyle,
             color = if (emphasised) colors.primary else colors.onSurfaceVariant, modifier = Modifier.weight(1f))
-        if (lineCount > 0) Surface(shape = RoundedCornerShape(Radius.pill), color = MaterialTheme.semanticColors.capsuleSurface,
+        if (lineCount > 0) Surface(shape = RoundedCornerShape(Radius.pill),
+            color = MaterialTheme.semanticColors.capsuleSurface,
             contentColor = colors.onSurfaceVariant, modifier = Modifier.padding(start = Spacing.xs)) {
-            Text(lineCount.toString(), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = Spacing.xs))
+            Text(
+                lineCount.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(horizontal = Spacing.xs)
+            )
         }
-        Icon(if (unfolded) FeatherIcons.ChevronDown else FeatherIcons.ChevronRight, null, tint = colors.onSurfaceVariant,
+        Icon(
+            if (unfolded) FeatherIcons.ChevronDown else FeatherIcons.ChevronRight,
+            null,
+            tint = colors.onSurfaceVariant,
             modifier = Modifier.padding(start = Spacing.xs).size(Spacing.lg))
     }
 }
@@ -400,7 +515,13 @@ private fun ProjectTaskMapRootHeader(title: String, progress: String, style: Tex
         .padding(end = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.width(Spacing.xxl))
         Column(Modifier.weight(1f)) {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = style,
+                color = MaterialTheme.colorScheme.onSurface
+            )
             Text(progress, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

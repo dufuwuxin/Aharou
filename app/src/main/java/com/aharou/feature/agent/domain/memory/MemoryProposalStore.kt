@@ -6,6 +6,8 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+private const val MAX_PENDING_PROPOSALS = 64
+
 /** In-memory drafts only: process death discards proposals, never silently applies them. */
 data class MemoryProposal(
     val id: String,
@@ -41,7 +43,7 @@ class MemoryProposalStore @Inject constructor() {
         val frozen = inputs.map { it.copy(keywords = it.keywords.toList()) }
         val proposal = MemoryProposal(UUID.randomUUID().toString(), frozen, name, description, content, type, merge)
         _pending.value.firstOrNull { it.revision == proposal.revision }?.let { return@synchronized it }
-        if (_pending.value.size >= 64) return@synchronized null
+        if (_pending.value.size >= MAX_PENDING_PROPOSALS) return@synchronized null
         _pending.value = _pending.value + proposal
         proposal
     }
@@ -60,7 +62,13 @@ class MemoryProposalStore @Inject constructor() {
             return@synchronized MemoryProposalOutcome.STALE
         }
         val applied = if (proposal.merge) {
-            MemoryFileStorage.merge(proposal.inputs, proposal.name, proposal.description, proposal.content, proposal.type)
+            MemoryFileStorage.merge(
+                proposal.inputs,
+                proposal.name,
+                proposal.description,
+                proposal.content,
+                proposal.type
+            )
         } else {
             val input = proposal.inputs.single()
             MemoryFileStorage.write(input.file!!, proposal.payload, expectedVersion = input.version)

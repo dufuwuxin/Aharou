@@ -42,7 +42,7 @@ def without_comments(text: str) -> str:
 
 def function_body(text: str, name: str) -> str:
     """Find a declaration body; quoted braces cannot change its lexical boundary."""
-    match = re.search(r"\bfun\s+" + re.escape(name) + r"\s*\(", text)
+    match = re.search(r"\bfun\s+(?:<[^>\n]*>\s*)?" + re.escape(name) + r"\s*\(", text)
     if match is None:
         return ""
     strings = r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
@@ -99,38 +99,39 @@ def rules() -> tuple[Rule, ...]:
         forbidden("project-no-stage-model-controls", UI + "ProjectChatMenu.kt",
                   r'\b(?:DualModelSheet|DualModelViewModel|DualModelEntryButton)\b|\bR\.string\.dual_model_\w+|\bdualModelOpen\b',
                   'StewardSheet(sessionId)', 'DualModelSheet(sessionId)'),
-        required("sessions-share-project-screen", BASE + "MainActivity.kt",
-                 r'composable\("projects"\)\s*\{\s*ProjectListScreen\s*\(.*?sessionsContent\s*=\s*\{.*?SessionListScreen\s*\(',
-                 'composable("projects") { ProjectListScreen(viewModel, sessionsContent = { SessionListScreen(sessions) }) }',
-                 'composable("projects") { ProjectListScreen(viewModel) }; composable("sessions") { SessionListScreen(sessions) }'),
+        required("sessions-share-project-screen", UI + "WorkspaceSessionBrowser.kt",
+                 r'ProjectListScreen\s*\(.*?sessionsContent\s*=\s*\{.*?SessionListScreen\s*\(',
+                 'ProjectListScreen(viewModel, sessionsContent = { SessionListScreen(sessions) })',
+                 'ProjectListScreen(viewModel); SessionListScreen(sessions)'),
         required("two-injection-categories", DOMAIN + "context/ContextEntry.kt",
                  r'\b(?:ROLE_INJECTED|INJECTED_ROLE)\b.*\b(?:MAIN_INJECTED|INJECTED_MAIN)\b|\b(?:MAIN_INJECTED|INJECTED_MAIN)\b.*\b(?:ROLE_INJECTED|INJECTED_ROLE)\b',
                  'enum class ContextCategory { ROLE_INJECTED, MAIN_INJECTED }',
                  'enum class ContextCategory { INJECTED }'),
         required("snapshot-role-input", repository,
-                 r'\b(?:agentDefinition|isSubAgent|memberName)\b',
-                 'fun withPromptSnapshot(ctx: AgentContext) { Snapshot(ctx.agentDefinition != null) }',
-                 'fun withPromptSnapshot(ctx: AgentContext) { Snapshot(true) }', "withPromptSnapshot"),
+                 r'\broleSession\b',
+                 'fun withPromptSnapshot(ctx: AgentContext, roleSession: Boolean) { Snapshot(roleSession) }',
+                 'fun withPromptSnapshot(ctx: AgentContext) { Snapshot(false) }', "withPromptSnapshot"),
         required("plan-consumes-injection-category", repository,
                  r'ContextLibraryPlanner\.plan\([^;]*\binjectionCategory\b|ContextLibraryPlanner\.plan\([^;]*active\?\.injectionCategory',
                  'fun plan() { ContextLibraryPlanner.plan(entries, injectionCategory = active?.injectionCategory) }',
                  'fun plan() { entries.map { entry -> entry.copy(enabled = memoryAllowed) } }', "plan"),
-        forbidden("member-memory-not-whole-source-gated", provider,
-                  r'val\s+memories\s*=\s*if\s*\(\s*InjectPart\.MEMORY\s*!in\s+definition\.inject\s*\)\s*null',
-                  'fun buildForSubAgent() { val memories = memoryListSource.build(agentContext) }',
-                  'fun buildForSubAgent() { val memories = if (InjectPart.MEMORY !in definition.inject) null else memoryListSource.build(agentContext) }',
-                  "buildForSubAgent"),
-        forbidden("member-append-not-memory-gated", provider,
-                  r'if\s*\(\s*InjectPart\.MEMORY\s+in\s+definition\.inject\s*&&\s*MEMORY_VAR\s*!in\s+raw\s*\)',
-                  'fun buildForSubAgent() { if (MEMORY_VAR !in raw) memories?.let { append(it) } }',
-                  'fun buildForSubAgent() { if (InjectPart.MEMORY in definition.inject && MEMORY_VAR !in raw) memories?.let { append(it) } }',
-                  "buildForSubAgent"),
-        required("member-source-built", provider, r'\bmemoryListSource\.build\(agentContext',
-                 'fun buildForSubAgent() { val memories = memoryListSource.build(agentContext) }',
-                 'fun buildForSubAgent() { val memories = null }', "buildForSubAgent"),
-        required("member-source-appended", provider, r'\bmemories\?\.let\s*\{\s*append\(',
-                 'fun buildForSubAgent() { memories?.let { append(it) } }',
-                 'fun buildForSubAgent() { renderVariables(raw) }', "buildForSubAgent"),
+        required("member-role-snapshot", provider,
+                 r'contextLibrary\.withPromptSnapshot\(agentContext,\s*roleSession\s*=\s*member\)',
+                 'fun buildRequestParts() { contextLibrary.withPromptSnapshot(agentContext, roleSession = member) { } }',
+                 'fun buildRequestParts() { contextLibrary.withPromptSnapshot(agentContext) { } }', "buildRequestParts"),
+        required("member-source-built", provider,
+                 r'contextLibrary\.requestParts\(agentContext\.projectRoot,\s*agentContext\.sessionId',
+                 'fun buildRequestParts() { contextLibrary.requestParts(agentContext.projectRoot, agentContext.sessionId) }',
+                 'fun buildRequestParts() { contextLibrary.render(agentContext.projectRoot) }', "buildRequestParts"),
+        required("member-source-appended", provider,
+                 r'memberName\s*=\s*if\s*\(member\)',
+                 'fun buildRequestParts() { memberName = if (member) agentContext.agentDefinition?.name else null }',
+                 'fun buildRequestParts() { memberName = null }', "buildRequestParts"),
+        forbidden("member-context-not-dropped", provider,
+                  r'if\s*\(\s*member\s*\)\s*null',
+                  'fun buildRequestParts() { contextLibrary.requestParts(agentContext.projectRoot, agentContext.sessionId) }',
+                  'fun buildRequestParts() { if (member) null else contextLibrary.requestParts(agentContext.projectRoot, agentContext.sessionId) }',
+                  "buildRequestParts"),
         required("snapshot-finally-restores", repository,
                  r'finally\s*\{\s*if\s*\(previous\s*==\s*null\)\s*snapshot\.remove\(\)\s*else\s*snapshot\.set\(previous\)',
                  'fun withPromptSnapshot() { try { block() } finally { if (previous == null) snapshot.remove() else snapshot.set(previous) } }',
@@ -160,10 +161,10 @@ def rules() -> tuple[Rule, ...]:
         required("editor-draft-saver-retained", editor,
                  r'rememberSaveable\([^\n]*stateSaver\s*=\s*ContextEditorDraftSaver',
                  'rememberSaveable(editorKey, stateSaver = ContextEditorDraftSaver)', 'remember(editorKey)'),
-        required("search-all-three-fields", SETTINGS + "ContextLibraryViewModel.kt",
-                 r'listOf\(entry\.title,\s*entry\.description,\s*entry\.content',
-                 'fun filterContextEntries() { listOf(entry.title, entry.description, entry.content) }',
-                 'fun filterContextEntries() { listOf(entry.title, entry.description) }', "filterContextEntries"),
+        required("search-all-three-fields", DOMAIN + "context/ContextSearch.kt",
+                 r'entry\.title\.lowercase[\s\S]*entry\.description\.lowercase[\s\S]*entry\.content\.lowercase',
+                 'fun search() { val title = entry.title.lowercase(); val description = entry.description.lowercase(); val content = entry.content.lowercase() }',
+                 'fun search() { val title = entry.title.lowercase(); val description = entry.description.lowercase() }', "search"),
         required("search-branches-before-folder-filter", SETTINGS + "ContextLibraryNavigation.kt",
                  r'if\s*\(query\.isNotBlank\(\)\)\s*(?:\{\s*)?filterContextEntries\(\s*entries',
                  'if (query.isNotBlank()) filterContextEntries(entries, query) else contextFolderEntries(entries)',
@@ -175,29 +176,51 @@ def rules() -> tuple[Rule, ...]:
                  'when (value) { "INJECTED" -> MAIN_INJECTED }',
                  'when (value) { "INJECTED" -> ROLE_INJECTED }'),
         required("planner-injection-before-budget", planner,
-                 r'entry\.category[^;]*injectionCategory[^;]*continue[\s\S]*?fullChars\s*\+\s*block\.length',
-                 'if (entry.category != injectionCategory) { continue }; if (fullChars + block.length < budget) emit()',
-                 'if (fullChars + block.length < budget) emit(); if (entry.category != injectionCategory) { continue }'),
+                 r'\bif\s*\(\s*entry\.category\.isInjection\s*&&\s*entry\.category\s*!=\s*injectionCategory\s*\)\s*'
+                 r'\{[^{}]*\bcontinue\b[^{}]*\}.*?fullChars\s*\+\s*block\.length',
+                 'fun plan() { if (entry.category.isInjection && entry.category != injectionCategory) { continue }; '
+                 'if (fullChars + block.length < budget) emit() }',
+                 'fun plan() { if (entry.category.isInjection && entry.category == injectionCategory) { continue }; '
+                 'if (fullChars + block.length < budget) emit(); '
+                 'if (entry.category.isInjection && entry.category != injectionCategory) { continue } }', "plan"),
+        forbidden("planner-skips-matching-injection", planner,
+                  r'\bif\s*\(\s*entry\.category\.isInjection\s*&&\s*entry\.category\s*==\s*injectionCategory\s*\)\s*'
+                  r'(?:\{[^{}]*)?\bcontinue\b',
+                  'fun plan() { if (entry.category.isInjection && entry.category != injectionCategory) { continue } }',
+                  'fun plan() { if (entry.category.isInjection && entry.category == injectionCategory) { continue }; '
+                  'if (entry.category.isInjection && entry.category != injectionCategory) { continue } }', "plan"),
         required("planner-ordinary-memory-separate-gate", planner,
-                 r'\bmemoryAllowed\b[^;]*\b(?:isInjection|ROLE_INJECTED|MAIN_INJECTED|injected|injectionCategories)\b|\b(?:isInjection|ROLE_INJECTED|MAIN_INJECTED|injected|injectionCategories)\b[^;]*\bmemoryAllowed\b',
-                 'if (!memoryAllowed && !entry.category.isInjection) continue',
-                 'if (!memoryAllowed) continue'),
-        required("source-passes-ordinary-gate", provider,
-                 r'contextLibrary\.render\([^;]*ordinaryMemoryEnabled\s*=',
-                 'contextLibrary.render(root, ordinaryMemoryEnabled = allowOrdinary)',
-                 'contextLibrary.render(root)'),
-        required("source-block-switch-retained", provider,
-                 r'\bInjectionBlock\.MEMORIES\b',
-                 'val ordinaryAllowed = InjectionBlock.MEMORIES !in offBlocks',
-                 'val ordinaryAllowed = true'),
+                 r'if\s*\(\s*(?:!\s*entry\.category\.isInjection\s*&&\s*!memoryAllowed|'
+                 r'!memoryAllowed\s*&&\s*!\s*entry\.category\.isInjection)\s*\)\s*'
+                 r'\{[^{}]*\bcontinue\b[^{}]*\}',
+                 'fun plan(memoryAllowed: Boolean) { for (entry in entries) { '
+                 'if (!entry.category.isInjection && !memoryAllowed) { omitted += entry; continue } } }',
+                 'fun plan(memoryAllowed: Boolean) { for (entry in entries) { if (false) { continue }; '
+                 'if (entry.category.isInjection) { continue } } }', "plan"),
+        required("source-passes-ordinary-gate", repository,
+                 r'\bContextLibraryPlanner\.plan\([^,]*,[^,]*,\s*ContextOrigin\.MEMORY,\s*audience,\s*'
+                 r'active\?\.memoryAllowed\s*!=\s*false\s*&&\s*memoryStore\?\.isMemoryEnabled\(\)\s*!=\s*false\s*,',
+                 'fun requestParts() { ContextLibraryPlanner.plan(expanded, sessionId, ContextOrigin.MEMORY, audience, '
+                 'active?.memoryAllowed != false && memoryStore?.isMemoryEnabled() != false, text) }',
+                 'fun requestParts() { ContextLibraryPlanner.plan(expanded, sessionId, ContextOrigin.MEMORY, audience, true, text) }\n'
+                 'fun other() { memoryStore?.isMemoryEnabled() }', "requestParts"),
+        required("memory-store-gate-retained", repository,
+                 r'\bSnapshot\([^,]*,\s*ctx\.sessionId,\s*\(\s*ctx\.agentDefinition\?\.let\s*\{\s*'
+                 r'InjectPart\.MEMORY\s+in\s+it\.inject\s*\}\s*\?:\s*true\s*\)\s*&&\s*'
+                 r'memoryStore\?\.isMemoryEnabled\(\)\s*!=\s*false\s*,',
+                 'fun withPromptSnapshot() { Snapshot(root, ctx.sessionId, '
+                 '(ctx.agentDefinition?.let { InjectPart.MEMORY in it.inject } ?: true) && '
+                 'memoryStore?.isMemoryEnabled() != false, category) }',
+                 'fun withPromptSnapshot() { Snapshot(root, ctx.sessionId, true, category) }\n'
+                 'fun other() { memoryStore?.isMemoryEnabled() }', "withPromptSnapshot"),
         required("snapshot-records-category", repository,
                  r'if\s*\(roleSession\)\s*ContextCategory\.ROLE_INJECTED\s*else\s*ContextCategory\.MAIN_INJECTED',
                  'fun withPromptSnapshot() { Snapshot(if (roleSession) ContextCategory.ROLE_INJECTED else ContextCategory.MAIN_INJECTED) }',
                  'fun withPromptSnapshot() { Snapshot(ContextCategory.MAIN_INJECTED) }', "withPromptSnapshot"),
     ))
     result.append(required("default-child-identity-consumer", provider,
-                           r'withPromptSnapshot\(agentContext,\s*roleSession\s*=\s*isSubAgentSession\(agentContext\)\)',
-                           'fun build() = contextLibrary.withPromptSnapshot(agentContext, roleSession = isSubAgentSession(agentContext)) { render() }',
+                           r'withPromptSnapshot\(agentContext,\s*roleSession\s*=\s*member\)',
+                           'fun build() = contextLibrary.withPromptSnapshot(agentContext, roleSession = member) { render() }',
                            'fun build() = contextLibrary.withPromptSnapshot(agentContext) { render() }'))
     for constant, value in (("FULL_ENTRY_CHARS", 900), ("FULL_TOTAL_CHARS", 3000), ("INDEX_TOTAL_CHARS", 6000)):
         result.append(required("budget-" + constant.lower(), planner,

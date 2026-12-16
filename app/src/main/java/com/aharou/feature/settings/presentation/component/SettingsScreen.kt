@@ -219,7 +219,6 @@ fun SettingsScreen(
     val enterToSend by viewModel.enterToSend.collectAsStateWithLifecycle()
     val sendFileMaxSizeMb by viewModel.sendFileMaxSizeMb.collectAsStateWithLifecycle()
     val deleteExternalWorkspaceSessions by viewModel.deleteExternalWorkspaceSessions.collectAsStateWithLifecycle()
-    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val backgroundImagePath by viewModel.backgroundImagePath.collectAsStateWithLifecycle()
     val backgroundAlpha by viewModel.backgroundAlpha.collectAsStateWithLifecycle()
     val languageTag by viewModel.languageTag.collectAsStateWithLifecycle()
@@ -514,7 +513,6 @@ fun SettingsScreen(
             SettingsMenu(
                 scrollState = menuScrollState,
                 onOpen = openSection,
-                themeMode = themeMode,
                 terminalSettings = terminalSettings,
                 onOpenTerminalSettings = { openSection(SettingsSection.Terminal) }
             )
@@ -828,10 +826,8 @@ fun SettingsScreen(
                 SettingsSection.Accessibility -> AccessibilitySection()
                 SettingsSection.Memory -> ContextLibrarySection()
                 SettingsSection.Theme -> ThemeSettingsSection(
-                    selected = themeMode,
                     backgroundImagePath = backgroundImagePath,
                     backgroundAlpha = backgroundAlpha,
-                    onSelected = { viewModel.setThemeMode(it) },
                     onPickBackgroundImage = { viewModel.setBackgroundImage(it) },
                     onBackgroundAlphaChange = { viewModel.setBackgroundAlpha(it) },
                     onRemoveBackgroundImage = { viewModel.clearBackgroundImage() }
@@ -1395,7 +1391,6 @@ private fun SettingsDetailPlaceholder() {
 internal fun SettingsMenu(
     scrollState: ScrollState,
     onOpen: (SettingsSection) -> Unit,
-    themeMode: com.aharou.feature.settings.data.repository.AppThemeMode,
     terminalSettings: com.aharou.feature.terminal.data.repository.TerminalSettings,
     onOpenTerminalSettings: () -> Unit
 ) {
@@ -1405,7 +1400,7 @@ internal fun SettingsMenu(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
         SettingsAharouRows(onOpen)
-        SettingsGeneralRows(themeMode, terminalSettings, { onOpen(SettingsSection.Theme) }, onOpenTerminalSettings, onOpen)
+        SettingsGeneralRows(terminalSettings, { onOpen(SettingsSection.Theme) }, onOpenTerminalSettings, onOpen)
         SettingsPermissionsRows(onOpen)
         SettingsMoreRows(onOpen)
     }

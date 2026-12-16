@@ -94,16 +94,16 @@ class SettingsNavigationTest(unittest.TestCase):
         self.assertIn("detailsOpen = translationDetailsOpen", features)
         self.assertIn("onDetailsOpenChange = { translationDetailsOpen = it }", features)
         self.assertIn("openSection = onOpenSection", features)
-        activity = source(SRC / "MainActivity.kt")
-        self.assertNotIn("onOpenConfig", activity)
-        feature_call = block(activity, "SidebarFeaturesIndex", "(", ")")
+        navigation = source(SRC / "AppNavigation.kt")
+        self.assertNotIn("onOpenConfig", navigation)
+        feature_call = block(navigation, "SidebarFeaturesIndex", "(", ")")
         feature_callback = block(feature_call, "onOpenSection =")
         self.assertIn('navController.navigate("settings/${section.name}")', feature_callback)
         self.assertIn("appDrawerState.close()", feature_callback)
-        self.assertNotIn('composable("config")', activity)
-        self.assertIn('composable("settings/{section}")', activity)
-        self.assertIn("standaloneSection = section", activity)
-        self.assertIn("onNavigateBack = { navController.popBackStack() }", activity)
+        self.assertNotIn('composable("config")', navigation)
+        self.assertIn('composable("settings/{section}")', navigation)
+        self.assertIn("standaloneSection = section", navigation)
+        self.assertIn("onNavigateBack = { navController.popBackStack() }", navigation)
         index = source(SRC / "core/ui/AppSidebar.kt")
         self.assertIn("selected = activeIndex == SidebarIndex.FEATURES", index)
         self.assertIn("var index by rememberSaveable", index)
@@ -470,8 +470,8 @@ class TaskEntryAuditTest(unittest.TestCase):
 
     def test_preserves_execution_history_and_explicit_actions(self):
         text = source(self.component / "ProjectTaskDetailScreen.kt")
-        for action in ("viewModel.execute(task, true, runExecution)",
-                       "viewModel.execute(task, false, runExecution)",
+        self.assertRegex(text, r"viewModel\.execute\(task,\s*true,\s*runExecution\)")
+        for action in ("viewModel.execute(task, false, runExecution)",
                        "viewModel.cancelExecution(task.id)", "viewModel.accept(task)",
                        "onSelectSession(id)", "ProjectTaskEditor("):
             self.assertIn(action, text)
@@ -495,8 +495,8 @@ class TaskEntryAuditTest(unittest.TestCase):
 
     def test_running_tasks_keep_the_edit_action_available(self):
         text = source(self.component / "ProjectTaskDetailScreen.kt")
-        edit = text[text.index("DropdownMenuItem(text = { Text(stringResource(R.string.project_task_edit))"):]
-        edit = edit[:edit.index("DropdownMenuItem(", 1)]
+        edit_start = text.index("R.string.project_task_edit")
+        edit = text[edit_start:text.index("R.string.project_task_new_execution", edit_start)]
         self.assertIn("enabled = !state.loading && !state.busy", edit)
         self.assertNotIn("!running", edit)
         self.assertNotIn("enabled = ready", edit)

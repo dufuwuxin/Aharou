@@ -18,7 +18,8 @@ internal object OurFreeModelProtocol {
     fun restore(value: JsonObject): AccountCredential {
         if (value.text("kind") != AccountProviderKind.OUR_FREE_MODEL.wireId ||
             value.text("accessToken") != LOCAL_CONNECTION || value.text("domain") != BASE) {
-            throw AccountProviderException("invalid_credentials", "Invalid anonymous connection record", 400)
+            throw AccountProviderException("invalid_credentials", "Invalid anonymous connection record",
+                httpStatus = 400)
         }
         return connection()
     }
@@ -43,14 +44,20 @@ internal object OurFreeModelProtocol {
 
     fun request(manager: AccountProviderManager, path: String, body: JsonObject? = null): Response {
         if (path != "/models" && path != "/chat/completions") {
-            throw AccountProviderException("invalid_gateway", "Unsupported anonymous service endpoint", 400)
+            throw AccountProviderException("invalid_gateway", "Unsupported anonymous service endpoint",
+                httpStatus = 400)
         }
         val response = manager.request(BASE + path, if (body == null) "GET" else "POST", body,
-            headers + (if (body?.get("stream")?.toString() == "true") mapOf("Accept" to "text/event-stream") else emptyMap()))
+            headers + (if (body?.get("stream")?.toString() == "true") mapOf("Accept" to
+                "text/event-stream") else emptyMap()))
         if (!response.isSuccessful) {
             val status = response.code
             response.close()
-            throw AccountProviderException("upstream_http", "Public free service returned HTTP $status", if (status in 400..499) status else 502)
+            throw AccountProviderException(
+                "upstream_http",
+                "Public free service returned HTTP $status",
+                accountHttpStatus(status)
+            )
         }
         return response
     }

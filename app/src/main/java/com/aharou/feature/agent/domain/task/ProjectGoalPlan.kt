@@ -2,12 +2,23 @@ package com.aharou.feature.agent.domain.task
 
 /** Horizon is a bounded execution budget, never permission to chat indefinitely. */
 object ProjectGoalPlan {
+    private const val SHORT_TASK_BUDGET = 8
+    private const val MEDIUM_TASK_BUDGET = 16
+    private const val LONG_TASK_BUDGET = 32
+    private const val SHORT_HORIZON_MINUTES = 30L
+    private const val MEDIUM_HORIZON_MINUTES = 60L
+    private const val LONG_HORIZON_MINUTES = 120L
+    private const val MILLISECONDS_PER_MINUTE = 60_000L
     val horizons = listOf("short", "medium", "long")
-    fun taskBudget(horizon: String): Int = when (horizon) { "long" -> 32; "medium" -> 16; else -> 8 }
+    fun taskBudget(horizon: String): Int = when (horizon) {
+        "long" -> LONG_TASK_BUDGET
+        "medium" -> MEDIUM_TASK_BUDGET
+        else -> SHORT_TASK_BUDGET
+    }
     fun timeBudgetMs(horizon: String): Long = when (horizon) {
-        "long" -> 120L * 60_000L
-        "medium" -> 60L * 60_000L
-        else -> 30L * 60_000L
+        "long" -> LONG_HORIZON_MINUTES * MILLISECONDS_PER_MINUTE
+        "medium" -> MEDIUM_HORIZON_MINUTES * MILLISECONDS_PER_MINUTE
+        else -> SHORT_HORIZON_MINUTES * MILLISECONDS_PER_MINUTE
     }
 
     /** Even all accepted tasks cannot prove an open-ended project goal is complete. */
@@ -36,5 +47,6 @@ object ProjectGoalPlan {
 
     fun context(goal: String, acceptance: String, horizon: String): String =
         "Overall goal:\n$goal\nProject acceptance:\n$acceptance\nHorizon: $horizon. " +
-            "A member reply is not project completion. Report evidence and unresolved next-stage work; never invent acceptance."
+            "A member reply is not project completion. " +
+            "Report evidence and unresolved next-stage work; never invent acceptance."
 }

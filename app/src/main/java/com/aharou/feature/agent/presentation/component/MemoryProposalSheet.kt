@@ -82,7 +82,8 @@ fun MemoryProposalEntry(viewModel: MemoryProposalViewModel = hiltViewModel()) {
                     Text(stringResource(R.string.memory_proposal_notice))
                     Text(stringResource(R.string.memory_proposal_before))
                     draft.inputs.forEach { input ->
-                        Text("${input.scope} ${input.file?.absolutePath}\n${input.name} [${input.version}]\n${input.description}\n${input.content}")
+                        Text("${input.scope} ${input.file?.absolutePath}\n" +
+                            "${input.name} [${input.version}]\n${input.description}\n${input.content}")
                     }
                     Text(stringResource(R.string.memory_proposal_after))
                     Text(draft.payload)

@@ -7,7 +7,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -64,13 +83,18 @@ class SkillTagsLibraryTest {
     }
 
     @Test fun secondTypeSearchScopeFilterAndDisabledOrderingRemainFunctional() {
-        val enabled = entry("z", tags = listOf("shared")).copy(typeIds = listOf("first", "second"), typeNames = listOf("First", "Second"))
+        val enabled = entry(
+            "z",
+            tags = listOf("shared")
+        ).copy(typeIds = listOf("first", "second"), typeNames = listOf("First", "Second"))
         val disabled = entry("a", tags = listOf("shared")).copy(disabled = true)
         val project = entry("p", SkillScope.PROJECT, listOf("shared"))
         assertTrue(enabled.matchesSkillQuery("type:second tag:shared"))
         assertTrue(enabled.matchesSkillQuery("Second"))
         assertFalse(enabled.matchesSkillQuery("type:sec"))
-        val scoped = listOf(disabled, project, enabled).filter { it.scope == SkillScope.GLOBAL && it.matchesSkillQuery("tag:shared") }
+        val scoped = listOf(disabled, project, enabled).filter {
+            it.scope == SkillScope.GLOBAL && it.matchesSkillQuery("tag:shared")
+        }
         assertEquals(listOf(enabled, disabled), groupSkillsByTag(scoped).single { it.label == "shared" }.entries)
     }
 }
@@ -105,7 +129,11 @@ class SkillTagsLibraryComposeTest {
         val rowMatcher = hasAnyAncestor(hasTestTag("skill_row:${skillSelectionId(multi)}"))
         val rowNodes = compose.onAllNodes(rowMatcher, useUnmergedTree = true).fetchSemanticsNodes()
         val firstRow = row(multi).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        println("Skill row height=${firstRow.height}, density=${compose.density.density}, fontScale=${compose.density.fontScale}")
+        println((
+            "Skill row height=${firstRow.height}, " +
+            "density=${compose.density.density}, " +
+            "fontScale=${compose.density.fontScale}"
+        ))
         assertTrue("Skill row height=${firstRow.height}, density=${compose.density.density}, " +
             "fontScale=${compose.density.fontScale}, bounds=$firstRow, " +
             "descendants=${rowNodes.joinToString { "${it.boundsInRoot}: ${it.config}" }}",
@@ -146,15 +174,20 @@ class SkillTagsLibraryComposeTest {
         compose.onNodeWithTag("skills_select").performClick()
         compose.onNodeWithTag("skills_selection_bar").assertIsDisplayed()
         row(multi).performTouchInput { click() }
-        compose.onNodeWithText(compose.activity.getString(R.string.provider_models_selected_count, 1)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_models_selected_count,
+            1)).assertIsDisplayed()
         row(builtin).performTouchInput { click() }
-        compose.onNodeWithText(compose.activity.getString(R.string.provider_models_selected_count, 1)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_models_selected_count,
+            1)).assertIsDisplayed()
         compose.runOnIdle { assertTrue(opened.isEmpty()) }
         compose.onNodeWithText(compose.activity.getString(R.string.provider_models_select_all)).performClick()
-        compose.onNodeWithText(compose.activity.getString(R.string.provider_models_selected_count, 2)).assertIsDisplayed()
+        compose.onNodeWithText(
+            compose.activity.getString(R.string.provider_models_selected_count, 2)
+        ).assertIsDisplayed()
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.common_delete)).performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.common_batch_delete_confirm, 2)).assertIsDisplayed()
-        compose.onNode(hasText(compose.activity.getString(R.string.common_delete)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasText(compose.activity.getString(R.string.common_delete)) and hasClickAction() and
+            hasAnyAncestor(isDialog())).performClick()
         compose.runOnIdle { assertEquals(setOf(multi, project), deleted.toSet()) }
         compose.onNodeWithTag("skills_selection_bar").assertDoesNotExist()
     }

@@ -40,8 +40,16 @@ class GitPathUnquoteTest {
         assertEquals("中文", unquoteGitPath("\"\\344\\270\\255\\346\\226\\207\""))
         assertEquals(
             "中文目录/文件.txt",
-            unquoteGitPath("\"\\344\\270\\255\\346\\226\\207\\347\\233\\256\\345\\275\\225/\\346\\226\\207\\344\\273\\266.txt\"")
+            unquoteGitPath(
+                "\"\\344\\270\\255\\346\\226\\207\\347\\233\\256\\345\\275\\225/\\346\\226\\207\\344\\273\\266.txt\""
+            )
         )
+    }
+
+    @Test
+    fun quotedPath_preservesIncompleteOctalEscapes() {
+        assertEquals("a\\12", unquoteGitPath("\"a\\12\""))
+        assertEquals("a\\1x", unquoteGitPath("\"\\141\\1x\""))
     }
 
     @Test

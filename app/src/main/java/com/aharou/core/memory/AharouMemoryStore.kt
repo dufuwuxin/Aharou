@@ -15,6 +15,11 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val HOURS_PER_DAY = 24L
+private const val MINUTES_PER_HOUR = 60
+private const val SECONDS_PER_MINUTE = 60
+private const val MILLIS_PER_SECOND = 1000
+
 /**
  * Aharou 记忆框架（只带机制、零隐私——空模板 + 运行时自建）。
  *
@@ -147,14 +152,15 @@ class AharouMemoryStore @Inject constructor(
             if (prefs.getString(KEY_LAST_DISTILL, null) == today) return
             prefs.edit().putString(KEY_LAST_DISTILL, today).apply()
 
-            val cutoff = System.currentTimeMillis() - LOG_RETENTION_DAYS * 24L * 60 * 60 * 1000
+            val cutoff = System.currentTimeMillis() - LOG_RETENTION_DAYS * HOURS_PER_DAY * MINUTES_PER_HOUR *
+                SECONDS_PER_MINUTE * MILLIS_PER_SECOND
             val dayLogs = (dir.listFiles() ?: emptyArray()).filter {
                 it.isFile && it.name.startsWith("LOG-") && it.name.endsWith(".md") &&
                     !it.name.startsWith("LOG-ARCHIVE-") && it.lastModified() < cutoff
             }
             if (dayLogs.isEmpty()) return
 
-            dayLogs.groupBy { it.name.substring(4, 11) }.forEach { (month, files) ->
+            dayLogs.groupBy { it.name.substring(startIndex = 4, endIndex = 11) }.forEach { (month, files) ->
                 val archive = File(dir, "LOG-ARCHIVE-$month.md")
                 if (!archive.exists()) archive.writeTextSafely("# $month 归档\n", TAG)
                 files.sortedBy { it.name }.forEach { src ->
@@ -377,17 +383,27 @@ class AharouMemoryStore @Inject constructor(
         if (!isMemoryEnabled()) return null
         ensureExists()
         val sb = StringBuilder()
-        val core = File(dir, "CORE.md").takeIf { it.exists() }?.readText()?.let { archiveText("CORE", it) }?.trim()?.let(::sanitizeForPrompt)?.let(::capArchive)
+        val core = File(dir, "CORE.md").takeIf {
+            it.exists()
+        }?.readText()?.let {
+            archiveText(
+                "CORE",
+                it
+            )
+        }?.trim()?.let(::sanitizeForPrompt)?.let(::capArchive)
         if (!core.isNullOrEmpty()) sb.append("### 核心档案\n").append(core).append("\n")
-        val global = File(dir, "GLOBAL.md").takeIf { it.exists() }?.readText()?.let { archiveText("GLOBAL", it) }?.trim()?.let(::sanitizeForPrompt)?.let(::capArchive)
+        val global = File(dir, "GLOBAL.md").takeIf {
+            it.exists()
+        }?.readText()?.let {
+            archiveText("GLOBAL", it)
+        }?.trim()?.let(::sanitizeForPrompt)?.let(::capArchive)
         if (!global.isNullOrEmpty()) sb.append("\n### 全局记忆\n").append(global).append("\n")
         val log = runCatching { dailyLog() }.getOrNull()?.trim()?.let(::sanitizeForPrompt)
         if (!log.isNullOrEmpty()) {
             val tail = if (log.length <= MAX_LOG_TAIL_CHARS) log else "…" + log.takeLast(MAX_LOG_TAIL_CHARS)
             sb.append("\n### 今天日志\n").append(tail).append("\n")
         }
-        if (sb.isEmpty()) return null
-        return "## 记忆（持久，跨会话；更新用 memory 工具或直接读写 ~/.aharou/memory/）\n" + sb
+        return if (sb.isEmpty()) null else "## 记忆（持久，跨会话；更新用 memory 工具或直接读写 ~/.aharou/memory/）\n" + sb
     }
 
     /**

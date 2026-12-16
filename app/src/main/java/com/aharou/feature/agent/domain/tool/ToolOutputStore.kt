@@ -167,7 +167,10 @@ class ToolOutputStore @Inject constructor(
         }
         return when (result) {
             is ToolResult.Success -> ToolResult.Success(JsonObject(metadata))
-            is ToolResult.Partial -> ToolResult.Partial(JsonObject(metadata), "Original metadata exceeds the inline budget")
+            is ToolResult.Partial -> ToolResult.Partial(
+                JsonObject(metadata),
+                "Original metadata exceeds the inline budget"
+            )
             is ToolResult.Error -> ToolResult.Error(JsonObject(metadata).toString(), "OUTPUT_METADATA_TOO_LARGE")
         }
     }
@@ -441,7 +444,10 @@ class ToolOutputStore @Inject constructor(
         } catch (e: Exception) {
             runCatching { FileLogger.w(TAG, "保存工具输出失败: ${e.message}", e) }
             StoredPathResult(storageError = buildPreview(
-                "Full output could not be saved: ${e.message ?: e.javaClass.simpleName}. Check storage access and retry.",
+                (
+                    "Full output could not be saved: ${e.message ?: e.javaClass.simpleName}. Check storage access " +
+                    "and retry."
+                ),
                 MAX_STORAGE_ERROR_CHARS, PreviewLines.STORAGE_ERROR, hasArchive = false
             ))
         }
@@ -452,8 +458,8 @@ class ToolOutputStore @Inject constructor(
         val baseName = buildString {
             append(timestamp)
             append('-')
-            append(sanitize(toolName).take(80).ifBlank { "tool" })
-            val id = sanitize(callId).take(12)
+            append(sanitize(toolName).take(n = 80).ifBlank { "tool" })
+            val id = sanitize(callId).take(n = 12)
             if (id.isNotBlank()) {
                 append('-')
                 append(id)

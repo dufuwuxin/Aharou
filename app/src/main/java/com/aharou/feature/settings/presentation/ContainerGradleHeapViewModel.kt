@@ -32,7 +32,7 @@ class ContainerGradleHeapViewModel @Inject constructor(
         .map { ContainerGradleHeapUiState(it, deviceMemMb, recommendedMb) }
         .stateIn(
             viewModelScope,
-            SharingStarted.WhileSubscribed(5_000),
+            SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
             ContainerGradleHeapUiState(recommendedMb, deviceMemMb, recommendedMb),
         )
 

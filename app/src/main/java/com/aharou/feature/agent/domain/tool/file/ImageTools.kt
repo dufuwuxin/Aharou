@@ -163,7 +163,8 @@ class ViewImageTool @Inject constructor(
         )
     }
 
-    private suspend fun createSession(access: FileAccessProvider, images: List<String>, prompt: String, detail: String, sessionId: String?): ToolResult {
+    private suspend fun createSession(access: FileAccessProvider, images: List<String>, prompt: String, detail: String,
+        sessionId: String?): ToolResult {
         // 按 detail 档位逐张编码：original 全部原样；high 小图原样、大图压缩；low 全部压缩。
         val encoded = mutableListOf<AgentImage>()
         for (path in images) {
@@ -172,7 +173,7 @@ class ViewImageTool @Inject constructor(
                 is EncodeOutcome.Fail -> return ToolResult.Error(r.message, r.code)
             }
         }
-        val id = UUID.randomUUID().toString().replace("-", "").take(8)
+        val id = UUID.randomUUID().toString().replace("-", "").take(n = 8)
         val effectivePrompt = prompt.ifBlank { defaultPrompt(images.size) }
         val messages = listOf(
             AgentMessage.UserMessage(content = effectivePrompt, images = encoded)
@@ -314,10 +315,10 @@ class ViewImageTool @Inject constructor(
             }
         }
         val config = resolveCurrentChatConfig(sessionId)
-            ?: throw IllegalStateException("尚未配置 AI 供应商，请到设置中添加并选择一个")
+            ?: error("尚未配置 AI 供应商，请到设置中添加并选择一个")
         // 多 Key 模式下 apiKey 是空的（Key 全在 apiKeys 里），所以按「是否有可用 Key 或免鉴权 BaseUrl」判断
-        if (!config.hasUsableApiKey) throw IllegalStateException("「${config.name}」未填写 API Key")
-        if (config.effectiveModel.isBlank()) throw IllegalStateException("「${config.name}」未选择模型")
+        if (!config.hasUsableApiKey) error("「${config.name}」未填写 API Key")
+        if (config.effectiveModel.isBlank()) error("「${config.name}」未选择模型")
         return createStandaloneProvider(config, sessionId)
     }
 
@@ -347,7 +348,7 @@ class ViewImageTool @Inject constructor(
     private suspend fun createStandaloneProvider(config: AIProviderConfig, sessionId: String?): AIProvider {
         val provider: AIProvider = when (config.type) {
             // 生图/图像分析走云端多模态模型，端侧这条线目前只有文本推理。
-            ProviderType.LOCAL -> throw IllegalStateException("端侧模型不支持图像生成与分析，请换用云端供应商")
+            ProviderType.LOCAL -> error("端侧模型不支持图像生成与分析，请换用云端供应商")
             ProviderType.ANTHROPIC -> AnthropicAdapter(anthropicApi).also {
                 it.cacheBreakpointsEnabled = config.anthropicCacheBreakpoints
             }
@@ -435,7 +436,8 @@ class ViewImageTool @Inject constructor(
         )
     }
 
-    private fun originalImage(access: FileAccessProvider, path: String, bounds: ImageCompressor.Bounds, mime: String, size: Long): EncodedImage =
+    private fun originalImage(access: FileAccessProvider, path: String, bounds: ImageCompressor.Bounds, mime: String,
+        size: Long): EncodedImage =
         EncodedImage(
             mimeType = mime,
             base64Data = Base64.encodeToString(access.readBytes(path), Base64.NO_WRAP),

@@ -54,7 +54,11 @@ internal fun PromptInjectionFields(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppTextField(
                         value = keyword,
-                        onValueChange = { value -> onKeywordsChange(keywords.mapIndexed { i, old -> if (i == index) value else old }) },
+                        onValueChange = { value ->
+                            onKeywordsChange(
+                                keywords.mapIndexed { i, old -> if (i == index) value else old }
+                            )
+                        },
                         label = stringResource(R.string.prompts_injection_keyword, index + 1),
                         singleLine = true,
                         modifier = Modifier.weight(1f)

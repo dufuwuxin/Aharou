@@ -153,8 +153,8 @@ internal fun QueuedRequestPanel(
             }
             AnimatedVisibility(
                 visible = effectiveExpanded,
-                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                enter = fadeIn(tween(durationMillis = 180)) + expandVertically(tween(durationMillis = 220)),
+                exit = fadeOut(tween(durationMillis = 140)) + shrinkVertically(tween(durationMillis = 180))
             ) {
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 160.dp),
@@ -598,7 +598,8 @@ private fun AttachmentSheetItem(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    val tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    val tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        .copy(alpha = 0.38f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -610,7 +611,8 @@ private fun AttachmentSheetItem(
         Icon(
             icon,
             contentDescription = null,
-            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                .copy(alpha = 0.38f),
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(Spacing.md))

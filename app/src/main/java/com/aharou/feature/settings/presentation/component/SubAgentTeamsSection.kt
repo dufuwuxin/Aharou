@@ -184,7 +184,8 @@ internal fun TeamLibraryBrowser(
                 AppTextField(query, { query = it }, label = stringResource(R.string.team_search_label),
                     modifier = Modifier.fillMaxWidth().testTag("team_library_search"))
                 ContextChoiceRow(listOf(stringResource(R.string.team_scope_all)) + AgentDefinitionScope.entries.map {
-                    stringResource(if (it == AgentDefinitionScope.GLOBAL) R.string.team_scope_global else R.string.team_scope_project)
+                    stringResource(if (it ==
+                        AgentDefinitionScope.GLOBAL) R.string.team_scope_global else R.string.team_scope_project)
                 }, (scope?.ordinal ?: -1) + 1, { scope = AgentDefinitionScope.entries.getOrNull(it - 1) })
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.team_search_count, visible.size), modifier = Modifier.weight(1f),
@@ -193,7 +194,8 @@ internal fun TeamLibraryBrowser(
                         Text(stringResource(R.string.common_clear))
                     }
                 }
-                if (visible.isEmpty()) Text(stringResource(if (teams.isEmpty()) R.string.team_list_empty else R.string.team_search_empty),
+                if (visible.isEmpty()) Text(stringResource(if (teams.isEmpty()) R.string.team_list_empty else R.string
+                    .team_search_empty),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("team_library_empty"))
                 AgentDefinitionScope.entries.forEach { group ->
@@ -355,7 +357,9 @@ private fun TeamDetailSheet(
                 stage.tasks.forEach { task ->
                     Text(
                         text = stringResource(R.string.team_task_summary,
-                            task.agent ?: listOfNotNull(task.department, task.agentQuery).joinToString(" · "), task.prompt),
+                            task.agent ?: listOfNotNull(task.department, task.agentQuery).joinToString(" · "),
+                            task.prompt
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

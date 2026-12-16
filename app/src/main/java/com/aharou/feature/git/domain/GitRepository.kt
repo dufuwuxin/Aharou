@@ -19,8 +19,6 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val TAG = "GitRepository"
-
 /**
  * 在容器内执行 git 命令并解析输出。
  *
@@ -50,6 +48,20 @@ class GitRepository @Inject constructor(
 
         /** diff 允许读取的单侧文件字节上限：超过则不拉内容，直接降级为「文件过大」。 */
         const val MAX_DIFF_FILE_BYTES = 2L * 1024 * 1024
+
+        private const val CLONE_TIMEOUT_MILLIS = 600_000L
+        private const val CLONE_PROGRESS_PERCENT_SCALE = 100
+        private const val CLONE_PROGRESS_RECEIVING_OBJECTS_WEIGHT = 85
+        private const val CLONE_PROGRESS_RESOLVING_DELTAS_WEIGHT = 13
+        private const val CLONE_PROGRESS_FINAL_STAGE_START_PERCENT = 98
+        private const val CLONE_PROGRESS_FINAL_STAGE_WEIGHT = 2
+        private const val GIT_STATUS_PREFIX_LENGTH = 3
+        private const val GIT_REF_REQUIRED_FIELD_COUNT = 4
+        private const val GIT_LOG_FIELD_COUNT = 5
+        private const val GIT_LOG_AUTHOR_DATE_FIELD_INDEX = 3
+        private const val GIT_LOG_SUBJECT_FIELD_INDEX = 4
+        private const val GIT_REFNAME_FIELD_INDEX = 3
+        private const val GIT_STASH_FIELD_COUNT = 3
     }
     /**
      * 执行一条 `git` 子命令，返回合并后的 stdout+stderr 文本。仅用于只读命令（status/branches/log/remote 等）：
@@ -196,7 +208,7 @@ class GitRepository @Inject constructor(
         engine.runCommandStream(
             command,
             targetPath ?: workspaceRoot(),
-            600_000L
+            CLONE_TIMEOUT_MILLIS
         )
             .collect { event ->
                 when (event) {
@@ -228,12 +240,16 @@ class GitRepository @Inject constructor(
         if (line.startsWith("remote:")) return null
         val pct = Regex("""(\d{1,3})%""").find(line)?.groupValues?.get(1)?.toIntOrNull()
             ?: return null
-        val clamped = pct.coerceIn(0, 100)
+        val clamped = pct.coerceIn(0, maximumValue = CLONE_PROGRESS_PERCENT_SCALE)
         return when {
-            line.contains("Receiving objects") -> clamped * 85 / 100
-            line.contains("Resolving deltas") -> 85 + clamped * 13 / 100
+            line.contains("Receiving objects") ->
+                clamped * CLONE_PROGRESS_RECEIVING_OBJECTS_WEIGHT / CLONE_PROGRESS_PERCENT_SCALE
+            line.contains("Resolving deltas") ->
+                CLONE_PROGRESS_RECEIVING_OBJECTS_WEIGHT +
+                    clamped * CLONE_PROGRESS_RESOLVING_DELTAS_WEIGHT / CLONE_PROGRESS_PERCENT_SCALE
             line.contains("Checking out files") || line.contains("Updating files") ->
-                98 + clamped * 2 / 100
+                CLONE_PROGRESS_FINAL_STAGE_START_PERCENT +
+                    clamped * CLONE_PROGRESS_FINAL_STAGE_WEIGHT / CLONE_PROGRESS_PERCENT_SCALE
 
             else -> null
         }
@@ -280,10 +296,10 @@ class GitRepository @Inject constructor(
                 }
                 continue
             }
-            if (line.length < 3) continue
+            if (line.length < GIT_STATUS_PREFIX_LENGTH) continue
             val x = line[0]
             val y = line[1]
-            val rawPath = line.substring(3)
+            val rawPath = line.substring(startIndex = 3)
             // 重命名形如 "old -> new"，展示新路径。
             val path = unquoteGitPath(rawPath.substringAfter(" -> ").trim())
 
@@ -305,7 +321,8 @@ class GitRepository @Inject constructor(
             }
         }
         val isMerging = hasMergeHead() || conflicted.isNotEmpty()
-        return GitStatus(branch, ahead, behind, staged, unstaged, untracked, conflicted, isMerging, upstream, isDetached)
+        return GitStatus(branch, ahead, behind, staged, unstaged, untracked, conflicted, isMerging, upstream,
+            isDetached)
     }
 
     /** 本地 + 远程分支列表，当前分支高亮。 */
@@ -317,7 +334,11 @@ class GitRepository @Inject constructor(
      */
     suspend fun localRefsOnly(): Map<String, List<GitGraphRef>> = withContext(Dispatchers.Default) {
         val raw = runCatching {
-            git("for-each-ref", "--format=%(refname:short)\u001f%(objectname)\u001f%(HEAD)\u001f%(refname)", "refs/heads")
+            git(
+                "for-each-ref",
+                "--format=%(refname:short)\u001f%(objectname)\u001f%(HEAD)\u001f%(refname)",
+                "refs/heads"
+            )
         }.getOrDefault("")
         if (raw.isBlank() || raw.startsWith("fatal:")) return@withContext emptyMap()
         val result = mutableMapOf<String, MutableList<GitGraphRef>>()
@@ -325,7 +346,7 @@ class GitRepository @Inject constructor(
             val l = line.removeSuffix("\r").trim()
             if (l.isBlank()) continue
             val parts = l.split('\u001f')
-            if (parts.size < 4) continue
+            if (parts.size < GIT_REF_REQUIRED_FIELD_COUNT) continue
             val isHead = parts[2].trim() == "*"
             result.getOrPut(parts[1]) { mutableListOf() }
                 .add(GitGraphRef(parts[0], isBranch = true, isCurrent = isHead, isRemote = false))
@@ -339,8 +360,14 @@ class GitRepository @Inject constructor(
         if (raw.isBlank() || raw.startsWith("fatal:")) return emptyList()
         return raw.split('\n').mapNotNull { line ->
             val parts = line.removeSuffix("\r").split('\u001f')
-            if (parts.size < 5) null
-            else GitCommit(parts[0], parts[1], parts[2], parts[3], parts[4])
+            if (parts.size < GIT_LOG_FIELD_COUNT) null
+            else GitCommit(
+                parts[0],
+                parts[1],
+                parts[2],
+                parts[GIT_LOG_AUTHOR_DATE_FIELD_INDEX],
+                parts[GIT_LOG_SUBJECT_FIELD_INDEX]
+            )
         }
     }
 
@@ -381,7 +408,16 @@ class GitRepository @Inject constructor(
         limit: Int = GRAPH_PAGE_SIZE
     ): GitGraph = withContext(Dispatchers.Default) {
         val skip = existingCommits.size
-        val logRaw = runCatching { git("log", "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%P%x1f%b", "--skip", skip.toString(), "-n", limit.toString()) }
+        val logRaw = runCatching {
+            git(
+                "log",
+                "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%P%x1f%b",
+                "--skip",
+                skip.toString(),
+                "-n",
+                limit.toString()
+            )
+        }
             .getOrDefault("")
         if (logRaw.startsWith("fatal:") && !isEmptyRepoFatal(logRaw)) {
             // 空仓库是正常的「没有提交」；其余 fatal（不是仓库、SSH 断开）必须抛出来——
@@ -421,7 +457,10 @@ class GitRepository @Inject constructor(
         val raw = runCatching {
             git(
                 "for-each-ref",
-                "--format=%(refname:short)\u001f%(objectname)\u001f%(HEAD)\u001f%(refname)\u001f%(upstream:short)\u001f%(upstream:track)",
+                (
+                    "--format=%(refname:short)\u001f%(objectname)\u001f%(HEAD)" +
+                    "\u001f%(refname)\u001f%(upstream:short)\u001f%(upstream:track)"
+                ),
                 "refs/heads", "refs/remotes", "refs/tags"
             )
         }.getOrDefault("")
@@ -433,13 +472,13 @@ class GitRepository @Inject constructor(
             val l = line.removeSuffix("\r").trim()
             if (l.isBlank()) continue
             val parts = l.split('\u001f')
-            if (parts.size < 4) continue
+            if (parts.size < GIT_REF_REQUIRED_FIELD_COUNT) continue
             val name = parts[0]
             val hash = parts[1]
             val isHead = parts[2].trim() == "*"
-            val refname = parts[3]
-            val upstream = parts.getOrNull(4)?.ifBlank { null }
-            val track = parts.getOrNull(5).orEmpty()
+            val refname = parts[GIT_REFNAME_FIELD_INDEX]
+            val upstream = parts.getOrNull(index = 4)?.ifBlank { null }
+            val track = parts.getOrNull(index = 5).orEmpty()
             val ahead = Regex("ahead (\\d+)").find(track)?.groupValues?.get(1)?.toIntOrNull() ?: 0
             val behind = Regex("behind (\\d+)").find(track)?.groupValues?.get(1)?.toIntOrNull() ?: 0
             val isRemote = refname.startsWith("refs/remotes")
@@ -447,10 +486,19 @@ class GitRepository @Inject constructor(
             refsByCommit.getOrPut(hash) { mutableListOf() }
                 .add(GitGraphRef(name, isBranch, isHead && !isRemote, isRemote))
             if (isBranch) {
-                branches.add(GitBranch(name, current = isHead && !isRemote, remote = isRemote, upstream = upstream, ahead = ahead, behind = behind))
+                branches.add(
+                    GitBranch(
+                        name,
+                        current = isHead && !isRemote,
+                        remote = isRemote,
+                        upstream = upstream,
+                        ahead = ahead,
+                        behind = behind
+                    )
+                )
             } else {
                 // 标签：objectname 取短哈希（前 7 位）与原 listTags 行为一致。
-                tags.add(GitTag(name, hash.take(7)))
+                tags.add(GitTag(name, hash.take(n = 7)))
             }
         }
         // for-each-ref 默认按 refname 排序（本地分支、远程分支、标签各自有序），标签再倒序与原行为对齐。
@@ -568,7 +616,9 @@ class GitRepository @Inject constructor(
      */
     suspend fun push(): String {
         if (upstreamRef() != null) return gitChecked("push")
-        val remote = git("remote").split('\n').firstOrNull { it.removeSuffix("\r").isNotBlank() }?.removeSuffix("\r")?.trim()
+        val remote = git("remote").split('\n').firstOrNull {
+            it.removeSuffix("\r").isNotBlank()
+        }?.removeSuffix("\r")?.trim()
             ?: throw GitCommandFailureException("未配置远程仓库")
         val branch = git("rev-parse", "--abbrev-ref", "HEAD").removeSuffix("\r").trim()
             .takeIf { it.isNotBlank() && it != "HEAD" }
@@ -761,7 +811,7 @@ class GitRepository @Inject constructor(
             val l = line.removeSuffix("\r").trim()
             if (l.isBlank()) return@mapNotNull null
             val parts = l.split('\u001f')
-            if (parts.size < 3) null
+            if (parts.size < GIT_STASH_FIELD_COUNT) null
             else GitStash(index = parts[0], message = parts[1], date = parts[2])
         }
     }
@@ -810,8 +860,10 @@ class GitRepository @Inject constructor(
      * 空值跳过对应项不动现有配置。由 UI 在用户保存身份时显式调用。
      */
     suspend fun setUserIdentity(name: String, email: String) {
-        if (name.isNotBlank()) gitChecked("config", if (hasLocalConfig("user.name")) "--local" else "--global", "user.name", name)
-        if (email.isNotBlank()) gitChecked("config", if (hasLocalConfig("user.email")) "--local" else "--global", "user.email", email)
+        if (name.isNotBlank()) gitChecked("config", if (hasLocalConfig("user.name")) "--local" else "--global",
+            "user.name", name)
+        if (email.isNotBlank()) gitChecked("config", if (hasLocalConfig("user.email")) "--local" else "--global",
+            "user.email", email)
     }
 
     /** 当前工作区是否有项目级（`--local`）配置值。非 git 仓库或无值时返回 false。 */
@@ -914,63 +966,4 @@ class GitRepository @Inject constructor(
         if (arg.all { it.isLetterOrDigit() || it in "_.@/:=+,%-" }) return arg
         return "'" + arg.replace("'", "'\\''") + "'"
     }
-}
-
-/**
- * porcelain v1 / ls-files / diff-tree 对含引号、反斜杠、空格或控制字符的路径会整体加引号并做
- * C 风格转义（如 `"a\"b.txt"`、`"a\tb.txt"`、八进制 `\NNN`），这里做反向解析还原真实路径。
- * 未加引号的普通路径原样返回。
- *
- * 八进制转义是**逐字节**的：一个汉字三个字节会转成三段 `\NNN`，逐段 `toChar()` 只能得到
- * 三个 Latin-1 字符（即乱码），故连续的 `\NNN` 先攒成字节序列再整体按 UTF-8 解码。
- */
-internal fun unquoteGitPath(raw: String): String {
-    if (!raw.startsWith("\"")) return raw
-    val inner = raw.removeSurrounding("\"")
-    val sb = StringBuilder(inner.length)
-    var i = 0
-    while (i < inner.length) {
-        val c = inner[i]
-        if (c != '\\' || i + 1 >= inner.length) {
-            sb.append(c)
-            i += 1
-            continue
-        }
-        if (inner[i + 1] in '0'..'7') {
-            val bytes = mutableListOf<Byte>()
-            while (i + 1 < inner.length && inner[i] == '\\' && inner[i + 1] in '0'..'7') {
-                val octal = inner.substring(i + 1, minOf(i + 4, inner.length)).takeWhile { it in '0'..'7' }
-                if (octal.length != 3) break
-                bytes.add(octal.toInt(8).toByte())
-                i += 4
-            }
-            if (bytes.isEmpty()) {
-                sb.append(c)
-                i += 1
-            } else {
-                sb.append(String(bytes.toByteArray(), Charsets.UTF_8))
-            }
-            continue
-        }
-        val decoded = when (inner[i + 1]) {
-            'a' -> '\u0007'
-            'b' -> '\b'
-            'f' -> '\u000C'
-            'n' -> '\n'
-            'r' -> '\r'
-            't' -> '\t'
-            'v' -> '\u000B'
-            '"' -> '"'
-            '\\' -> '\\'
-            else -> null
-        }
-        if (decoded == null) {
-            sb.append(c)
-            i += 1
-        } else {
-            sb.append(decoded)
-            i += 2
-        }
-    }
-    return sb.toString()
 }

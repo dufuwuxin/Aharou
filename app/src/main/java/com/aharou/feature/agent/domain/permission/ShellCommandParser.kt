@@ -107,7 +107,8 @@ object ShellCommandParser {
                         c == '&' -> { flushSegment(); i += if (i + 1 < n && command[i + 1] == '&') 2 else 1 }
                         c == '|' -> { flushSegment(); i += if (i + 1 < n && command[i + 1] == '|') 2 else 1 }
                         // 重定向：算子本身不入 token；输出重定向标记，待目标 token 判定是否绝对路径。
-                        c == '>' -> { flushToken(); i += if (i + 1 < n && command[i + 1] == '>') 2 else 1; expectRedirectTarget = true }
+                        c == '>' -> { flushToken(); i += if (i + 1 < n && command[i + 1] ==
+                            '>') 2 else 1; expectRedirectTarget = true }
                         c == '<' -> { flushToken(); i++ }
                         c.isWhitespace() -> { flushToken(); i++ }
                         else -> { token.append(c); tokenStarted = true; i++ }

@@ -20,6 +20,8 @@ import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val BYTE_MASK = 0xff
+
 @Singleton
 class MessageArchiveStore internal constructor(private val root: File) {
     @Inject
@@ -47,7 +49,8 @@ class MessageArchiveStore internal constructor(private val root: File) {
                             writeAtomically(target, bytes)
                             if (!alreadyExists) created += target
                             val marker = "\n[aharou-message-archive:v1:$field:$digest]"
-                            val bounded = if (text) MessagePersistenceUseCase.capBytes(preview, maxBytes - marker.toByteArray(Charsets.UTF_8).size)
+                            val bounded = if (text) MessagePersistenceUseCase.capBytes(preview,
+                                maxBytes - marker.toByteArray(Charsets.UTF_8).size)
                             else ""
                             bounded + marker
                         }
@@ -78,7 +81,10 @@ class MessageArchiveStore internal constructor(private val root: File) {
      * 档案文件本身保持完整：界面展示、备份导出、复制会话仍走 [restore] 读全量。
      * 签名例外：[FIELD_SIGNATURE] 走全量——Anthropic thinking 的签名改一个字节就会 400，截断等于报废。
      */
-    suspend fun restoreBounded(entity: AgentMessageEntity, maxBytes: Int): AgentMessageEntity = withContext(Dispatchers.IO) {
+    suspend fun restoreBounded(
+        entity: AgentMessageEntity,
+        maxBytes: Int
+    ): AgentMessageEntity = withContext(Dispatchers.IO) {
         mutex.withLock {
             transform(entity) { field, value, _, text ->
                 val match = value?.let { reference(it, field) }
@@ -193,11 +199,26 @@ class MessageArchiveStore internal constructor(private val root: File) {
     ): AgentMessageEntity = entity.copy(
         content = field("content", entity.content, MessagePersistenceUseCase.MAX_CONTENT_BYTES, true).orEmpty(),
         reasoning = field("reasoning", entity.reasoning, MessagePersistenceUseCase.MAX_CONTENT_BYTES, true),
-        toolCallsJson = field("toolCallsJson", entity.toolCallsJson, MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES, false),
+        toolCallsJson = field(
+            "toolCallsJson",
+            entity.toolCallsJson,
+            MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES,
+            false
+        ),
         toolArgs = field("toolArgs", entity.toolArgs, MessagePersistenceUseCase.MAX_TOOL_ARGS_BYTES, false),
         signature = field("signature", entity.signature, MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES, false),
-        thinkingBlocksJson = field("thinkingBlocksJson", entity.thinkingBlocksJson, MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES, false),
-        attachmentsJson = field("attachmentsJson", entity.attachmentsJson, MessagePersistenceUseCase.MAX_ATTACHMENTS_BYTES, false)
+        thinkingBlocksJson = field(
+            "thinkingBlocksJson",
+            entity.thinkingBlocksJson,
+            MessagePersistenceUseCase.MAX_SNAPSHOT_BYTES,
+            false
+        ),
+        attachmentsJson = field(
+            "attachmentsJson",
+            entity.attachmentsJson,
+            MessagePersistenceUseCase.MAX_ATTACHMENTS_BYTES,
+            false
+        )
     )
 
     private fun reference(value: String, field: String): MatchResult? =
@@ -231,7 +252,12 @@ class MessageArchiveStore internal constructor(private val root: File) {
                 output.fd.sync()
             }
             currentCoroutineContext().ensureActive()
-            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            Files.move(
+                temporary.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
         } finally {
             temporary.delete()
         }
@@ -271,7 +297,7 @@ class MessageArchiveStore internal constructor(private val root: File) {
 
     private fun hash(bytes: ByteArray): String = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
-    private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and BYTE_MASK) }
 
     companion object {
         private const val TAG = "MessageArchiveStore"

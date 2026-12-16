@@ -26,7 +26,9 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -78,9 +80,13 @@ class ContextLibraryFolderDeletionTest {
     }
 
     private fun directory(scope: MemoryScope, root: String?) = File(temp.root,
-        if (scope == MemoryScope.GLOBAL) "global" else "projects/${root.orEmpty().substringAfterLast('/')}").also { it.mkdirs() }
+        if (scope ==
+            MemoryScope.GLOBAL) "global" else "projects/${root.orEmpty().substringAfterLast('/')}").also { it.mkdirs() }
 
-    private fun put(name: String, scope: MemoryScope, folder: String) = File(directory(scope, workspace), "$name.md").also {
+    private fun put(name: String, scope: MemoryScope, folder: String) = File(
+        directory(scope, workspace),
+        "$name.md"
+    ).also {
         it.writeText(MemoryParser.format(name, "说明", "$name-body", contextCategory = ContextCategory.RULE,
             contextFolder = folder, contextRequest = "agent/$name.md"))
     }
@@ -112,7 +118,11 @@ class ContextLibraryFolderDeletionTest {
         vm.deleteFolder(ContextCategory.RULE, "空", MemoryScope.PROJECT, snapshot()) { callbacks++ }
         awaitWrite()
         assertEquals(2, callbacks)
-        assertFalse(folders.listScope(ContextCategory.RULE, MemoryScope.PROJECT, workspace).any { it == "空" || it.startsWith("空/") })
+        assertFalse(
+            folders.listScope(ContextCategory.RULE, MemoryScope.PROJECT, workspace).any {
+                it == "空" || it.startsWith("空/")
+            }
+        )
     }
 
     @Test fun switchedWorkspaceAndStaleMarkerVersionKeepStateAndSuppressSuccessCallback() = runTest(dispatcher) {
@@ -143,7 +153,7 @@ class ContextLibraryFolderDeletionTest {
         val marker = File(temp.root, "aharou-global/memory/.context-folders.json")
         requireNotNull(marker.parentFile).mkdirs()
         marker.writeText("""{"__global__":{"ROLE_INJECTED":["内置默认"],"INJECTED":["内置默认"]}}""")
-        for (run in 1..2) {
+        repeat(2) {
             val state = snapshot()
             for (category in categories) {
                 val expected = if (category == ContextCategory.ROLE_INJECTED) "角色注入" else "主代理注入"

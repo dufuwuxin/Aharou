@@ -1,5 +1,42 @@
 package com.aharou.core.util
 
+private const val UNSIGNED_BYTE_MASK = 0xFF
+private const val VARINT_PAYLOAD_MASK = 0x7FL
+private const val VARINT_CONTINUATION_MASK = 0x80
+private const val VARINT_BITS_PER_BYTE = 7
+private const val MAX_VARINT_SHIFT = 63
+private const val WIRE_TYPE_FIXED64 = 1
+private const val WIRE_TYPE_FIXED32 = 5
+private const val FIXED64_FIELD_SIZE_BYTES = 8
+private const val FIXED32_FIELD_SIZE_BYTES = 4
+private const val PROTOBUF_FIELD_NUMBER_SHIFT = 3
+private const val PROTOBUF_WIRE_TYPE_MASK = 7
+private const val TOMBSTONE_TIMESTAMP_FIELD_NUMBER = 4
+private const val TOMBSTONE_PID_FIELD_NUMBER = 5
+private const val TOMBSTONE_TID_FIELD_NUMBER = 6
+private const val TOMBSTONE_UID_FIELD_NUMBER = 7
+private const val TOMBSTONE_SELINUX_LABEL_FIELD_NUMBER = 8
+private const val TOMBSTONE_COMMAND_LINE_FIELD_NUMBER = 9
+private const val TOMBSTONE_SIGNAL_FIELD_NUMBER = 10
+private const val TOMBSTONE_ABORT_MESSAGE_FIELD_NUMBER = 14
+private const val TOMBSTONE_CAUSE_FIELD_NUMBER = 15
+private const val TOMBSTONE_THREADS_FIELD_NUMBER = 16
+private const val TOMBSTONE_PROCESS_UPTIME_FIELD_NUMBER = 20
+private const val THREAD_BACKTRACE_FIELD_NUMBER = 4
+private const val FRAME_STACK_POINTER_FIELD_NUMBER = 3
+private const val FRAME_FUNCTION_NAME_FIELD_NUMBER = 4
+private const val FRAME_FUNCTION_OFFSET_FIELD_NUMBER = 5
+private const val FRAME_FILE_NAME_FIELD_NUMBER = 6
+private const val FRAME_BUILD_ID_FIELD_NUMBER = 8
+private const val SIGNAL_CODE_FIELD_NUMBER = 3
+private const val SIGNAL_CODE_NAME_FIELD_NUMBER = 4
+private const val SIGNAL_HAS_FAULT_ADDRESS_FIELD_NUMBER = 8
+private const val SIGNAL_FAULT_ADDRESS_FIELD_NUMBER = 9
+private const val ARCH_X86_VALUE = 2
+private const val ARCH_X86_64_VALUE = 3
+private const val ARCH_RISCV64_VALUE = 4
+private const val ARCH_NONE_VALUE = 5
+
 /**
  * 解析 native 崩溃的 tombstone protobuf。
  *
@@ -28,35 +65,35 @@ object TombstoneParser {
             var shift = 0
             var result = 0L
             while (true) {
-                if (pos >= end) throw IllegalStateException("varint 越界")
-                val b = buf[pos++].toInt() and 0xFF
-                result = result or ((b.toLong() and 0x7F) shl shift)
-                if (b and 0x80 == 0) return result
-                shift += 7
-                if (shift > 63) throw IllegalStateException("varint 过长")
+                if (pos >= end) error("varint 越界")
+                val b = buf[pos++].toInt() and UNSIGNED_BYTE_MASK
+                result = result or ((b.toLong() and VARINT_PAYLOAD_MASK) shl shift)
+                if (b and VARINT_CONTINUATION_MASK == 0) return result
+                shift += VARINT_BITS_PER_BYTE
+                if (shift > MAX_VARINT_SHIFT) error("varint 过长")
             }
         }
 
         private fun readLen(): Int {
             val n = readVarint().toInt()
-            if (n < 0 || pos + n > end) throw IllegalStateException("length-delimited 越界")
+            if (n < 0 || pos + n > end) error("length-delimited 越界")
             return n
         }
 
         private fun skip(wire: Int) {
             when (wire) {
                 0 -> readVarint()
-                1 -> pos += 8
+                WIRE_TYPE_FIXED64 -> pos += FIXED64_FIELD_SIZE_BYTES
                 2 -> {
                     // 不能写成 pos += readLen()：readLen() 内部已把 pos 前移过 varint 前缀，
                     // 而 pos += … 会先读旧值再相加，导致漏算前缀字节、后续字段整体错位。
                     val n = readLen()
                     pos += n
                 }
-                5 -> pos += 4
-                else -> throw IllegalStateException("未知 wire type $wire")
+                WIRE_TYPE_FIXED32 -> pos += FIXED32_FIELD_SIZE_BYTES
+                else -> error("未知 wire type $wire")
             }
-            if (pos > end) throw IllegalStateException("越界")
+            if (pos > end) error("越界")
         }
 
         private fun readString(): String {
@@ -81,8 +118,8 @@ object TombstoneParser {
         private inline fun fields(action: (Parser, Int, Int) -> Boolean) {
             while (!eof()) {
                 val tag = readVarint().toInt()
-                val field = tag ushr 3
-                val wire = tag and 7
+                val field = tag ushr PROTOBUF_FIELD_NUMBER_SHIFT
+                val wire = tag and PROTOBUF_WIRE_TYPE_MASK
                 if (!action(this, field, wire)) skip(wire)
             }
         }
@@ -160,17 +197,23 @@ object TombstoneParser {
                 when (f) {
                     1 -> if (w == 0) { t.arch = r.readVarint().toInt(); true } else false
                     2 -> if (w == 2) { t.buildFingerprint = r.readString(); true } else false
-                    4 -> if (w == 2) { t.timestamp = r.readString(); true } else false
-                    5 -> if (w == 0) { t.pid = r.readVarint().toInt(); true } else false
-                    6 -> if (w == 0) { t.tid = r.readVarint().toInt(); true } else false
-                    7 -> if (w == 0) { t.uid = r.readVarint().toInt(); true } else false
-                    8 -> if (w == 2) { t.selinuxLabel = r.readString(); true } else false
-                    9 -> if (w == 2) { t.commandLine += r.readString(); true } else false
-                    10 -> if (w == 2) { t.signal = parseSignal(r.sub()); true } else false
-                    14 -> if (w == 2) { t.abortMessage = r.readString(); true } else false
-                    15 -> if (w == 2) { parseCause(r.sub())?.let { t.causes += it }; true } else false
-                    16 -> if (w == 2) { parseThreadEntry(r.sub(), t.threads); true } else false
-                    20 -> if (w == 0) { t.processUptime = r.readVarint().toInt(); true } else false
+                    TOMBSTONE_TIMESTAMP_FIELD_NUMBER -> if (w == 2) { t.timestamp = r.readString(); true } else false
+                    TOMBSTONE_PID_FIELD_NUMBER -> if (w == 0) { t.pid = r.readVarint().toInt(); true } else false
+                    TOMBSTONE_TID_FIELD_NUMBER -> if (w == 0) { t.tid = r.readVarint().toInt(); true } else false
+                    TOMBSTONE_UID_FIELD_NUMBER -> if (w == 0) { t.uid = r.readVarint().toInt(); true } else false
+                    TOMBSTONE_SELINUX_LABEL_FIELD_NUMBER -> if (w == 2) { t.selinuxLabel =
+                        r.readString(); true } else false
+                    TOMBSTONE_COMMAND_LINE_FIELD_NUMBER -> if (w == 2) { t.commandLine +=
+                        r.readString(); true } else false
+                    TOMBSTONE_SIGNAL_FIELD_NUMBER -> if (w == 2) { t.signal = parseSignal(r.sub()); true } else false
+                    TOMBSTONE_ABORT_MESSAGE_FIELD_NUMBER -> if (w == 2) { t.abortMessage =
+                        r.readString(); true } else false
+                    TOMBSTONE_CAUSE_FIELD_NUMBER -> if (w == 2) { parseCause(r.sub())?.let { t.causes +=
+                        it }; true } else false
+                    TOMBSTONE_THREADS_FIELD_NUMBER -> if (w == 2) { parseThreadEntry(r.sub(),
+                        t.threads); true } else false
+                    TOMBSTONE_PROCESS_UPTIME_FIELD_NUMBER -> if (w == 0) { t.processUptime =
+                        r.readVarint().toInt(); true } else false
                     else -> false
                 }
             }
@@ -197,7 +240,8 @@ object TombstoneParser {
                 when (f) {
                     1 -> if (w == 0) { th.id = r.readVarint().toInt(); true } else false
                     2 -> if (w == 2) { th.name = r.readString(); true } else false
-                    4 -> if (w == 2) { th.backtrace += parseFrame(r.sub()); true } else false
+                    THREAD_BACKTRACE_FIELD_NUMBER -> if (w == 2) { th.backtrace +=
+                        parseFrame(r.sub()); true } else false
                     else -> false
                 }
             }
@@ -210,11 +254,13 @@ object TombstoneParser {
                 when (f) {
                     1 -> if (w == 0) { fr.relPc = r.readVarint(); true } else false
                     2 -> if (w == 0) { fr.pc = r.readVarint(); true } else false
-                    3 -> if (w == 0) { fr.sp = r.readVarint(); true } else false
-                    4 -> if (w == 2) { fr.functionName = r.readString(); true } else false
-                    5 -> if (w == 0) { fr.functionOffset = r.readVarint(); true } else false
-                    6 -> if (w == 2) { fr.fileName = r.readString(); true } else false
-                    8 -> if (w == 2) { fr.buildId = r.readString(); true } else false
+                    FRAME_STACK_POINTER_FIELD_NUMBER -> if (w == 0) { fr.sp = r.readVarint(); true } else false
+                    FRAME_FUNCTION_NAME_FIELD_NUMBER -> if (w == 2) { fr.functionName =
+                        r.readString(); true } else false
+                    FRAME_FUNCTION_OFFSET_FIELD_NUMBER -> if (w == 0) { fr.functionOffset =
+                        r.readVarint(); true } else false
+                    FRAME_FILE_NAME_FIELD_NUMBER -> if (w == 2) { fr.fileName = r.readString(); true } else false
+                    FRAME_BUILD_ID_FIELD_NUMBER -> if (w == 2) { fr.buildId = r.readString(); true } else false
                     else -> false
                 }
             }
@@ -227,10 +273,12 @@ object TombstoneParser {
                 when (f) {
                     1 -> if (w == 0) { s.number = r.readVarint().toInt(); true } else false
                     2 -> if (w == 2) { s.name = r.readString(); true } else false
-                    3 -> if (w == 0) { s.code = r.readVarint().toInt(); true } else false
-                    4 -> if (w == 2) { s.codeName = r.readString(); true } else false
-                    8 -> if (w == 0) { s.hasFaultAddress = r.readVarint() != 0L; true } else false
-                    9 -> if (w == 0) { s.faultAddress = r.readVarint(); true } else false
+                    SIGNAL_CODE_FIELD_NUMBER -> if (w == 0) { s.code = r.readVarint().toInt(); true } else false
+                    SIGNAL_CODE_NAME_FIELD_NUMBER -> if (w == 2) { s.codeName = r.readString(); true } else false
+                    SIGNAL_HAS_FAULT_ADDRESS_FIELD_NUMBER -> if (w == 0) { s.hasFaultAddress = r.readVarint() !=
+                        0L; true } else false
+                    SIGNAL_FAULT_ADDRESS_FIELD_NUMBER -> if (w == 0) { s.faultAddress =
+                        r.readVarint(); true } else false
                     else -> false
                 }
             }
@@ -251,10 +299,10 @@ object TombstoneParser {
         private fun archName(arch: Int): String = when (arch) {
             0 -> "ARM32"
             1 -> "ARM64"
-            2 -> "X86"
-            3 -> "X86_64"
-            4 -> "RISCV64"
-            5 -> "NONE"
+            ARCH_X86_VALUE -> "X86"
+            ARCH_X86_64_VALUE -> "X86_64"
+            ARCH_RISCV64_VALUE -> "RISCV64"
+            ARCH_NONE_VALUE -> "NONE"
             else -> "UNKNOWN($arch)"
         }
     }

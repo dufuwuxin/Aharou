@@ -26,7 +26,10 @@ class WebFetchTool @Inject constructor(private val contentParser: ContentProcess
     private companion object {
         const val TAG = "WebFetchTool"
         // 较新的桌面 Chrome 版本，搭配下方 sec-ch-ua / sec-fetch-* 请求头以贴近真实浏览器指纹
-        const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
+        const val USER_AGENT = (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 " +
+            "Safari/537.36"
+        )
 
         /** 手动跟随重定向的上限：每跳都要重做主机校验，防止用跳转绕过内网拦截。 */
         const val MAX_REDIRECTS = 5
@@ -61,11 +64,9 @@ class WebFetchTool @Inject constructor(private val contentParser: ContentProcess
         val url = args["url"]?.jsonPrimitive?.contentOrNull ?: return ToolResult.Error("缺少 url 参数")
         val format = args["format"]?.jsonPrimitive?.contentOrNull ?: "text"
 
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            return ToolResult.Error("URL 必须以 http:// 或 https:// 开头")
-        }
-
-        return withContext(Dispatchers.IO) {
+        return if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            ToolResult.Error("URL 必须以 http:// 或 https:// 开头")
+        } else withContext(Dispatchers.IO) {
             blockedReason(url)?.let { return@withContext ToolResult.Error(it) }
             try {
                 FileLogger.i(TAG, "正在抓取网页: $url, format=$format")
@@ -120,10 +121,16 @@ class WebFetchTool @Inject constructor(private val contentParser: ContentProcess
             val response = try {
                 Jsoup.connect(current)
                     .userAgent(USER_AGENT)
-                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+                    .header(
+                        "Accept",
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+                    )
                     .header("Accept-Language", "en-US,en;q=0.9")
                     // 真桌面 Chrome 一定会发送的 sec-ch-ua 系列客户端提示
-                    .header("Sec-Ch-Ua", "\"Chromium\";v=\"132\", \"Not A(Brand\";v=\"99\", \"Google Chrome\";v=\"132\"")
+                    .header(
+                        "Sec-Ch-Ua",
+                        "\"Chromium\";v=\"132\", \"Not A(Brand\";v=\"99\", \"Google Chrome\";v=\"132\""
+                    )
                     .header("Sec-Ch-Ua-Mobile", "?0")
                     .header("Sec-Ch-Ua-Platform", "\"Windows\"")
                     // Fetch Metadata 请求头，现代浏览器发页面请求时必带

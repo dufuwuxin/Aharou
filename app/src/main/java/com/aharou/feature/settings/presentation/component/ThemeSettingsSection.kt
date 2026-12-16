@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,9 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aharou.R
@@ -36,9 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aharou.feature.agent.data.repository.ChatAppearance
 import com.aharou.feature.agent.data.repository.ChatAppearanceRepository
-import com.aharou.feature.settings.data.repository.AppThemeMode
 import compose.icons.FeatherIcons
-import compose.icons.feathericons.Check
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -46,14 +41,12 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.launch
 
 /**
- * 外观主题页：固定霞橙，保留明暗模式、聊天外观与背景图。
+ * 外观主题页：浅色为默认，旧版手动深色、聊天外观与背景图继续兼容。
  */
 @Composable
 internal fun ThemeSettingsSection(
-    selected: AppThemeMode,
     backgroundImagePath: String?,
     backgroundAlpha: Float,
-    onSelected: (AppThemeMode) -> Unit,
     onPickBackgroundImage: (android.net.Uri) -> Unit,
     onBackgroundAlphaChange: (Float) -> Unit,
     onRemoveBackgroundImage: () -> Unit
@@ -76,37 +69,12 @@ internal fun ThemeSettingsSection(
             .padding(bottom = Spacing.xl)
     ) {
         SectionLabel(stringResource(R.string.theme_mode_section))
-
-        AppThemeMode.entries.forEach { mode ->
-            val isSelected = mode == selected
-            Surface(
-                onClick = { onSelected(mode) },
-                color = Color.Transparent
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(mode.labelRes),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (isSelected) {
-                        Icon(
-                            imageVector = FeatherIcons.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
-        }
+        Text(
+            text = stringResource(R.string.theme_light),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        )
 
         Spacer(Modifier.height(Spacing.sm))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

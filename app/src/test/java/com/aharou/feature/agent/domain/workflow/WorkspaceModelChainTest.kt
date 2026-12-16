@@ -10,7 +10,10 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkspaceModelChainTest {
@@ -21,7 +24,9 @@ class WorkspaceModelChainTest {
         apiKey = "test-key", baseUrl = "https://example.invalid", defaultModel = "default")
 
     @Test fun followsOrderIncludingModelsOfSameProviderAndStopsAtEnd() = runTest {
-        coEvery { settings.get("/one") } returns listOf(FallbackTarget("a", "one"), FallbackTarget("a", "two"), FallbackTarget("b", "three"))
+        coEvery {
+            settings.get("/one")
+        } returns listOf(FallbackTarget("a", "one"), FallbackTarget("a", "two"), FallbackTarget("b", "three"))
         coEvery { providers.getProviderById(any()) } answers { provider(firstArg()) }
         assertEquals("one", router.begin("/one", "s", true)?.effectiveModel)
         assertEquals("two", router.next("s")?.effectiveModel)

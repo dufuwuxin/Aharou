@@ -30,7 +30,8 @@ class RemoteLspConnectionProvider(
             McpStdioChannel.acquireSlot(serverKey)
             slotHeld.set(true)
             val resolvedProgram = if (program.startsWith("${VendoredLanguageServers.ROOT}/"))
-                target.home.trimEnd('/') + "/.aharou/language-extensions/" + program.removePrefix("${VendoredLanguageServers.ROOT}/")
+                target.home.trimEnd('/') + "/.aharou/language-extensions/" +
+                    program.removePrefix("${VendoredLanguageServers.ROOT}/")
             else program
             val child = connection.startProcess(command(projectRoot, resolvedProgram, args), target)
             process = child

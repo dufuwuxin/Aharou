@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import com.aharou.core.theme.Radius
 import com.aharou.core.theme.semanticColors
 
+private const val LIGHT_BACKGROUND = 0.5f
+
 /**
  * 全局统一的 App 输入框颜色规范：
  * - 浅色模式：主题卡片色背景 + 柔和外边框 + 聚焦主色高光；
@@ -29,7 +31,7 @@ import com.aharou.core.theme.semanticColors
  */
 @Composable
 fun appTextFieldColors(
-    isLight: Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f,
+    isLight: Boolean = MaterialTheme.colorScheme.background.luminance() > LIGHT_BACKGROUND,
     unfocusedContainerColor: Color = MaterialTheme.semanticColors.cardSurface,
     focusedContainerColor: Color = if (isLight) MaterialTheme.semanticColors.cardSurface
     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)

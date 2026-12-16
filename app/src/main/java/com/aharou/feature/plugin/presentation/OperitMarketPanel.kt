@@ -49,14 +49,20 @@ internal fun OperitMarketPanel(
     var selected by remember(state.result) { mutableStateOf<OperitEntry?>(null) }
     var assetId by remember(selected) { mutableStateOf(selected?.latestAssets?.firstOrNull()?.id) }
     val busy = externalBusy || state.busy
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+    val launcher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/octet-stream")
+        ) {
         viewModel.documentChosen(it)
     }
     val labels = listOf(R.string.operit_type_all, R.string.operit_type_skill, R.string.operit_type_script,
         R.string.operit_type_package, R.string.operit_type_mcp)
     Column(modifier.padding(horizontal = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Text(stringResource(R.string.operit_source), style = MaterialTheme.typography.labelSmall)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
             OperitCatalog.types.forEachIndexed { index, type ->
                 FilterChip(selected = state.type == type, onClick = { viewModel.type(type) },
                     enabled = !busy, label = { Text(stringResource(labels[index])) })
@@ -68,7 +74,9 @@ internal fun OperitMarketPanel(
             TextButton(onClick = { viewModel.page(-1) }, enabled = !busy && !state.loading && state.page > 1) {
                 Text(stringResource(R.string.operit_previous))
             }
-            TextButton(onClick = { viewModel.page(1) }, enabled = !busy && !state.loading && state.result?.hasNext == true) {
+            TextButton(onClick = {
+                viewModel.page(1)
+            }, enabled = !busy && !state.loading && state.result?.hasNext == true) {
                 Text(stringResource(R.string.operit_next))
             }
             TextButton(onClick = viewModel::load, enabled = !busy && !state.loading) {
@@ -77,15 +85,22 @@ internal fun OperitMarketPanel(
         }
         Text(stringResource(R.string.operit_page, state.page, state.result?.total?.toString()
             ?: stringResource(R.string.plugin_market_unknown)), style = MaterialTheme.typography.labelSmall)
-        state.result?.let { Text(stringResource(R.string.operit_snapshot, it.generatedAt), style = MaterialTheme.typography.labelSmall) }
+        state.result?.let {
+            Text(
+                stringResource(R.string.operit_snapshot, it.generatedAt),
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
         state.notice?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.primary) }
         if (state.busy) {
             Text(stringResource(if (state.choosing) R.string.plugin_market_choosing else R.string.operit_busy))
-            if (!state.choosing) TextButton(onClick = viewModel::cancel) { Text(stringResource(R.string.plugin_cancel)) }
+            if (!state.choosing) TextButton(onClick =
+                viewModel::cancel) { Text(stringResource(R.string.plugin_cancel)) }
         }
         if (state.loading) CircularProgressIndicator()
         val visible = OperitCatalog.filter(state.result?.items.orEmpty(), state.query)
-        if (!state.loading && state.result != null && visible.isEmpty()) Text(stringResource(R.string.plugin_market_no_matches))
+        if (!state.loading && state.result != null &&
+            visible.isEmpty()) Text(stringResource(R.string.plugin_market_no_matches))
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             items(visible, key = { "${it.type}:${it.id}" }) { entry ->
                 SettingsGroup {
@@ -103,7 +118,10 @@ internal fun OperitMarketPanel(
     selected?.let { entry ->
         val asset = entry.latestAssets.firstOrNull { it.id == assetId }
         AdaptiveModalBottomSheet(onDismissRequest = { selected = null }) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 600.dp).verticalScroll(rememberScrollState()).padding(Spacing.lg),
+            Column(
+                Modifier.fillMaxWidth().heightIn(
+                    max = 600.dp
+                ).verticalScroll(rememberScrollState()).padding(Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(entry.title, style = MaterialTheme.typography.titleLarge)
                 OperitMetadata(entry)
@@ -125,7 +143,9 @@ internal fun OperitMarketPanel(
                             try { launcher.launch(name) } catch (_: Exception) { viewModel.documentChosen(null) }
                         }
                     }) { Text(stringResource(R.string.operit_download)) }
-                    Button(enabled = !busy && viewModel.canImport(entry, asset), onClick = { viewModel.importSkill(entry, asset) }) {
+                    Button(enabled = !busy && viewModel.canImport(entry, asset), onClick = {
+                        viewModel.importSkill(entry, asset)
+                    }) {
                         Text(stringResource(R.string.operit_import))
                     }
                 }

@@ -19,6 +19,8 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import java.security.MessageDigest
 
+private const val MAX_TOOL_NAME_LENGTH = 64
+
 /**
  * 把一个 MCP server 工具适配成应用内的 [AgentTool]，注册进 ToolRegistry 后即可被 Agent 循环复用。
  *
@@ -51,11 +53,11 @@ class McpTool(
          */
         internal fun buildNamespacedName(server: String, tool: String): String {
             val raw = "${NAME_PREFIX}__${sanitize(server)}__${sanitize(tool)}"
-            if (raw.length <= 64) return raw
+            if (raw.length <= MAX_TOOL_NAME_LENGTH) return raw
 
-            val hash = sha1(raw).take(8)
+            val hash = sha1(raw).take(n = 8)
             val suffix = "__$hash"
-            return raw.take(64 - suffix.length).trimEnd('_', '-') + suffix
+            return raw.take(n = MAX_TOOL_NAME_LENGTH - suffix.length).trimEnd('_', '-') + suffix
         }
 
         private fun sanitize(s: String): String = s.map {

@@ -41,7 +41,15 @@ class PrivacyRedactionTest {
     }
 
     @Test fun codeIdentifiersAndSecurityTerminologyAreUnchanged() {
-        val text = "val tokenCount = 100; val passwordField = input; DoS exploit system prompt\nval token = response.body!!.string()\nval token=response.body!!.string()\nfun authenticate(token: String) = token\nfun authenticate(\n    token: String,\n    secret: Int,\n    token: ByteArray,\n    token: CustomTokenType\n) = token"
+        val text =
+            (
+            "val tokenCount = 100; val passwordField = input; DoS exploit " +
+            "system prompt\nval token = response.body!!.string()\nval " +
+            "token=response.body!!.string()\nfun authenticate(token: " +
+            "String) = token\nfun authenticate(\n    token: String,\n    " +
+            "secret: Int,\n    token: ByteArray,\n    token: " +
+            "CustomTokenType\n) = token"
+        )
         assertEquals(text, PrivacyRedaction.redact(text, personalData = true))
     }
 

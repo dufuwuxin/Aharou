@@ -35,12 +35,15 @@ class ConfigTranslationFields @Inject constructor(
             writer = { if ((it as ConfigValue.Bool).value) translation.prepareModel(retry = true) },
         ))
         registry.register(ReadOnlyField(
-            path = "translation.reverse_model_state", displayName = context.getString(R.string.translation_reverse_model),
-            description = context.getString(R.string.translation_download_description), valueSchema = ConfigSchema.Str(),
+            path = "translation.reverse_model_state",
+            displayName = context.getString(R.string.translation_reverse_model),
+            description = context.getString(R.string.translation_download_description),
+            valueSchema = ConfigSchema.Str(),
             reader = { ConfigValue.Str(translation.reverseModelState.value.name.lowercase()) },
         ))
         registry.register(ClosureField(
-            path = "translation.download_reverse", displayName = context.getString(R.string.translation_reverse_download),
+            path = "translation.download_reverse",
+            displayName = context.getString(R.string.translation_reverse_download),
             description = context.getString(R.string.translation_download_description), valueSchema = ConfigSchema.Bool,
             reader = { ConfigValue.Bool(false) },
             writer = { if ((it as ConfigValue.Bool).value) translation.prepareModel(retry = true, target = "en") },

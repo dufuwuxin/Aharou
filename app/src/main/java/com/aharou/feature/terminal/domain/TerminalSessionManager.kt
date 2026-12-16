@@ -210,7 +210,11 @@ class TerminalSessionManager @Inject constructor(
         return "cd ~/workspace 2>/dev/null; " +
             startup +
             "export PS1='\\[\\033[01;32m\\]\\u@\\h\\[\\033[00m\\]:\\[\\033[01;34m\\]\\w\\[\\033[00m\\]\\$ '; " +
-            "alias ls='ls --color=auto' 2>/dev/null; alias grep='grep --color=auto' 2>/dev/null; alias ll='ls -la --color=auto' 2>/dev/null; " +
+            (
+                "alias ls='ls --color=auto' 2>/dev/null; alias grep='grep " +
+                "--color=auto' 2>/dev/null; alias ll='ls -la --color=auto' 2>/" +
+                "dev/null; "
+            ) +
             "exec ${containerEngine.defaultShellFor(profile)}"
     }
 
@@ -431,7 +435,7 @@ class TerminalSessionManager @Inject constructor(
         FileLogger.i(
             TAG,
             "回合结束自动关闭临时标签 ${targets.size} 个：" +
-                targets.joinToString { "${it.id}(${it.command?.take(30) ?: it.title})" }
+                targets.joinToString { "${it.id}(${it.command?.take(n = 30) ?: it.title})" }
         )
         return targets.size
     }
@@ -447,7 +451,7 @@ class TerminalSessionManager @Inject constructor(
         val profile = containerEngine.profileForTerminal(workspace)
         containerEngine.ensureInstalledFor(profile)
         if (!containerEngine.isInstalledFor(profile)) {
-            throw IllegalStateException("容器未安装（缺少 rootfs/proot）：${profile.name}")
+            error("容器未安装（缺少 rootfs/proot）：${profile.name}")
         }
         FileLogger.i(
             TAG,
@@ -531,7 +535,8 @@ class TerminalSessionManager @Inject constructor(
     private fun resolveWorkspace(workspacePath: String?): String =
         workspacePath?.takeIf { it.isNotBlank() } ?: workspaceRepository.currentPath()
 
-    private fun buildSession(shellCommand: String, workspace: String): Triple<TerminalSession, AppTerminalSessionClient, Map<String, String>> {
+    private fun buildSession(shellCommand: String, workspace: String): Triple<TerminalSession, AppTerminalSessionClient,
+        Map<String, String>> {
         val invocation = containerEngine.buildProotInvocation(shellCommand, workspace)
         FileLogger.i(
             TAG,

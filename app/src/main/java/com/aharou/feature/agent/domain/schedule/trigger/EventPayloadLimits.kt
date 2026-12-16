@@ -3,6 +3,10 @@ package com.aharou.feature.agent.domain.schedule.trigger
 import kotlin.math.ceil
 import kotlin.math.max
 
+private const val INITIAL_JSON_CAPACITY = 64
+private const val ESCAPE_HEADROOM = 8
+private const val HEX_RADIX = 16
+
 /**
  * 事件载荷的硬上限。收敛统一发生在 [EventTriggerBus] 的投递收口（`dispatch`），
  * 不在这里改 [EventPayload] 本身——载荷定义是「拿到就有、没有就空」的纯数据，
@@ -131,7 +135,7 @@ private fun jsonByteSize(
     ssid: String,
     timeMillis: Long,
 ): Int {
-    val json = buildString(64) {
+    val json = buildString(INITIAL_JSON_CAPACITY) {
         append("{\"app\":\"").append(escaped(app))
         append("\",\"title\":\"").append(escaped(title))
         append("\",\"text\":\"").append(escaped(text))
@@ -145,12 +149,12 @@ private fun jsonByteSize(
 
 private fun escaped(value: String): String {
     if (value.none { it == '\\' || it == '"' || it < ' ' }) return value
-    val builder = StringBuilder(value.length + 8)
+    val builder = StringBuilder(value.length + ESCAPE_HEADROOM)
     value.forEach { c ->
         when {
             c == '\\' -> builder.append("\\\\")
             c == '"' -> builder.append("\\\"")
-            c < ' ' -> builder.append("\\u").append(c.code.toString(16).padStart(4, '0'))
+            c < ' ' -> builder.append("\\u").append(c.code.toString(HEX_RADIX).padStart(length = 4, '0'))
             else -> builder.append(c)
         }
     }

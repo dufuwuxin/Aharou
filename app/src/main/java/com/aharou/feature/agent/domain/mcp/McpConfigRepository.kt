@@ -53,7 +53,10 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private val prettyJson = Json { prettyPrint = true }
+
 internal const val MCP_SEED_RECEIPT_PENDING = "pending\n"
+internal const val MCP_SEED_RECEIPT_CONFIG_WRITE_FAILED = "pending:config-write-failed\n"
 internal const val MCP_SEED_RECEIPT_COMPLETE = "seeded\n"
 
 internal fun replaceSeedFileAndSyncDirectory(
@@ -77,17 +80,20 @@ internal fun seedBuiltinMcpServers(
     builtinRaw: String,
     receiptStatus: String?,
     readConfig: () -> String,
-    writePendingReceipt: () -> Boolean,
+    writePendingReceipt: (String) -> Boolean,
     writeConfig: (String) -> Boolean,
     markSeeded: () -> Boolean,
     onConfigWritten: (String) -> Unit = {}
 ): Boolean {
     if (receiptStatus == MCP_SEED_RECEIPT_COMPLETE) return true
-    if (receiptStatus != null) return false
+    if (receiptStatus != null && receiptStatus != MCP_SEED_RECEIPT_CONFIG_WRITE_FAILED) return false
 
     val merged = mergeBuiltinMcpServers(readConfig(), builtinRaw)
-    if (!writePendingReceipt()) return false
-    if (!writeConfig(merged)) return false
+    if (!writePendingReceipt(MCP_SEED_RECEIPT_PENDING)) return false
+    if (!writeConfig(merged)) {
+        writePendingReceipt(MCP_SEED_RECEIPT_CONFIG_WRITE_FAILED)
+        return false
+    }
     onConfigWritten(merged)
     return markSeeded()
 }
@@ -103,7 +109,7 @@ internal fun mergeBuiltinMcpServers(currentRaw: String, builtinRaw: String): Str
         require(!(server["command"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) { "内置 MCP 命令缺失" }
         JsonObject(server + ("enabled" to JsonPrimitive(false)))
     }
-    return Json { prettyPrint = true }.encodeToString(
+    return prettyJson.encodeToString(
         JsonObject.serializer(),
         JsonObject(current + ("mcpServers" to JsonObject(disabled + servers)))
     )
@@ -141,7 +147,6 @@ class McpConfigRepository @Inject constructor(
         /** 项目级配置目录名，容器内即 `~/workspace/.aicode`。 */
         const val AHAROU_DIR_NAME = ".aharou"
         val JSON = Json { ignoreUnknownKeys = true; isLenient = true }
-        val PRETTY_JSON = Json { prettyPrint = true }
     }
 
     /** 全局配置文件：`filesDir/aicode/mcp.json`。 */
@@ -273,14 +278,21 @@ class McpConfigRepository @Inject constructor(
             val receipt = File(globalFile.parentFile, "mcp-taixu-v1.seeded")
             try {
                 val receiptStatus = if (receipt.isFile) receipt.readText() else null
-                if (receiptStatus != null && receiptStatus != MCP_SEED_RECEIPT_COMPLETE) {
+                if (receiptStatus != null && receiptStatus != MCP_SEED_RECEIPT_COMPLETE &&
+                    receiptStatus != MCP_SEED_RECEIPT_CONFIG_WRITE_FAILED) {
                     FileLogger.w(TAG, "内置 MCP 初始化回执未完成，跳过重试以保留用户删除")
                 }
                 seedBuiltinMcpServers(
                     builtinRaw = builtinRaw,
                     receiptStatus = receiptStatus,
                     readConfig = { if (globalFile.exists()) globalFile.readText() else DEFAULT_JSON },
-                    writePendingReceipt = { writePendingSeedReceipt(receipt) },
+                    writePendingReceipt = { status ->
+                        if (receiptStatus == null && status == MCP_SEED_RECEIPT_PENDING) {
+                            writePendingSeedReceipt(receipt)
+                        } else {
+                            writeSeedFileAtomically(receipt, status)
+                        }
+                    },
                     writeConfig = { writeSeedFileAtomically(globalFile, it) },
                     markSeeded = { writeSeedFileAtomically(receipt, MCP_SEED_RECEIPT_COMPLETE) },
                     onConfigWritten = {
@@ -541,18 +553,22 @@ class McpConfigRepository @Inject constructor(
                         server.oauth?.let { oauth ->
                             putJsonObject("oauth") {
                                 put("clientId", oauth.clientId)
-                                if (oauth.clientSecret.isNotBlank()) put("clientSecret", encryptSecret(oauth.clientSecret))
+                                if (oauth.clientSecret.isNotBlank()) put("clientSecret",
+                                    encryptSecret(oauth.clientSecret))
                                 put("authorizationEndpoint", oauth.authorizationEndpoint)
                                 put("tokenEndpoint", oauth.tokenEndpoint)
-                                if (oauth.registrationEndpoint.isNotBlank()) put("registrationEndpoint", oauth.registrationEndpoint)
+                                if (oauth.registrationEndpoint.isNotBlank()) put("registrationEndpoint",
+                                    oauth.registrationEndpoint)
                                 put("redirectUri", oauth.redirectUri)
                                 if (oauth.scope.isNotBlank()) put("scope", oauth.scope)
                                 if (oauth.resource.isNotBlank()) put("resource", oauth.resource)
                                 if (oauth.accessToken.isNotBlank()) put("accessToken", encryptSecret(oauth.accessToken))
-                                if (oauth.refreshToken.isNotBlank()) put("refreshToken", encryptSecret(oauth.refreshToken))
+                                if (oauth.refreshToken.isNotBlank()) put("refreshToken",
+                                    encryptSecret(oauth.refreshToken))
                                 put("tokenType", oauth.tokenType)
                                 put("expiresAt", oauth.expiresAt)
-                                if (oauth.authorizationServer.isNotBlank()) put("authorizationServer", oauth.authorizationServer)
+                                if (oauth.authorizationServer.isNotBlank()) put("authorizationServer",
+                                    oauth.authorizationServer)
                             }
                         }
                     }
@@ -565,7 +581,7 @@ class McpConfigRepository @Inject constructor(
             }
         }
         val root = buildJsonObject { put("mcpServers", serversObj) }
-        return PRETTY_JSON.encodeToString(JsonObject.serializer(), root)
+        return prettyJson.encodeToString(JsonObject.serializer(), root)
     }
 
     fun parse(raw: String): List<McpServerConfig> {

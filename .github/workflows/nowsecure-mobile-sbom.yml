@@ -37,7 +37,7 @@ permissions:
 jobs:
   nowsecure:
     name: NowSecure Mobile SBOM
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: vars.NOWSECURE_GROUP_ID != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read

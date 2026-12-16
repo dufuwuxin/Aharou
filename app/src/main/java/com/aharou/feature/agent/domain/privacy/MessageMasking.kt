@@ -13,6 +13,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+private const val UNICODE_ESCAPE_DIGITS = 4
+
 /**
  * 出站脱敏在「消息层」的落地：把将要发出去的历史消息里的文本换成占位符。
  *
@@ -58,7 +60,8 @@ private object TypedJsonPrimitiveEvidenceStore {
     }
 }
 
-fun maskedOutboundRequest(systemPrompt: String, messages: List<AgentMessage>, masker: OutboundMasker?): MaskedOutboundRequest {
+fun maskedOutboundRequest(systemPrompt: String, messages: List<AgentMessage>,
+    masker: OutboundMasker?): MaskedOutboundRequest {
     if (masker == null) return MaskedOutboundRequest(systemPrompt, messages)
     maskJsonText(systemPrompt, masker)
     val masked = messages.maskedForOutbound(masker)
@@ -80,7 +83,8 @@ private fun AgentMessage.maskedForOutbound(masker: OutboundMasker): AgentMessage
         )
         is AgentMessage.AssistantMessage -> msg.copy(
             content = maskJsonText(msg.content, masker),
-            reasoning = if (msg.signature.isNotBlank() || msg.thinkingBlocksJson.isNotBlank()) msg.reasoning else masker.mask(msg.reasoning),
+            reasoning = if (msg.signature.isNotBlank() ||
+                msg.thinkingBlocksJson.isNotBlank()) msg.reasoning else masker.mask(msg.reasoning),
             toolCalls = msg.toolCalls.map {
                 it.copy(arguments = transformArguments(it.arguments, masker, preservePrimitiveTypes = true))
             }
@@ -98,8 +102,8 @@ private fun OutboundMasker.restoreJsonContent(content: String): String {
     if (!content.contains(TYPED_NUMBER_PREFIX) && !content.contains(TYPED_BOOLEAN_PREFIX)) {
         return restoreComplete(content)
     }
-    val element = runCatching { Json.parseToJsonElement(content) }.getOrNull() ?: return restoreComplete(content)
-    return restoreElement(element, this).toString()
+    return runCatching { JsonTextMasker(content, this, restoring = true).mask() }
+        .getOrElse { restoreComplete(content) }
 }
 
 fun AIResponse.restoredFromOutbound(masker: OutboundMasker): AIResponse = copy(
@@ -198,13 +202,16 @@ private fun restoreTypedPrimitiveEvidence(
         JsonPrimitiveType.NUMBER -> !original.isString && original.content != "true" && original.content != "false"
         JsonPrimitiveType.BOOLEAN -> original.content == "true" || original.content == "false"
     }
-    if (evidence.witness != restored || evidence.type != markerType || !originalTypeMatches) {
-        return JsonPrimitive(original.content)
-    }
-    return original
+    return if (evidence.witness != restored || evidence.type != markerType || !originalTypeMatches) {
+        JsonPrimitive(original.content)
+    } else original
 }
 
-private class JsonTextMasker(private val text: String, private val masker: OutboundMasker) {
+private class JsonTextMasker(
+    private val text: String,
+    private val masker: OutboundMasker,
+    private val restoring: Boolean = false,
+) {
     private var cursor = 0
     private val replacements = mutableListOf<SourceReplacement>()
 
@@ -238,6 +245,8 @@ private class JsonTextMasker(private val text: String, private val masker: Outbo
         while (true) {
             skipWhitespace()
             val (key, end) = readJsonString(text, cursor)
+            val maskedKey = if (restoring) masker.restoreComplete(key) else masker.mask(key)
+            if (maskedKey != key) replacements += SourceReplacement(cursor, end, JsonPrimitive(maskedKey).toString())
             cursor = end
             skipWhitespace()
             expect(':')
@@ -303,6 +312,13 @@ private class JsonTextMasker(private val text: String, private val masker: Outbo
     }
 
     private fun replaceValue(key: String, value: String, start: Int, end: Int) {
+        if (restoring) {
+            val restored = restoreTypedPrimitive(value, masker) ?: JsonPrimitive(masker.restoreComplete(value))
+            if (restored != JsonPrimitive(value)) {
+                replacements += SourceReplacement(start, end, restored.toString())
+            }
+            return
+        }
         val masked = masker.maskJsonValue(key, value)
         if (masked != value) {
             val primitive = Json.parseToJsonElement(text.substring(start, end)) as? JsonPrimitive
@@ -342,14 +358,20 @@ private fun maskInvalidJsonText(text: String, masker: OutboundMasker): String {
             cursor++
             continue
         }
+        val maskedKey = masker.mask(key.first)
+        if (maskedKey != key.first) {
+            replacements += SourceReplacement(cursor, key.second, JsonPrimitive(maskedKey).toString())
+        }
         val valueStart = readInvalidJsonValueStart(text, key.second)
         if (valueStart == null) {
             cursor = key.second
             continue
         }
-        if (text.getOrNull(valueStart) == '[' || text.getOrNull(valueStart) == '{') {
-            cursor = maskInvalidJsonCompound(text, valueStart, key.first, masker, replacements)
-            continue
+        when (text.getOrNull(valueStart)) {
+            '[', '{' -> {
+                cursor = maskInvalidJsonCompound(text, valueStart, key.first, masker, replacements)
+                continue
+            }
         }
         val value = runCatching { readJsonScalar(text, valueStart) }.getOrNull()
         if (value == null) {
@@ -439,8 +461,8 @@ private fun readJsonString(text: String, start: Int): Pair<String, Int> {
             '\\' -> {
                 require(cursor < text.length)
                 if (text[cursor++] == 'u') {
-                    require(cursor + 4 <= text.length)
-                    cursor += 4
+                    require(cursor + UNICODE_ESCAPE_DIGITS <= text.length)
+                    cursor += UNICODE_ESCAPE_DIGITS
                 }
             }
             else -> require(char >= ' ')

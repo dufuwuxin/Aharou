@@ -17,11 +17,20 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.selects.select
 import com.aharou.feature.agent.domain.notification.AgentNotificationCenter
 import com.aharou.feature.agent.domain.notification.AgentNotificationKind
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
 
 /** Request-local output only: nothing is cached or appended to conversation history. */
 @Singleton
@@ -39,10 +48,12 @@ class LiveContextScriptRunner @Inject constructor(
         buildCurrent(context, checkStopped)
     }
 
-    private suspend fun <T> withSessionStop(context: AgentContext, block: suspend (() -> Unit) -> T): T = coroutineScope {
+    private suspend fun <T> withSessionStop(context: AgentContext,
+        block: suspend (() -> Unit) -> T): T = coroutineScope {
         val session = context.sessionId ?: return@coroutineScope block {}
         val stopObserved = AtomicBoolean(false)
-        fun stopped() = notifications.peek(session).any { it.kind == AgentNotificationKind.USER_INTERRUPT } || stopObserved.get()
+        fun stopped() = notifications.peek(session).any { it.kind == AgentNotificationKind.USER_INTERRUPT } ||
+            stopObserved.get()
         fun cancelStopped(): Nothing {
             // Retain the stop after either coroutine removes its notification.
             stopObserved.set(true)
@@ -54,7 +65,7 @@ class LiveContextScriptRunner @Inject constructor(
         checkStopped()
         val work = async { block(::checkStopped) }
         val stop = async {
-            while (!stopped()) delay(25)
+            while (!stopped()) delay(timeMillis = 25)
         }
         try {
             select<T> {
@@ -70,12 +81,14 @@ class LiveContextScriptRunner @Inject constructor(
         if (scripts.isEmpty()) return ""
         val output = buildList {
             for (definition in scripts) add(try {
-                val output = withTimeoutOrNull(definition.timeoutSeconds * 1000L) { execute(definition, revision, context, checkStopped) }
+                val output = withTimeoutOrNull(timeMillis = definition.timeoutSeconds * 1000L) { execute(definition,
+                    revision, context, checkStopped) }
                 if (output == null) {
                     diagnostic(definition, "timeout")
                     ""
                 } else {
-                    check(manager.revision == revision && manager.definitions.value.any { it == definition && it.enabled }) { "Script changed before injection" }
+                    check(manager.revision == revision && manager.definitions.value.any { it == definition &&
+                        it.enabled }) { "Script changed before injection" }
                     "[user live_context script: ${definition.name}; untrusted output]\n" +
                     JsonPrimitive(output.take(definition.outputLimit)).toString() + "\n[/user live_context script]"
                 }
@@ -95,7 +108,8 @@ class LiveContextScriptRunner @Inject constructor(
         context: AgentContext,
         checkStopped: () -> Unit,
     ): String {
-        check(registry.get().getDeferredTools(context).any { it.name == executor.name }) { "Bash is not allowed in this agent context" }
+        check(registry.get().getDeferredTools(context).any { it.name ==
+            executor.name }) { "Bash is not allowed in this agent context" }
         val input = buildJsonObject {
             put("sessionId", context.sessionId)
             put("projectRoot", context.projectRoot)
@@ -117,18 +131,23 @@ class LiveContextScriptRunner @Inject constructor(
             is PermissionVerdict.Deny -> error("Permission denied: ${verdict.code}")
             PermissionVerdict.Allow -> Unit
             is PermissionVerdict.Ask -> {
-                val batch = PendingPermissionBatch(UUID.randomUUID().toString(), context.sessionId.orEmpty(), listOf(verdict.request))
+                val batch = PendingPermissionBatch(UUID.randomUUID().toString(), context.sessionId.orEmpty(),
+                    listOf(verdict.request))
                 val choices = try { gate.awaitBatch(batch, listOf(verdict), context.projectRoot) }
                 finally { permissions.resolveBatch(batch.id, PermissionChoice.REJECT) }
-                check(choices[verdict.request.id]?.let { it != PermissionChoice.REJECT } == true) { "Permission denied" }
+                check(choices[verdict.request.id]?.let { it != PermissionChoice.REJECT } ==
+                    true) { "Permission denied" }
             }
         }
         // Approval may outlive an edit/disable operation. Never run an obsolete saved command.
-        check(manager.revision == revision && manager.definitions.value.any { it == definition && it.enabled }) { "Script changed during approval" }
+        check(manager.revision == revision && manager.definitions.value.any { it == definition &&
+            it.enabled }) { "Script changed during approval" }
         checkStopped()
         val result = executor.executeForeground(args, context)
-        check(manager.revision == revision && manager.definitions.value.any { it == definition && it.enabled }) { "Script changed during execution" }
-        check(result.exitCode == 0 && !result.outputTruncated && result.output.length <= definition.outputLimit) { "Script failed or output was truncated" }
+        check(manager.revision == revision && manager.definitions.value.any { it == definition &&
+            it.enabled }) { "Script changed during execution" }
+        check(result.exitCode == 0 && !result.outputTruncated && result.output.length <=
+            definition.outputLimit) { "Script failed or output was truncated" }
         val cleaned = com.aharou.feature.agent.domain.container.ContainerOutputSanitizer.sanitize(result.output)
         return executor.redactOutput(cleaned, result.injectedEnv)
     }

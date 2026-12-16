@@ -39,6 +39,15 @@ import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
 
+private const val CRASH_MATCH_WINDOWS = 3
+private const val BYTES_PER_KIB = 1024
+private const val KIB_PER_MIB = 1024
+private const val MIN_STRING_LENGTH = 4
+private const val BYTE_MASK = 0xFF
+private const val PRINTABLE_FIRST = 0x20
+private const val PRINTABLE_LAST = 0x7E
+private const val ASCII_TAB = 0x09
+
 @HiltAndroidApp
 class AIEditorApp : Application(), Configuration.Provider {
 
@@ -123,7 +132,7 @@ class AIEditorApp : Application(), Configuration.Provider {
             name.endsWith(":content_parser") || name.endsWith(":content_zygote")
 
         internal fun isContentProcess(context: android.content.Context): Boolean =
-            (Build.VERSION.SDK_INT >= 28 && android.os.Process.isIsolated()) ||
+            (Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P && android.os.Process.isIsolated()) ||
                 isContentProcessName(getProcessNameCompat(context))
 
         /** 判断当前进程是否为专门渲染崩溃错误页的子进程。 */
@@ -213,7 +222,8 @@ class AIEditorApp : Application(), Configuration.Provider {
     lateinit var configEnvFields: com.aharou.feature.settings.data.ConfigEnvFields
 
     @Inject lateinit var configScheduledTaskFields: com.aharou.feature.agent.data.ConfigScheduledTaskFields
-    @Inject lateinit var configRuleFields: com.aharou.feature.agent.data.ConfigRuleFields; @Inject lateinit var configReminderFields: com.aharou.feature.agent.data.ConfigReminderFields
+    @Inject lateinit var configRuleFields: com.aharou.feature.agent.data.ConfigRuleFields;
+        @Inject lateinit var configReminderFields: com.aharou.feature.agent.data.ConfigReminderFields
     /** 聊天气泡外观字段注册。 */
     @Inject
     lateinit var configChatFields: com.aharou.feature.agent.data.ConfigChatFields
@@ -352,7 +362,8 @@ class AIEditorApp : Application(), Configuration.Provider {
     /** 灵动岛 / 流体云：把 Agent、后台终端运行态汇成一条 promoted ongoing 通知。
       */
     @Inject
-    internal lateinit var liveUpdateCoordinator: com.aharou.feature.agent.presentation.notification.LiveUpdateCoordinator
+    internal lateinit var liveUpdateCoordinator:
+        com.aharou.feature.agent.presentation.notification.LiveUpdateCoordinator
 
     /** 长驻作用域：持续把持久化的日志等级同步到 FileLogger。 */
     @Inject
@@ -551,7 +562,7 @@ class AIEditorApp : Application(), Configuration.Provider {
         }
         // 主进程健康启动 10 秒后，自动清零连续崩溃计数与错误页显示标志，恢复健康状态
         appScope.launch {
-            kotlinx.coroutines.delay(10_000)
+            kotlinx.coroutines.delay(timeMillis = 10_000)
             resetCrashState(this@AIEditorApp)
         }
         // Application 与 MainActivity 的初始上下文均固定中文。
@@ -565,7 +576,10 @@ class AIEditorApp : Application(), Configuration.Provider {
                 TAG,
                 "设备信息：${Build.MANUFACTURER} ${Build.MODEL}，Android ${Build.VERSION.RELEASE}" +
                     "(API ${Build.VERSION.SDK_INT})，ABI=${Build.SUPPORTED_ABIS.joinToString(",")}，" +
-                    "targetSdk=${applicationInfo.targetSdkVersion}，nativeLibraryDir=${applicationInfo.nativeLibraryDir}，" +
+                    (
+                        "targetSdk=${applicationInfo.targetSdkVersion}，" +
+                        "nativeLibraryDir=${applicationInfo.nativeLibraryDir}，"
+                    ) +
                     "版本=$versionName"
             )
         }.onFailure { FileLogger.w(TAG, "记录设备信息失败", it) }
@@ -705,7 +719,7 @@ class AIEditorApp : Application(), Configuration.Provider {
                 if (info.reason !in ABNORMAL_EXIT_REASONS) return@forEach
                 // 与最近一次 Java 崩溃属同一次退出（时间窗内）时跳过，避免两条链路重复上报。
                 if (lastJavaCrash > 0 &&
-                    kotlin.math.abs(info.timestamp - lastJavaCrash) < CRASH_RESET_WINDOW_MS * 3
+                    kotlin.math.abs(info.timestamp - lastJavaCrash) < CRASH_RESET_WINDOW_MS * CRASH_MATCH_WINDOWS
                 ) {
                     return@forEach
                 }
@@ -726,8 +740,8 @@ class AIEditorApp : Application(), Configuration.Provider {
         )
         append("，status=").append(info.status)
         append("，importance=").append(info.importance)
-        append("，pss=").append(info.pss / 1024 / 1024).append("MB")
-        append("，rss=").append(info.rss / 1024 / 1024).append("MB")
+        append("，pss=").append(info.pss / BYTES_PER_KIB / KIB_PER_MIB).append("MB")
+        append("，rss=").append(info.rss / BYTES_PER_KIB / KIB_PER_MIB).append("MB")
         info.description?.let { append("，描述=").append(it) }
         if (info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
             append("\n").append(describeNativeTrace(info.traceInputStream, info.timestamp))
@@ -794,15 +808,15 @@ class AIEditorApp : Application(), Configuration.Provider {
                 val sb = StringBuilder()
                 val current = StringBuilder()
                 fun flush() {
-                    if (current.length >= 4) {
+                    if (current.length >= MIN_STRING_LENGTH) {
                         if (sb.isNotEmpty()) sb.append('\n')
                         sb.append(current)
                     }
                     current.setLength(0)
                 }
                 for (i in 0 until read) {
-                    val b = buffer[i].toInt() and 0xFF
-                    if (b in 0x20..0x7E || b == 0x09) {
+                    val b = buffer[i].toInt() and BYTE_MASK
+                    if (b in PRINTABLE_FIRST..PRINTABLE_LAST || b == ASCII_TAB) {
                         current.append(b.toChar())
                     } else {
                         flush()
@@ -834,11 +848,11 @@ class AIEditorApp : Application(), Configuration.Provider {
      */
     private fun memorySummary(): String = runCatching {
         val runtime = Runtime.getRuntime()
-        val maxMb = runtime.maxMemory() / 1024 / 1024
-        val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / 1024 / 1024
+        val maxMb = runtime.maxMemory() / BYTES_PER_KIB / KIB_PER_MIB
+        val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / BYTES_PER_KIB / KIB_PER_MIB
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         val pssMb = runCatching {
-            am.getProcessMemoryInfo(intArrayOf(Process.myPid())).firstOrNull()?.totalPss?.toLong()?.div(1024)
+            am.getProcessMemoryInfo(intArrayOf(Process.myPid())).firstOrNull()?.totalPss?.toLong()?.div(KIB_PER_MIB)
         }.getOrNull()
         buildString {
             append("heap ").append(usedMb).append('/').append(maxMb).append("MB")

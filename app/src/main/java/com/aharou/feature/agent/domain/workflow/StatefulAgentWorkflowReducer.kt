@@ -56,7 +56,9 @@ internal fun StatefulAgentWorkflow.reduce(
                         errorCode = action.response.stopReason
                     )
                 } else if (action.response.isTruncated) {
-                    val continuation = AgentMessage.UserMessage(content = "Your response was truncated. Continue from where it stopped.")
+                    val continuation = AgentMessage.UserMessage(
+                        content = "Your response was truncated. Continue from where it stopped."
+                    )
                     newState = newState.copy(messages = newState.messages + continuation)
                     effects.add(AgentSideEffect.PersistUser(continuation))
                     effects.add(AgentSideEffect.CallLlm)
@@ -69,7 +71,8 @@ internal fun StatefulAgentWorkflow.reduce(
                     newState = newState.copy(isFinished = true, error = "", errorCode = "empty_response")
                 } else if (!turnEndNudge.isNullOrBlank() && !nudgedAlready(newState.messages, turnEndNudge)) {
                     // 提醒只塞一次（nudgedAlready 挡住重复）：塞过之后模型仍选择收尾就放行，不死循环。
-                    newState = newState.copy(messages = newState.messages + AgentMessage.UserMessage(content = turnEndNudge))
+                    newState = newState.copy(messages = newState.messages + AgentMessage.UserMessage(content =
+                        turnEndNudge))
                     FileLogger.i(StatefulAgentWorkflow.TAG, "收尾提醒：规则未完成，塞回一句让模型继续")
                 } else {
                     newState = newState.copy(isFinished = true)
@@ -184,8 +187,10 @@ internal fun StatefulAgentWorkflow.reduce(
             // ToolCallFinished，把白名单当成豁免条件会把所有既有命中一律排掉——那是实打实的行为变化。
             // 真要接，位置就是在下面这个 if 处：把 isSubstantiveActivity 当「本轮仍在产出」的旁证，
             // 与 detectStuck 取合，由行为回归一并决定。
-            if (!newState.isFinished && detectStuck(newState.messages) && !nudgedAlready(newState.messages, stuckNudgeText)) {
-                newState = newState.copy(messages = newState.messages + AgentMessage.UserMessage(content = stuckNudgeText))
+            if (!newState.isFinished && detectStuck(newState.messages) && !nudgedAlready(newState.messages,
+                stuckNudgeText)) {
+                newState = newState.copy(messages = newState.messages + AgentMessage.UserMessage(content =
+                    stuckNudgeText))
                 FileLogger.i(StatefulAgentWorkflow.TAG, "检测到连续重复动作，注入卡死提示")
             }
             // 熔断时不再请求下一轮，本轮就到此结束（终止原因已写进 state.error，由主循环统一上抛）。

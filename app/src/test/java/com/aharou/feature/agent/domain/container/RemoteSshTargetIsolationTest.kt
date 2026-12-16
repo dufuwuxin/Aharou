@@ -1,18 +1,22 @@
 package com.aharou.feature.agent.domain.container
 
 import com.aharou.feature.workspace.domain.remote.RemoteAuth
-import io.mockk.*
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.sftp.SFTPClient
-import org.junit.Assert.*
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteSshTargetIsolationTest {
     private fun connection() = RemoteSshConnection(mockk(relaxed = true), mockk(), mockk(), mockk())
     private fun config(host: String) = RemoteConnectionConfig(host = host, port = 22, username = "test",
         auth = RemoteAuth.Password("fixture-only"), remoteWorkspacePath = "/srv/work")
-    private fun client() = mockk<SSHClient> { every { isConnected } returns true; every { isAuthenticated } returns true }
+    private fun client() = mockk<SSHClient> { every { isConnected } returns true; every { isAuthenticated } returns
+        true }
     private fun field(connection: RemoteSshConnection, name: String, value: Any?) {
         RemoteSshConnection::class.java.getDeclaredField(name).apply { isAccessible = true }.set(connection, value)
     }

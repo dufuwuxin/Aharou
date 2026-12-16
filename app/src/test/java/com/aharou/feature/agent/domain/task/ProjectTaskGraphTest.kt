@@ -1,6 +1,10 @@
 package com.aharou.feature.agent.domain.task
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectTaskGraphTest {
@@ -25,10 +29,23 @@ class ProjectTaskGraphTest {
         assertNotNull(ProjectTaskGraph.validate(listOf(task("a", "b"), task("b", "a"))))
     }
     @Test fun executionSessionsCannotBelongToTwoTasks() {
-        assertNotNull(ProjectTaskGraph.validate(listOf(task("a").copy(sessionIds = listOf("s")), task("b").copy(sessionIds = listOf("s")))))
+        assertNotNull(
+            ProjectTaskGraph.validate(
+                listOf(
+                    task("a").copy(sessionIds = listOf("s")),
+                    task("b").copy(sessionIds = listOf("s"))
+                )
+            )
+        )
     }
     @Test fun requirementsChangeInvalidatesPriorAcceptance() {
-        val old = task("a").copy(status = ProjectTaskStatus.DONE, evidenceRefs = listOf("file:1"), acceptedRequirementsVersion = 1)
+        val old = task(
+            "a"
+        ).copy(
+            status = ProjectTaskStatus.DONE,
+            evidenceRefs = listOf("file:1"),
+            acceptedRequirementsVersion = 1
+        )
         val changed = ProjectTaskGraph.revise(old, old.copy(requirement = "different"), 2)
         assertEquals(2L, changed.requirementsVersion)
         assertNull(changed.acceptedRequirementsVersion)
@@ -61,14 +78,34 @@ class ProjectTaskGraphTest {
             assertNull(ProjectTaskGraph.validate(tasks))
             assertEquals("a", ProjectWorkflowPlan.next(tasks)?.id)
             assertFalse(ProjectWorkflowPlan.delivered(tasks.first { it.id == "b" }))
-            assertNotNull(ProjectTaskGraph.validate(tasks.map { if (it.id == "a") it.copy(status = ProjectTaskStatus.DONE) else it }))
+            assertNotNull(
+                ProjectTaskGraph.validate(
+                    tasks.map {
+                        if (it.id == "a") it.copy(status = ProjectTaskStatus.DONE) else it
+                    }
+                )
+            )
         }
     }
 
     @Test fun participantWhitespaceDoesNotInvalidateDeliveryButRoleOrderDoes() {
         val old = task("a").copy(owner = "builder", members = listOf("reviewer"))
-        assertEquals(1L, ProjectTaskGraph.revise(old, old.copy(owner = " builder ", members = listOf("reviewer", " ")), 2).requirementsVersion)
-        assertEquals(2L, ProjectTaskGraph.revise(old, old.copy(owner = "reviewer", members = listOf("builder")), 2).requirementsVersion)
+        assertEquals(
+            1L,
+            ProjectTaskGraph.revise(
+                old,
+                old.copy(owner = " builder ", members = listOf("reviewer", " ")),
+                2
+            ).requirementsVersion
+        )
+        assertEquals(
+            2L,
+            ProjectTaskGraph.revise(
+                old,
+                old.copy(owner = "reviewer", members = listOf("builder")),
+                2
+            ).requirementsVersion
+        )
     }
 
     @Test fun treeOrderIsStableAndLongChainsAreIterative() {
@@ -144,11 +181,27 @@ class ProjectTaskGraphTest {
     }
     @Test fun dependenciesRejectMissingCrossWorkspaceAndCyclesAndWaitForAcceptedTasks() {
         assertNotNull(ProjectTaskGraph.validate(listOf(task("a").copy(dependencyIds = listOf("missing")))))
-        assertNotNull(ProjectTaskGraph.validate(listOf(task("a").copy(dependencyIds = listOf("b")), task("b", workspace = "other"))))
-        assertNotNull(ProjectTaskGraph.validate(listOf(task("a").copy(dependencyIds = listOf("b")), task("b").copy(dependencyIds = listOf("a")))))
+        assertNotNull(
+            ProjectTaskGraph.validate(
+                listOf(task("a").copy(dependencyIds = listOf("b")), task("b", workspace = "other"))
+            )
+        )
+        assertNotNull(
+            ProjectTaskGraph.validate(
+                listOf(
+                    task("a").copy(dependencyIds = listOf("b")),
+                    task("b").copy(dependencyIds = listOf("a"))
+                )
+            )
+        )
         val a = task("a").copy(dependencyIds = listOf("b")); val b = task("b")
         assertFalse(ProjectTaskGraph.dependenciesReady(a, listOf(a, b)))
-        val accepted = b.copy(status = ProjectTaskStatus.DONE, acceptance = "ok", evidenceRefs = listOf("file:1"), acceptedRequirementsVersion = 1)
+        val accepted = b.copy(
+            status = ProjectTaskStatus.DONE,
+            acceptance = "ok",
+            evidenceRefs = listOf("file:1"),
+            acceptedRequirementsVersion = 1
+        )
         assertTrue(ProjectTaskGraph.dependenciesReady(a, listOf(a, accepted)))
         assertFalse(ProjectTaskGraph.dependenciesReady(a, listOf(a, accepted.copy(evidenceRefs = emptyList()))))
     }
@@ -164,9 +217,16 @@ class ProjectTaskGraphTest {
             evidenceRefs = listOf("report:1"), acceptedRequirementsVersion = 1, version = 1)
         val upstream = accepted("a").copy(requirementsVersion = 2, acceptedRequirementsVersion = null,
             status = ProjectTaskStatus.READY, version = 10)
-        val dependent = accepted("b", listOf("a")).copy(sessionIds = listOf("queued"), executionRequirementsVersions = mapOf("queued" to 1))
+        val dependent = accepted(
+            "b",
+            listOf("a")
+        ).copy(sessionIds = listOf("queued"), executionRequirementsVersions = mapOf("queued" to 1))
         val untouched = accepted("other")
-        val next = ProjectTaskGraph.invalidateDependents(listOf(upstream, dependent, accepted("c", listOf("b")), untouched), "a", 10)
+        val next = ProjectTaskGraph.invalidateDependents(
+            listOf(upstream, dependent, accepted("c", listOf("b")), untouched),
+            "a",
+            10
+        )
         assertNull(ProjectTaskGraph.validate(next))
         for (id in listOf("b", "c")) {
             val invalidated = next.first { it.id == id }
@@ -177,15 +237,41 @@ class ProjectTaskGraphTest {
             assertTrue(invalidated.version > 10)
         }
         assertEquals(untouched, next.first { it.id == "other" })
-        val acceptedAgain = next.map { if (it.id == "a") it.copy(status = ProjectTaskStatus.DONE, acceptedRequirementsVersion = 2) else it }
+        val acceptedAgain = next.map { if (it.id == "a") it.copy(status = ProjectTaskStatus.DONE,
+            acceptedRequirementsVersion = 2) else it }
         assertFalse(ProjectTaskGraph.executionReady(acceptedAgain.first { it.id == "b" }, "queued", acceptedAgain))
         val fresh = acceptedAgain.first { it.id == "b" }.copy(executionRequirementsVersions = mapOf("queued" to 2))
         assertTrue(ProjectTaskGraph.executionReady(fresh, "queued", acceptedAgain))
-        assertFalse(ProjectTaskGraph.executionReady(fresh.copy(executionRequirementsVersions = emptyMap()), "queued", acceptedAgain))
+        assertFalse(
+            ProjectTaskGraph.executionReady(
+                fresh.copy(executionRequirementsVersions = emptyMap()),
+                "queued",
+                acceptedAgain
+            )
+        )
     }
     @Test fun searchAndStateFilterKeepAncestorsWithoutChangingStructure() {
-        val tasks = listOf(task("root"), task("branch", "root"), task("needle", "branch").copy(status = ProjectTaskStatus.BLOCKED))
-        assertEquals(listOf("root", "branch", "needle"), ProjectTaskGraph.visibleTree(tasks, "needle", ProjectTaskStatus.BLOCKED, setOf("root")).map { it.task.id })
+        val tasks =
+            listOf(
+                task("root"),
+                task("branch", "root"),
+                task("needle", "branch").copy(status = ProjectTaskStatus.BLOCKED)
+            )
+        assertEquals(
+            listOf(
+                "root",
+                "branch",
+                "needle"
+            ),
+            ProjectTaskGraph.visibleTree(
+                tasks,
+                "needle",
+                ProjectTaskStatus.BLOCKED,
+                setOf("root")
+            ).map {
+                it.task.id
+            }
+        )
         assertEquals(listOf("root"), ProjectTaskGraph.visibleTree(tasks, "", null, setOf("root")).map { it.task.id })
         assertEquals("branch", tasks.last().parentId)
     }
@@ -195,7 +281,10 @@ class ProjectTaskGraphTest {
         assertNull(ProjectTaskGraph.validate(listOf(branch)))
         assertEquals("REQUIRED_FIELDS", ProjectTaskGraph.validate(listOf(branch.copy(isRequirementBranch = false))))
         assertEquals("INVALID_REQUIREMENT_BRANCH", ProjectTaskGraph.validate(listOf(branch.copy(owner = "member"))))
-        assertEquals("INVALID_REQUIREMENT_BRANCH", ProjectTaskGraph.validate(listOf(branch.copy(status = ProjectTaskStatus.DONE))))
+        assertEquals(
+            "INVALID_REQUIREMENT_BRANCH",
+            ProjectTaskGraph.validate(listOf(branch.copy(status = ProjectTaskStatus.DONE)))
+        )
         assertFalse(ProjectTaskGraph.executionReady(branch, "discussion", listOf(branch)))
         val dependent = task("dependent").copy(projectId = "p", dependencyIds = listOf(branch.id))
         assertEquals("BRANCH_NOT_EXECUTABLE", ProjectTaskGraph.validate(listOf(branch, dependent)))

@@ -9,7 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Shared by the selected-file preview and the built-in tool. Serializes parsing to bound peak memory. */
 @Singleton
@@ -36,7 +37,14 @@ class SomcpAnalysisService @Inject constructor(private val files: FileAccessProv
             val access = files.forWorkspace(workspace).checked()
             require(access.isFile(path)) { "FILE_REQUIRED" }
             require(access.fileSize(path) <= SomcpAnalyzer.MAX_BYTES) { "FILE_ANALYSIS_SIZE_LIMIT" }
-            GeneralFileInspector.inspect(access.readBytesBounded(path, SomcpAnalyzer.MAX_BYTES), path, action, offset, limit, query)
+            GeneralFileInspector.inspect(
+                access.readBytesBounded(path, SomcpAnalyzer.MAX_BYTES),
+                path,
+                action,
+                offset,
+                limit,
+                query
+            )
         }
     }
 
@@ -45,7 +53,16 @@ class SomcpAnalysisService @Inject constructor(private val files: FileAccessProv
         runInterruptible(Dispatchers.IO) {
             require(file.isFile) { "FILE_REQUIRED" }
             require(file.length() <= SomcpAnalyzer.MAX_BYTES) { "FILE_ANALYSIS_SIZE_LIMIT" }
-            GeneralFileInspector.inspect(file.inputStream().use { BoundedBinaryReader.read(it) }, file.name, action, offset, limit, query)
+            GeneralFileInspector.inspect(
+                file.inputStream().use {
+                    BoundedBinaryReader.read(it)
+                },
+                file.name,
+                action,
+                offset,
+                limit,
+                query
+            )
         }
     }
 

@@ -13,6 +13,10 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
+private const val MAX_REQUEST_ID = 64
+private const val MAX_URI_LENGTH = 16_384
+private const val MAX_CHARSET_LENGTH = 128
+
 /** Deliberately not a Hilt service: the isolated UID owns no application resources. */
 open class ContentParseService : Service() {
     private val requests = mutableMapOf<String, FutureTask<Unit>>()
@@ -34,7 +38,8 @@ open class ContentParseService : Service() {
             requestId: String, input: ParcelFileDescriptor, output: ParcelFileDescriptor,
             charset: String?, baseUri: String, html: Boolean, xml: Boolean
         ) {
-            if (requestId.length > 64 || baseUri.length > 16_384 || (charset?.length ?: 0) > 128) {
+            if (requestId.length > MAX_REQUEST_ID || baseUri.length > MAX_URI_LENGTH || (charset?.length ?: 0) >
+                MAX_CHARSET_LENGTH) {
                 close(input, output)
                 return
             }

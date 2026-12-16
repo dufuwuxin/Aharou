@@ -11,7 +11,8 @@ class ContextTokenEstimatorTest {
     @Test
     fun newlyAppendedToolOutputCountsAgainstPreviousUsage() {
         val before = listOf(AgentMessage.UserMessage(content = "request"))
-        val after = before + AgentMessage.ToolResultMessage(id = "call", toolName = "readFile", result = "汉".repeat(25_000))
+        val after = before + AgentMessage.ToolResultMessage(id = "call", toolName = "readFile",
+            result = "汉".repeat(25_000))
         val baseline = ContextTokenEstimator.estimate("system", before, emptyList())
         val current = ContextTokenEstimator.estimate("system", after, emptyList())
         assertTrue(ContextTokenEstimator.calibrated(current, baseline, 110_000) >= 135_000)

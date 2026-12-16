@@ -40,14 +40,16 @@ class ModelRouteGroupViewModel @Inject constructor(
 
     val selectedGroupId = defaultModel.providerIdFlow
         .map { ModelRouteGroup.idFromSelection(it).orEmpty() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), "")
 
     suspend fun create(name: String, models: List<ModelRouteMember>, strategy: ModelRouteStrategy,
-        retryOtherOnFailure: Boolean = false, raceAllModels: Boolean = false, raceWifiOnly: Boolean = true): ModelRouteGroup =
+        retryOtherOnFailure: Boolean = false, raceAllModels: Boolean = false,
+            raceWifiOnly: Boolean = true): ModelRouteGroup =
         repository.create(name, models, strategy, retryOtherOnFailure, raceAllModels, raceWifiOnly)
 
     suspend fun update(id: String, name: String, models: List<ModelRouteMember>, strategy: ModelRouteStrategy,
-        retryOtherOnFailure: Boolean = false, raceAllModels: Boolean = false, raceWifiOnly: Boolean = true): ModelRouteGroup =
+        retryOtherOnFailure: Boolean = false, raceAllModels: Boolean = false,
+            raceWifiOnly: Boolean = true): ModelRouteGroup =
         repository.update(id, name, models, strategy, retryOtherOnFailure, raceAllModels, raceWifiOnly)
 
     suspend fun delete(id: String): Boolean {

@@ -3,7 +3,11 @@ package com.aharou.feature.browser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 
@@ -44,6 +48,11 @@ class BrowserAsyncResultTest {
         assertEquals(3, Regex("__aharou__\\.resolve\\('" + request.id + "',").findAll(wrapped).count())
         assertTrue(wrapped.contains("__aharou__.reject('${request.id}',"))
         assertTrue(wrapped.contains("String(__v__)"))
-        assertTrue(request.wrap("Promise.resolve(null)", nullAsString = true).contains("resolve('${request.id}', 'null')"))
+        assertTrue(
+            request.wrap(
+                "Promise.resolve(null)",
+                nullAsString = true
+            ).contains("resolve('${request.id}', 'null')")
+        )
     }
 }

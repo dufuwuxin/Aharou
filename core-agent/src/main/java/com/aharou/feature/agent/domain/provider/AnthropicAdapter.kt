@@ -30,6 +30,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+private const val LOW_BUDGET = 1024
+private const val MEDIUM_BUDGET = 4096
+private const val HIGH_BUDGET = 8192
+private const val NEXT_MAJOR = 5
+private const val OPUS_MAJOR = 4
+private const val ADAPTIVE_MINOR = 6
+
 class AnthropicAdapter @Inject constructor(
     private val api: AnthropicApi
 ) : AIProvider {
@@ -77,9 +84,9 @@ class AnthropicAdapter @Inject constructor(
             AnthropicToolDefinition(
                 name = tool.name,
                 description = tool.description,
-                input_schema = tool.toJsonSchema(),
+                inputSchema = tool.toJsonSchema(),
                 // 断点预算有限（每请求最多 4 个），tools 只打最后一个。
-                cache_control = if (cacheBreakpointsEnabled && index == tools.lastIndex) cacheBreakpoint else null
+                cacheControl = if (cacheBreakpointsEnabled && index == tools.lastIndex) cacheBreakpoint else null
             )
         }
 
@@ -89,11 +96,11 @@ class AnthropicAdapter @Inject constructor(
             model = model,
             messages = anthropicMessages,
             system = buildSystemPayload(systemPrompt),
-            max_tokens = resolveMaxTokens(thinking),
+            maxTokens = resolveMaxTokens(thinking),
             temperature = if (thinking != null) null else temperature,
-            top_p = if (thinking != null) null else topP,
+            topP = if (thinking != null) null else topP,
             thinking = thinking,
-            output_config = outputConfig,
+            outputConfig = outputConfig,
             tools = toolDefs,
             stream = false
         )
@@ -105,7 +112,14 @@ class AnthropicAdapter @Inject constructor(
                 maxRetries = maxNetworkRetries,
                 onKeyFailure = { e, _ -> switchKeyOnFailure(e, triedKeys) != null }
             ) {
-                api.createMessage(url = url, apiKey = apiKey.takeIf { it.isNotBlank() }, extraHeaders = extraHeaders(), request = request)
+                api.createMessage(
+                    url = url,
+                    apiKey = apiKey.takeIf {
+                        it.isNotBlank()
+                    },
+                    extraHeaders = extraHeaders(),
+                    request = request
+                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -145,7 +159,13 @@ class AnthropicAdapter @Inject constructor(
             }
         }
 
-        return sanitizeTruncatedToolCalls(AIResponse(content = contentText, toolCalls = toolCalls, stopReason = response.stop_reason, stopDetail = response.stop_details?.explanation, reasoning = thinkingText.ifEmpty { null }, signature = signature, thinkingBlocksJson = encodeThinkingBlocks(thinkingBlocks), inputTokens = totalInputTokens(response.usage.input_tokens, response.usage.cache_read_input_tokens, response.usage.cache_creation_input_tokens), outputTokens = response.usage.output_tokens, cachedInputTokens = response.usage.cache_read_input_tokens ?: -1, cacheCreationTokens = response.usage.cache_creation_input_tokens ?: 0))
+        return sanitizeTruncatedToolCalls(AIResponse(content = contentText, toolCalls = toolCalls, stopReason = response
+            .stopReason, stopDetail = response.stopDetails?.explanation, reasoning = thinkingText.ifEmpty { null },
+            signature = signature, thinkingBlocksJson = encodeThinkingBlocks(thinkingBlocks),
+            inputTokens = totalInputTokens(response.usage.inputTokens, response.usage.cacheReadInputTokens,
+            response.usage.cacheCreationInputTokens), outputTokens = response.usage.outputTokens,
+            cachedInputTokens = response.usage.cacheReadInputTokens ?: -1,
+            cacheCreationTokens = response.usage.cacheCreationInputTokens ?: 0))
     }
 
     override fun completeStream(
@@ -162,8 +182,8 @@ class AnthropicAdapter @Inject constructor(
             AnthropicToolDefinition(
                 name = tool.name,
                 description = tool.description,
-                input_schema = tool.toJsonSchema(),
-                cache_control = if (cacheBreakpointsEnabled && index == tools.lastIndex) cacheBreakpoint else null
+                inputSchema = tool.toJsonSchema(),
+                cacheControl = if (cacheBreakpointsEnabled && index == tools.lastIndex) cacheBreakpoint else null
             )
         }
 
@@ -173,11 +193,11 @@ class AnthropicAdapter @Inject constructor(
             model = model,
             messages = anthropicMessages,
             system = buildSystemPayload(systemPrompt),
-            max_tokens = resolveMaxTokens(thinking),
+            maxTokens = resolveMaxTokens(thinking),
             temperature = if (thinking != null) null else temperature,
-            top_p = if (thinking != null) null else topP,
+            topP = if (thinking != null) null else topP,
             thinking = thinking,
-            output_config = outputConfig,
+            outputConfig = outputConfig,
             tools = toolDefs,
             stream = true
         )
@@ -214,7 +234,16 @@ class AnthropicAdapter @Inject constructor(
             // content block index -> thinking / redacted_thinking 累积；按 index 分槽，避免一轮多个思考块被合并。
             val thinkingBlocks = LinkedHashMap<Int, ThinkingBlockAcc>()
 
-            val body = firstContent.awaitBody(api.streamMessage(url = url, apiKey = apiKey.takeIf { it.isNotBlank() }, extraHeaders = extraHeaders(), request = request))
+            val body = firstContent.awaitBody(
+                api.streamMessage(
+                    url = url,
+                    apiKey = apiKey.takeIf {
+                        it.isNotBlank()
+                    },
+                    extraHeaders = extraHeaders(),
+                    request = request
+                )
+            )
 
             body.use { rb ->
                 firstContent.attach { rb.close() }
@@ -252,10 +281,15 @@ class AnthropicAdapter @Inject constructor(
                                 "message_start" -> {
                                     val usage = obj.get("message")?.takeIf { it.isJsonObject }?.asJsonObject
                                         ?.get("usage")?.takeIf { it.isJsonObject }?.asJsonObject
-                                    streamInputTokens = usage?.get("input_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+                                    streamInputTokens = usage?.get("input_tokens")?.takeIf { !it.isJsonNull }?.asInt ?:
+                                        0
                                     // 缓存命中/写入数在 message_start 的 usage 里返回；部分上游会在 message_delta 补全，见该分支的覆盖逻辑。
-                                    streamCachedInputTokens = usage?.get("cache_read_input_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: -1
-                                    streamCacheCreationTokens = usage?.get("cache_creation_input_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+                                    streamCachedInputTokens = usage?.get("cache_read_input_tokens")?.takeIf {
+                                        !it.isJsonNull
+                                    }?.asInt ?: -1
+                                    streamCacheCreationTokens = usage?.get("cache_creation_input_tokens")?.takeIf {
+                                        !it.isJsonNull
+                                    }?.asInt ?: 0
                                 }
                                 "content_block_start" -> {
                                     val index = obj.get("index")?.asInt ?: continue
@@ -273,8 +307,10 @@ class AnthropicAdapter @Inject constructor(
                                             // 免得参数流式期间一直停在「正在思考」
                                             if (name.isNotEmpty()) send(AIStreamChunk.ToolCallDeclared(name))
                                         }
-                                        "thinking" -> thinkingBlocks[index] = ThinkingBlockAcc(type = "thinking").also { acc ->
-                                            val initial = block.get("thinking")?.takeIf { !it.isJsonNull }?.asString ?: ""
+                                        "thinking" -> thinkingBlocks[index] = ThinkingBlockAcc(type =
+                                            "thinking").also { acc ->
+                                            val initial = block.get("thinking")?.takeIf { !it.isJsonNull }?.asString ?:
+                                                ""
                                             budget.add(initial)
                                             acc.thinking.append(initial)
                                             if (initial.isNotEmpty()) {
@@ -284,7 +320,8 @@ class AnthropicAdapter @Inject constructor(
                                             acc.signature = block.get("signature")?.takeIf { !it.isJsonNull }?.asString
                                         }
                                         // redacted_thinking 的 data 在 start 事件一次性给全，没有对应 delta。
-                                        "redacted_thinking" -> thinkingBlocks[index] = ThinkingBlockAcc(type = "redacted_thinking").also { acc ->
+                                        "redacted_thinking" -> thinkingBlocks[index] = ThinkingBlockAcc(type =
+                                            "redacted_thinking").also { acc ->
                                             acc.data = block.get("data")?.takeIf { !it.isJsonNull }?.asString
                                             if (!acc.data.isNullOrEmpty()) {
                                                 firstContent.receivedContent()
@@ -382,7 +419,12 @@ class AnthropicAdapter @Inject constructor(
             val toolCalls = toolBlocks.values.map { acc ->
                 ToolCall(id = acc.id, name = acc.name, arguments = parseToolArguments(acc.args.toString()))
             }
-            send(AIStreamChunk.Final(sanitizeTruncatedToolCalls(AIResponse(content = textBuilder.toString(), toolCalls = toolCalls, stopReason = stopReason, stopDetail = stopDetail, signature = signature, thinkingBlocksJson = encodeThinkingBlocks(thinkingBlocks.values.map { it.toBlock() }), inputTokens = totalInputTokens(streamInputTokens, streamCachedInputTokens, streamCacheCreationTokens), outputTokens = streamOutputTokens, cachedInputTokens = streamCachedInputTokens, cacheCreationTokens = streamCacheCreationTokens))))
+            send(AIStreamChunk.Final(sanitizeTruncatedToolCalls(AIResponse(content = textBuilder.toString(),
+                toolCalls = toolCalls, stopReason = stopReason, stopDetail = stopDetail, signature = signature,
+                thinkingBlocksJson = encodeThinkingBlocks(thinkingBlocks.values.map { it.toBlock() }),
+                inputTokens = totalInputTokens(streamInputTokens, streamCachedInputTokens, streamCacheCreationTokens),
+                outputTokens = streamOutputTokens, cachedInputTokens = streamCachedInputTokens,
+                cacheCreationTokens = streamCacheCreationTokens))))
                     }
                 },
                 onRetry = { attempt, max, error -> send(AIStreamChunk.Retrying(attempt, max, error)) }
@@ -425,7 +467,7 @@ class AnthropicAdapter @Inject constructor(
      */
     private fun resolveMaxTokens(thinking: AnthropicThinkingConfig?): Int {
         val limit = maxOutputTokens?.takeIf { it > 0 } ?: DEFAULT_MAX_TOKENS
-        val budget = thinking?.budget_tokens ?: return limit
+        val budget = thinking?.budgetTokens ?: return limit
         return maxOf(limit, budget + MIN_CONTENT_TOKENS)
     }
 
@@ -454,15 +496,16 @@ class AnthropicAdapter @Inject constructor(
             if (reasoningEffort == "none") {
                 return AnthropicThinkingConfig(type = "disabled") to null
             }
-            return AnthropicThinkingConfig(type = "adaptive", display = "summarized") to AnthropicOutputConfig(effort = reasoningEffort)
+            return AnthropicThinkingConfig(type = "adaptive",
+                display = "summarized") to AnthropicOutputConfig(effort = reasoningEffort)
         }
         val budget = when (reasoningEffort) {
-            "low" -> 1024
-            "medium" -> 4096
-            "high", "xhigh", "max" -> 8192
+            "low" -> LOW_BUDGET
+            "medium" -> MEDIUM_BUDGET
+            "high", "xhigh", "max" -> HIGH_BUDGET
             else -> return null to null
         }
-        return AnthropicThinkingConfig(type = "enabled", budget_tokens = budget) to null
+        return AnthropicThinkingConfig(type = "enabled", budgetTokens = budget) to null
     }
 
     /** 是否支持 adaptive thinking：4.6+ 及 5 系（claude-<family>-4-6/4-7/4-8 或主版本 5）。 */
@@ -470,10 +513,11 @@ class AnthropicAdapter @Inject constructor(
         val m = Regex("claude-(?:opus|sonnet|haiku|fable|mythos)-(\\d+)(?:-(\\d+))?").find(model)
         val major = m?.groupValues?.get(1)?.toIntOrNull() ?: return false
         val minor = m.groupValues.get(2).toIntOrNull()
-        return major >= 5 || (major == 4 && (minor ?: 0) >= 6)
+        return major >= NEXT_MAJOR || (major == OPUS_MAJOR && (minor ?: 0) >= ADAPTIVE_MINOR)
     }
 
-    private fun convertToAnthropicMessages(messages: List<AgentMessage>, addMessageBreakpoint: Boolean): MutableList<AnthropicMessage> {
+    private fun convertToAnthropicMessages(messages: List<AgentMessage>,
+        addMessageBreakpoint: Boolean): MutableList<AnthropicMessage> {
         val result = mutableListOf<AnthropicMessage>()
         // 防御性跟踪：上一个 assistant 消息是否包含 tool_use
         var lastAssistantHadToolUse = false
@@ -548,7 +592,7 @@ class AnthropicAdapter @Inject constructor(
                     }
                     val resultBlock = AnthropicContentBlock(
                         type = "tool_result",
-                        tool_use_id = message.id,
+                        toolUseId = message.id,
                         content = content
                     )
                     // 同一条 assistant 里的多个 tool_use，其 tool_result 必须全部放进紧随的那一条 user 消息：
@@ -577,14 +621,14 @@ class AnthropicAdapter @Inject constructor(
                 val msg = result[idx]
                 val newContent = when (val c = msg.content) {
                     is String -> listOf(
-                        AnthropicContentBlock(type = "text", text = c, cache_control = cacheBreakpoint)
+                        AnthropicContentBlock(type = "text", text = c, cacheControl = cacheBreakpoint)
                     )
                     is List<*> -> {
                         val blocks = c.map { it as AnthropicContentBlock }
                         val lastText = blocks.indexOfLast { it.type == "text" }
                         if (lastText >= 0) {
                             blocks.mapIndexed { i, b ->
-                                if (i == lastText) b.copy(cache_control = cacheBreakpoint) else b
+                                if (i == lastText) b.copy(cacheControl = cacheBreakpoint) else b
                             }
                         } else {
                             blocks
@@ -600,10 +644,10 @@ class AnthropicAdapter @Inject constructor(
     }
 
     /** 显式缓存断点值：Anthropic ephemeral prompt caching。 */
-    private fun buildSystemPayload(systemPrompt: String): Any? {
-        if (systemPrompt.isBlank()) return null
-        if (!cacheBreakpointsEnabled) return systemPrompt
-        return listOf(
+    private fun buildSystemPayload(systemPrompt: String): Any? = when {
+        systemPrompt.isBlank() -> null
+        !cacheBreakpointsEnabled -> systemPrompt
+        else -> listOf(
             mapOf(
                 "type" to "text",
                 "text" to systemPrompt,

@@ -6,7 +6,7 @@
 
 | Tool | CI version | Scope |
 | --- | --- | --- |
-| Android SDK | [Platform API 37.2](https://developer.android.com/studio/releases/platforms), [Build Tools 37.0.0](https://developer.android.com/tools/releases/build-tools) | All five Android modules use API 37.2; `targetSdk` remains 35. The local plugin SDK helper retains Build Tools 35.0.0 for its documented D8 compatibility path. |
+| Android SDK | [Platform API 36](https://developer.android.com/studio/releases/platforms), [Build Tools 36.0.0](https://developer.android.com/tools/releases/build-tools) | All five Android modules use API 36; `targetSdk` remains 35. The local plugin SDK helper retains Build Tools 35.0.0 for its documented D8 compatibility path. |
 | Java | Temurin 27.0.1.1+4 (`setup-java` selector `27.0.1+1.4`) | JDK 27 runs Gradle jobs, including ASTDiff's external Gradle 9.9.4. Xanitizer scanner remains on JDK 11. Application bytecode stays JVM 17. |
 | Gradle | [Wrapper 9.9.4](https://gradle.org/releases/), SHA-256 verified | Latest stable distribution. Kotlin 2.5.0 has fully tested compatibility through 9.8.1; the cloud build is the acceptance gate for 9.9.4. |
 | Android build plugins | AGP 9.5.3, Kotlin 2.5.0, Baseline Profile 1.5.0, Hilt 2.61, KSP 2.3.15, R8 9.6.1 | Current stable toolchain. Kotlin's full compatibility matrix ends at AGP 9.4.1/Gradle 9.8.1; the main CI build is the gate for the selected newer versions. |

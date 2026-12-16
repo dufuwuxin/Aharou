@@ -46,7 +46,11 @@ class ConfigModelRoleFields @Inject constructor(
             valueSchema = ConfigSchema.Str(), revertable = true,
             reader = { runBlocking {
                 val workspace = workspaces.current.first()?.path ?: throw ConfigError.InvalidValue("未选择工作区")
-                ConfigValue.Str(com.aharou.feature.settings.domain.model.encodeFallbackChain(workspaceModels.get(workspace)))
+                ConfigValue.Str(
+                    com.aharou.feature.settings.domain.model.encodeFallbackChain(
+                        workspaceModels.get(workspace)
+                    )
+                )
             } },
             writer = { value -> runBlocking {
                 val raw = (value as? ConfigValue.Str)?.value ?: throw ConfigError.TypeMismatch("string")
@@ -92,7 +96,10 @@ class ConfigModelRoleFields @Inject constructor(
                         reasoningEffort.set(pid, model, ReasoningEffort.DEFAULT.name)
                     } else {
                         val effort = ReasoningEffort.entries.firstOrNull { it.apiValue == s }
-                            ?: throw ConfigError.InvalidValue("无效的思考强度：$s，可选值：${ReasoningEffort.entries.mapNotNull { it.apiValue }.joinToString("/")}")
+                            ?: throw ConfigError.InvalidValue(
+                                "无效的思考强度：$s，可选值：" +
+                                    ReasoningEffort.entries.mapNotNull { it.apiValue }.joinToString("/")
+                            )
                         reasoningEffort.set(pid, model, effort.name)
                     }
                 },

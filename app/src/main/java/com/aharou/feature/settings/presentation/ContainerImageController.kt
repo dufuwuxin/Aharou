@@ -130,7 +130,11 @@ class ContainerImageController @Inject constructor(
                 val keep = buildSet {
                     records.forEach { localPath(it.fileUri)?.let { p -> add(p) } }
                     profiles.forEach { p ->
-                        (p.rootfsSource as? RootfsSource.LocalFile)?.let { localPath(it.uri)?.let { path -> add(path) } }
+                        (p.rootfsSource as? RootfsSource.LocalFile)?.let {
+                            localPath(
+                                it.uri
+                            )?.let { path -> add(path) }
+                        }
                     }
                 }
                 val dir = File(context.filesDir, "rootfs_images")
@@ -289,7 +293,13 @@ class ContainerImageController @Inject constructor(
         if (downloading != null && targets.any { it.first == downloading }) cancelDownload()
         scope.launch {
             val inUse = containerSettings.customProfilesFlow.first().mapNotNull { profile ->
-                (profile.rootfsSource as? RootfsSource.LocalFile)?.let { src -> localPath(src.uri)?.let { it to profile.name } }
+                (profile.rootfsSource as? RootfsSource.LocalFile)?.let { src ->
+                    localPath(
+                        src.uri
+                    )?.let {
+                        it to profile.name
+                    }
+                }
             }
             val (removable, blocked) = targets.partition { (_, record) ->
                 val path = localPath(record.fileUri)

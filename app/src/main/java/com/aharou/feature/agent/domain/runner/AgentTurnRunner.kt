@@ -126,7 +126,8 @@ class AgentTurnRunner @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
 
-    private data class PendingTool(val messageId: String, val timestamp: Long, val args: String, var progress: String = "")
+    private data class PendingTool(val messageId: String, val timestamp: Long, val args: String,
+        var progress: String = "")
 
     /** 标题生成这种「跑完再补」的活儿不该拖住本轮，丢到进程级 scope 里。 */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -213,7 +214,11 @@ class AgentTurnRunner @Inject constructor(
 
     internal fun run(turn: AgentTurnRequest, toolRows: AgentTurnToolRows?): Flow<AgentEvent> = flow {
         val session = sessionUseCase.getSessionById(turn.sessionId)
-        val workspace = projectExecution.executionWorkspace(turn.projectRoot, session?.workspacePath, currentWorkspacePath())
+        val workspace = projectExecution.executionWorkspace(
+            turn.projectRoot,
+            session?.workspacePath,
+            currentWorkspacePath()
+        )
         if (session?.parentId == null) {
             projectExecution.withWorkspace(workspace) {
                 projectTasks.requireExecutionReady(workspace, turn.sessionId)
@@ -322,7 +327,8 @@ class AgentTurnRunner @Inject constructor(
             language = turn.currentFile?.let { detectLanguage(it) },
             history = history,
             currentUserText = if (turn.text.isBlank() && turn.isAutoTrigger && !turn.persistUserMessage)
-                history.filterIsInstance<AgentMessage.UserMessage>().lastOrNull { it.countsAsRound }?.content.orEmpty() else turn.text,
+                history.filterIsInstance<AgentMessage.UserMessage>().lastOrNull { it.countsAsRound }?.content
+                    .orEmpty() else turn.text,
             currentInputCountsAsRound = replayId != null || !(turn.isAutoTrigger && !turn.persistUserMessage),
             inputImages = turn.inputImages,
             sessionId = sessionId,

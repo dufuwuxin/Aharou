@@ -63,7 +63,8 @@ object PanelScriptImporter {
             val dest = resolvePanelScriptFile(dir, name) ?: return@runCatching null
             context.contentResolver.openInputStream(uri)?.use { input ->
                 Files.newOutputStream(dest.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
-                    StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS).use { output -> input.copyTo(output) }
+                    StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS
+                ).use { output -> input.copyTo(output) }
             } ?: return@withContext null
             dest.name
         }.onFailure { FileLogger.w("PanelScriptImporter", "脚本导入失败：$uri", it) }.getOrNull()

@@ -55,8 +55,8 @@ enum class McpOAuthStatus { NOT_AUTHORIZED, AUTHORIZED, EXPIRED }
 fun oauthStatusOf(oauth: McpOAuthConfig?, now: Long = System.currentTimeMillis()): McpOAuthStatus {
     if (oauth == null || !oauth.hasAccessToken) return McpOAuthStatus.NOT_AUTHORIZED
     val expired = oauth.expiresAt in 1 until now
-    if (!expired) return McpOAuthStatus.AUTHORIZED
-    return if (oauth.hasRefreshToken) McpOAuthStatus.AUTHORIZED else McpOAuthStatus.EXPIRED
+    return if (!expired) McpOAuthStatus.AUTHORIZED
+    else if (oauth.hasRefreshToken) McpOAuthStatus.AUTHORIZED else McpOAuthStatus.EXPIRED
 }
 
 /**
@@ -93,7 +93,7 @@ class McpOAuthFlowException(
 object McpPkce {
     private val RANDOM = SecureRandom()
 
-    fun newCodeVerifier(): String = base64Url(ByteArray(32).also { RANDOM.nextBytes(it) })
+    fun newCodeVerifier(): String = base64Url(ByteArray(size = 32).also { RANDOM.nextBytes(it) })
 
     /** S256：challenge = BASE64URL(SHA256(ASCII(verifier)))。 */
     fun codeChallengeS256(verifier: String): String {
@@ -101,7 +101,7 @@ object McpPkce {
         return base64Url(digest)
     }
 
-    fun newState(): String = base64Url(ByteArray(16).also { RANDOM.nextBytes(it) })
+    fun newState(): String = base64Url(ByteArray(size = 16).also { RANDOM.nextBytes(it) })
 
     private fun base64Url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 }

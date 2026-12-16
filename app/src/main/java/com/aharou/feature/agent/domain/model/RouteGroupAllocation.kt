@@ -41,7 +41,6 @@ class RouteGroupAllocation @Inject constructor(
     private val nextSlot = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
     private val requestSlot = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
     private val weightedState = mutableMapOf<Pair<String, String>, WeightedState>()
-    private val rotateBase = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
     private data class RequestLockEntry(val mutex: Mutex, var users: Int = 0)
     private val requestLocks = mutableMapOf<Pair<String, String>, RequestLockEntry>()
 
@@ -155,7 +154,10 @@ class RouteGroupAllocation @Inject constructor(
                 ModelRouteStrategy.CHEAPEST -> sortByMap(group, impl.pricePerMillion(group)) { it }
                 ModelRouteStrategy.FASTEST -> sortByMap(group, impl.recentDurationMillis(group)) { it }
                 ModelRouteStrategy.SMALL_FIRST -> sortByMap(group, impl.contextWindowTokens(group)) { it }
-                ModelRouteStrategy.FREE_FIRST -> sortByMap(group, impl.pricePerMillion(group)) { price -> if (price <= 0.0) 0.0 else 1.0 }
+                ModelRouteStrategy.FREE_FIRST -> sortByMap(
+                    group,
+                    impl.pricePerMillion(group)
+                ) { price -> if (price <= 0.0) 0.0 else 1.0 }
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -230,13 +232,20 @@ class RouteGroupAllocation @Inject constructor(
     }
 
     @Synchronized
-    fun assign(parentSessionId: String, group: ModelRouteGroup?, providerId: String? = null, model: String? = null): RouteModelBinding? {
-        if (providerId != null || model != null) {
-            val matched = group?.models?.firstOrNull { (providerId == null || it.providerId == providerId) && (model == null || it.model == model) }
-            return RouteModelBinding(providerId ?: matched?.providerId, model ?: matched?.model)
+    fun assign(
+        parentSessionId: String,
+        group: ModelRouteGroup?,
+        providerId: String? = null,
+        model: String? = null
+    ): RouteModelBinding? = when {
+        providerId != null || model != null -> {
+            val matched = group?.models?.firstOrNull {
+                (providerId == null || it.providerId == providerId) && (model == null || it.model == model)
+            }
+            RouteModelBinding(providerId ?: matched?.providerId, model ?: matched?.model)
         }
-        if (group == null || group.models.isEmpty()) return null
-        return peek(parentSessionId, group).also { advance(parentSessionId, group) }
+        group == null || group.models.isEmpty() -> null
+        else -> peek(parentSessionId, group).also { advance(parentSessionId, group) }
     }
 
     /**
@@ -279,9 +288,10 @@ class RouteGroupAllocation @Inject constructor(
         error("MODEL_ROUTE_MODEL_UNAVAILABLE")
     }
 
-    private suspend fun resolveMember(member: ModelRouteMember, findProvider: suspend (String) -> AIProviderConfig?): AIProviderConfig? {
+    private suspend fun resolveMember(member: ModelRouteMember,
+        findProvider: suspend (String) -> AIProviderConfig?): AIProviderConfig? {
         val provider = findProvider(member.providerId) ?: return null
-        if (!provider.isEnabled || !provider.hasUsableApiKey || member.model !in provider.models) return null
-        return provider.copy(selectedModel = member.model)
+        return if (!provider.isEnabled || !provider.hasUsableApiKey || member.model !in provider.models) null
+        else provider.copy(selectedModel = member.model)
     }
 }

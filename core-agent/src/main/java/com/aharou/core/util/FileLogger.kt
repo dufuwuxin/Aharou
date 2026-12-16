@@ -9,6 +9,14 @@ import java.io.StringWriter
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
+private const val BYTES_PER_KIB = 1024
+private const val KIB_PER_MIB = 1024
+private const val FLUSH_SECONDS = 5L
+private const val HOURS_PER_DAY = 24L
+private const val MINUTES_PER_HOUR = 60
+private const val SECONDS_PER_MINUTE = 60
+private const val MILLIS_PER_SECOND = 1000
+
 /**
  * 日志等级，由低到高。[NONE] 用作阈值时关闭一切输出（没有任何等级 ≥ NONE）。
  *
@@ -45,10 +53,14 @@ object FileLogger {
     private val ioExecutor = ScheduledThreadPoolExecutor(1) { r ->
         Thread(r, "file-logger").apply { isDaemon = true }
     }
-    private val fileNameFormat = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(java.time.ZoneId.systemDefault())
+    private val fileNameFormat = java.time.format.DateTimeFormatter.ofPattern(
+        "yyyy-MM-dd"
+    ).withZone(java.time.ZoneId.systemDefault())
     /** 日期参数参与拼文件名，必须严格校验，否则模型传 `../../x` 就成了路径穿越。 */
     private val logDateRegex = Regex("""\d{4}-\d{2}-\d{2}""")
-    private val timestampFormat = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS").withZone(java.time.ZoneId.systemDefault())
+    private val timestampFormat = java.time.format.DateTimeFormatter.ofPattern(
+        "yyyy-MM-dd HH:mm:ss.SSS"
+    ).withZone(java.time.ZoneId.systemDefault())
 
     @Volatile
     private var logDir: File? = null
@@ -136,8 +148,8 @@ object FileLogger {
     ) {
         if (!shouldLog(LogLevel.INFO)) return
         val runtime = Runtime.getRuntime()
-        val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / 1024 / 1024
-        val maxMb = runtime.maxMemory() / 1024 / 1024
+        val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / BYTES_PER_KIB / KIB_PER_MIB
+        val maxMb = runtime.maxMemory() / BYTES_PER_KIB / KIB_PER_MIB
         i(tag, buildString {
             append("[memory] stage=").append(stage)
             append(" heap=").append(usedMb).append('/').append(maxMb).append("MB")
@@ -227,7 +239,7 @@ object FileLogger {
             }.onFailure { platformLogSink(LogLevel.ERROR, TAG, "清空日志失败", it) }
             latch.countDown()
         }
-        runCatching { latch.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+        runCatching { latch.await(FLUSH_SECONDS, java.util.concurrent.TimeUnit.SECONDS) }
         return freed.get()
     }
 
@@ -262,7 +274,7 @@ object FileLogger {
                     writerDate = date
                 } else if (file.length() > MAX_FILE_BYTES) {
                     writer?.close()
-                    file.writeText("--- 日志文件超过 ${MAX_FILE_BYTES / 1024 / 1024}MB 已重置 ---\n")
+                    file.writeText("--- 日志文件超过 ${MAX_FILE_BYTES / BYTES_PER_KIB / KIB_PER_MIB}MB 已重置 ---\n")
                     writer = FileOutputStream(file, true).bufferedWriter()
                 }
                 writer?.append(line)
@@ -307,7 +319,8 @@ object FileLogger {
 
     /** 删除超过 [MAX_AGE_DAYS] 天的日志文件。 */
     private fun cleanupOldLogs(dir: File) {
-        val cutoff = System.currentTimeMillis() - MAX_AGE_DAYS * 24L * 60 * 60 * 1000
+        val cutoff = System.currentTimeMillis() - MAX_AGE_DAYS * HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE *
+            MILLIS_PER_SECOND
         dir.listFiles { f -> f.isFile && f.name.startsWith("log-") }?.forEach { file ->
             if (file.lastModified() < cutoff) {
                 runCatching { file.delete() }

@@ -29,18 +29,26 @@ import com.aharou.feature.agent.presentation.ExecutionHistorySource
 internal fun ExecutionHistorySourceSheet(source: ExecutionHistorySource, onDismiss: () -> Unit) {
     val blocks = remember(source) {
         listOfNotNull(source.message.content, source.message.toolArgs, source.calls, source.message.reasoning)
-            .filter(String::isNotBlank).map(ContextLibraryPlanner::safe).flatMap { it.chunked(2_000) }
+            .filter(String::isNotBlank).map(ContextLibraryPlanner::safe).flatMap { it.chunked(size = 2_000) }
     }
     AdaptiveModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).testTag("execution_source_sheet")) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(fraction = 0.85f).testTag("execution_source_sheet")) {
             Text(stringResource(R.string.execution_tree_source_title), Modifier.padding(horizontal = Spacing.lg),
                 style = MaterialTheme.typography.titleLarge)
-            Text(source.message.id, Modifier.padding(horizontal = Spacing.lg), style = MaterialTheme.typography.labelSmall)
+            Text(
+                source.message.id,
+                Modifier.padding(horizontal = Spacing.lg),
+                style = MaterialTheme.typography.labelSmall
+            )
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.conversation_map_close)) }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 if (blocks.isEmpty()) item { Text(stringResource(R.string.conversation_map_no_text)) }
-                itemsIndexed(blocks) { _, block -> SelectionContainer { Text(block, style = MaterialTheme.typography.bodyMedium) } }
+                itemsIndexed(blocks) { _, block ->
+                    SelectionContainer {
+                        Text(block, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
         }
     }

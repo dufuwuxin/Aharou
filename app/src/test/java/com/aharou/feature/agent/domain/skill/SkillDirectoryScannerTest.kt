@@ -78,7 +78,13 @@ class SkillDirectoryScannerTest {
 
     @Test
     fun scan_missingRootReturnsEmpty() {
-        assertTrue(SkillDirectoryScanner.scan(provider, File(tempFolder.root, "not-exists").absolutePath, "zh").isEmpty())
+        assertTrue(
+            SkillDirectoryScanner.scan(
+                provider,
+                File(tempFolder.root, "not-exists").absolutePath,
+                "zh"
+            ).isEmpty()
+        )
     }
 
     @Test

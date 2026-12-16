@@ -173,7 +173,7 @@ jobs:
           if-no-files-found: warn
 
       # 保留 ARM64 发布包的文件名，兼容已有客户端的更新选择。
-      #   Aharou-arm64-v1.0.0-rc1.apk      (armsolo)
+      #   Codebench-arm64-v1.0.0-rc1.apk      (armsolo)
       - name: Rename ARM64 APK
         run: |
           mkdir -p dist
@@ -187,7 +187,7 @@ jobs:
             echo "::error::missing $src"
             exit 1
           fi
-          out="dist/Aharou-arm64-${ver}-unsigned.apk"
+          out="dist/Codebench-arm64-${ver}-unsigned.apk"
           test -s "$src"
           cp "$src" "$out"
           echo "packaged $out"
@@ -199,15 +199,15 @@ jobs:
           assert len(report["runtime"]["cases"]) == 2
           assert set(report["packages"]) == {"java", "js"}
           PY
-          cp app/build/reports/pluginPatrol/latest.json "dist/Aharou-arm64-${ver}-plugin-patrol.json"
+          cp app/build/reports/pluginPatrol/latest.json "dist/Codebench-arm64-${ver}-plugin-patrol.json"
 
           # 保留 R8 混淆映射（mapping.txt）到 dist/，随 Release 一起发布，供崩溃堆栈反混淆。
           # gzip 压缩后只有几 MB（原始约 90MB），retrace/Android Studio 解析前 gunzip 一下。
           # AGP 8.x 的 mapping 输出目录是 variant 驼峰名（flavor + BuildType），
           # 即 outputs/mapping/armsoloRelease/，不是 outputs/mapping/armsolo/release/。
           if [[ -f "app/build/outputs/mapping/armsoloRelease/mapping.txt" ]]; then
-            gzip -c "app/build/outputs/mapping/armsoloRelease/mapping.txt" > "dist/Aharou-arm64-${ver}-mapping.txt.gz"
-            echo "packaged Aharou-arm64-${ver}-mapping.txt.gz"
+            gzip -c "app/build/outputs/mapping/armsoloRelease/mapping.txt" > "dist/Codebench-arm64-${ver}-mapping.txt.gz"
+            echo "packaged Codebench-arm64-${ver}-mapping.txt.gz"
           else
             echo "::error::missing R8 mapping.txt required for release symbolication"
             exit 1
@@ -221,7 +221,7 @@ jobs:
           test -n "$sdk"
           analyzer=$(find "$sdk/cmdline-tools" -type f -name apkanalyzer -print -quit)
           test -x "$analyzer"
-          apk=$(find dist -maxdepth 1 -type f -name 'Aharou-arm64-*-unsigned.apk' -print -quit)
+          apk=$(find dist -maxdepth 1 -type f -name 'Codebench-arm64-*-unsigned.apk' -print -quit)
           test -n "$apk"
           app_id=$("$analyzer" manifest application-id "$apk")
           version_code=$("$analyzer" manifest version-code "$apk")
@@ -348,11 +348,11 @@ jobs:
         with:
           python-version: '3.15.3'
 
-      - name: Set up latest Android command-line tools, Platform API 37.2 and Build Tools 37.0.0
+      - name: Set up latest Android command-line tools, Platform API 36 and Build Tools 36.0.0
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           cmdline-tools-version: '17093898'
-          packages: 'platform-tools platforms;android-37.2 build-tools;37.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: Download unsigned release bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -366,7 +366,7 @@ jobs:
           test -s dist/BUILD-SHA256SUMS.txt
           (cd dist && sha256sum --check BUILD-SHA256SUMS.txt)
           test -s dist/BUILD-INFO.txt
-          test -s dist/Aharou-arm64-*-unsigned.apk
+          test -s dist/Codebench-arm64-*-unsigned.apk
 
       - name: Validate release signing secrets
         env:
@@ -425,16 +425,16 @@ jobs:
           set -euo pipefail
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           test -n "$sdk"
-          build_tools="$sdk/build-tools/37.0.0"
+          build_tools="$sdk/build-tools/36.0.0"
           test -x "$build_tools/apksigner"
           analyzer=$(find "$sdk/cmdline-tools" -type f -name apkanalyzer -print -quit)
           test -x "$analyzer"
-          unsigned_apk=$(find dist -maxdepth 1 -type f -name 'Aharou-arm64-*-unsigned.apk' -print -quit)
+          unsigned_apk=$(find dist -maxdepth 1 -type f -name 'Codebench-arm64-*-unsigned.apk' -print -quit)
           test -n "$unsigned_apk"
-          ver="${unsigned_apk##*Aharou-arm64-}"
+          ver="${unsigned_apk##*Codebench-arm64-}"
           ver="${ver%-unsigned.apk}"
-          signed_apk="dist/Aharou-arm64-${ver}.apk"
-          signature_report="dist/Aharou-arm64-${ver}-signature.txt"
+          signed_apk="dist/Codebench-arm64-${ver}.apk"
+          signature_report="dist/Codebench-arm64-${ver}-signature.txt"
           "$build_tools/apksigner" sign \
             --ks "$RUNNER_TEMP/aicode.jks" \
             --ks-key-alias "$KEY_ALIAS" \
@@ -461,7 +461,7 @@ jobs:
           [[ "$signer_sha256" == "$EXPECTED_CERTIFICATE_SHA256" ]]
           printf 'commit=%s\nrelease_tag=%s\napplication_id=%s\nversion_name=%s\nversion_code=%s\nsigner_sha256=%s\n' \
             "$(sed -n 's/^commit=//p' dist/BUILD-INFO.txt)" "$RELEASE_TAG" "$app_id" "$version_name" "$version_code" "$signer_sha256" \
-            > "dist/Aharou-arm64-${ver}-release-info.txt"
+            > "dist/Codebench-arm64-${ver}-release-info.txt"
           rm "$unsigned_apk" dist/BUILD-SHA256SUMS.txt
           checksum_tmp=$(mktemp "$RUNNER_TEMP/SHA256SUMS.XXXXXX")
           (cd dist && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum) > "$checksum_tmp"
@@ -498,9 +498,9 @@ jobs:
           set -euo pipefail
           test -s dist/SHA256SUMS.txt
           (cd dist && sha256sum --check SHA256SUMS.txt)
-          test "$(find dist -maxdepth 1 -type f -name 'Aharou-arm64-*.apk' | wc -l)" -eq 1
-          test -s dist/Aharou-arm64-*-mapping.txt.gz
-          test -s dist/Aharou-arm64-*-signature.txt
+          test "$(find dist -maxdepth 1 -type f -name 'Codebench-arm64-*.apk' | wc -l)" -eq 1
+          test -s dist/Codebench-arm64-*-mapping.txt.gz
+          test -s dist/Codebench-arm64-*-signature.txt
 
       - name: Create GitHub Release and upload assets
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
@@ -540,6 +540,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_MIRROR: https://gh-proxy.com/
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ASSET_FILTER: Aharou-arm64-
+          ASSET_FILTER: Codebench-arm64-
           RELEASE_FILTER: ^${{ needs.build.outputs.release_tag }}$
         run: python3 scripts/sync-cnb-releases.py

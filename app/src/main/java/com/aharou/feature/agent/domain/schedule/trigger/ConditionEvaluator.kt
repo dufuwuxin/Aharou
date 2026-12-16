@@ -4,6 +4,8 @@ import com.aharou.feature.agent.data.local.entity.ScheduledTaskEntity
 import java.util.Calendar
 import java.util.TimeZone
 
+private const val MINUTES_PER_HOUR = 60
+
 /** 求值那一刻的状态快照；电量与充电状态读不到时留 null，表示「无法确认」。 */
 data class ConditionContext(
     val nowMillis: Long,
@@ -74,7 +76,7 @@ object ConditionEvaluator {
     /** 当天第几分钟（0-1439），窗口判定的统一口径。 */
     fun minuteOfDay(nowMillis: Long, timeZone: TimeZone = TimeZone.getDefault()): Int {
         val calendar = Calendar.getInstance(timeZone).apply { timeInMillis = nowMillis }
-        return calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+        return calendar.get(Calendar.HOUR_OF_DAY) * MINUTES_PER_HOUR + calendar.get(Calendar.MINUTE)
     }
 
     /**

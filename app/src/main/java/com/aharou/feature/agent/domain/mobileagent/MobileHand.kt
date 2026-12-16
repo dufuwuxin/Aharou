@@ -5,6 +5,15 @@ import com.aharou.feature.agent.domain.model.AgentImage
 import kotlinx.serialization.json.JsonElement
 import java.security.MessageDigest
 
+private const val RED_SHIFT = 16
+private const val CHANNEL_MASK = 0xff
+private const val GREEN_SHIFT = 8
+private const val LUMA_RED = 299
+private const val LUMA_GREEN = 587
+private const val LUMA_BLUE = 114
+private const val LUMA_SCALE = 1000
+private const val LUMA_DISCARDED_BITS = 3
+
 /**
  * 手机操作子代理的「一只手」：能看屏、能动手。
  *
@@ -74,13 +83,13 @@ data class ScreenFingerprint(
      * 是不是「同一块屏上的同一个画面」。包名/Activity 只在两边都拿到时才比较——
      * 观测时查得到、轮询时查不到是常态，不能因此把同一屏判成变了。
      */
-    fun sameContent(other: ScreenFingerprint?): Boolean {
-        if (other == null) return false
-        if (contentHash != other.contentHash) return false
-        if (width != other.width || height != other.height) return false
-        if (packageName != null && other.packageName != null && packageName != other.packageName) return false
-        if (activity != null && other.activity != null && activity != other.activity) return false
-        return true
+    fun sameContent(other: ScreenFingerprint?): Boolean = when {
+        other == null -> false
+        contentHash != other.contentHash -> false
+        width != other.width || height != other.height -> false
+        packageName != null && other.packageName != null && packageName != other.packageName -> false
+        activity != null && other.activity != null && activity != other.activity -> false
+        else -> true
     }
 
     /** trace 里的一行短表示：`pkg/Act #hash 1080x1920`（缺的字段略去）。 */
@@ -108,13 +117,14 @@ data class ScreenFingerprint(
             if (thumb !== bitmap) thumb.recycle()
             val digest = MessageDigest.getInstance("MD5")
             for (pixel in pixels) {
-                val r = (pixel shr 16) and 0xff
-                val g = (pixel shr 8) and 0xff
-                val b = pixel and 0xff
+                val r = (pixel shr RED_SHIFT) and CHANNEL_MASK
+                val g = (pixel shr GREEN_SHIFT) and CHANNEL_MASK
+                val b = pixel and CHANNEL_MASK
                 // 亮度再量化到 5 bit：抖动与极小的像素差异不该被当成「界面变了」。
-                digest.update((((r * 299 + g * 587 + b * 114) / 1000) shr 3).toByte())
+                digest.update((((r * LUMA_RED + g * LUMA_GREEN +
+                    b * LUMA_BLUE) / LUMA_SCALE) shr LUMA_DISCARDED_BITS).toByte())
             }
-            val hash = digest.digest().take(6).joinToString("") { "%02x".format(it) }
+            val hash = digest.digest().take(n = 6).joinToString("") { "%02x".format(it) }
             return ScreenFingerprint(hash, bitmap.width, bitmap.height, packageName, activity)
         }
     }

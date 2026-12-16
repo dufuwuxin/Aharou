@@ -36,6 +36,12 @@ class ReasoningPreviewTest {
     }
 
     @Test
+    fun trimsOnlyDeclaredPreviewMarkers() {
+        assertEquals("value", reasoningPreviewLine(" \t#*- >`+value+`> -*#\t ", live = false))
+        assertEquals("\u00a0value\u00a0", reasoningPreviewLine("\u00a0value\u00a0", live = false))
+    }
+
+    @Test
     fun blankText_returnsEmpty() {
         assertEquals("", reasoningPreviewLine("", live = true))
         assertEquals("", reasoningPreviewLine("   \n  ", live = false))

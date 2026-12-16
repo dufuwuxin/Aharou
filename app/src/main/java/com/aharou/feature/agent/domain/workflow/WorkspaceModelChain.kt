@@ -20,13 +20,16 @@ class WorkspaceModelChain @Inject constructor(
 
     suspend fun begin(workspace: String, session: String?, mainChat: Boolean): AIProviderConfig? {
         if (session == null) return null
-        if (::defaultModels.isInitialized && ::sessions.isInitialized && defaultModels.isRouteSelection(sessions.getSessionById(session))) { plans.remove(session); return null }
+        if (::defaultModels.isInitialized && ::sessions.isInitialized &&
+            defaultModels.isRouteSelection(sessions.getSessionById(session))) { plans.remove(session); return null }
         if (!mainChat) { plans.remove(session); return null }
         val chain = settings.get(workspace)
         if (chain.isEmpty()) { plans.remove(session); return null }
         val revision = settings.revision(workspace)
         val previous = plans[session]
-        val cursor = previous?.takeIf { it.workspace == workspace && it.chain == chain && it.revision == revision && it.cursor < chain.size }?.cursor ?: 0
+        val cursor = previous?.takeIf {
+            it.workspace == workspace && it.chain == chain && it.revision == revision && it.cursor < chain.size
+        }?.cursor ?: 0
         val plan = Plan(workspace, chain, cursor, revision)
         plans[session] = plan
         return resolveFrom(session, plan) ?: error("工作区模型列表全部不可用，请检查供应商、模型与凭据")
@@ -54,7 +57,8 @@ class WorkspaceModelChain @Inject constructor(
     private suspend fun resolveFrom(session: String, plan: Plan): AIProviderConfig? {
         for (index in plan.cursor until plan.chain.size) {
             val target = plan.chain[index]
-            val config = if (com.aharou.feature.settings.domain.model.ModelRouteGroup.idFromSelection(target.providerId) != null) {
+            val config = if (com.aharou.feature.settings.domain.model.ModelRouteGroup.idFromSelection(target
+                .providerId) != null) {
                 defaultModels.resolveRoute(target.providerId, session, providers)
             } else {
                 val provider = providers.getProviderById(target.providerId) ?: continue

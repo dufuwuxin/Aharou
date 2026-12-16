@@ -109,8 +109,9 @@ class ContainerSettingsRepository @Inject constructor(
         }
 
         val ACTIVE_PROFILE_ID_KEY = stringPreferencesKey("active_profile_id")
+        private val LEGACY_TAWCROOT_KEY = booleanPreferencesKey("use_tawcroot")
         @Deprecated("Migrated into ContainerProfile.runtimeBackend")
-        val USE_TAWCROOT_KEY = booleanPreferencesKey("use_tawcroot")
+        val USE_TAWCROOT_KEY = LEGACY_TAWCROOT_KEY
         val REDACT_ENV_OUTPUT_KEY = booleanPreferencesKey("redact_env_output")
         private val REDACTION_MIGRATED_KEY = booleanPreferencesKey("redaction_migrated_to_canonical")
         private const val LEGACY_VAULT_PREFERENCES = "aharou_vault"
@@ -143,7 +144,9 @@ class ContainerSettingsRepository @Inject constructor(
             profile.normalizeBuiltin().let {
                 when {
                     it.runtimeBackend != null || legacyBackend == null -> it
-                    legacyBackend && it.id in tawcrootCompatibleIds -> it.copy(runtimeBackend = ContainerRuntimeBackend.TAWCROOT)
+                    legacyBackend && it.id in tawcrootCompatibleIds -> it.copy(
+                        runtimeBackend = ContainerRuntimeBackend.TAWCROOT
+                    )
                     else -> it.copy(runtimeBackend = ContainerRuntimeBackend.PROOT)
                 }
             }
@@ -208,7 +211,11 @@ class ContainerSettingsRepository @Inject constructor(
 
     /** 当前可执行的本地 profile；历史远程 profile 保留存储，但不再激活。 */
     val activeProfileIdFlow: Flow<String> = context.containerDataStore.data.map { prefs ->
-        val id = ContainerProfile.normalizeId(prefs[ACTIVE_PROFILE_ID_KEY]?.takeIf { it.isNotBlank() } ?: ContainerProfile.BUILTIN_ID)
+        val id = ContainerProfile.normalizeId(
+            prefs[ACTIVE_PROFILE_ID_KEY]?.takeIf {
+                it.isNotBlank()
+            } ?: ContainerProfile.BUILTIN_ID
+        )
         val profiles = prefs[CUSTOM_PROFILES_KEY]?.let { raw ->
             runCatching { json.decodeFromString(profileSerializer, raw) }.getOrNull()
         }.orEmpty()
@@ -235,7 +242,11 @@ class ContainerSettingsRepository @Inject constructor(
 
     /** 远程模式下的默认容器 id；无值时默认内置 Ubuntu。 */
     val defaultContainerIdFlow: Flow<String> = context.containerDataStore.data.map { prefs ->
-        val id = ContainerProfile.normalizeId(prefs[DEFAULT_CONTAINER_ID_KEY]?.takeIf { it.isNotBlank() } ?: ContainerProfile.BUILTIN_ID)
+        val id = ContainerProfile.normalizeId(
+            prefs[DEFAULT_CONTAINER_ID_KEY]?.takeIf {
+                it.isNotBlank()
+            } ?: ContainerProfile.BUILTIN_ID
+        )
         val profiles = prefs[CUSTOM_PROFILES_KEY]?.let { raw ->
             runCatching { json.decodeFromString(profileSerializer, raw) }.getOrNull()
         }.orEmpty()
@@ -326,7 +337,8 @@ class ContainerSettingsRepository @Inject constructor(
         prefs[ACTIVE_PROFILE_ID_KEY]?.let { prefs[ACTIVE_PROFILE_ID_KEY] = ContainerProfile.normalizeId(it) }
         prefs[DEFAULT_CONTAINER_ID_KEY]?.let { prefs[DEFAULT_CONTAINER_ID_KEY] = ContainerProfile.normalizeId(it) }
         prefs[WORKSPACE_PROFILES_KEY]?.let {
-            prefs[WORKSPACE_PROFILES_KEY] = json.encodeToString(workspaceProfilesSerializer, decodeWorkspaceProfiles(it))
+            prefs[WORKSPACE_PROFILES_KEY] = json.encodeToString(workspaceProfilesSerializer,
+                decodeWorkspaceProfiles(it))
         }
     }
 
@@ -343,7 +355,7 @@ class ContainerSettingsRepository @Inject constructor(
             }
             migrateBuiltinPreferences(prefs)
             val initialized = prefs[INITIALIZED_KEY] == true
-            val legacyBackend = prefs[USE_TAWCROOT_KEY]
+            val legacyBackend = prefs[LEGACY_TAWCROOT_KEY]
             val tawcrootCompatibleIds = if (legacyBackend == true && TawcrootRuntime.available(context)) {
                 current.filter { profile ->
                     if (!profile.isBuiltin) return@filter false
@@ -368,7 +380,7 @@ class ContainerSettingsRepository @Inject constructor(
                 prefs[CUSTOM_PROFILES_KEY] = json.encodeToString(profileSerializer, withBuiltin)
             }
             if (builtinExists || withBuiltin.any { it.id == ContainerProfile.BUILTIN_ID }) {
-                prefs.remove(USE_TAWCROOT_KEY)
+                prefs.remove(LEGACY_TAWCROOT_KEY)
             }
             if (!initialized) prefs[INITIALIZED_KEY] = true
         }
@@ -466,12 +478,14 @@ class ContainerSettingsRepository @Inject constructor(
     suspend fun upsertCustomProfile(profile: ContainerProfile) {
         val normalized = profile.normalizeBuiltin()
         context.containerDataStore.edit { prefs ->
-            val legacyBackend = prefs[USE_TAWCROOT_KEY]
+            val legacyBackend = prefs[LEGACY_TAWCROOT_KEY]
             val runtimeSupported = legacyBackend == true && normalized.isBuiltin &&
                 TawcrootRuntime.availableForProfile(context, normalized, File(context.filesDir, "rootfs_ubuntu"))
-            val runtimeProfile = if (normalized.isBuiltin && normalized.runtimeBackend == null && legacyBackend != null) {
+            val runtimeProfile = if (normalized.isBuiltin && normalized.runtimeBackend == null && legacyBackend !=
+                null) {
                 normalized.copy(
-                    runtimeBackend = if (runtimeSupported) ContainerRuntimeBackend.TAWCROOT else ContainerRuntimeBackend.PROOT
+                    runtimeBackend =
+                        if (runtimeSupported) ContainerRuntimeBackend.TAWCROOT else ContainerRuntimeBackend.PROOT
                 )
             } else normalized
             val current = prefs[CUSTOM_PROFILES_KEY]?.let { raw ->
@@ -490,7 +504,7 @@ class ContainerSettingsRepository @Inject constructor(
                 listOf(final) + migrated
             }
             prefs[CUSTOM_PROFILES_KEY] = json.encodeToString(profileSerializer, merged)
-            if (final.isBuiltin) prefs.remove(USE_TAWCROOT_KEY)
+            if (final.isBuiltin) prefs.remove(LEGACY_TAWCROOT_KEY)
         }
     }
 

@@ -2,7 +2,16 @@ package com.aharou.feature.settings.presentation
 
 import android.content.Context
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
 import com.aharou.core.theme.AIEditorTheme
@@ -56,7 +65,13 @@ class ProviderVisibilityTest {
     @Test fun visibilityManagerRestoresHiddenBrandsAndPreservesConfiguredConnections() {
         val hiddenBefore = setOf("openai", "unlisted_brand")
         ProviderLibraryPreferences.setHidden(hiddenBefore)
-        val provider = AIProviderConfig("fixture", "OpenAI fixture", ProviderType.OPENAI, "fixture", baseUrl = "https://example.invalid",
+        val provider =
+            AIProviderConfig(
+                "fixture",
+                "OpenAI fixture",
+                ProviderType.OPENAI,
+                "fixture",
+                baseUrl = "https://example.invalid",
             defaultModel = "fixture-model", models = listOf("fixture-model"))
         var added: ProviderPreset? = null
         var edited: AIProviderConfig? = null
@@ -78,7 +93,12 @@ class ProviderVisibilityTest {
         compose.onNodeWithTag("provider_visibility_deepseek").assertIsOn().performClick()
         val hiddenAfter = setOf("deepseek", "unlisted_brand")
         compose.waitUntil(timeoutMillis = 5_000) { ProviderLibraryPreferences.hiddenTypes.value == hiddenAfter }
-        assertEquals(hiddenAfter, compose.activity.applicationContext.getSharedPreferences("provider_library", Context.MODE_PRIVATE)
+        assertEquals(
+            hiddenAfter,
+            compose.activity.applicationContext.getSharedPreferences(
+                "provider_library",
+                Context.MODE_PRIVATE
+            )
             .getStringSet("hidden_types", emptySet()))
         list.performScrollToKey("brand:openai")
         openAiSwitch.assertIsOn()

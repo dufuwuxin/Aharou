@@ -41,8 +41,7 @@ internal object GitRepoDiscovery {
         val result = runCatching {
             engine.runCommandSyncUnbounded(SCAN_SUBDIRS_CMD, cwd)
         }.getOrNull() ?: return emptyList()
-        if (result.exitCode != 0) return emptyList()
-        return result.output.lineSequence()
+        return if (result.exitCode != 0) emptyList() else result.output.lineSequence()
             .map { it.removeSuffix("\r") }
             .mapNotNull { line ->
                 val marker = line.substringBefore(' ')

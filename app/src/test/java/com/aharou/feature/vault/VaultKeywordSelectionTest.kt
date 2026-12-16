@@ -10,7 +10,10 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.async
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,7 +85,10 @@ class VaultKeywordSelectionTest {
             override fun edit(): android.content.SharedPreferences.Editor {
                 val editor = delegate.edit()
                 return object : android.content.SharedPreferences.Editor by editor {
-                    override fun putStringSet(key: String?, values: MutableSet<String>?): android.content.SharedPreferences.Editor {
+                    override fun putStringSet(
+                        key: String?,
+                        values: MutableSet<String>?
+                    ): android.content.SharedPreferences.Editor {
                         editor.putStringSet(key, values)
                         return this
                     }
@@ -121,7 +127,9 @@ class VaultKeywordSelectionTest {
     @Test fun coldUnreadableVaultCannotBeOverwrittenByKeywordSave() {
         val preferences = context.getSharedPreferences("aharou_vault", 0)
         preferences.edit().putString("blob", "unreadable-original-blob").commit()
-        every { KeystoreCipher.decryptString("unreadable-original-blob") } throws IllegalStateException("fixture_decryption_failed")
+        every {
+            KeystoreCipher.decryptString("unreadable-original-blob")
+        } throws IllegalStateException("fixture_decryption_failed")
         val repository = repository()
         try {
             repository.saveKeywordEntries(listOf("new" to "new text"))

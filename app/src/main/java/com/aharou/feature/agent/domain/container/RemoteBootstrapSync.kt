@@ -60,7 +60,9 @@ class RemoteBootstrapSync @Inject constructor(
     private fun collectSharedFiles(): Map<String, ByteArray> {
         val root = sharedDir() ?: return emptyMap()
         val files = linkedMapOf<String, ByteArray>()
-        root.walkTopDown().onEnter { it.name != ".git" }.filter { it.isFile && it.length() in 1..SHARED_MAX_BYTES }.forEach {
+        root.walkTopDown().onEnter {
+            it.name != ".git"
+        }.filter { it.isFile && it.length() in 1..SHARED_MAX_BYTES }.forEach {
             files[it.relativeTo(root).invariantSeparatorsPath] = it.readBytes()
         }
         return files

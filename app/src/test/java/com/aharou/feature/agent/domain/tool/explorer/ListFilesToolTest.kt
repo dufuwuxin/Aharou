@@ -45,14 +45,27 @@ class ListFilesToolTest {
 
         override fun readFile(path: String): String = throw UnsupportedOperationException()
         override fun readLines(path: String): Sequence<String> = throw UnsupportedOperationException()
-        override fun writeFile(path: String, content: String, overwrite: Boolean, encoding: Charset) = throw UnsupportedOperationException()
+        override fun writeFile(
+            path: String,
+            content: String,
+            overwrite: Boolean,
+            encoding: Charset
+        ) = throw UnsupportedOperationException()
         override fun fileSize(path: String): Long = throw UnsupportedOperationException()
         override fun lastModified(path: String): Long = throw UnsupportedOperationException()
         override fun fingerprint(path: String): String? = null
         override fun permissions(path: String): String = throw UnsupportedOperationException()
         override fun readBytes(path: String): ByteArray = throw UnsupportedOperationException()
-        override fun writeBytes(path: String, bytes: ByteArray, overwrite: Boolean) = throw UnsupportedOperationException()
-        override fun writeStream(path: String, input: InputStream, overwrite: Boolean): Long = throw UnsupportedOperationException()
+        override fun writeBytes(
+            path: String,
+            bytes: ByteArray,
+            overwrite: Boolean
+        ) = throw UnsupportedOperationException()
+        override fun writeStream(
+            path: String,
+            input: InputStream,
+            overwrite: Boolean
+        ): Long = throw UnsupportedOperationException()
         override fun listFilesRecursive(path: String, maxDepth: Int): List<String> = emptyList()
         override fun copyToLocal(path: String): File = throw UnsupportedOperationException()
         override fun delete(path: String) = throw UnsupportedOperationException()

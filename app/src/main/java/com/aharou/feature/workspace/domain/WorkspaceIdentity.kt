@@ -3,6 +3,8 @@ package com.aharou.feature.workspace.domain
 import java.math.BigInteger
 import java.security.MessageDigest
 
+private const val HEX_RADIX = 16
+
 /**
  * 工作区的稳定标识。
  *
@@ -16,8 +18,8 @@ object WorkspaceIdentity {
     /** 身份串（工作区绝对路径，远程时为「IP:端口:路径」）的 MD5 十六进制前 8 位。 */
     fun shortHash(identity: String): String =
         BigInteger(1, MessageDigest.getInstance("MD5").digest(identity.toByteArray(Charsets.UTF_8)))
-            .toString(16)
-            .padStart(32, '0')
+            .toString(HEX_RADIX)
+            .padStart(length = 32, '0')
             .take(HASH_LENGTH)
 
     /**

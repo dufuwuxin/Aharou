@@ -41,34 +41,10 @@ fun SettingsDialog(
         text = {
             Column {
                 ProviderTypeSelector(type) { type = it }
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it },
-                    label = { Text("接口地址") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text("API Key") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                )
-                OutlinedTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = { Text("模型") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                )
-                OutlinedTextField(
-                    value = workspace,
-                    onValueChange = { workspace = it },
-                    label = { Text("工作目录（留空用主目录）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                )
+                SettingsTextField(baseUrl, { baseUrl = it }, "接口地址")
+                SettingsTextField(apiKey, { apiKey = it }, "API Key")
+                SettingsTextField(model, { model = it }, "模型")
+                SettingsTextField(workspace, { workspace = it }, "工作目录（留空用主目录）")
                 Text(
                     "配置存在 ${DesktopSettingsStore.location()}",
                     style = MaterialTheme.typography.labelSmall,
@@ -117,4 +93,15 @@ private fun ProviderTypeSelector(value: ProviderType, onChange: (ProviderType) -
             }
         }
     }
+}
+
+@Composable
+private fun SettingsTextField(value: String, onValueChange: (String) -> Unit, label: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+    )
 }

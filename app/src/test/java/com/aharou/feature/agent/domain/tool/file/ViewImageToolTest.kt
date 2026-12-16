@@ -262,14 +262,23 @@ class ViewImageToolTest {
     private fun assertVisionRequest(request: ChatCompletionRequest) {
         assertEquals("actual-vision", request.model)
         assertEquals(0.2f, requireNotNull(request.temperature), 0.00001f)
-        assertEquals(17, request.max_tokens)
+        assertEquals(17, request.maxTokens)
         assertTrue(request.messages.none { it.role == "system" })
         assertTrue(request.tools.isNullOrEmpty())
         assertTrue(!request.stream)
     }
 
     private companion object {
-        const val VISION_MIDDLEWARE = """{"version":1,"enabled":true,"modelMap":{"friendly-vision":"actual-vision"},"paramOverrides":[{"path":"temperature","op":"SET","value":0.2,"whenModel":"actual-vision","whenProvider":"p"},{"path":"max_tokens","op":"SET","value":17,"whenModel":"actual-vision","whenProvider":"p"}],"sanitizeSystemPrompt":true,"stripAssistantThink":true}"""
+        const val VISION_MIDDLEWARE =
+            (
+            """{"version":1,"enabled":true,""" +
+            """"modelMap":{"friendly-vision":"actual-vision"},""" +
+            """"paramOverrides":[{"path":"temperature","op":"SET",""" +
+            """"value":0.2,"whenModel":"actual-vision","whenProvider":"p"},""" +
+            """{"path":"max_tokens","op":"SET","value":17,""" +
+            """"whenModel":"actual-vision","whenProvider":"p"}],""" +
+            """"sanitizeSystemPrompt":true,"stripAssistantThink":true}"""
+        )
     }
 
     private fun load(file: File, detail: String): ToolResult = runBlocking {
@@ -292,7 +301,10 @@ class ViewImageToolTest {
         assertTrue("binary payload exceeds $targetBytes bytes: ${bytes.size}", bytes.size <= targetBytes)
         val decoded = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
         try {
-            assertTrue("decoded edge ${decoded.width}x${decoded.height} exceeds $maxEdge", maxOf(decoded.width, decoded.height) <= maxEdge)
+            assertTrue(
+                "decoded edge ${decoded.width}x${decoded.height} exceeds $maxEdge",
+                maxOf(decoded.width, decoded.height) <= maxEdge
+            )
         } finally {
             decoded.recycle()
         }
@@ -309,7 +321,12 @@ class ViewImageToolTest {
             } else {
                 bitmap.eraseColor(Color.rgb(23, 83, 47))
             }
-            png.outputStream().use { assertTrue("native PNG encode failed", bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            png.outputStream().use {
+                assertTrue(
+                    "native PNG encode failed",
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                )
+            }
         } finally {
             bitmap.recycle()
         }

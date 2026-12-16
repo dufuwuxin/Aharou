@@ -9,11 +9,11 @@
 
 ## 下载安装
 
-从 [Aharou Fork Releases](https://github.com/dufuwuxin/Aharou/releases/latest) 下载 `Aharou-arm64-*.apk`。当前仅提供 ARMv8（`arm64-v8a`）版本，不提供 x86、x86-64 或 32 位 ARM 安装包。
+从 [Codebench Releases](https://github.com/dufuwuxin/Aharou/releases/latest) 下载最新 ARM64 APK。当前仅提供 ARMv8（`arm64-v8a`）版本，不提供 x86、x86-64 或 32 位 ARM 安装包。
 
 ## 1. 首次启动与新手引导
 
-打开 Aharou 进入聊天主页，默认已经新建了一个空会话。首次使用请允许存储权限，否则 AI 无法访问手机文件。
+打开 Codebench 进入工作台，默认已经新建了一个空会话。首次使用请允许存储权限，否则 AI 无法访问手机文件。
 
 首次启动时，应用会自动开启高亮聚焦新手引导，带你顺次体验「打开侧边栏 → 进入设置配置供应商与拉取模型 → 回到主页选择模型 → 发送第一条消息」的完整闭环；你可以在每个步骤点击高亮控件或卡片上的「下一步」流转，也可随时点击「跳过」。之后如果想重新了解流程，可在清除应用数据后重新打开应用再次触发。
 

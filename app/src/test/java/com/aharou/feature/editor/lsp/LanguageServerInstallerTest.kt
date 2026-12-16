@@ -2,11 +2,18 @@ package com.aharou.feature.editor.lsp
 
 import com.aharou.feature.agent.domain.container.CommandEngine
 import com.aharou.feature.agent.domain.container.CommandResult
-import io.mockk.*
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.coVerifyOrder
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class LanguageServerInstallerTest {
@@ -24,7 +31,8 @@ class LanguageServerInstallerTest {
         every { vendored.installedVersion(any()) } returns "1.2.3"
         coEvery { commands.runCommandSyncIfReady(any(), any(), any()) } returns CommandResult("ready", 0)
         assertTrue(installer.install(LanguageExtension.PYTHON).success)
-        coVerifyOrder { vendored.install(LanguageExtension.PYTHON); commands.runCommandSyncIfReady(any(), any(), any()) }
+        coVerifyOrder { vendored.install(LanguageExtension.PYTHON); commands.runCommandSyncIfReady(any(), any(),
+            any()) }
     }
 
     @Test fun initializationFailureIsActionableAndDoesNotDownloadArtifacts() = runBlocking {
@@ -45,7 +53,10 @@ class LanguageServerInstallerTest {
     @Test fun readOnlyProbeNeverInitializesContainer() = runBlocking {
         every { vendored.activeProgram(any()) } returns null
         every { commands.notReadyHint() } returns "initialize backend"
-        assertEquals("initialize backend", (installer.probe(LanguageExtension.PYTHON) as ExtensionStatus.Unavailable).reason)
+        assertEquals(
+            "initialize backend",
+            (installer.probe(LanguageExtension.PYTHON) as ExtensionStatus.Unavailable).reason
+        )
         coVerify(exactly = 0) { commands.ensureInstalled() }
     }
 }

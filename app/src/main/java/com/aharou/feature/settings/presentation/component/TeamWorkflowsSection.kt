@@ -44,7 +44,10 @@ import com.aharou.feature.settings.presentation.TeamWorkflowSettingsState
 import com.aharou.feature.settings.presentation.TeamWorkflowSettingsViewModel
 
 @Composable
-internal fun TeamWorkflowsSection(viewModel: TeamWorkflowSettingsViewModel = hiltViewModel(), availableMembers: List<String> = emptyList()) {
+internal fun TeamWorkflowsSection(
+    viewModel: TeamWorkflowSettingsViewModel = hiltViewModel(),
+    availableMembers: List<String> = emptyList()
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     TeamWorkflowsContent(
         state, viewModel::startCreate, viewModel::startEdit, viewModel::requestDelete,
@@ -82,7 +85,8 @@ private fun TeamWorkflowsContent(
                     SettingsRow(
                         title = entry.workflow.name,
                         subtitle = stringResource(R.string.team_workflow_summary,
-                            stringResource(if (entry.scope == AgentDefinitionScope.GLOBAL) R.string.team_scope_global else R.string.team_scope_project),
+                            stringResource(if (entry.scope == AgentDefinitionScope.GLOBAL) R.string
+                                .team_scope_global else R.string.team_scope_project),
                             entry.workflow.teams.joinToString(" → ") { it.teamName })
                     )
                 }
@@ -107,14 +111,19 @@ private fun TeamWorkflowsContent(
             text = {
                 Column {
                     Text(stringResource(R.string.team_workflow_delete_message, entry.workflow.name))
-                    if (state.deleteFailed) Text(stringResource(R.string.team_workflow_delete_failed), color = MaterialTheme.colorScheme.error)
+                    if (state.deleteFailed) Text(stringResource(R.string.team_workflow_delete_failed),
+                        color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
-                TextButton(onClick = onConfirmDelete, enabled = !state.deleting) { Text(stringResource(R.string.common_delete)) }
+                TextButton(onClick = onConfirmDelete, enabled = !state.deleting) {
+                    Text(stringResource(R.string.common_delete))
+                }
             },
             dismissButton = {
-                TextButton(onClick = onDismissDelete, enabled = !state.deleting) { Text(stringResource(R.string.common_cancel)) }
+                TextButton(onClick = onDismissDelete, enabled = !state.deleting) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         )
     }
@@ -142,15 +151,28 @@ private fun WorkflowEditorSheet(
         ) {
             Text(stringResource(if (editing) R.string.team_workflow_edit else R.string.team_workflow_new),
                 style = MaterialTheme.typography.titleMedium)
-            state.saveError?.let { Text(stringResource(it.workflowMessageRes()), color = MaterialTheme.colorScheme.error) }
-            AppTextField(form.name, { onChange(form.copy(name = it)) }, label = stringResource(R.string.team_editor_name), enabled = !state.saving)
-            AppTextField(form.description, { onChange(form.copy(description = it)) }, label = stringResource(R.string.team_editor_description),
+            state.saveError?.let {
+                Text(
+                    stringResource(it.workflowMessageRes()),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            AppTextField(form.name, {
+                onChange(form.copy(name = it))
+            }, label = stringResource(R.string.team_editor_name), enabled = !state.saving)
+            AppTextField(
+                form.description,
+                {
+                    onChange(form.copy(description = it))
+                },
+                label = stringResource(R.string.team_editor_description),
                 singleLine = false, minLines = 2, enabled = !state.saving)
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 AgentDefinitionScope.entries.forEach { scope ->
                     FilterChip(selected = form.scope == scope, enabled = !editing && !state.saving,
                         onClick = { onChange(form.copy(scope = scope)) },
-                        label = { Text(stringResource(if (scope == AgentDefinitionScope.GLOBAL) R.string.team_scope_global else R.string.team_scope_project)) })
+                        label = { Text(stringResource(if (scope == AgentDefinitionScope.GLOBAL) R.string
+                            .team_scope_global else R.string.team_scope_project)) })
                 }
             }
             SettingsGroupHeader(text = stringResource(R.string.team_workflow_chain))
@@ -167,7 +189,8 @@ private fun WorkflowEditorSheet(
                             onClick = { choosing = true }, enabled = !state.saving)
                         DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                             state.availableTeams.forEach { team ->
-                                DropdownMenuItem(text = { Text(team) }, onClick = { change(ref.copy(team = team)); choosing = false })
+                                DropdownMenuItem(text = { Text(team) },
+                                    onClick = { change(ref.copy(team = team)); choosing = false })
                             }
                         }
                     }
@@ -177,7 +200,11 @@ private fun WorkflowEditorSheet(
                         stringResource(R.string.team_workflow_accepts_reject) + ": " +
                         stringResource(if (ref.acceptsReject) R.string.common_enabled else R.string.common_disabled),
                         style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { advanced = !advanced }, modifier = Modifier.testTag("workflow_layer_advanced_$index")) { Text(stringResource(R.string.team_advanced_options)) }
+                    TextButton(onClick = {
+                        advanced = !advanced
+                    }, modifier = Modifier.testTag("workflow_layer_advanced_$index")) {
+                        Text(stringResource(R.string.team_advanced_options))
+                    }
                     if (advanced) {
                     SettingsRow(title = stringResource(R.string.team_workflow_accepts_reject), trailing = {
                         AppSwitch(ref.acceptsReject, { change(ref.copy(acceptsReject = it)) }, enabled = !state.saving)
@@ -214,12 +241,19 @@ private fun WorkflowEditorSheet(
                     }
                 }
             }
-            TextButton(enabled = !state.saving, onClick = { onChange(form.copy(teams = form.teams + WorkflowTeamRefForm())) }) {
+            TextButton(enabled = !state.saving, onClick = {
+                onChange(form.copy(teams = form.teams + WorkflowTeamRefForm()))
+            }) {
                 Text(stringResource(R.string.team_workflow_add_layer))
             }
             AppTextField(form.maxRejectRounds, { onChange(form.copy(maxRejectRounds = it)) },
                 label = stringResource(R.string.team_workflow_max_reject_rounds), enabled = !state.saving)
-            AppTextField(form.charter, { onChange(form.copy(charter = it)) }, label = stringResource(R.string.team_workflow_charter),
+            AppTextField(
+                form.charter,
+                {
+                    onChange(form.copy(charter = it))
+                },
+                label = stringResource(R.string.team_workflow_charter),
                 singleLine = false, minLines = 3, enabled = !state.saving)
             Button(onClick = onSave, enabled = !state.saving && !state.loading, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(if (state.saving) R.string.team_workflow_saving else R.string.common_save))

@@ -1,6 +1,8 @@
 package com.aharou.feature.agent.presentation
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -15,9 +17,18 @@ class ContinuationPolicyTest {
         val database = CompletableDeferred<String?>()
         val execution = CompletableDeferred<Unit>()
         var calls = 0
-        val first = async { gate.run("s", "a", { "s" }, { false }, { database.await() }) { calls++; execution.await() } }
+        val first = async { gate.run("s", "a", { "s" }, { false },
+            { database.await() }) { calls++; execution.await() } }
         runCurrent()
-        assertFalse(gate.run("s", "a", { "s" }, { false }, { error("Duplicate must not query") }) { error("Duplicate must not execute") })
+        assertFalse(
+            gate.run("s", "a", {
+                "s"
+            }, { false }, {
+                error(
+                    "Duplicate must not query"
+                )
+            }) { error("Duplicate must not execute") }
+        )
         database.complete("a"); runCurrent()
         assertEquals(1, calls)
         assertFalse(gate.run("s", "a", { "s" }, { false }, { "a" }) { calls++ })
@@ -33,7 +44,12 @@ class ContinuationPolicyTest {
             val database = CompletableDeferred<String?>()
             var current = "s"
             var busy = false
-            val job = async { gate.run("s", "a", { current }, { busy }, { database.await() }) { error("Stale request executed") } }
+            val job =
+                async {
+                    gate.run("s", "a", {
+                        current
+                    }, { busy }, { database.await() }) { error("Stale request executed") }
+                }
             runCurrent()
             if (case == "session") current = "other"
             if (case == "busy") busy = true

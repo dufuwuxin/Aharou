@@ -38,7 +38,7 @@ internal object BackupRestorePreflight {
         return GzipCompressorInputStream(input).use { gzip ->
             TarArchiveInputStream(cancellationCheckedInput(gzip, context)).use { tar ->
                 var metadata: BackupMetadata? = null
-                val buffer = ByteArray(64 * 1024)
+                val buffer = ByteArray(size = 64 * 1024)
                 var entry = tar.nextEntry
                 while (entry != null) {
                     context.ensureActive()
@@ -60,7 +60,7 @@ internal object BackupRestorePreflight {
                             val name = entry.name
                             // 与 restoreJsonl 一样只以 LF 分行，保留 CR，避免预检接受恢复端会拒绝的空 CRLF 行。
                             val reader = tar.bufferedReader(Charsets.UTF_8)
-                            val chars = CharArray(8192)
+                            val chars = CharArray(size = 8192)
                             val line = StringBuilder()
                             fun validateLine() {
                                 if (line.isEmpty()) return

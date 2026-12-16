@@ -48,14 +48,27 @@ internal sealed class FileAction(
 ) {
     class Stage(onClick: () -> Unit) : FileAction(R.string.git_stage, FeatherIcons.Plus, false, onClick)
     class UseOurs(onClick: () -> Unit) : FileAction(R.string.git_action_use_ours, FeatherIcons.ArrowLeft, true, onClick)
-    class UseTheirs(onClick: () -> Unit) : FileAction(R.string.git_action_use_theirs, FeatherIcons.ArrowRight, true, onClick)
-    class ViewDiff(onClick: () -> Unit) : FileAction(R.string.git_action_view_diff, FeatherIcons.FileText, false, onClick)
+    class UseTheirs(
+        onClick: () -> Unit
+    ) : FileAction(R.string.git_action_use_theirs, FeatherIcons.ArrowRight, true, onClick)
+    class ViewDiff(
+        onClick: () -> Unit
+    ) : FileAction(R.string.git_action_view_diff, FeatherIcons.FileText, false, onClick)
     class Revert(onClick: () -> Unit) : FileAction(R.string.git_action_revert, FeatherIcons.RotateCcw, true, onClick)
-    class RestoreFile(onClick: () -> Unit) : FileAction(R.string.git_action_restore_file, FeatherIcons.RotateCcw, false, onClick)
-    class DeleteFile(onClick: () -> Unit) : FileAction(R.string.git_action_delete_file, FeatherIcons.Trash2, true, onClick)
-    class DeleteDir(onClick: () -> Unit) : FileAction(R.string.git_action_delete_dir, FeatherIcons.Trash2, true, onClick)
+    class RestoreFile(
+        onClick: () -> Unit
+    ) : FileAction(R.string.git_action_restore_file, FeatherIcons.RotateCcw, false, onClick)
+    class DeleteFile(
+        onClick: () -> Unit
+    ) : FileAction(R.string.git_action_delete_file, FeatherIcons.Trash2, true, onClick)
+    class DeleteDir(
+        onClick: () -> Unit
+    ) : FileAction(R.string.git_action_delete_dir, FeatherIcons.Trash2, true, onClick)
     class CopyPath(onClick: () -> Unit) : FileAction(R.string.git_action_copy_path, FeatherIcons.Copy, false, onClick)
-    class Ignore(val customLabel: String, onClick: () -> Unit) : FileAction(R.string.git_add_to_gitignore, FeatherIcons.EyeOff, false, onClick)
+    class Ignore(
+        val customLabel: String,
+        onClick: () -> Unit
+    ) : FileAction(R.string.git_add_to_gitignore, FeatherIcons.EyeOff, false, onClick)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,7 +120,8 @@ internal fun FileActionSheet(menu: FileMenu, onDismiss: () -> Unit) {
                         )
                         Spacer(Modifier.width(Spacing.lg))
                         Text(
-                            text = if (action is FileAction.Ignore) action.customLabel else stringResource(action.labelRes),
+                            text = if (action is FileAction.Ignore) action.customLabel else stringResource(action
+                                .labelRes),
                             style = MaterialTheme.typography.bodyLarge,
                             color = tint
                         )

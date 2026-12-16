@@ -89,13 +89,16 @@ import compose.icons.feathericons.Copy
 import compose.icons.feathericons.ExternalLink
 import compose.icons.feathericons.HelpCircle
 
+private const val FULL_PERCENT = 100f
+private const val PROGRESS_DURATION_MS = 300
+private const val CONTRAST_THRESHOLD_PERCENT = 50f
+
 /**
  * Adaptive Card 原生 Compose 渲染主入口。
  */
 @Composable
 fun AdaptiveCardView(
-    card: AdaptiveCardRoot,
-    isExpanded: Boolean,
+    card: AdaptiveCardRoot, isExpanded: Boolean,
     onAction: (AdaptiveCardAction) -> Unit = {},
     onRefresh: (String, String?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
@@ -103,7 +106,8 @@ fun AdaptiveCardView(
     if (!isExpanded) {
         // ── 收起态视图 ──
         if (card.compact != null) {
-            RenderElement(card.compact, isCompact = true, onAction = onAction, onRefresh = onRefresh, modifier = modifier)
+            RenderElement(card.compact, isCompact = true,
+                onAction = onAction, onRefresh = onRefresh, modifier = modifier)
         } else {
             // 收起态：compact 优先，没有就取 body 前几个
             Row(
@@ -111,7 +115,7 @@ fun AdaptiveCardView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
-                card.body.take(3).forEach { element ->
+                card.body.take(n = 3).forEach { element ->
                     Box(modifier = Modifier.weight(1f)) {
                         RenderElement(element, isCompact = true, onAction = onAction, onRefresh = onRefresh)
                     }
@@ -255,14 +259,13 @@ private fun RenderColumn(
 }
 
 private fun columnGap(column: ColumnElement, isCompact: Boolean): Dp {
-    return column.gapDp?.dp ?: resolveSpacing(column.spacing).let { if (it == 0.dp && isCompact) 3.dp else if (it == 0.dp) 4.dp else it }
+    return column.gapDp?.dp ?: resolveSpacing(column.spacing).let { if (it == 0.dp &&
+        isCompact) 3.dp else if (it == 0.dp) 4.dp else it }
 }
 
 @Composable
 private fun RenderContainer(
-    container: ContainerElement,
-    isCompact: Boolean,
-    onAction: (AdaptiveCardAction) -> Unit,
+    container: ContainerElement, isCompact: Boolean, onAction: (AdaptiveCardAction) -> Unit,
     onRefresh: (String, String?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
@@ -385,19 +388,16 @@ private fun RenderTextBlock(
 
 @Composable
 private fun RenderProgressBar(
-    element: ProgressBarElement,
-    isCompact: Boolean,
-    modifier: Modifier = Modifier
+    element: ProgressBarElement, isCompact: Boolean, modifier: Modifier = Modifier
 ) {
     val activeColor = resolveColor(element.color, isSubtle = false)
     val trackBgColor = element.trackColor?.let { parseHexColor(it) }
         ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
-    val targetFraction = (element.value / 100f).coerceIn(0f, 1f)
+    val targetFraction = (element.value / FULL_PERCENT).coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(
         targetValue = targetFraction,
-        animationSpec = tween(if (element.animated) 300 else 0),
-        label = "progressBarFraction"
+        animationSpec = tween(if (element.animated) PROGRESS_DURATION_MS else 0), label = "progressBarFraction"
     )
 
     val heightDp = if (isCompact) 4.dp else element.heightDp.dp
@@ -432,7 +432,7 @@ private fun RenderProgressBar(
 
         if (!displayText.isNullOrBlank() && !isCompact) {
             val textCol = element.textColor?.let { resolveColor(it, false) }
-                ?: if (element.value > 50f) Color.White else MaterialTheme.colorScheme.onSurface
+                ?: if (element.value > CONTRAST_THRESHOLD_PERCENT) Color.White else MaterialTheme.colorScheme.onSurface
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -441,10 +441,9 @@ private fun RenderProgressBar(
             ) {
                 Text(
                     text = displayText,
-                    fontSize = (element.heightDp * 0.7f).coerceIn(9f, 12f).sp,
+                    fontSize = (element.heightDp * 0.7f).coerceIn(minimumValue = 9f, maximumValue = 12f).sp,
                     fontWeight = FontWeight.Bold,
-                    color = textCol,
-                    maxLines = 1,
+                    color = textCol, maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -542,9 +541,9 @@ private fun RenderMetric(
                         text = element.value,
                         style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
                         fontWeight = FontWeight.Bold,
-                        color = if (element.color != CardColor.Default) activeColor else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = if (
+                            element.color != CardColor.Default) activeColor else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     if (element.unit.isNotBlank()) {
                         Text(
@@ -821,10 +820,11 @@ private fun RenderTabSet(
                 )
             } else {
                 PrimaryScrollableTabRow(
-                    selectedTabIndex = safeIndex,
-                    edgePadding = 0.dp,
-                    containerColor = element.tabBackgroundColor?.let { resolveColor(it, false) } ?: androidx.compose.ui.graphics.Color.Transparent,
-                    contentColor = element.tabContentColor?.let { resolveColor(it, false) } ?: MaterialTheme.colorScheme.primary,
+                    selectedTabIndex = safeIndex, edgePadding = 0.dp,
+                    containerColor = element.tabBackgroundColor?.let { resolveColor(it,
+                        false) } ?: androidx.compose.ui.graphics.Color.Transparent,
+                    contentColor = element.tabContentColor?.let { resolveColor(it,
+                        false) } ?: MaterialTheme.colorScheme.primary,
                     divider = {}
                 ) {
                     element.tabs.forEachIndexed { index, tab ->
@@ -851,7 +851,7 @@ private fun RenderTabSet(
 
         AnimatedContent(
             targetState = safeIndex,
-            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(150)) },
+            transitionSpec = { fadeIn(tween(durationMillis = 150)) togetherWith fadeOut(tween(durationMillis = 150)) },
             label = "tabContent"
         ) { tabIndex ->
             Column(
@@ -1008,15 +1008,15 @@ private fun RenderPillsTabBar(
 
 @Composable
 private fun RenderActionButton(
-    element: ActionButtonElement,
-    onAction: (AdaptiveCardAction) -> Unit,
-    onRefresh: (String, String?) -> Unit = { _, _ -> },
-    modifier: Modifier = Modifier
+    element: ActionButtonElement, onAction: (AdaptiveCardAction) -> Unit,
+    onRefresh: (String, String?) -> Unit = { _, _ -> }, modifier: Modifier = Modifier
 ) {
     val (bgColor, _) = resolveContainerColors(element.style)
     // 禁用态改用 disabled 控件的次级色；submit 与 refresh 走同一条回调，都是重跑脚本
-    val fgColor = if (element.disabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f) else resolveColor(element.color, false)
-    val effectiveBg = if (element.disabled) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f) else if (element.style == ContainerStyle.DEFAULT) fgColor.copy(alpha = 0.12f) else bgColor
+    val fgColor = if (element.disabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha =
+        0.38f) else resolveColor(element.color, false)
+    val effectiveBg = if (element.disabled) MaterialTheme.colorScheme.surfaceVariant.copy(alpha =
+        0.4f) else if (element.style == ContainerStyle.DEFAULT) fgColor.copy(alpha = 0.12f) else bgColor
     val isRefresh = element.actionType.lowercase().let { it == "refresh" || it == "submit" }
 
     val action: AdaptiveCardAction? = when (element.actionType.lowercase()) {
@@ -1033,9 +1033,9 @@ private fun RenderActionButton(
             .clip(RoundedCornerShape(Radius.sm))
             .applyMargin(element.margin)
             .applyPadding(element.padding)
-            .clickable(enabled = !element.disabled) { if (isRefresh) onRefresh(element.title, element.value) else action?.let(onAction) },
-        shape = RoundedCornerShape(Radius.sm),
-        color = effectiveBg,
+            .clickable(enabled = !element.disabled) { if (isRefresh) onRefresh(element.title,
+                element.value) else action?.let(onAction) },
+        shape = RoundedCornerShape(Radius.sm), color = effectiveBg,
         border = if (element.style == ContainerStyle.DEFAULT) null
             else androidx.compose.foundation.BorderStroke(1.dp, fgColor.copy(alpha = 0.3f))
     ) {

@@ -5,7 +5,14 @@ import com.aharou.feature.agent.domain.subagent.TeamCommunication
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /** Process-local run membership; no database schema or write-lease authority is changed. */
 @Singleton
@@ -13,7 +20,9 @@ class TeamRunRegistry @Inject constructor() {
     private data class Member(val id: String, val title: String, val stage: String? = null,
         val communication: TeamCommunication = TeamCommunication.RUN, val messageLimit: Int = 8,
         var session: String? = null, var state: String = "pending",
-        val messages: MutableList<String> = mutableListOf(), val sent: MutableSet<Pair<String, String>> = mutableSetOf())
+        val messages: MutableList<String> = mutableListOf(),
+        val sent: MutableSet<Pair<String, String>> = mutableSetOf()
+    )
     private data class Run(val parent: String, val members: LinkedHashMap<String, Member>)
     data class Delivery(val state: String, val sessionId: String? = null, val reason: String? = null)
     private val runs = mutableMapOf<String, Run>()
@@ -31,8 +40,9 @@ class TeamRunRegistry @Inject constructor() {
             val policy = task["_teamCommunication"]?.jsonPrimitive?.contentOrNull
             members[logical] = Member(logical, task["description"]?.jsonPrimitive?.content ?: logical,
                 task["_teamStage"]?.jsonPrimitive?.contentOrNull,
-                if (policy == null) TeamCommunication.RUN else TeamCommunication.fromToken(policy) ?: TeamCommunication.PARENT_ONLY,
-                task["_teamMessageLimit"]?.jsonPrimitive?.intOrNull?.coerceIn(1, 100) ?: 8)
+                if (policy == null) TeamCommunication.RUN else TeamCommunication.fromToken(policy) ?:
+                    TeamCommunication.PARENT_ONLY,
+                task["_teamMessageLimit"]?.jsonPrimitive?.intOrNull?.coerceIn(1, maximumValue = 100) ?: 8)
         }
         runs[id] = Run(parent, members)
         return id
@@ -103,8 +113,10 @@ class TeamRunRegistry @Inject constructor() {
         if (member.id == self || !canMessage(from) || member.state in setOf("stopped", "deleted")) {
             return Delivery("blocked", reason = "NOT_SIBLING")
         }
-        if (sender.communication == TeamCommunication.PARENT_ONLY || member.communication == TeamCommunication.PARENT_ONLY ||
-            (sender.communication == TeamCommunication.SAME_STAGE || member.communication == TeamCommunication.SAME_STAGE) && sender.stage != member.stage) {
+        if (sender.communication == TeamCommunication.PARENT_ONLY || member.communication ==
+            TeamCommunication.PARENT_ONLY ||
+            (sender.communication == TeamCommunication.SAME_STAGE || member.communication ==
+                TeamCommunication.SAME_STAGE) && sender.stage != member.stage) {
             return Delivery("blocked", reason = "TEAM_COMMUNICATION_SCOPE")
         }
         if ((sender.stage != null && sender.state != "running") ||

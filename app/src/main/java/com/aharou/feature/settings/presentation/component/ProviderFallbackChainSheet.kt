@@ -188,7 +188,9 @@ private fun ChainEditor(
                         modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = { onMove(index, index + 1) }, enabled = index < chain.lastIndex) {
-                    Icon(FeatherIcons.ArrowDown, contentDescription = stringResource(R.string.provider_fallback_move_down),
+                    Icon(
+                        FeatherIcons.ArrowDown,
+                        contentDescription = stringResource(R.string.provider_fallback_move_down),
                         modifier = Modifier.size(16.dp))
                 }
                 IconButton(onClick = { onRemove(index) }) {

@@ -292,14 +292,19 @@ private fun RawOutputBottomSheet(
                             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("rawOutput", rawOutput)))
                         }
                         copied = true
-                        Toast.makeText(context, context.getString(R.string.common_copy_success), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.common_copy_success),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     },
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = if (copied) FeatherIcons.Check else FeatherIcons.Copy,
                         contentDescription = stringResource(R.string.common_copy),
-                        tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme
+                            .onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -344,7 +349,6 @@ internal fun DashboardTestResultBox(
     var lastRawOutput by remember { mutableStateOf("") }
     var isExpanded by remember { mutableStateOf(false) }
     var showRawOutputSheet by remember { mutableStateOf(false) }
-    val light = settingsLightMode()
 
     LaunchedEffect(state) {
         when (state) {
@@ -450,7 +454,11 @@ internal fun DashboardTestResultBox(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = providerName.ifBlank { stringResource(R.string.provider_dashboard_preview_title) },
+                                text = providerName.ifBlank {
+                                    stringResource(
+                                        R.string.provider_dashboard_preview_title
+                                    )
+                                },
                                 style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface

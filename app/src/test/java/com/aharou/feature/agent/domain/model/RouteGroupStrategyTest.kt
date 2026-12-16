@@ -24,6 +24,7 @@ import org.junit.Test
  * 新策略排序的回归测试：信号缺失时必须 fail-open 回退列表顺序，
  * 有信号时按策略排序；异常信号不得让分配失败。
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class RouteGroupStrategyTest {
     private val a = ModelRouteMember("p1", "model-a")
     private val b = ModelRouteMember("p2", "model-b")
@@ -289,9 +290,15 @@ class RouteGroupStrategyTest {
     fun `throwing signals degrade to list order instead of failing the allocation`() = runTest {
         val broken = object : RouteStrategySignals {
             override suspend fun recentTokens(group: ModelRouteGroup): Map<ModelRouteMember, Long> = error("db down")
-            override suspend fun recentDurationMillis(group: ModelRouteGroup): Map<ModelRouteMember, Double> = error("db down")
-            override suspend fun pricePerMillion(group: ModelRouteGroup): Map<ModelRouteMember, Double> = error("db down")
-            override suspend fun contextWindowTokens(group: ModelRouteGroup): Map<ModelRouteMember, Int> = error("db down")
+            override suspend fun recentDurationMillis(
+                group: ModelRouteGroup
+            ): Map<ModelRouteMember, Double> = error("db down")
+            override suspend fun pricePerMillion(
+                group: ModelRouteGroup
+            ): Map<ModelRouteMember, Double> = error("db down")
+            override suspend fun contextWindowTokens(
+                group: ModelRouteGroup
+            ): Map<ModelRouteMember, Int> = error("db down")
         }
         val allocation = RouteGroupAllocation(broken)
         assertEquals(a.providerId, allocation.peekOrdered("s", group(ModelRouteStrategy.CHEAPEST)).providerId)

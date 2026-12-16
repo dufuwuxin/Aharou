@@ -89,7 +89,7 @@ class MemoryDigestWriter @Inject constructor(
     /** 名字 = 前缀 + 时间戳 +（可选）会话标识；时间戳保证每次压缩各留一条，不互相顶掉。 */
     private fun nameOf(sessionId: String?): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val session = sessionId?.trim()?.takeIf { it.isNotEmpty() }?.take(8)
+        val session = sessionId?.trim()?.takeIf { it.isNotEmpty() }?.take(n = 8)
         val raw = if (session == null) NAME_PREFIX + stamp else NAME_PREFIX + stamp + "-" + session
         return MemorySource.sanitizeName(raw)
     }

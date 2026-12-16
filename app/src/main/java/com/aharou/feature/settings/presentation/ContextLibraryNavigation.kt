@@ -15,11 +15,13 @@ internal fun contextChildFolders(paths: List<String>, parent: String): List<Stri
         .map { prefix + it.removePrefix(prefix).substringBefore('/') }.distinct().sorted().toList()
 }
 
-internal fun contextFolderEntries(entries: List<ContextEntry>, category: ContextCategory, folder: String): List<ContextEntry> =
+internal fun contextFolderEntries(entries: List<ContextEntry>, category: ContextCategory,
+    folder: String): List<ContextEntry> =
     entries.filter { it.category == category && it.folder == folder }
 
 internal fun defaultContextLoad(category: ContextCategory): ContextLoad = when (category) {
-    ContextCategory.RULE, ContextCategory.ROLE_INJECTED, ContextCategory.MAIN_INJECTED, ContextCategory.TEMPORARY -> ContextLoad.FULL
+    ContextCategory.RULE, ContextCategory.ROLE_INJECTED, ContextCategory.MAIN_INJECTED, ContextCategory
+        .TEMPORARY -> ContextLoad.FULL
     ContextCategory.LONG_TERM -> ContextLoad.SEARCH
 }
 
@@ -46,7 +48,12 @@ internal data class ContextEditorDraft(
         kind.name, loading.name, sessionId.orEmpty(), requestKey.orEmpty(), worldbookJson)
 
     companion object {
-        fun from(entry: ContextEntry?, category: ContextCategory, folder: String, hasWorkspace: Boolean): ContextEditorDraft =
+        fun from(
+            entry: ContextEntry?,
+            category: ContextCategory,
+            folder: String,
+            hasWorkspace: Boolean
+        ): ContextEditorDraft =
             ContextEditorDraft(entry?.title.orEmpty(), entry?.description.orEmpty(), entry?.content.orEmpty(),
                 entry?.category ?: category, entry?.folder ?: folder,
                 entry?.scope ?: if (hasWorkspace) MemoryScope.PROJECT else MemoryScope.GLOBAL,
@@ -56,8 +63,12 @@ internal data class ContextEditorDraft(
 
         fun restore(fields: List<String>): ContextEditorDraft = ContextEditorDraft(fields[0], fields[1], fields[2],
             requireNotNull(ContextCategory.from(fields[3])), fields[4], MemoryScope.valueOf(fields[5]),
-            ContextKind.valueOf(fields[6]), ContextLoad.valueOf(fields[7]), fields[8].ifBlank { null }, fields.getOrNull(9)?.ifBlank { null },
-            fields.getOrNull(10) ?: WorldbookRules().toJson())
+            ContextKind.valueOf(fields[6]), ContextLoad.valueOf(fields[7]),
+            fields[8].ifBlank {
+                null
+            },
+            fields.getOrNull(index = 9)?.ifBlank { null },
+            fields.getOrNull(index = 10) ?: WorldbookRules().toJson())
     }
 }
 

@@ -11,7 +11,9 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContextMemoryToolTest {
@@ -19,13 +21,20 @@ class ContextMemoryToolTest {
     private val library = mockk<ContextLibraryRepository>()
     private val tool = MemoryTool(memories, mockk(), mockk(), mockk(), mockk(), mockk(), library)
     private val temporary = Memory("temp", "private-summary", MemoryScope.PROJECT, content = "private-session-body",
-        contextCategory = ContextCategory.TEMPORARY, contextLoad = ContextLoad.FULL, contextSessionId = "s1", version = "v1")
+        contextCategory = ContextCategory.TEMPORARY,
+        contextLoad = ContextLoad.FULL,
+        contextSessionId = "s1",
+        version = "v1"
+    )
     private fun ctx(session: String?) = AgentContext(null, null, "/workspace/a", null, sessionId = session)
 
     @Test fun oldReadSaveEditDeleteAndUndoCannotCrossSessionBoundary() = runBlocking {
         every { memories.findMemory("temp", any(), any()) } returns temporary
         listOf("read", "save", "edit", "delete", "undo").forEach { action ->
-            val result = tool.executeWithContext(mapOf("action" to JsonPrimitive(action), "name" to JsonPrimitive("temp")), ctx("s2"))
+            val result = tool.executeWithContext(
+                mapOf("action" to JsonPrimitive(action), "name" to JsonPrimitive("temp")),
+                ctx("s2")
+            )
             assertTrue("$action must reject another session", result is ToolResult.Error)
             assertFalse(result.toString().contains("private-session-body"))
         }
@@ -66,7 +75,10 @@ class ContextMemoryToolTest {
         val pending = ContextEntry("MEMORY:PROJECT:pending", "pending", "summary", "pending-body", MemoryScope.PROJECT,
             ContextKind.REFERENCE, ContextLoad.FULL, ContextOrigin.MEMORY, "source", pending = true, version = "v1")
         every { library.list(any(), any()) } returns listOf(pending)
-        val result = tool.executeWithContext(mapOf("action" to JsonPrimitive("library_read"), "name" to JsonPrimitive(pending.id)), ctx("s1"))
+        val result = tool.executeWithContext(
+            mapOf("action" to JsonPrimitive("library_read"), "name" to JsonPrimitive(pending.id)),
+            ctx("s1")
+        )
         assertTrue(result is ToolResult.Success)
         assertTrue(result.toString().contains("pending=true"))
         assertTrue(result.toString().contains("pending-body"))

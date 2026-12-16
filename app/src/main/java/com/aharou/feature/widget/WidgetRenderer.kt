@@ -9,7 +9,7 @@ import com.aharou.R
 /**
  * 把 [WidgetSnapshot] 渲染成 RemoteViews。
  *
- * 主题色与深浅色在 [WidgetContent.palette] 里算好，这里只做下发；会话列表按固定槽位渲染，
+ * 浅色主题色在 [WidgetContent.palette] 里统一解析，这里只做下发；会话列表按固定槽位渲染，
  * 数据不足的行整行隐藏。
  */
 internal object WidgetRenderer {

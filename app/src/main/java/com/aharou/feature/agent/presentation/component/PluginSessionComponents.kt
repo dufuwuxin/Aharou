@@ -81,7 +81,8 @@ internal fun PluginSessionComponents(
                                         throw cancelled
                                     } catch (_: Exception) { return@launch }
                                     if (isCurrentBinding() && generationIds == expectedGenerations) {
-                                        components = (components.filterNot { it.pluginId == component.pluginId && it.id == component.id } + updated)
+                                        components = (components.filterNot { it.pluginId == component.pluginId &&
+                                            it.id == component.id } + updated)
                                             .filter { it.slot == slot }
                                     }
                                 }

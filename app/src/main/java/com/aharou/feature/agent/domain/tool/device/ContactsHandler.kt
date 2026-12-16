@@ -117,7 +117,8 @@ class ContactsHandler @Inject constructor(
                     ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,
                 )
                 .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, number)
-                .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                .withValue(ContactsContract.CommonDataKinds.Phone.TYPE,
+                    ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
                 .build()
         }
         email?.takeIf { it.isNotBlank() }?.let { address ->
@@ -128,7 +129,8 @@ class ContactsHandler @Inject constructor(
                     ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE,
                 )
                 .withValue(ContactsContract.CommonDataKinds.Email.ADDRESS, address)
-                .withValue(ContactsContract.CommonDataKinds.Email.TYPE, ContactsContract.CommonDataKinds.Email.TYPE_HOME)
+                .withValue(ContactsContract.CommonDataKinds.Email.TYPE,
+                    ContactsContract.CommonDataKinds.Email.TYPE_HOME)
                 .build()
         }
 

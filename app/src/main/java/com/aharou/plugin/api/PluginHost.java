@@ -7,6 +7,8 @@ public interface PluginHost {
     String dataDirectory();
     Object applicationContext();
     /** Release instance-owned bridge handles when this generation retires. */
-    default void close() {}
+    default void close() {
+        // Host implementations with no instance-owned handles need no cleanup.
+    }
     String call(String operation, String argumentsJson) throws Exception;
 }

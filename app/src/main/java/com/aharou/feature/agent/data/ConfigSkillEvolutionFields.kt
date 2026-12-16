@@ -19,7 +19,8 @@ class ConfigSkillEvolutionFields @Inject constructor(
         registry.register(ClosureField(
             path = PATH,
             displayName = "Skill evolution suggestions",
-            description = "When enabled, a successful turn that used tools may produce a reviewable skill draft. Drafts are never saved automatically.",
+            description = "When enabled, a successful turn that used tools may produce a " +
+                "reviewable skill draft. Drafts are never saved automatically.",
             valueSchema = ConfigSchema.Bool,
             reader = { ConfigValue.Bool(enabled()) },
             writer = { value ->

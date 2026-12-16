@@ -13,6 +13,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MIN_RETAINED_FRACTION = 0.15
+
 private const val TAG = "MemoryCompactor"
 
 /** 一次整理的统计，供设置页回显「合并了几条」。 */
@@ -159,7 +161,10 @@ class MemoryCompactor @Inject constructor(
                     pending = memory.pending,
                 )
             }.getOrDefault(false)
-            if (saved && runCatching { memoryRepository.deleteMemory(memory.name, scope, projectRoot) }.getOrDefault(false)) {
+            if (saved && runCatching {
+                    memoryRepository.deleteMemory(memory.name, scope, projectRoot)
+                }.getOrDefault(false)
+            ) {
                 archived++
             }
         }
@@ -208,7 +213,7 @@ class MemoryCompactor @Inject constructor(
                 ?: return@forEach
             // 必须真的变短，也不能短到把内容抽空（不足原文 15% 视为压坏，放弃这条）。
             if (compressed.length >= memory.content.length) return@forEach
-            if (compressed.length < (memory.content.length * 0.15).toInt()) return@forEach
+            if (compressed.length < (memory.content.length * MIN_RETAINED_FRACTION).toInt()) return@forEach
 
             val archived = runCatching {
                 memoryRepository.archiveContent(
@@ -485,15 +490,14 @@ class MemoryCompactor @Inject constructor(
         val sourceTerms = buildSet { group.forEach { addAll(memoryRepository.termsOf(it.content)) } }
         val novel = memoryRepository.termsOf(proposal.content).filterNot { it in sourceTerms }.distinct()
         if (novel.size > MAX_NOVEL_TERMS) {
-            FileLogger.i(TAG, "合并被拒：引入 ${novel.size} 个原文没有的词 ${novel.take(8)}")
+            FileLogger.i(TAG, "合并被拒：引入 ${novel.size} 个原文没有的词 ${novel.take(n = 8)}")
             return false
         }
         val sourceLength = group.sumOf { it.content.length }
-        if (proposal.content.length > sourceLength) {
+        return if (proposal.content.length > sourceLength) {
             FileLogger.i(TAG, "合并被拒：合并稿比原文合计还长（${proposal.content.length} > $sourceLength）")
-            return false
-        }
-        return true
+            false
+        } else true
     }
 
     private companion object {

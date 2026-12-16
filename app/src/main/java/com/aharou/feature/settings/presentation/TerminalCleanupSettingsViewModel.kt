@@ -24,7 +24,7 @@ class TerminalCleanupSettingsViewModel @Inject constructor(
     /** 开关当前值；初始值与仓库缺省一致（开启），避免首帧闪一下关。 */
     val autoCloseFinishedAgentTabs: StateFlow<Boolean> =
         terminalSettingsRepository.autoCloseFinishedAgentTabsFlow
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), true)
 
     fun setAutoCloseFinishedAgentTabs(enabled: Boolean) {
         viewModelScope.launch { terminalSettingsRepository.setAutoCloseFinishedAgentTabs(enabled) }

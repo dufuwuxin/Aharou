@@ -134,7 +134,7 @@ fun rememberViewerDecodeSpec(): ImageDecodeSpec {
         val longEdgeDp = maxOf(config.screenWidthDp, config.screenHeightDp)
         val longEdgePx = with(density) { longEdgeDp.dp.toPx() }.toInt()
         ImageDecodeSpec(
-            maxEdge = (longEdgePx * 3 / 2).coerceIn(1024, 2048),
+            maxEdge = (longEdgePx * 3 / 2).coerceIn(minimumValue = 1024, maximumValue = 2048),
             maxPixels = VIEWER_MAX_PIXELS
         )
     }

@@ -75,7 +75,10 @@ class LoadSkillTool @Inject constructor(
                 "SKILL_NOT_ALLOWED"
             )
         }
-        val instructions = skillRepository.loadInstructionsForAgent(skillName, agentDef, context?.currentUserText.orEmpty(),
+        val instructions = skillRepository.loadInstructionsForAgent(
+            skillName,
+            agentDef,
+            context?.currentUserText.orEmpty(),
             agentDef?.let { com.aharou.feature.agent.domain.subagent.InjectPart.SKILLS in it.inject } ?: true)
         if (instructions == null) {
             val available = allowed.joinToString(", ")
@@ -91,7 +94,10 @@ class LoadSkillTool @Inject constructor(
             try { resourceDeployer.ensure(skillName, context?.projectRoot) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                return ToolResult.Error("Builtin skill resources not synchronized: ${failure.message}", "BUILTIN_SKILL_NOT_SYNCED")
+                return ToolResult.Error(
+                    "Builtin skill resources not synchronized: ${failure.message}",
+                    "BUILTIN_SKILL_NOT_SYNCED"
+                )
             }
         }
 

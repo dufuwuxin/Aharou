@@ -100,7 +100,15 @@ class TerminalThemePresetTest {
 
     @Test
     fun ansi_colors_do_not_participate_in_equality() {
-        val a = TerminalThemePreset("custom", 1, 0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF0000.toInt(), IntArray(16))
+        val a =
+            TerminalThemePreset(
+                "custom",
+                1,
+                0xFF000000.toInt(),
+                0xFFFFFFFF.toInt(),
+                0xFFFF0000.toInt(),
+                IntArray(16)
+            )
         val b = TerminalThemePreset("custom", 9, 1, 2, 3, IntArray(16) { 0xFF })
         assertEquals(a, b)
         assertEquals(a.hashCode(), b.hashCode())

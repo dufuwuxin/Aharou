@@ -8,7 +8,14 @@ import org.junit.Test
 
 class ProjectDeletionTest {
     private val projects = listOf(ProjectPlan("p", "/w", "p", "r"), ProjectPlan("q", "/w", "q", "r"))
-    private val parent = ProjectTask(id = "parent", workspace = "/w", projectId = "p", title = "parent", requirement = "r")
+    private val parent =
+        ProjectTask(
+            id = "parent",
+            workspace = "/w",
+            projectId = "p",
+            title = "parent",
+            requirement = "r"
+        )
     private val child = parent.copy(id = "child", parentId = "parent")
     private val other = parent.copy(id = "other", projectId = "q")
     private val standalone = parent.copy(id = "standalone", projectId = null)

@@ -1,6 +1,8 @@
 package com.aharou.feature.agent.domain.memory
 
-import com.aharou.feature.agent.domain.context.*
+import com.aharou.feature.agent.domain.context.ContextCategory
+import com.aharou.feature.agent.domain.context.ContextKind
+import com.aharou.feature.agent.domain.context.ContextLoad
 import com.aharou.core.memory.MemoryUsageStore
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.domain.container.ContainerInstaller
@@ -10,6 +12,9 @@ import com.aharou.feature.workspace.domain.ProjectAharouRoot
 import javax.inject.Inject
 import kotlin.math.ln
 import javax.inject.Singleton
+
+private const val CJK_FIRST = 0x4E00
+private const val CJK_LAST = 0x9FFF
 
 @Singleton
 class MemoryRepository @Inject constructor(
@@ -81,7 +86,8 @@ class MemoryRepository @Inject constructor(
     ): List<Memory> {
         val normalizedQuery = query?.trim()?.lowercase().orEmpty()
         return listMemories(projectRoot)
-            .filter { it.contextLoad in setOf(ContextLoad.FULL, ContextLoad.INDEX) && it.contextCategory != ContextCategory.TEMPORARY }
+            .filter { it.contextLoad in setOf(ContextLoad.FULL,
+                ContextLoad.INDEX) && it.contextCategory != ContextCategory.TEMPORARY }
             // 事件类（某次测试结果、某天的排查记录）只留档：它们不是跨会话仍成立的知识，
             // 留在清单里只会把真正该被记住的东西挤淡。需要时靠 memory(action=search/read) 取回。
             .filter { it.type.injected }
@@ -101,7 +107,12 @@ class MemoryRepository @Inject constructor(
                 candidates.map { memory ->
                     val usageCount = memoryUsageStore.useCount(memory.scope.name, memory.name)
                     val lastUsed = memoryUsageStore.lastUsedAt(memory.scope.name, memory.name)
-                    PromptCandidate(memory, relevanceScore(memory, normalizedQuery, candidates.size, frequencies), usageCount, lastUsed)
+                    PromptCandidate(
+                        memory,
+                        relevanceScore(memory, normalizedQuery, candidates.size, frequencies),
+                        usageCount,
+                        lastUsed
+                    )
                 }
             }
             // 读过不代表已验证；读取频次仅在任务相关度相同时用于排序。
@@ -114,7 +125,9 @@ class MemoryRepository @Inject constructor(
             )
             // 已确认的长期约定先占配额，候选不能挤掉正在生效的红线。
             .let { ranked ->
-                val identities = ranked.filter { it.memory.type == MemoryType.IDENTITY && !it.memory.pending }.take(limit)
+                val identities = ranked.filter {
+                    it.memory.type == MemoryType.IDENTITY && !it.memory.pending
+                }.take(limit)
                 val others = ranked.filterNot { it.memory.type == MemoryType.IDENTITY && !it.memory.pending }
                 identities + others.take((limit - identities.size).coerceAtLeast(0))
             }
@@ -286,7 +299,7 @@ class MemoryRepository @Inject constructor(
     /**
      * 是否 CJK 汉字（Unicode 基本区）：只有纯汉字的词才需要展开 bigram。
      */
-    private fun isCjk(ch: Char): Boolean = ch.code in 0x4E00..0x9FFF
+    private fun isCjk(ch: Char): Boolean = ch.code in CJK_FIRST..CJK_LAST
 
     /** 条目全文索引：关键词、名称、描述与正文的切词合集，检索命中判定用。 */
     private fun indexTermsOf(memory: Memory): Set<String> = buildSet {
@@ -324,7 +337,12 @@ class MemoryRepository @Inject constructor(
     internal fun searchMemories(query: String, candidates: List<Memory>, limit: Int): List<Memory> {
         val (tags, text) = com.aharou.feature.agent.domain.context.ContextSearch.tagQuery(query)
         if (tags.isNotEmpty()) {
-            val filtered = candidates.filter { com.aharou.feature.agent.domain.context.ContextSearch.matchesTags(it.worldbook.tags, tags) }
+            val filtered = candidates.filter {
+                com.aharou.feature.agent.domain.context.ContextSearch.matchesTags(
+                    it.worldbook.tags,
+                    tags
+                )
+            }
             return if (text.isBlank()) filtered.take(limit) else searchMemories(text, filtered, limit)
         }
         val raw = rawTermsOf(query).distinct()
@@ -442,7 +460,9 @@ class MemoryRepository @Inject constructor(
     fun loadContent(name: String, projectRoot: String?, scope: MemoryScope? = null): String? =
         findMemory(name, projectRoot, scope)?.content
 
-    fun saveMemory(name: String, description: String, content: String, scope: MemoryScope, projectRoot: String?, type: MemoryType? = null, expiresAt: Long? = null, pending: Boolean? = null, keywords: List<String>? = null): Boolean {
+    fun saveMemory(name: String, description: String, content: String, scope: MemoryScope, projectRoot: String?,
+        type: MemoryType? = null, expiresAt: Long? = null, pending: Boolean? = null,
+        keywords: List<String>? = null): Boolean {
         val existing = existingMemoryOf(name, scope, projectRoot)
         if (isSoulFile(name) && existing?.hasContextMetadata != true) return false
         // 未显式指定的字段沿用原值：否则覆盖 / 合并一条 identity 记忆会抹掉它的 type，
@@ -454,10 +474,19 @@ class MemoryRepository @Inject constructor(
         val effectiveKeywords = keywords ?: existing?.keywords
         return when (scope) {
             MemoryScope.GLOBAL ->
-                globalMemorySource.saveMemory(name, description, content, effectiveType, effectiveExpiresAt, effectivePending, effectiveKeywords)
+                globalMemorySource.saveMemory(
+                    name,
+                    description,
+                    content,
+                    effectiveType,
+                    effectiveExpiresAt,
+                    effectivePending,
+                    effectiveKeywords
+                )
             MemoryScope.PROJECT -> {
                 if (projectRoot.isNullOrBlank()) false
-                else projectSource(projectRoot).saveMemory(name, description, content, effectiveType, effectiveExpiresAt, effectivePending, effectiveKeywords)
+                else projectSource(projectRoot).saveMemory(name, description, content, effectiveType,
+                    effectiveExpiresAt, effectivePending, effectiveKeywords)
             }
         }
     }
@@ -499,7 +528,8 @@ class MemoryRepository @Inject constructor(
         return when (scope) {
             MemoryScope.GLOBAL -> globalMemorySource.writeMemory(
                 name, description, content, effectiveType, effectiveExpiresAt, effectivePending,
-                effectiveKeywords, expectedVersion, contextKind, contextLoad, contextCategory, contextFolder, contextSessionId, contextRequest, worldbook
+                effectiveKeywords, expectedVersion, contextKind, contextLoad, contextCategory, contextFolder,
+                    contextSessionId, contextRequest, worldbook
             )
             MemoryScope.PROJECT -> {
                 if (projectRoot.isNullOrBlank()) {
@@ -507,7 +537,8 @@ class MemoryRepository @Inject constructor(
                 } else {
                     projectSource(projectRoot).writeMemory(
                         name, description, content, effectiveType, effectiveExpiresAt, effectivePending,
-                        effectiveKeywords, expectedVersion, contextKind, contextLoad, contextCategory, contextFolder, contextSessionId, contextRequest, worldbook
+                        effectiveKeywords, expectedVersion, contextKind, contextLoad, contextCategory, contextFolder,
+                            contextSessionId, contextRequest, worldbook
                     )
                 }
             }
@@ -594,17 +625,31 @@ class MemoryRepository @Inject constructor(
         pending: Boolean = false
     ): Boolean {
         return when (scope) {
-            MemoryScope.GLOBAL -> globalMemorySource.archiveContent(name, description, content, type, keywords, expiresAt, pending)
+            MemoryScope.GLOBAL -> globalMemorySource.archiveContent(
+                name,
+                description,
+                content,
+                type,
+                keywords,
+                expiresAt,
+                pending
+            )
             MemoryScope.PROJECT -> {
                 if (projectRoot.isNullOrBlank()) false
-                else projectSource(projectRoot).archiveContent(name, description, content, type, keywords, expiresAt, pending)
+                else projectSource(projectRoot).archiveContent(name, description, content, type, keywords, expiresAt,
+                    pending)
             }
         }
     }
 
     /** 列归档：设置页「归档」视图用。 */
     /** 清理归档（archive/）：全局与项目各清各的，返回删除文件数。 */
-    fun pruneArchive(scope: MemoryScope, projectRoot: String?, keepDays: Int = 30, keepFiles: Int = 300): Int = when (scope) {
+    fun pruneArchive(
+        scope: MemoryScope,
+        projectRoot: String?,
+        keepDays: Int = 30,
+        keepFiles: Int = 300
+    ): Int = when (scope) {
         MemoryScope.GLOBAL -> globalMemorySource.pruneArchive(keepDays, keepFiles)
         MemoryScope.PROJECT -> projectRoot?.takeIf { it.isNotBlank() }
             ?.let { projectSource(it).pruneArchive(keepDays, keepFiles) } ?: 0
@@ -635,7 +680,12 @@ class MemoryRepository @Inject constructor(
      * 按「同名 + 时间最新」取，调用方不用知道归档文件名。恢复成功返回被用的归档文件名；
      * 没有可用的归档时返回 null。
      */
-    fun restoreLatestArchive(name: String, scope: MemoryScope, projectRoot: String?, sessionId: String? = null): String? = synchronized(MemoryFileStorage.lock) {
+    fun restoreLatestArchive(
+        name: String,
+        scope: MemoryScope,
+        projectRoot: String?,
+        sessionId: String? = null
+    ): String? = synchronized(MemoryFileStorage.lock) {
         // 归档名格式是「<名字>-<yyyyMMdd-HHmmss>[-<序号>].md」；用 startsWith 比前缀会让
         // `foo` 命中 `foo-bar-20260101-000000.md`，把别的条目回滚成 foo。要求整名严格匹配。
         val pattern = Regex(

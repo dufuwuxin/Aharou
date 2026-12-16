@@ -7,12 +7,16 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.util.concurrent.atomic.AtomicBoolean
 
+private const val BYTE_MASK = 255
+private const val POLL_MS = 20L
+private const val JOIN_MS = 200L
+
 internal class ProcessLineReader(input: InputStream, private val isAlive: () -> Boolean) : Closeable {
     private val lines = Channel<StreamLine>(1)
     private val closed = AtomicBoolean(false)
     private val worker = Thread({
         val polling = object : InputStream() {
-            override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 255 }
+            override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and BYTE_MASK }
             override fun read(bytes: ByteArray, offset: Int, count: Int): Int {
                 if (count == 0) return 0
                 while (!closed.get()) {
@@ -22,7 +26,7 @@ internal class ProcessLineReader(input: InputStream, private val isAlive: () -> 
                         val finalBytes = input.available()
                         return if (finalBytes > 0) input.read(bytes, offset, minOf(count, finalBytes)) else -1
                     }
-                    Thread.sleep(20)
+                    Thread.sleep(POLL_MS)
                 }
                 return -1
             }
@@ -56,6 +60,6 @@ internal class ProcessLineReader(input: InputStream, private val isAlive: () -> 
         closed.set(true)
         lines.cancel()
         worker.interrupt()
-        worker.join(200)
+        worker.join(JOIN_MS)
     }
 }

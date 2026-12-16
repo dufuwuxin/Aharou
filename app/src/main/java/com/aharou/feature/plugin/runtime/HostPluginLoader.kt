@@ -8,6 +8,15 @@ import java.nio.ByteBuffer
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val DEX_HEADER_BYTES = 112
+private const val DEX_D: Byte = 100
+private const val DEX_E: Byte = 101
+private const val DEX_X: Byte = 120
+private const val DEX_NEWLINE: Byte = 10
+private const val TERMINATOR_OFFSET = 7
+private const val VERSION_START = 4
+private const val VERSION_END = 6
+
 @Singleton
 class HostPluginLoader @Inject constructor() {
     fun payloadFile(root: File, relative: String): File {
@@ -27,11 +36,13 @@ class HostPluginLoader @Inject constructor() {
                     "Invalid DEX entry class"
                 }
                 val file = payloadFile(root, spec.artifact)
-                check(file.isFile && file.length() >= 112) { "DEX artifact is missing or truncated" }
-                val header = ByteArray(8)
+                check(file.isFile && file.length() >= DEX_HEADER_BYTES) { "DEX artifact is missing or truncated" }
+                val header = ByteArray(size = 8)
                 file.inputStream().use { check(it.read(header) == header.size) }
-                require(header.copyOfRange(0, 4).contentEquals(byteArrayOf(100, 101, 120, 10)) &&
-                    header[7] == 0.toByte() && header.slice(4..6).all { it.toInt() in 48..57 }) { "Invalid DEX magic" }
+                require(header.copyOfRange(0, toIndex = 4).contentEquals(byteArrayOf(DEX_D, DEX_E, DEX_X,
+                    DEX_NEWLINE)) &&
+                    header[TERMINATOR_OFFSET] == 0.toByte() && header.slice(VERSION_START..
+                        VERSION_END).all { it.toInt() in '0'.code..'9'.code }) { "Invalid DEX magic" }
             }
             else -> error("Unsupported host runtime: ${spec.runtime}")
         }

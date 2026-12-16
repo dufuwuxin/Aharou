@@ -24,7 +24,12 @@ import okio.Buffer
 import okio.BufferedSource
 import okio.Timeout
 import okio.buffer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class NpmRegistryRepositoryTest {
@@ -44,14 +49,14 @@ class NpmRegistryRepositoryTest {
 
         override fun request(): Request = request
         override fun execute(): Response = error("Expected enqueue()")
-        override fun enqueue(callback: Callback) {
+        override fun enqueue(responseCallback: Callback) {
             check(!executed) { "Already Executed" }
             executed = true
             lastCall = this
             if (!respond) return
             val error = failure
-            if (error != null) callback.onFailure(this, error)
-            else callback.onResponse(this, response(request))
+            if (error != null) responseCallback.onFailure(this, error)
+            else responseCallback.onResponse(this, response(request))
         }
 
         override fun cancel() { canceled = true }
@@ -94,7 +99,11 @@ class NpmRegistryRepositoryTest {
     }
 
     @Test fun missingOrWronglyTypedFieldsRemainNull() = runBlocking {
-        response = { response(it, """{"name":null,"version":7,"description":{},"license":[],"repository":false,"deprecated":true,"dist":{"integrity":42}}""") }
+        response = { response(it,
+            (
+            """{"name":null,"version":7,"description":{},"license":[],""" +
+            """"repository":false,"deprecated":true,"dist":{"integrity":42}}"""
+        )) }
         assertEquals(NpmPackageMetadata(null, null, null, null, null, null, null),
             repository.packageVersion("pkg", "1.0.0"))
         response = { response(it, """{"repository":"git://example.test/repo"}""") }

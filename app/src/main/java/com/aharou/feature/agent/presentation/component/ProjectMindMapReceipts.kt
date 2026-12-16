@@ -1,9 +1,18 @@
 package com.aharou.feature.agent.presentation.component
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -42,7 +51,11 @@ internal fun MapReceiptFilters(detail: MapTaskDetailState) {
                 MapReceiptFilter.DENIED -> R.string.pmap_filter_denied
             }
             FilterChip(selected = detail.filter == filter, onClick = { detail.filter = filter },
-                label = { Text(stringResource(label)) }, modifier = Modifier.heightIn(min = 48.dp).testTag("pmap_filter_${filter.name}"))
+                label = {
+                    Text(stringResource(label))
+                },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("pmap_filter_${filter.name}")
+            )
         }
     }
 }
@@ -73,10 +86,16 @@ internal fun MapReceiptEntry(receipt: ToolCallReceiptEntity, member: ProjectTask
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(receipt.createdAt))
     }
     val expandedLabel = stringResource(if (expanded) R.string.pmap_expanded else R.string.pmap_collapsed)
-    Surface(shape = RoundedCornerShape(Radius.mdLarge), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+    Surface(
+        shape = RoundedCornerShape(Radius.mdLarge),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
         Column {
             Surface(onClick = onToggle, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .focusRequester(focus).semantics { stateDescription = expandedLabel }.testTag("pmap_receipt_${receipt.id}")) {
+                .focusRequester(focus).semantics {
+                    stateDescription = expandedLabel
+                }.testTag("pmap_receipt_${receipt.id}")
+        ) {
                 Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(stringResource(R.string.pmap_receipt_time, time), style = MaterialTheme.typography.labelMedium)
                     Text("$kindLabel · ${receipt.toolName}", style = MaterialTheme.typography.titleSmall)
@@ -101,13 +120,23 @@ internal fun MapReceiptEntry(receipt: ToolCallReceiptEntity, member: ProjectTask
                     Text(stringResource(R.string.pmap_run_role_info, it.requirementsVersion, it.outcome, it.reason))
                 }
                 MapField(R.string.pmap_args, receipt.argsPreview.ifBlank { stringResource(R.string.pmap_no_args) })
-                MapField(R.string.pmap_result, receipt.resultPreview.ifBlank { stringResource(R.string.pmap_no_result) })
+                MapField(
+                    R.string.pmap_result,
+                    receipt.resultPreview.ifBlank {
+                        stringResource(R.string.pmap_no_result)
+                    }
+                )
                 receipt.errorCode?.takeIf { it.isNotBlank() }?.let { MapField(R.string.pmap_error_code, it) }
-                if (outcome == MapReceiptOutcome.UNKNOWN) MapField(R.string.pmap_raw_status, receipt.status.ifBlank { stringResource(R.string.pmap_not_recorded) })
-                if (receipt.durationMs > 0) MapField(R.string.pmap_duration, stringResource(R.string.pmap_duration_value, receipt.durationMs))
+                if (outcome == MapReceiptOutcome.UNKNOWN) MapField(R.string.pmap_raw_status,
+                    receipt.status.ifBlank { stringResource(R.string.pmap_not_recorded) })
+                if (receipt.durationMs > 0) MapField(R.string.pmap_duration,
+                    stringResource(R.string.pmap_duration_value, receipt.durationMs))
                 receipt.outputPath?.takeIf { it.isNotBlank() }?.let { MapField(R.string.pmap_archive_ref, it) }
                 if (ProjectMindMapModels.kind(receipt) == MapReceiptKind.FILE) {
-                    val hunks = remember(receipt.resultPreview, receipt.status, receipt.category) { ProjectMindMapModels.diff(receipt) }
+                    val hunks =
+                        remember(receipt.resultPreview, receipt.status, receipt.category) {
+                            ProjectMindMapModels.diff(receipt)
+                        }
                     if (hunks.isEmpty()) Text(stringResource(R.string.pmap_no_diff))
                     else {
                         Text(stringResource(R.string.pmap_recorded_diff), style = MaterialTheme.typography.titleSmall)
@@ -120,7 +149,10 @@ internal fun MapReceiptEntry(receipt: ToolCallReceiptEntity, member: ProjectTask
                                         else -> MaterialTheme.colorScheme.surfaceContainer
                                     }
                                     Surface(color = tint, modifier = Modifier.fillMaxWidth()) {
-                                        Text(line, Modifier.padding(horizontal = 4.dp), fontFamily = FontFamily.Monospace,
+                                        Text(
+                                            line,
+                                            Modifier.padding(horizontal = 4.dp),
+                                            fontFamily = FontFamily.Monospace,
                                             style = MaterialTheme.typography.bodySmall)
                                     }
                                 }

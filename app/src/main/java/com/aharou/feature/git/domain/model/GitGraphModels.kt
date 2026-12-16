@@ -78,6 +78,7 @@ data class GitGraph(
     val hasMore: Boolean = false
 ) {
     companion object {
-        val EMPTY = GitGraph(emptyList(), emptyMap(), emptyMap(), emptyList(), emptyMap(), emptyMap(), emptyMap(), 0, false)
+        val EMPTY =
+            GitGraph(emptyList(), emptyMap(), emptyMap(), emptyList(), emptyMap(), emptyMap(), emptyMap(), 0, false)
     }
 }

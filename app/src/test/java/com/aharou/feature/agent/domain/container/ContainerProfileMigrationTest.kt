@@ -22,7 +22,13 @@ class ContainerProfileMigrationTest {
         assertEquals(legacy.extraArgs, migrated.extraArgs)
         assertEquals(legacy.extraBindings, migrated.extraBindings)
         assertEquals(migrated, migrated.normalizeBuiltin())
-        assertEquals(migrated, Json.decodeFromString(ContainerProfile.serializer(), Json.encodeToString(ContainerProfile.serializer(), migrated)))
+        assertEquals(
+            migrated,
+            Json.decodeFromString(
+                ContainerProfile.serializer(),
+                Json.encodeToString(ContainerProfile.serializer(), migrated)
+            )
+        )
     }
 
     @Test fun activeDefaultAndWorkspaceLegacyIdsUseSameMapping() {
@@ -32,9 +38,17 @@ class ContainerProfileMigrationTest {
     }
 
     @Test fun userImportedAlpineAndRemoteServerAreNotDeletedOrRewritten() {
-        val local = ContainerProfile(id = "custom", name = "Alpine import", rootfsSource = RootfsSource.LocalFile("file:///keep.tar.gz"),
+        val local =
+            ContainerProfile(
+                id = "custom",
+                name = "Alpine import",
+                rootfsSource = RootfsSource.LocalFile("file:///keep.tar.gz"),
             shellPath = null, isBuiltin = false)
-        val remote = local.copy(id = "ssh", rootfsSource = RootfsSource.RemoteSsh("conn", "/home/u"), mode = ExecutionMode.REMOTE_SSH)
+        val remote = local.copy(
+            id = "ssh",
+            rootfsSource = RootfsSource.RemoteSsh("conn", "/home/u"),
+            mode = ExecutionMode.REMOTE_SSH
+        )
         assertEquals(local, local.normalizeBuiltin())
         assertEquals(remote, remote.normalizeBuiltin())
         assertFalse(remote.normalizeBuiltin().isBuiltin)

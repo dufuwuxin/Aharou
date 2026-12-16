@@ -133,7 +133,8 @@ class AharouAccessibilityService : AccessibilityService() {
                                 android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION -> "application"
                                 android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM -> "system"
                                 android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD -> "input_method"
-                                android.view.accessibility.AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> "overlay"
+                                android.view.accessibility.AccessibilityWindowInfo
+                                    .TYPE_ACCESSIBILITY_OVERLAY -> "overlay"
                                 else -> "other"
                             },
                             "title" to (w.title?.toString() ?: ""),

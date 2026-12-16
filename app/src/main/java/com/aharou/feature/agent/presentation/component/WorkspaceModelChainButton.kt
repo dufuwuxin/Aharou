@@ -3,7 +3,14 @@ package com.aharou.feature.agent.presentation.component
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -59,8 +66,12 @@ internal fun WorkspaceModelChainSheet(
             onDismiss = { if (!busy) onDismiss() },
             footer = {
                 ChatRouteGroupChoices(onSelectModel, { if (!busy) onDismiss() }, enabled = !loading && !busy && !failed)
-                Text(stringResource(R.string.workspace_model_chain_select_hint), style = MaterialTheme.typography.bodySmall)
-                if (failed) Text(stringResource(R.string.workspace_model_chain_error), color = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(R.string.workspace_model_chain_select_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (failed) Text(stringResource(R.string.workspace_model_chain_error),
+                    color = MaterialTheme.colorScheme.error)
                 TextButton(enabled = !loading && !busy && !failed, onClick = {
                     scope.launch {
                         busy = true
@@ -72,7 +83,13 @@ internal fun WorkspaceModelChainSheet(
                         catch (_: Exception) { failed = true }
                         finally { busy = false }
                     }
-                }) { Text(stringResource(if (loading) R.string.workspace_model_chain_loading else R.string.common_save)) }
+                }) {
+                    Text(
+                        stringResource(
+                            if (loading) R.string.workspace_model_chain_loading else R.string.common_save
+                        )
+                    )
+                }
             }
         )
     }

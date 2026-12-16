@@ -6,7 +6,9 @@ import com.aharou.feature.agent.domain.context.ContextKind
 import com.aharou.feature.agent.domain.context.ContextLoad
 import com.aharou.feature.agent.domain.context.ContextOrigin
 import com.aharou.feature.agent.domain.memory.MemoryScope
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ContextLibraryNavigationTest {
@@ -28,7 +30,14 @@ class ContextLibraryNavigationTest {
         val nested = entry("nested", ContextCategory.LONG_TERM, "资料/接口")
         val root = entry("root", ContextCategory.LONG_TERM, "")
         val rule = entry("rule", ContextCategory.RULE, "资料")
-        assertEquals(listOf(direct), contextFolderEntries(listOf(direct, nested, root, rule), ContextCategory.LONG_TERM, "资料"))
+        assertEquals(
+            listOf(direct),
+            contextFolderEntries(
+                listOf(direct, nested, root, rule),
+                ContextCategory.LONG_TERM,
+                "资料"
+            )
+        )
     }
 
     @Test fun switchingEveryCategoryPreservesChineseDescriptionAndEditableTextExactly() {
@@ -42,7 +51,10 @@ class ContextLibraryNavigationTest {
                 assertEquals(original.name, draft.name)
                 assertEquals(original.description, draft.description)
                 assertEquals(original.content, draft.content)
-                assertArrayEquals(original.description.toByteArray(Charsets.UTF_8), draft.description.toByteArray(Charsets.UTF_8))
+                assertArrayEquals(
+                    original.description.toByteArray(Charsets.UTF_8),
+                    draft.description.toByteArray(Charsets.UTF_8)
+                )
                 draft = ContextEditorDraft.restore(draft.savedFields())
                 assertEquals(original.description, draft.description)
             }

@@ -75,7 +75,14 @@ class ModelSceneViewModelTest {
         val corrupt = preferencesOf(groupsKey to "{broken")
         val store = MemoryStore(valid)
         val routes = ModelRouteGroupRepository(store)
-        val defaults = spyk(DefaultModelSettingsRepository(RuntimeEnvironment.getApplication(), routes, RouteGroupAllocation(null)))
+        val defaults =
+            spyk(
+                DefaultModelSettingsRepository(
+                    RuntimeEnvironment.getApplication(),
+                    routes,
+                    RouteGroupAllocation(null)
+                )
+            )
         every { defaults.providerIdFlow } returns flowOf(group.selectionId)
         every { defaults.modelFlow } returns flowOf("")
         coEvery { defaults.getDefaultProviderId() } returns group.selectionId

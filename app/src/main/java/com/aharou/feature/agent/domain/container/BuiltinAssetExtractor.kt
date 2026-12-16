@@ -36,7 +36,8 @@ internal class BuiltinAssetExtractor(
         val key = root.canonicalPath
         if (directory == "docs" && root.isDirectory && key in extractedDocs) return 0
         val files = collectBuiltinAssets(assets, directory)
-        if (directory == "docs" || directory == "prompts") check(files.isNotEmpty()) { "Missing builtin assets: $directory" }
+        if (directory == "docs" || directory ==
+            "prompts") check(files.isNotEmpty()) { "Missing builtin assets: $directory" }
         if (directory == "agents" || directory == "teams") {
             return BuiltinSeedHistory(configDir, directory, preserveMissingHistoricalSeeds()).extract(assets, files)
         }
@@ -45,12 +46,21 @@ internal class BuiltinAssetExtractor(
         for ((name, bytes) in files) {
             val target = resolve(root, name)
             if (target.isFile && target.readBytes().contentEquals(bytes)) continue
-            check(target.parentFile?.let { it.isDirectory || it.mkdirs() } == true) { "Cannot create builtin asset parent" }
+            check(
+                target.parentFile?.let {
+                    it.isDirectory || it.mkdirs()
+                } == true
+            ) { "Cannot create builtin asset parent" }
             val temporary = File.createTempFile(".aharou-asset-", ".tmp", target.parentFile)
             try {
                 temporary.writeBytes(bytes)
                 try {
-                    Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    Files.move(
+                        temporary.toPath(),
+                        target.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING
+                    )
                 } catch (_: AtomicMoveNotSupportedException) {
                     Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
@@ -71,13 +81,19 @@ internal class BuiltinAssetExtractor(
     }
 
     private fun resolve(root: File, relative: String): File {
-        require(relative.isNotBlank() && !relative.startsWith('/') && relative.split('/').none { it == ".." || it.isEmpty() })
+        require(
+            relative.isNotBlank() && !relative.startsWith('/') && relative.split('/').none {
+                it == ".." || it.isEmpty()
+            }
+        )
         var current = root
         for (part in relative.split('/')) {
             current = File(current, part)
             check(!Files.isSymbolicLink(current.toPath())) { "Builtin asset path is a symbolic link" }
         }
-        check(current.canonicalPath.startsWith(root.canonicalPath + File.separator)) { "Builtin asset path escaped its directory" }
+        check(current.canonicalPath.startsWith(root.canonicalPath + File.separator)) {
+            "Builtin asset path escaped its directory"
+        }
         return current
     }
 }

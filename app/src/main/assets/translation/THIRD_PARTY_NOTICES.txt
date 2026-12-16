@@ -234,3 +234,8 @@ SOFTWARE.
 Model: Xenova/opus-mt-en-zh, based on Helsinki-NLP/opus-mt-en-zh.
 Base model metadata declares Apache-2.0. Model weights are downloaded separately.
 https://huggingface.co/Helsinki-NLP/opus-mt-en-zh
+
+
+Model: Xenova/opus-mt-zh-en, based on Helsinki-NLP/opus-mt-zh-en.
+Base model metadata declares Apache-2.0. Model weights are downloaded separately.
+https://huggingface.co/Helsinki-NLP/opus-mt-zh-en

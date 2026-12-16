@@ -15,6 +15,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val MEMORY_FILE_LIMIT_MIB = 8L
+private const val MIN_PATH_SEGMENTS = 3
+
 /** 全局记忆（记忆与灵魂）段的 tar 前缀：`memory/<文件名>`，归档为 `memory/archive/<文件名>`。 */
 internal const val GLOBAL_MEMORY_PREFIX = "memory/"
 
@@ -22,7 +25,7 @@ internal const val GLOBAL_MEMORY_PREFIX = "memory/"
 internal const val PROJECT_MEMORY_PREFIX = "memory-project/"
 
 /** 单条记忆文件体积上限（超过则不写入，避免个别超大文件把整包撑爆）。 */
-internal const val MAX_MEMORY_FILE_BYTES = 8L * 1024 * 1024
+internal const val MAX_MEMORY_FILE_BYTES = MEMORY_FILE_LIMIT_MIB * 1024 * 1024
 
 /** 归档子目录名，与 [com.aharou.feature.agent.domain.memory.MemorySource] 保持一致。 */
 internal const val MEMORY_ARCHIVE_DIR = "archive"
@@ -103,7 +106,10 @@ internal class MemoryBackupSection(
     /** 单文件超过上限就跳过并记日志：静默丢会让用户以为备份完整，真出问题时无从追查。 */
     private fun writeMemoryFile(tar: TarArchiveOutputStream, entryName: String, file: File) {
         if (file.length() > MAX_MEMORY_FILE_BYTES) {
-            FileLogger.w(TAG, "记忆文件超过 ${MAX_MEMORY_FILE_BYTES / 1024 / 1024}MiB 上限，跳过备份：$entryName（${file.length()} 字节）")
+            FileLogger.w(
+                TAG,
+                "记忆文件超过 ${MEMORY_FILE_LIMIT_MIB}MiB 上限，跳过备份：$entryName（${file.length()} 字节）"
+            )
             return
         }
         writeTarFileEntry(tar, entryName, file)
@@ -159,13 +165,13 @@ internal class MemoryBackupSection(
         val root: File
         val relPath: String
         if (isRemote) {
-            if (segments.size < 3) return RestoreStats()
+            if (segments.size < MIN_PATH_SEGMENTS) return RestoreStats()
             val key = segments[1]
             if (key.isEmpty() || key.contains("..")) return RestoreStats()
             root = File(remoteProjectsDir(), key)
             relPath = segments.drop(2).joinToString("/")
         } else {
-            if (segments.size < 3 || segments[1] != "memory") return RestoreStats()
+            if (segments.size < MIN_PATH_SEGMENTS || segments[1] != "memory") return RestoreStats()
             val wsName = segments[0]
             if (wsName.isEmpty() || wsName.contains("..")) return RestoreStats()
             if (selectedWorkspaces != null && wsName !in selectedWorkspaces) return RestoreStats()

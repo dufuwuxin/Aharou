@@ -26,5 +26,7 @@ internal fun latestContinuationMessageId(messages: List<AgentUIMessage>): String
             !it.isCompactionFailure && !it.isSamplingLoopStop
     }?.id
 
-internal fun showContinuationAction(state: ChatMessagesState, sessionId: String?, target: String, busy: Boolean): Boolean =
-    state.loaded && continuationAllowed(state.sessionId, sessionId, target, latestContinuationMessageId(state.messages), busy)
+internal fun showContinuationAction(state: ChatMessagesState, sessionId: String?, target: String,
+    busy: Boolean): Boolean =
+    state.loaded && continuationAllowed(state.sessionId, sessionId, target, latestContinuationMessageId(state.messages),
+        busy)

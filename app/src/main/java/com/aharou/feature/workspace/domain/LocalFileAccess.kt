@@ -93,7 +93,8 @@ class LocalFileAccess @Inject constructor(
 
     override fun forWorkspace(workspacePath: String): FileAccessProvider {
         if (workspacePath.isBlank()) return this
-        return LocalFileAccess(pathMapper).also { it.boundWorkspace = workspacePath; it.strictListings = strictListings }
+        return LocalFileAccess(pathMapper).also { it.boundWorkspace = workspacePath; it.strictListings =
+            strictListings }
     }
 
     override fun readFile(path: String): String {
@@ -146,7 +147,8 @@ class LocalFileAccess @Inject constructor(
 
     override fun listFiles(path: String): List<FileEntry> {
         val dir = resolve(path)
-        val entries = dir.listFiles() ?: if (strictListings) throw java.io.IOException("Cannot list directory: $path") else emptyArray()
+        val entries = dir.listFiles() ?:
+            if (strictListings) throw java.io.IOException("Cannot list directory: $path") else emptyArray()
         return entries.map { child ->
             FileEntry(
                 name = child.name,
@@ -247,7 +249,9 @@ class LocalFileAccess @Inject constructor(
             }
             val actual = tmp.length()
             if (actual != bytes.size.toLong()) {
-                throw IOException("write verification failed: ${file.absolutePath} expected ${bytes.size} bytes, found $actual")
+                throw IOException(
+                    "write verification failed: ${file.absolutePath} expected ${bytes.size} bytes, found $actual"
+                )
             }
             if (overwrite) replaceTarget(tmp, file) else Files.createLink(file.toPath(), tmp.toPath())
             FileLogger.i(TAG, "写入: '$displayPath' -> ${file.absolutePath} (${bytes.size} 字节)")
@@ -377,7 +381,8 @@ class LocalFileAccess @Inject constructor(
     internal fun transactionIdentity(path: String): String = "local:" + resolve(path).canonicalPath
 
     override fun toDisplayPath(path: String): String {
-        val host = if (strictListings) resolve(path).canonicalPath else pathMapper.toHostFile(path, boundWorkspace).absolutePath
+        val host = if (strictListings) resolve(path).canonicalPath else pathMapper.toHostFile(path,
+            boundWorkspace).absolutePath
         return pathMapper.toContainerPath(host, boundWorkspace)
     }
 

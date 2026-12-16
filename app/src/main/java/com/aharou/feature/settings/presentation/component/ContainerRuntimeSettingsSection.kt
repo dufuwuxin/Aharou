@@ -50,7 +50,8 @@ internal fun ContainerRuntimeBackendRow(
             profile != null && TawcrootRuntime.availableForProfile(
                 context,
                 profile.copy(mode = mode),
-                if (profile.isBuiltin) File(context.filesDir, "rootfs_ubuntu") else File(context.filesDir, "rootfs_${profile.id}")
+                if (profile.isBuiltin) File(context.filesDir, "rootfs_ubuntu") else File(context.filesDir,
+                    "rootfs_${profile.id}")
             )
         }
     }

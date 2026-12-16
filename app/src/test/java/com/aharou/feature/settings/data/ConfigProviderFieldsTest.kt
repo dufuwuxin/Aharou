@@ -31,7 +31,15 @@ class ConfigProviderFieldsTest {
         every { kind(any()) } returns null
     }
     private val providers = mockk<AIProviderRepository>()
-    private var current = AIProviderConfig("provider", "Compatible HTTP", ProviderType.OPENAI, "", baseUrl = "https://compatible.invalid/v1", defaultModel = "fixture-model")
+    private var current =
+        AIProviderConfig(
+            "provider",
+            "Compatible HTTP",
+            ProviderType.OPENAI,
+            "",
+            baseUrl = "https://compatible.invalid/v1",
+            defaultModel = "fixture-model"
+        )
     private var writes = 0
     private val registry = ConfigRegistry.isolated()
 
@@ -56,7 +64,10 @@ class ConfigProviderFieldsTest {
         for (raw in listOf("", "{}", complexRaw)) {
             current = current.copy(type = ProviderType.OPENAI, requestMiddleware = raw)
             assertEquals(ConfigValue.Str("default"), field("parallel_tool_calls").read())
-            assertEquals(ConfigSchema.StrEnum(listOf("default", "true", "false")), field("parallel_tool_calls").valueSchema)
+            assertEquals(
+                ConfigSchema.StrEnum(listOf("default", "true", "false")),
+                field("parallel_tool_calls").valueSchema
+            )
             val openaiPaths = registry.collection("providers")!!.fields("provider").map { it.path }
             assertTrue("providers.provider.parallel_tool_calls" in openaiPaths)
             assertFalse("providers.provider.anthropic_cache_one_hour" in openaiPaths)
@@ -90,7 +101,10 @@ class ConfigProviderFieldsTest {
         field("parallel_tool_calls").write(ConfigValue.Str("default"))
         assertEquals(ConfigValue.Str("default"), field("parallel_tool_calls").read())
         assertEquals(original, RequestMiddleware.shortcutRoot(current.requestMiddleware))
-        assertEquals(ConfigValue.Str("default"), reopened.resolveField("providers.provider.parallel_tool_calls")!!.read())
+        assertEquals(
+            ConfigValue.Str("default"),
+            reopened.resolveField("providers.provider.parallel_tool_calls")!!.read()
+        )
         assertFalse(RequestMiddleware.shortcutRoot(current.requestMiddleware).containsKey("parallelToolCalls"))
         current = current.copy(requestMiddleware = """{"parallelToolCalls":null}""")
         assertEquals(ConfigValue.Str("default"), field("parallel_tool_calls").read())
@@ -105,7 +119,10 @@ class ConfigProviderFieldsTest {
         assertFalse(current.anthropicCacheBreakpoints)
         field("anthropic_cache_one_hour").write(ConfigValue.Bool(false))
         assertEquals(ConfigValue.Bool(false), field("anthropic_cache_one_hour").read())
-        assertEquals(JsonPrimitive(false), RequestMiddleware.shortcutRoot(current.requestMiddleware)["anthropicCacheOneHour"])
+        assertEquals(
+            JsonPrimitive(false),
+            RequestMiddleware.shortcutRoot(current.requestMiddleware)["anthropicCacheOneHour"]
+        )
     }
 
     @Test fun malformedRawTypesAndVersionsFailWithoutWriting() {
@@ -171,7 +188,10 @@ class ConfigProviderFieldsTest {
         repeat(2) { legacy = JsonPrimitive(legacy).toString() }
         current = current.copy(requestMiddleware = legacy)
         field("parallel_tool_calls").write(ConfigValue.Str("false"))
-        assertEquals(JsonPrimitive(false), RequestMiddleware.shortcutRoot(current.requestMiddleware)["parallelToolCalls"])
+        assertEquals(
+            JsonPrimitive(false),
+            RequestMiddleware.shortcutRoot(current.requestMiddleware)["parallelToolCalls"]
+        )
         current = current.copy(requestMiddleware = JsonPrimitive(legacy).toString())
         rejected("parallel_tool_calls", ConfigValue.Str("false"))
         assertTrue(runCatching {
@@ -203,6 +223,13 @@ class ConfigProviderFieldsTest {
     }
 
     companion object {
-        private val complexRaw = """{"version":1,"enabled":false,"modelMap":{"alias":"actual"},"paramOverrides":[{"path":"reasoning.effort","value":"low","op":"SET","whenModel":"alias","whenProvider":"OPENAI"},{"path":"temperature","op":"REMOVE"}],"future":{"nested":[false,null,{"keep":"exact"}]}}"""
+        private const val complexRaw =
+            (
+            """{"version":1,"enabled":false,"modelMap":{"alias":"actual"},""" +
+            """"paramOverrides":[{"path":"reasoning.effort","value":"low",""" +
+            """"op":"SET","whenModel":"alias","whenProvider":"OPENAI"},""" +
+            """{"path":"temperature","op":"REMOVE"}],""" +
+            """"future":{"nested":[false,null,{"keep":"exact"}]}}"""
+        )
     }
 }

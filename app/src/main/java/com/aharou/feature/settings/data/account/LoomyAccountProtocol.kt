@@ -13,13 +13,22 @@ internal object LoomyAccountProtocol {
         }.distinctBy { it.id }
     }
 
-    fun balance(payload: JsonObject): String? = number((payload.obj("data") ?: payload).get("balance"))?.let { "$it points" }
+    fun balance(payload: JsonObject): String? = number(
+        (payload.obj("data") ?: payload).get("balance")
+    )?.let {
+        "$it points"
+    }
 
-    fun headers(session: String): Map<String, String> = mapOf(
-        "traceparent" to "00-${UUID.randomUUID().toString().replace("-", "")}-${UUID.randomUUID().toString().replace("-", "").take(16)}-01",
-        "token" to session, "Authorization" to "Bearer $session", "loomy-version" to "0.9.38",
-        "invokeorigin" to "user", "chatid" to "chat-${UUID.randomUUID()}", "msgid" to "msg-${UUID.randomUUID()}",
-    )
+    fun headers(session: String): Map<String, String> {
+        val traceId = UUID.randomUUID().toString().replace("-", "")
+        val spanId = UUID.randomUUID().toString().replace("-", "").take(n = 16)
+        return mapOf(
+            "traceparent" to "00-$traceId-$spanId-01",
+            "token" to session, "Authorization" to "Bearer $session", "loomy-version" to "0.9.38",
+            "invokeorigin" to "user", "chatid" to "chat-${UUID.randomUUID()}",
+            "msgid" to "msg-${UUID.randomUUID()}",
+        )
+    }
 
     fun request(source: JsonObject): JsonObject = source.deepCopy().apply {
         addProperty("stream", true)

@@ -30,7 +30,12 @@ internal fun PluginProviderSelectionDialog(
                     TextButton(onClick = { onSelectPlugin(provider) }) {
                         Column(horizontalAlignment = Alignment.Start) {
                             Text(provider.name)
-                            Text(stringResource(R.string.provider_plugin_model_count, provider.pluginId, provider.models.size),
+                            Text(
+                                stringResource(
+                                    R.string.provider_plugin_model_count,
+                                    provider.pluginId,
+                                    provider.models.size
+                                ),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }

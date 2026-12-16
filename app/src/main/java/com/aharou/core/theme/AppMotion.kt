@@ -11,11 +11,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 
+private const val OUT_START_X = 0.2f
+private const val IN_OUT_START_X = 0.4f
+private const val IN_OUT_END_X = 0.2f
+private const val SPRING_START_X = 0.34f
+private const val SPRING_START_Y = 1.56f
+private const val SPRING_END_X = 0.64f
+
 /** 缓动档位，取值与设计规范的展示保持一致。 */
 object AppEase {
-    val Out: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    val InOut: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
-    val Spring: Easing = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
+    val Out: Easing = CubicBezierEasing(OUT_START_X, 0f, 0f, 1f)
+    val InOut: Easing = CubicBezierEasing(IN_OUT_START_X, 0f, IN_OUT_END_X, 1f)
+    val Spring: Easing = CubicBezierEasing(SPRING_START_X, SPRING_START_Y, SPRING_END_X, 1f)
 }
 
 /**

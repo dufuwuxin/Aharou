@@ -37,7 +37,7 @@ class AharouAppWidget : AppWidgetProvider() {
                     sessions = runCatching { WidgetContent.loadSessions(appContext) }
                         .onFailure { FileLogger.w(TAG, "读取最近会话失败，降级为仅显示入口", it) }
                         .getOrDefault(emptyList()),
-                    palette = WidgetContent.palette(appContext)
+                    palette = WidgetContent.palette()
                 )
                 appWidgetIds.forEach { id ->
                     runCatching {

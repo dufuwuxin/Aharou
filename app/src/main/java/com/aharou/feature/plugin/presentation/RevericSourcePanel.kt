@@ -81,7 +81,9 @@ private fun MagpieMarketPanel(viewModel: RevericMarketViewModel, modifier: Modif
             }
             if (refreshing) CircularProgressIndicator()
         }
-        if (failed) Text(stringResource(R.string.magpie_catalog_refresh_failed), color = MaterialTheme.colorScheme.error)
+        if (failed) Text(stringResource(R.string.magpie_catalog_refresh_failed), color = MaterialTheme
+            .colorScheme
+            .error)
         if (listings.isNotEmpty()) {
             Text(stringResource(if (live) R.string.magpie_catalog_live else R.string.magpie_catalog_bundled),
                 style = MaterialTheme.typography.labelSmall)

@@ -40,9 +40,16 @@ class AccountConfigConsumerTest {
             coEvery { repository.getProviderById("provider") } answers { provider }
             coEvery { repository.saveProvider(any()) } answers { provider = firstArg() }
             every { repository.getAllProviders() } answers { flowOf(listOf(provider)) }
-            val registry = ConfigRegistry::class.java.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+            val registry = ConfigRegistry::class.java.getDeclaredConstructor().apply { isAccessible =
+                true }.newInstance()
             ConfigProviderFields(mockk(), mockk(), repository, manager).registerInto(registry)
-            repeat(4) { server.enqueue(MockResponse().setBody("""{"data":[{"id":"free-model","isFree":true},{"id":"paid-model","isFree":false}]}""")) }
+            repeat(4) {
+                server.enqueue(
+                    MockResponse().setBody(
+                        """{"data":[{"id":"free-model","isFree":true},{"id":"paid-model","isFree":false}]}"""
+                    )
+                )
+            }
             val collection = registry.collection("provider_accounts")!!
             val input = ConfigValue.Obj(mapOf("provider_id" to ConfigValue.Str("provider")))
             val first = collection.add(input)
@@ -57,14 +64,22 @@ class AccountConfigConsumerTest {
 
     @Test fun bothConfigImportsPersistMergedModelsAndDefaultsWithoutOpeningEditor() {
         for (collectionImport in listOf(false, true)) MockWebServer().use { server ->
-            val manager = AccountProviderManager(Vault(), OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build(), AccountEndpoints(loomy = server.url("/").toString().trimEnd('/')))
+            val manager =
+                AccountProviderManager(
+                    Vault(),
+                    OkHttpClient.Builder().connectionSpecs(
+                        listOf(okhttp3.ConnectionSpec.CLEARTEXT)
+                    ).build(),
+                    AccountEndpoints(loomy = server.url("/").toString().trimEnd('/'))
+                )
             var provider = AIProviderConfig("provider", "Loomy", ProviderType.OPENAI, "",
                 baseUrl = manager.baseUrl(AccountProviderKind.LOOMY, "provider"), defaultModel = "")
             val repository = mockk<AIProviderRepository>()
             coEvery { repository.getProviderById("provider") } answers { provider }
             coEvery { repository.saveProvider(any()) } answers { provider = firstArg() }
             every { repository.getAllProviders() } answers { flowOf(listOf(provider)) }
-            val registry = ConfigRegistry::class.java.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+            val registry = ConfigRegistry::class.java.getDeclaredConstructor().apply { isAccessible =
+                true }.newInstance()
             val context = mockk<android.content.Context>()
             every { context.getString(any()) } returns "fixture language setting"
             ConfigProviderFields(context, mockk(), repository, manager).registerInto(registry)

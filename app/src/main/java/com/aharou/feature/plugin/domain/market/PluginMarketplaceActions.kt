@@ -15,7 +15,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /** Shared UI/config consumer. Calling install/download must already have passed the caller's permission gate. */
 @Singleton
@@ -36,7 +43,9 @@ class PluginMarketplaceActions internal constructor(
     ) : this(context, skills, manager, files, OperitMarketRepository(context, skills), engine)
     private val dsh = DshMarketRepository(operit, engine?.let { DshContainerCatalog(it)::page })
 
-    suspend fun query(source: String, query: String, page: Int = 1, type: String = "all"): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun query(source: String, query: String, page: Int = 1, type: String = "all"): JsonObject = withContext(
+        Dispatchers.IO
+    ) {
         require(page > 0)
         when (source) {
             "operit" -> {
@@ -44,7 +53,14 @@ class PluginMarketplaceActions internal constructor(
                 buildJsonObject {
                     put("source", source); put("page", page); put("has_next", result.hasNext)
                     put("generated_at", result.generatedAt); put("query_scope", "current_page")
-                    put("items", JsonArray(OperitCatalog.filter(result.items, query).map { Json.encodeToJsonElement(it) }))
+                    put(
+                        "items",
+                        JsonArray(
+                            OperitCatalog.filter(result.items, query).map {
+                                Json.encodeToJsonElement(it)
+                            }
+                        )
+                    )
                 }
             }
             "dsh" -> {
@@ -54,7 +70,12 @@ class PluginMarketplaceActions internal constructor(
                     put("source", source); put("page", page); put("query_scope", "current_page")
                     put("transport", result.transport)
                     put("catalog_url", DshMarketRepository.HOME)
-                    put("compatibility", "Catalog metadata is not proof of native Aharou compatibility. DSH CLI packages require a separate runtime and are not installed by this app.")
+                    put("compatibility",
+                        (
+                        "Catalog metadata is not proof of native Aharou compatibility. " +
+                        "DSH CLI packages require a separate runtime and are not " +
+                        "installed by this app."
+                    ))
                     put("items", JsonArray(entries.filter { entry -> query.isBlank() ||
                         listOf("fullName", "nameZh", "description", "descriptionZh", "category").any {
                             entry[it]?.jsonPrimitive?.contentOrNull?.contains(query.trim(), true) == true
@@ -65,10 +86,15 @@ class PluginMarketplaceActions internal constructor(
         }
     }
 
-    private suspend fun resolve(source: String, id: String, page: Int, type: String, assetId: String?): OperitDownload = when (source) {
+    private suspend fun resolve(source: String, id: String, page: Int, type: String,
+        assetId: String?): OperitDownload = when (source) {
         "operit" -> {
             val entry = operit.page(type, page).items.singleOrNull { it.id == id } ?: error("market_item_not_on_page")
-            val asset = assetId?.let { wanted -> entry.latestAssets.singleOrNull { it.id == wanted } ?: error("unknown_latest_asset") }
+            val asset = assetId?.let { wanted ->
+                entry.latestAssets.singleOrNull {
+                    it.id == wanted
+                } ?: error("unknown_latest_asset")
+            }
                 ?: entry.latestAssets.singleOrNull()
             require(asset != null || entry.latestAssets.isEmpty()) { "choose_asset_id" }
             operit.resolve(entry, asset)
@@ -101,15 +127,17 @@ class PluginMarketplaceActions internal constructor(
         try {
             val actualHash = staged.inputStream().use { input ->
                 val digest = MessageDigest.getInstance("SHA-256")
-                val buffer = ByteArray(8192)
-                while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+                val buffer = ByteArray(size = 8192)
+                while (true) { val n = input.read(buffer); if (n < 0) break
+                    digest.update(buffer, 0, n) }
                 digest.digest().joinToString("") { "%02x".format(it) }
             }
             beforeMutation()
             if (action == "download") {
                 check(destination != null || document != null) { "download_destination_required" }
                 if (document != null) {
-                    val output = context.contentResolver.openOutputStream(document, "wt") ?: error("document_unavailable")
+                    val output = context.contentResolver.openOutputStream(document,
+                        "wt") ?: error("document_unavailable")
                     output.use { target -> staged.inputStream().use { it.copyTo(target) } }
                 } else {
                     val bound = requireNotNull(access)
@@ -139,12 +167,24 @@ class PluginMarketplaceActions internal constructor(
     ): String {
         require(scope != SkillScope.BUILTIN)
         if (download.name.endsWith(".md", true)) {
-            val report = skills.importMarkdown(staged.readText(Charsets.UTF_8), download.name.substringBeforeLast('.'), scope, expectedWorkspace = workspaceRoot, authorizeWrite = authorizeWrite, boundAccess = access)
-            check(report.fatal == null && report.failures.isEmpty() && report.imported.isNotEmpty()) { "skill_import_failed:$report" }
+            val report = skills.importMarkdown(
+                staged.readText(Charsets.UTF_8),
+                download.name.substringBeforeLast('.'),
+                scope,
+                expectedWorkspace = workspaceRoot,
+                authorizeWrite = authorizeWrite,
+                boundAccess = access
+            )
+            check(report.fatal == null && report.failures.isEmpty() &&
+                report.imported.isNotEmpty()) { "skill_import_failed:$report" }
             return report.imported.joinToString(",")
         }
         check(download.name.endsWith(".zip", true) || download.name.endsWith(".txplugin", true)) {
-            "unsupported_format: Native txplugin/skill archives only; DSH CLI runtime is not provided. Download the original file instead."
+            (
+                "unsupported_format: Native txplugin/skill archives only; DSH " +
+                "CLI runtime is not provided. Download the original file " +
+                "instead."
+            )
         }
         val ready = File.createTempFile("market-normalized-", ".zip", context.cacheDir)
         try {
@@ -159,11 +199,26 @@ class PluginMarketplaceActions internal constructor(
                     manifest.id
                 }
                 "skill" -> {
-                    val report = ready.inputStream().use { skills.importZip(it, download.name.substringBeforeLast('.'), scope, expectedWorkspace = workspaceRoot, authorizeWrite = authorizeWrite, boundAccess = access) }
-                    check(report.fatal == null && report.failures.isEmpty() && report.imported.isNotEmpty()) { "skill_import_failed:$report" }
+                    val report = ready.inputStream().use {
+                        skills.importZip(
+                            it,
+                            download.name.substringBeforeLast('.'),
+                            scope,
+                            expectedWorkspace = workspaceRoot,
+                            authorizeWrite = authorizeWrite,
+                            boundAccess = access
+                        )
+                    }
+                    check(report.fatal == null && report.failures.isEmpty() &&
+                        report.imported.isNotEmpty()) { "skill_import_failed:$report" }
                     report.imported.joinToString(",")
                 }
-                else -> error("unsupported_format: Archive contains neither a native txplugin manifest nor SKILL.md; DSH CLI runtime is not provided. Download remains available.")
+                else -> error(
+                    (
+                    "unsupported_format: Archive contains neither a native " +
+                    "txplugin manifest nor SKILL.md; DSH CLI runtime is not " +
+                    "provided. Download remains available."
+                ))
             }
         } finally { ready.delete() }
     }
@@ -173,7 +228,8 @@ class PluginMarketplaceActions internal constructor(
             failure.message.orEmpty().startsWith("WRITE_LEASE_DENIED:") -> "WRITE_LEASE_DENIED"
             failure.message.orEmpty().startsWith("unsupported_format:") -> "UNSUPPORTED_FORMAT"
             failure.message.orEmpty().startsWith("market_download_failed") -> "DOWNLOAD_FAILED"
-            failure.message.orEmpty().startsWith("skill_import_failed:") && failure.message.orEmpty().contains("NAME_CONFLICT") -> "NAME_CONFLICT"
+            failure.message.orEmpty().startsWith("skill_import_failed:") &&
+                failure.message.orEmpty().contains("NAME_CONFLICT") -> "NAME_CONFLICT"
             failure.message.orEmpty().startsWith("skill_import_failed:") -> "SKILL_IMPORT_FAILED"
             else -> "NATIVE_INSTALL_FAILED"
         }
@@ -184,7 +240,8 @@ class PluginMarketplaceActions internal constructor(
             }.toList()
             when {
                 "manifest.json" in names -> "txplugin"
-                names.any { it.substringAfterLast('/').equals("SKILL.md", true) || it.substringAfterLast('/').equals("CLAUDE.md", true) } -> "skill"
+                names.any { it.substringAfterLast('/').equals("SKILL.md",
+                    true) || it.substringAfterLast('/').equals("CLAUDE.md", true) } -> "skill"
                 else -> "unsupported"
             }
         }

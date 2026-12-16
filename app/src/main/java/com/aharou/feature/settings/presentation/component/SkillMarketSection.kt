@@ -154,7 +154,9 @@ internal fun SkillMarketSection(
                     Box {
                         TextButton(onClick = { sortMenuOpen = true }) {
                             Text(
-                                text = "${stringResource(R.string.skills_market_sort)}：${stringResource(sortMode.labelRes)}"
+                                text = "${stringResource(
+                                    R.string.skills_market_sort
+                                )}：${stringResource(sortMode.labelRes)}"
                             )
                         }
                         DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
@@ -223,7 +225,9 @@ internal fun SkillMarketSection(
                 MarketAlert.MarketNotLoaded -> MarketAlertText(stringResource(R.string.skills_market_not_loaded))
                 MarketAlert.TranslateUnavailable ->
                     MarketAlertText(stringResource(R.string.skills_market_translate_unavailable))
-                MarketAlert.SkillSiteNeedsDetail -> MarketAlertText(stringResource(R.string.skills_market_site_needs_detail))
+                MarketAlert.SkillSiteNeedsDetail -> MarketAlertText(
+                    stringResource(R.string.skills_market_site_needs_detail)
+                )
                 null -> Unit
             }
         }
@@ -249,7 +253,10 @@ internal fun SkillMarketSection(
                         )
                     }
                 }
-                items(visible, key = { ui -> "${ui.skill.sourceId}@${ui.skill.repo}@${ui.skill.dir}@${ui.skill.name}" }) { ui ->
+                items(
+                    visible,
+                    key = { ui -> "${ui.skill.sourceId}@${ui.skill.repo}@${ui.skill.dir}@${ui.skill.name}" }
+                ) { ui ->
                     MarketSkillRow(ui, translations, onInstall, onOpenDetail)
                 }
                 item { Spacer(modifier = Modifier.padding(bottom = Spacing.xl)) }

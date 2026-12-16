@@ -8,7 +8,7 @@ import javax.inject.Singleton
 /** Device-local MCP client options; deliberately separate from shareable mcp.json server configuration. */
 @Singleton
 class McpClientPreferences @Inject constructor(
-    @param:ApplicationContext context: Context,
+    @ApplicationContext context: Context,
 ) {
     private val prefs = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 

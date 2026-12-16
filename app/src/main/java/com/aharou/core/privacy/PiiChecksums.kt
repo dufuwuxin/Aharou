@@ -8,13 +8,11 @@ package com.aharou.core.privacy
  */
 internal fun chinaIdChecksumValid(id: String): Boolean {
     if (id.length != CHINA_ID_LENGTH) return false
-    var sum = 0
-    for (i in 0 until CHINA_ID_CHECK_WEIGHTS.size) {
-        val digit = id[i] - '0'
-        if (digit !in 0..9) return false
-        sum += digit * CHINA_ID_CHECK_WEIGHTS[i]
-    }
-    return id[CHINA_ID_LENGTH - 1].uppercaseChar() == CHINA_ID_CHECK_CHARS[sum % 11]
+    val digits = id.dropLast(1)
+    return digits.all { it in '0'..'9' } &&
+        id.last().uppercaseChar() == CHINA_ID_CHECK_CHARS[
+            digits.indices.sumOf { (digits[it] - '0') * CHINA_ID_CHECK_WEIGHTS[it] } % CHINA_ID_CHECK_CHARS.length
+        ]
 }
 
 /**
@@ -32,16 +30,22 @@ internal fun luhnValid(number: String): Boolean {
         var value = digits[i] - '0'
         if (doubled) {
             value *= 2
-            if (value > 9) value -= 9
+            if (value > DECIMAL_DIGIT_MAX) value -= LUHN_DOUBLE_SUBTRACTOR
         }
         sum += value
         doubled = !doubled
     }
-    return sum % 10 == 0
+    return sum % LUHN_MODULUS == 0
 }
 
 private const val CHINA_ID_LENGTH = 18
-private val CHINA_ID_CHECK_WEIGHTS = intArrayOf(7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
 private const val CHINA_ID_CHECK_CHARS = "10X98765432"
+private const val DECIMAL_DIGIT_MAX = 9
+// GB 11643: the weight of each position is 2 raised to its distance from the check digit, modulo 11.
+private val CHINA_ID_CHECK_WEIGHTS = IntArray(CHINA_ID_LENGTH - 1) { index ->
+    (1 shl (CHINA_ID_LENGTH - 1 - index)) % CHINA_ID_CHECK_CHARS.length
+}
 private const val LUHN_MIN_LENGTH = 13
 private const val LUHN_MAX_LENGTH = 19
+private const val LUHN_DOUBLE_SUBTRACTOR = 9
+private const val LUHN_MODULUS = 10

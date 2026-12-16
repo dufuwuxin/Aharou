@@ -18,6 +18,9 @@ import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val GOAL_HASH_MASK = 0xffff
+private const val MILLIS_PER_SECOND = 1000.0
+
 /** 一次手机操作任务的 trace 摘要（列表用）。 */
 data class TraceSummary(
     val id: String,
@@ -47,7 +50,7 @@ class MobileTraceStore @Inject constructor(
     private val dir: File get() = File(context.filesDir, DIR_NAME).apply { mkdirs() }
 
     fun start(goal: String, app: String, sessionId: String?): MobileTrace {
-        val id = "mt-" + System.currentTimeMillis() + "-" + Integer.toHexString((goal.hashCode() and 0xffff))
+        val id = "mt-" + System.currentTimeMillis() + "-" + Integer.toHexString((goal.hashCode() and GOAL_HASH_MASK))
         prune()
         val file = File(dir, "$id.jsonl")
         val trace = MobileTrace(id, file, dir)
@@ -75,7 +78,8 @@ class MobileTraceStore @Inject constructor(
         sb.append('\n')
         records.filter { it["kind"]?.jsonPrimitive?.contentOrNull == "step" }.forEach { step ->
             sb.append("\nStep ").append(str(step, "step"))
-            (step["screen"] as? JsonObject)?.let { scr -> str(scr, "caption").takeIf { it.isNotEmpty() }?.let { sb.append("  [").append(it).append(']') } }
+            (step["screen"] as? JsonObject)?.let { scr -> str(scr,
+                "caption").takeIf { it.isNotEmpty() }?.let { sb.append("  [").append(it).append(']') } }
             sb.append("  ").append(str(step, "latency_ms")).append("ms\n")
             str(step, "thought").takeIf { it.isNotEmpty() }?.let { sb.append("  想一想：").append(it).append('\n') }
             str(step, "action").takeIf { it.isNotEmpty() }?.let { sb.append("  → ").append(it).append('\n') }
@@ -83,7 +87,8 @@ class MobileTraceStore @Inject constructor(
                 val before = str(scr, "fp_before")
                 val after = str(scr, "fp_after")
                 if (before.isNotEmpty() || after.isNotEmpty()) {
-                    sb.append("  屏指纹：").append(before.ifEmpty { "?" }).append(" → ").append(after.ifEmpty { "?" }).append('\n')
+                    sb.append("  屏指纹：").append(before.ifEmpty { "?" }).append(" → ").append(after.ifEmpty { "?" })
+                        .append('\n')
                 }
             }
             val params = step["params"] as? JsonObject
@@ -97,7 +102,8 @@ class MobileTraceStore @Inject constructor(
             str(step, "raw").takeIf { it.isNotEmpty() }?.let { sb.append("  未解析的回复：").append(it).append('\n') }
             str(step, "error").takeIf { it.isNotEmpty() }?.let { sb.append("  错误：").append(it).append('\n') }
         }
-        end?.let { e -> str(e, "message").takeIf { it.isNotEmpty() }?.let { sb.append("\n结论：").append(str(e, "status")).append(" — ").append(it).append('\n') } }
+        end?.let { e -> str(e, "message").takeIf { it.isNotEmpty() }?.let { sb.append("\n结论：").append(str(e,
+            "status")).append(" — ").append(it).append('\n') } }
         return sb.toString()
     }
 
@@ -109,7 +115,8 @@ class MobileTraceStore @Inject constructor(
         parts.add("<!doctype html><meta charset='utf-8'><title>mobile trace $id</title>")
         parts.add("<style>body{font:14px/1.45 system-ui,sans-serif;margin:24px;color:#1b1b1f;background:#f6f6f8}" +
             "h1{font-size:18px;margin:0 0 4px}.meta{color:#5c5c66;margin-bottom:20px}" +
-            ".step{display:flex;gap:18px;align-items:flex-start;background:#fff;border-radius:12px;padding:14px;margin-bottom:14px;box-shadow:0 1px 2px rgba(0,0,0,.06)}" +
+            ".step{display:flex;gap:18px;align-items:flex-start;background:#fff;border-radius:12px;" +
+                "padding:14px;margin-bottom:14px;box-shadow:0 1px 2px rgba(0,0,0,.06)}" +
             ".shot{flex:none;width:270px}.shot img{width:100%;display:block;border-radius:8px}" +
             ".n{font-weight:600}.t{color:#5c5c66}.a{margin:6px 0}.err{color:#b3261e}" +
             "code{background:#eeeef2;padding:1px 5px;border-radius:4px;font-size:12px}</style>")
@@ -123,30 +130,39 @@ class MobileTraceStore @Inject constructor(
         records.filter { it["kind"]?.jsonPrimitive?.contentOrNull == "step" }.forEach { step ->
             parts.add("<div class='step'><div class='shot'>")
             val img = (step["screen"] as? JsonObject)?.let { str(it, "image") }.orEmpty()
-            inlineImage(img)?.let { parts.add("<img src='$it' alt=''>") } ?: parts.add("<div class='t'>(no screenshot)</div>")
+            inlineImage(img)?.let { parts.add("<img src='$it' alt=''>") } ?:
+                parts.add("<div class='t'>(no screenshot)</div>")
             parts.add("</div><div>")
             val screen = step["screen"] as? JsonObject
             parts.add("<div><span class='n'>Step " + str(step, "step") + "</span> <span class='t'>" +
-                escape(screen?.let { str(it, "caption") }.orEmpty()) + " · " + str(step, "latency_ms") + " ms</span></div>")
+                escape(screen?.let { str(it, "caption") }.orEmpty()) + " · " + str(step,
+                    "latency_ms") + " ms</span></div>")
             screen?.let { scr ->
                 val before = str(scr, "fp_before")
                 val after = str(scr, "fp_after")
                 if (before.isNotEmpty() || after.isNotEmpty()) {
-                    parts.add("<div class='t'>屏指纹：" + escape(before.ifEmpty { "?" }) + " → " + escape(after.ifEmpty { "?" }) + "</div>")
+                    parts.add("<div class='t'>屏指纹：" + escape(before.ifEmpty { "?" }) + " → " +
+                        escape(after.ifEmpty { "?" }) + "</div>")
                 }
             }
-            str(step, "thought").takeIf { it.isNotEmpty() }?.let { parts.add("<div class='t'>" + escape(it) + "</div>") }
-            str(step, "action").takeIf { it.isNotEmpty() }?.let { parts.add("<div class='a'><b>" + escape(it) + "</b></div>") }
+            str(step,
+                "thought").takeIf { it.isNotEmpty() }?.let { parts.add("<div class='t'>" + escape(it) + "</div>") }
+            str(step, "action").takeIf { it.isNotEmpty() }?.let { parts.add("<div class='a'><b>" + escape(it) +
+                "</b></div>") }
             val params = step["params"] as? JsonObject
             val dispatched = step["dispatched"] as? JsonObject
-            params?.takeIf { it.isNotEmpty() }?.let { parts.add("<div><code>" + escape(it.toString()) + "</code></div>") }
+            params?.takeIf { it.isNotEmpty() }?.let { parts.add("<div><code>" + escape(it.toString()) +
+                "</code></div>") }
             dispatched?.takeIf { it.isNotEmpty() && it != params }
                 ?.let { parts.add("<div><code>像素 " + escape(it.toString()) + "</code></div>") }
-            str(step, "raw").takeIf { it.isNotEmpty() }?.let { parts.add("<div class='err'>未解析的回复：" + escape(it.take(600)) + "</div>") }
-            str(step, "error").takeIf { it.isNotEmpty() }?.let { parts.add("<div class='err'>" + escape(it) + "</div>") }
+            str(step, "raw").takeIf { it.isNotEmpty() }?.let { parts.add("<div class='err'>未解析的回复：" + escape(it.take(n =
+                600)) + "</div>") }
+            str(step,
+                "error").takeIf { it.isNotEmpty() }?.let { parts.add("<div class='err'>" + escape(it) + "</div>") }
             parts.add("</div></div>")
         }
-        end?.let { e -> str(e, "message").takeIf { it.isNotEmpty() }?.let { parts.add("<p><b>" + escape(str(e, "status")) + "</b>: " + escape(it) + "</p>") } }
+        end?.let { e -> str(e, "message").takeIf { it.isNotEmpty() }?.let { parts.add("<p><b>" + escape(str(e,
+            "status")) + "</b>: " + escape(it) + "</p>") } }
         return parts.joinToString("\n")
     }
 
@@ -183,8 +199,8 @@ class MobileTraceStore @Inject constructor(
     private fun inlineImage(name: String): String? {
         if (name.isEmpty()) return null
         val file = File(dir, name)
-        if (!file.isFile) return null
-        return runCatching { "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(file.readBytes()) }.getOrNull()
+        return if (!file.isFile) null else runCatching { "data:image/jpeg;base64," +
+            Base64.getEncoder().encodeToString(file.readBytes()) }.getOrNull()
     }
 
     /** 只留最近 [KEEP_TRACES] 份 trace，更早的 jsonl 与其截图一并清掉。 */
@@ -194,7 +210,8 @@ class MobileTraceStore @Inject constructor(
                 ?.sortedByDescending { it.lastModified() } ?: return@runCatching
             traces.drop(KEEP_TRACES - 1).forEach { stale ->
                 val id = stale.name.removeSuffix(".jsonl")
-                dir.listFiles { f -> f.isFile && f.name.startsWith("$id-") && f.name.endsWith(".jpg") }?.forEach { it.delete() }
+                dir.listFiles { f -> f.isFile && f.name.startsWith("$id-") &&
+                    f.name.endsWith(".jpg") }?.forEach { it.delete() }
                 stale.delete()
             }
         }.onFailure { FileLogger.w(TAG, "清理旧 trace 失败：${it.message}") }
@@ -222,7 +239,7 @@ class MobileTrace internal constructor(
     private val file: File?,
     private val dir: File?,
 ) {
-    private val startedAt = System.currentTimeMillis() / 1000.0
+    private val startedAt = System.currentTimeMillis() / MILLIS_PER_SECOND
 
     internal fun begin(goal: String, app: String, sessionId: String?) {
         append(buildJsonObject {
@@ -253,7 +270,7 @@ class MobileTrace internal constructor(
         append(buildJsonObject {
             put("kind", "step")
             put("step", stepNo)
-            put("t", System.currentTimeMillis() / 1000.0)
+            put("t", System.currentTimeMillis() / MILLIS_PER_SECOND)
             put("screen", buildJsonObject {
                 put("caption", caption)
                 if (imageName != null) put("image", imageName)
@@ -264,7 +281,7 @@ class MobileTrace internal constructor(
             put("action", action ?: "")
             if (params != null) put("params", JsonObject(params))
             if (dispatched != null) put("dispatched", JsonObject(dispatched))
-            put("raw", raw?.take(2000) ?: "")
+            put("raw", raw?.take(n = 2000) ?: "")
             put("latency_ms", latencyMs)
             put("error", error ?: "")
         })
@@ -273,11 +290,11 @@ class MobileTrace internal constructor(
     fun end(status: String, message: String, steps: Int) {
         append(buildJsonObject {
             put("kind", "end")
-            put("t", System.currentTimeMillis() / 1000.0)
+            put("t", System.currentTimeMillis() / MILLIS_PER_SECOND)
             put("status", status)
             put("message", message)
             put("steps", steps)
-            put("seconds", (System.currentTimeMillis() / 1000.0 - startedAt))
+            put("seconds", (System.currentTimeMillis() / MILLIS_PER_SECOND - startedAt))
         })
     }
 

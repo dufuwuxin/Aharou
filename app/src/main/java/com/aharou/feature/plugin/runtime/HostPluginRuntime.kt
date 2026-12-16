@@ -43,6 +43,17 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+private const val MAX_NAME = 80
+private const val MAX_MODELS = 128
+private const val MAX_MODEL_ID = 160
+private const val MAX_CONTEXT_TOKENS = 2_000_000
+private const val MAX_OUTPUT_TOKENS = 200_000
+private const val MAX_LABEL = 160
+private const val MAX_ACTION_LABEL = 80
+private const val MAX_COMMAND_DESCRIPTION = 160
+private const val MAX_TITLE = 80
+private const val MAX_DESCRIPTION = 240
+
 @Singleton
 class HostPluginRuntime @Inject constructor(
     private val loader: HostPluginLoader,
@@ -92,16 +103,24 @@ class HostPluginRuntime @Inject constructor(
     }
     fun toolName(id: String, name: String): String {
         val prefix = MessageDigest.getInstance("SHA-256").digest(id.toByteArray(Charsets.UTF_8))
-            .take(8).joinToString("") { "%02x".format(it) }
+            .take(n = 8).joinToString("") { "%02x".format(it) }
         return "plugin_${prefix}_$name"
     }
 
-    suspend fun load(manifest: PluginManifest, root: File, grantedCapabilities: Set<String> = emptySet()) = withContext(Dispatchers.IO) {
+    suspend fun load(manifest: PluginManifest, root: File, grantedCapabilities: Set<String> = emptySet()) = withContext(
+        Dispatchers.IO
+    ) {
         mutations.withLock {
-            val candidate = Generation(manifest.id, loader.load(root, requireNotNull(manifest.hostRuntime)), sequence.incrementAndGet())
+            val candidate =
+                Generation(
+                    manifest.id,
+                    loader.load(root, requireNotNull(manifest.hostRuntime)),
+                    sequence.incrementAndGet()
+                )
             try {
-                val capabilityMode = manifest.hostRuntime?.capabilityMode ?: "legacy"
-                require(capabilityMode.equals("legacy", ignoreCase = true) || capabilityMode.equals("SCOPED", ignoreCase = true)) {
+                val capabilityMode = manifest.hostRuntime.capabilityMode
+                require(capabilityMode.equals("legacy", ignoreCase = true) || capabilityMode.equals("SCOPED",
+                    ignoreCase = true)) {
                     "Unsupported plugin capability mode"
                 }
                 val requestedCapabilities = manifest.permissions.map { declaration ->
@@ -109,12 +128,16 @@ class HostPluginRuntime @Inject constructor(
                         require(it.matches(Regex("[A-Z][A-Z0-9_]{0,39}"))) { "Invalid plugin capability declaration" }
                     }
                 }.toSet()
-                if (manifest.hostRuntime?.capabilityMode.equals("SCOPED", ignoreCase = true)) {
+                if (capabilityMode.equals("SCOPED", ignoreCase = true)) {
                     val supported = setOf("APP_CONTEXT", "FILE_DATA_READ", "FILE_DATA_WRITE", "WORKSPACE_READ",
                         "WORKSPACE_WRITE", "TOOL_INVOKE", "EXTERNAL_TOOL", "CONFIG_READ", "CONFIG_WRITE", "REFLECTION",
                         "COMMANDS", "UI_COMPONENTS", "PROVIDER", "NETWORK", "CONTEXT_INJECTION", "MODEL_HOOKS")
                     require(requestedCapabilities.all { it in supported }) { "Unsupported scoped plugin capability" }
-                    require(grantedCapabilities.all { it in requestedCapabilities }) { "Granted plugin capability is no longer requested" }
+                    require(
+                        grantedCapabilities.all {
+                            it in requestedCapabilities
+                        }
+                    ) { "Granted plugin capability is no longer requested" }
                 }
                 val scoped = capabilityMode.equals("SCOPED", ignoreCase = true)
                 val capabilities = if (scoped) grantedCapabilities else requestedCapabilities
@@ -134,7 +157,8 @@ class HostPluginRuntime @Inject constructor(
                     parseCommands(manifest.id, candidate.plugin.commandsJson()) else emptyList()
                 candidate.providers = if (scoped && "PROVIDER" in capabilities)
                     parseProviders(manifest.id, candidate.plugin.providersJson()) else emptyList()
-                candidate.tools = if (scoped && capabilities.none { it == "TOOL_INVOKE" || it == "EXTERNAL_TOOL" }) emptyList() else metadata.map { item ->
+                candidate.tools = if (scoped && capabilities.none { it == "TOOL_INVOKE" || it ==
+                    "EXTERNAL_TOOL" }) emptyList() else metadata.map { item ->
                     val entry = item.jsonObject
                     val localName = entry.getValue("name").jsonPrimitive.content
                     require(localName.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,39}"))) { "Invalid plugin tool name" }
@@ -144,16 +168,32 @@ class HostPluginRuntime @Inject constructor(
                         }
                     }
                 }
-                require(candidate.tools.map { it.name }.distinct().size == candidate.tools.size) { "Duplicate plugin tool" }
+                require(
+                    candidate.tools.map {
+                        it.name
+                    }.distinct().size == candidate.tools.size
+                ) { "Duplicate plugin tool" }
                 val otherCommandNames = loaded.filterKeys { it != manifest.id }.values
                     .flatMap { it.commands }.map { it.name.lowercase() }.toSet()
-                require(candidate.commands.none { it.name.lowercase() in otherCommandNames }) { "Plugin command name collision" }
+                require(
+                    candidate.commands.none {
+                        it.name.lowercase() in otherCommandNames
+                    }
+                ) { "Plugin command name collision" }
                 val otherProviderIds = loaded.filterKeys { it != manifest.id }.values
                     .flatMap { it.providers }.map { it.pluginId + ":" + it.id }.toSet()
-                require(candidate.providers.none { (it.pluginId + ":" + it.id) in otherProviderIds }) { "Plugin provider collision" }
+                require(
+                    candidate.providers.none {
+                        (it.pluginId + ":" + it.id) in otherProviderIds
+                    }
+                ) { "Plugin provider collision" }
                 val previous = loaded[manifest.id]
                 val owned = previous?.tools.orEmpty().map { it.name }.toSet()
-                candidate.tools.forEach { require(!registry.get().hasTool(it.name) || it.name in owned) { "Tool name collision" } }
+                candidate.tools.forEach {
+                    require(
+                        !registry.get().hasTool(it.name) || it.name in owned
+                    ) { "Tool name collision" }
+                }
                 previous?.let { retire(manifest.id, it) }
                 loaded[manifest.id] = candidate
                 candidate.tools.forEach { registry.get().register(it.name, it) }
@@ -194,7 +234,11 @@ class HostPluginRuntime @Inject constructor(
             } catch (cancelled: CancellationException) {
                 diagnostics.putIfAbsent(id, "retired cleanup cancelled: ${cancelled.javaClass.simpleName}")
                 throw cancelled
-            } catch (failure: Throwable) { diagnostics.putIfAbsent(id, "retired cleanup: ${failure.javaClass.simpleName}") }
+            } catch (
+                failure: Throwable
+            ) {
+                diagnostics.putIfAbsent(id, "retired cleanup: ${failure.javaClass.simpleName}")
+            }
             finally { generation.host?.close(); retiring.remove(generation.serial) }
         }
     }
@@ -258,16 +302,21 @@ class HostPluginRuntime @Inject constructor(
                 require(Json.parseToJsonElement(next) is JsonObject) { "Model hook must return a JSON object" }
                 current = next
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Throwable) { diagnostics[id] = "${if (request) "request" else "event"}: ${failure.javaClass.simpleName}" }
+            catch (
+                failure: Throwable
+            ) { diagnostics[id] = "${if (request) "request" else "event"}: ${failure.javaClass.simpleName}" }
         }
         return current
     }
 
     fun settingsPages(id: String): List<PluginSettingsPage> = loaded[id]?.settingsPages.orEmpty()
 
-    fun streamProvider(pluginId: String, providerId: String, requestJson: String, contextJson: String): Flow<String> = channelFlow {
+    fun streamProvider(pluginId: String, providerId: String, requestJson: String,
+        contextJson: String): Flow<String> = channelFlow {
         val generation = loaded[pluginId] ?: error("Plugin provider is not enabled")
-        check(generation.scoped && "PROVIDER" in generation.capabilities) { "Plugin provider capability is not granted" }
+        check(generation.scoped && "PROVIDER" in generation.capabilities) {
+            "Plugin provider capability is not granted"
+        }
         require(generation.providers.any { it.id == providerId }) { "Plugin provider is not registered: $providerId" }
         val invocation = parseSessionContext(contextJson, requireBoundSession = false)
         val worker = launch(Dispatchers.IO) {
@@ -280,7 +329,8 @@ class HostPluginRuntime @Inject constructor(
                         generation.plugin.streamProvider(providerId, requestJson, contextJson,
                             object : AharouPlugin.ProviderEventEmitter {
                                 override fun emit(eventJson: String) {
-                                    if (isCancelled()) throw CancellationException("Plugin provider stream was cancelled")
+                                    if (isCancelled()) throw CancellationException(
+                                        "Plugin provider stream was cancelled")
                                     runBlocking(providerJob ?: kotlin.coroutines.EmptyCoroutineContext) {
                                         send(eventJson)
                                     }
@@ -323,14 +373,18 @@ class HostPluginRuntime @Inject constructor(
         }
         return invoke(generation, null) {
             withContext(Dispatchers.Main.immediate) {
-                check(generation.active && loaded[id] === generation) { "Plugin generation changed before creating View" }
+                check(generation.active && loaded[id] === generation) {
+                    "Plugin generation changed before creating View"
+                }
                 val result = generation.plugin.createSettingsPageView(pageId, context)
-                require(result == null || result is View) { "createSettingsPageView must return android.view.View or null" }
+                require(result == null || result is View) {
+                    "createSettingsPageView must return android.view.View or null"
+                }
                 if (!generation.active || loaded[id] !== generation) {
-                    (result as? View)?.let { (it.parent as? ViewGroup)?.removeView(it) }
+                    result?.let { (it.parent as? ViewGroup)?.removeView(it) }
                     error("Plugin generation changed while creating View")
                 }
-                result as? View
+                result
             }
         }
     }
@@ -349,24 +403,42 @@ class HostPluginRuntime @Inject constructor(
             val fields = entry as? JsonObject ?: error("Plugin provider must be an object")
             fun text(key: String): String {
                 val value = fields[key] ?: error("Plugin provider $key is required")
-                require(value is kotlinx.serialization.json.JsonPrimitive && value.isString) { "Plugin provider $key must be a string" }
+                require(value is kotlinx.serialization.json.JsonPrimitive && value.isString) {
+                    "Plugin provider $key must be a string"
+                }
                 return value.content.trim()
             }
             val id = text("id")
             val name = text("name")
-            val description = (fields["description"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
+            val description =
+                (fields["description"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
             val models = (fields["models"] as? JsonArray)?.map { it.jsonPrimitive.content.trim() }.orEmpty()
-            require(id.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,39}")) && name.isNotBlank() && name.length <= 80)
-            require(models.isNotEmpty() && models.size <= 128 && models.all { it.isNotBlank() && it.length <= 160 } && models.distinct().size == models.size)
+            require(id.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,39}")) && name.isNotBlank() && name.length <= MAX_NAME)
+            require(
+                models.isNotEmpty() && models.size <= MAX_MODELS && models.all {
+                    it.isNotBlank() && it.length <= MAX_MODEL_ID
+                } && models.distinct().size == models.size
+            )
             fun flag(key: String) = (fields[key] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull ?: false
             val contextTokens = (fields["contextTokens"] as? kotlinx.serialization.json.JsonPrimitive)?.intOrNull ?: 0
-            require(contextTokens in 0..2_000_000)
+            require(contextTokens in 0..MAX_CONTEXT_TOKENS)
             val outputTokens = (fields["maxOutputTokens"] as? kotlinx.serialization.json.JsonPrimitive)?.intOrNull
-            require(outputTokens == null || outputTokens in 1..200_000)
+            require(outputTokens == null || outputTokens in 1..MAX_OUTPUT_TOKENS)
             PluginProvider(pluginId, id, name, description, models, contextTokens, outputTokens,
-                flag("supportsTools"), flag("supportsVision"), flag("supportsReasoning"), flag("supportsCustomTemperature"))
+                flag(
+                    "supportsTools"
+                ),
+                flag(
+                    "supportsVision"
+                ),
+                flag("supportsReasoning"), flag("supportsCustomTemperature")
+            )
         }
-        require(providers.map { it.id.lowercase() }.distinct().size == providers.size) { "Duplicate plugin provider id" }
+        require(
+            providers.map {
+                it.id.lowercase()
+            }.distinct().size == providers.size
+        ) { "Duplicate plugin provider id" }
         return providers
     }
 
@@ -395,12 +467,13 @@ class HostPluginRuntime @Inject constructor(
             val label = text("text")
             require(id.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,39}")))
             require(slot in setOf("chat_header", "chat_status"))
-            require(label.isNotBlank() && label.length <= 160)
+            require(label.isNotBlank() && label.length <= MAX_LABEL)
             val actions = (fields["actions"] as? JsonArray).orEmpty().map { raw ->
                 val action = raw.jsonObject
                 val actionId = action["id"]?.jsonPrimitive?.content?.trim().orEmpty()
                 val actionLabel = action["label"]?.jsonPrimitive?.content?.trim().orEmpty()
-                require(actionId.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,39}")) && actionLabel.isNotBlank() && actionLabel.length <= 80)
+                require(actionId.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,39}")) && actionLabel.isNotBlank() &&
+                    actionLabel.length <= MAX_ACTION_LABEL)
                 SessionComponentAction(actionId, actionLabel)
             }
             require(actions.map { it.id }.distinct().size == actions.size)
@@ -429,14 +502,19 @@ class HostPluginRuntime @Inject constructor(
         }
     }
 
-    suspend fun executeSessionComponentAction(pluginId: String, componentId: String, actionId: String, contextJson: String): List<SessionComponent> {
+    suspend fun executeSessionComponentAction(pluginId: String, componentId: String, actionId: String,
+        contextJson: String): List<SessionComponent> {
         val generation = loaded[pluginId] ?: error("Plugin is not enabled")
-        check(generation.scoped && "UI_COMPONENTS" in generation.capabilities) { "Session UI component capability is not granted" }
+        check(generation.scoped && "UI_COMPONENTS" in generation.capabilities) {
+            "Session UI component capability is not granted"
+        }
         val invocation = parseSessionContext(contextJson)
         return withContext(Dispatchers.IO) {
             invoke(generation, invocation) {
                 val components = parseSessionComponents(pluginId, generation.plugin.sessionComponentsJson(contextJson))
-                val component = components.firstOrNull { it.id == componentId } ?: error("Session component is not declared")
+                val component = components.firstOrNull {
+                    it.id == componentId
+                } ?: error("Session component is not declared")
                 require(component.actions.any { it.id == actionId }) { "Session component action is not declared" }
                 parseSessionComponents(pluginId,
                     generation.plugin.executeSessionComponentAction(componentId, actionId, contextJson))
@@ -449,7 +527,9 @@ class HostPluginRuntime @Inject constructor(
         val commands = entries.map { entry ->
             val fields = entry as? JsonObject ?: error("Plugin command must be an object")
             fun stringField(name: String): String = fields[name]?.let { value ->
-                require(value is kotlinx.serialization.json.JsonPrimitive && value.isString) { "Plugin command $name must be a string" }
+                require(value is kotlinx.serialization.json.JsonPrimitive && value.isString) {
+                    "Plugin command $name must be a string"
+                }
                 value.content.trim()
             }.orEmpty()
             val id = stringField("id")
@@ -457,11 +537,16 @@ class HostPluginRuntime @Inject constructor(
             val description = stringField("description")
             require(id.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,39}"))) { "Invalid plugin command id" }
             require(name.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,39}"))) { "Invalid plugin command name" }
-            require(description.isNotBlank() && description.length <= 160) { "Invalid plugin command description" }
+            require(description.isNotBlank() && description.length <=
+                MAX_COMMAND_DESCRIPTION) { "Invalid plugin command description" }
             PluginCommand(pluginId, id, name, description)
         }
         require(commands.map { it.id }.distinct().size == commands.size) { "Duplicate plugin command id" }
-        require(commands.map { it.name.lowercase() }.distinct().size == commands.size) { "Duplicate plugin command name" }
+        require(
+            commands.map {
+                it.name.lowercase()
+            }.distinct().size == commands.size
+        ) { "Duplicate plugin command name" }
         return commands
     }
 
@@ -478,8 +563,12 @@ class HostPluginRuntime @Inject constructor(
             val id = stringField("id")
             val title = stringField("title").trim()
             val description = stringField("description").trim()
-            require(id.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,39}")) && id != "default") { "Invalid plugin settings page id" }
-            require(title.isNotBlank() && title.length <= 80 && description.length <= 240) { "Invalid plugin settings page text" }
+            require(id.matches(Regex("[A-Za-z][A-Za-z0-9_-]{0,39}")) && id != "default") {
+                "Invalid plugin settings page id"
+            }
+            require(title.isNotBlank() && title.length <= MAX_TITLE && description.length <= MAX_DESCRIPTION) {
+                "Invalid plugin settings page text"
+            }
             PluginSettingsPage(id, title, description)
         }
         require(pages.map { it.id }.distinct().size == pages.size) { "Duplicate plugin settings page id" }

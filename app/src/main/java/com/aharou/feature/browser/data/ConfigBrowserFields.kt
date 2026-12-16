@@ -35,7 +35,8 @@ class ConfigBrowserFields @Inject constructor(
             ClosureField(
                 path = "browser.user_agent_profile",
                 displayName = "User-Agent 档位",
-                description = "浏览器 UA 档位：default / android_phone / android_tablet / desktop_pc / iphone / ipad / custom" +
+                description =
+                    "浏览器 UA 档位：default / android_phone / android_tablet / desktop_pc / iphone / ipad / custom" +
                     "（另有两个历史档位 mobile_chrome、desktop_chrome）。未设置时按 mobile_chrome 处理。",
                 valueSchema = ConfigSchema.StrEnum(UserAgentProfile.entries.map { it.value }),
                 revertable = true,

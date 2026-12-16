@@ -10,7 +10,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -26,7 +31,13 @@ class CodeArtsAccountProtocolTest {
     private val kind = AccountProviderKind.CODEARTS
     private val cookie = "devclouddevuibjtcftk=fixture-session-only"
     private val identity = """{"userId":"fixture-user","domainId":"fixture-domain"}"""
-    private val models = """{"data":{"gpts":{"models":[{"model_name":"Fixture model","model_parameters":{"model_id":"fixture-model"}},{"model_name":"Disabled","model_parameters":{"model_id":"disabled","enable":false}}]}}}"""
+    private val models =
+        (
+        """{"data":{"gpts":{"models":[{"model_name":"Fixture model",""" +
+        """"model_parameters":{"model_id":"fixture-model"}},""" +
+        """{"model_name":"Disabled",""" +
+        """"model_parameters":{"model_id":"disabled","enable":false}}]}}}"""
+    )
     private val sse = "event: message\ndata: {\"content\":\"Hello\",\"part_id\":\"fixture-part\"}\n\n" +
         "event: message\ndata: {\"content\":\" \",\"part_id\":\"fixture-part\"}\n\n" +
         "event: message\ndata: {\"content\":\"world\",\"part_id\":\"fixture-part\"}\n\n" +
@@ -35,7 +46,13 @@ class CodeArtsAccountProtocolTest {
         "event: message\ndata: {\"content\":\"\\n\",\"part_id\":\"fixture-part\"}\n\n" +
         "event: done\ndata: {\"message_id\":\"fixture-message\"}\n\n"
 
-    private fun manager(server: MockWebServer, currentCookie: () -> String = { cookie }): AccountProviderManager = AccountProviderManager(Vault(),
+    private fun manager(
+        server: MockWebServer,
+        currentCookie: () -> String = {
+            cookie
+        }
+    ): AccountProviderManager = AccountProviderManager(
+        Vault(),
         OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.CLEARTEXT)).followRedirects(false)
             .callTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS)
             .addInterceptor { chain ->
@@ -44,12 +61,21 @@ class CodeArtsAccountProtocolTest {
                 assertEquals("devcloud.cn-north-4.huaweicloud.com", request.url.host)
                 assertEquals(currentCookie(), request.header("Cookie"))
                 assertEquals(currentCookie().substringAfter("cftk="), request.header("cftk"))
-                if (request.url.encodedPath == CodeArtsAccountProtocol.SESSION_CREATE && request.header("Agent-Type") != "CodeBase") {
-                    return@addInterceptor okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                if (request.url.encodedPath == CodeArtsAccountProtocol.SESSION_CREATE && request.header("Agent-Type") !=
+                    "CodeBase") {
+                    return@addInterceptor okhttp3.Response.Builder().request(
+                        request
+                    ).protocol(okhttp3.Protocol.HTTP_1_1)
                         .code(400).message("Missing CodeBase routing header")
-                        .body("""{"error_code":"CODEBASE.00010001.400"}""".toResponseBody("application/json".toMediaType())).build()
+                        .body(
+                            """{"error_code":"CODEBASE.00010001.400"}""".toResponseBody(
+                                "application/json".toMediaType()
+                            )
+                        ).build()
                 }
-                val target = server.url(request.url.encodedPath).newBuilder().encodedQuery(request.url.encodedQuery).build()
+                val target = server.url(
+                    request.url.encodedPath
+                ).newBuilder().encodedQuery(request.url.encodedQuery).build()
                 chain.proceed(request.newBuilder().url(target).build()).newBuilder().request(request).build()
             }.build())
 
@@ -58,7 +84,15 @@ class CodeArtsAccountProtocolTest {
         server.enqueue(MockResponse().setBody(models))
         val pending = manager.beginLogin("provider", kind)
         assertEquals(CodeArtsAccountProtocol.LOGIN, pending.url)
-        assertFalse(manager.acceptWebLogin(pending, "https://devcloud.cn-north-4.huaweicloud.com.evil.invalid/", pending.id, pending.state, sessionCookie))
+        assertFalse(
+            manager.acceptWebLogin(
+                pending,
+                "https://devcloud.cn-north-4.huaweicloud.com.evil.invalid/",
+                pending.id,
+                pending.state,
+                sessionCookie
+            )
+        )
         assertFalse(manager.acceptWebLogin(pending, pending.url, pending.id, "wrong-state", sessionCookie))
         assertTrue(manager.acceptWebLogin(pending, pending.url, pending.id, pending.state, sessionCookie))
         assertFalse(manager.acceptWebLogin(pending, pending.url, pending.id, pending.state, sessionCookie))
@@ -149,14 +183,22 @@ class CodeArtsAccountProtocolTest {
             login(manager, server)
             server.takeRequest(); server.takeRequest()
             server.enqueue(MockResponse().setBody(models))
-            server.enqueue(MockResponse().setBody("""{"result":{"session_id":"fixture-session"}}""").addHeader("Set-Cookie",
+            server.enqueue(
+                MockResponse().setBody("""{"result":{"session_id":"fixture-session"}}""").addHeader(
+                    "Set-Cookie",
                 "devclouddevuibjtcftk=fixture-rotated; Path=/; Secure; HttpOnly"))
-            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(sse).addHeader("Set-Cookie",
+            server.enqueue(
+                MockResponse().setHeader(
+                    "Content-Type",
+                    "text/event-stream"
+                ).setBody(sse).addHeader(
+                    "Set-Cookie",
                 "devclouddevuibjtcftk=fixture-latest; Path=/; Secure; HttpOnly"))
             val client = OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.CLEARTEXT))
                 .addInterceptor(manager.interceptor()).build()
             val request = Request.Builder().url(manager.baseUrl(kind, "provider") + "/chat/completions")
-                .post("""{"model":"fixture-model","stream":true,"messages":[{"role":"user","content":"Hello"}]}""".toRequestBody()).build()
+                .post("""{"model":"fixture-model","stream":true,"messages":[{"role":"user","content":"Hello"}]}"""
+                    .toRequestBody()).build()
             client.newCall(request).execute().use { assertEquals(200, it.code) }
             server.takeRequest()
             val create = server.takeRequest()
@@ -168,7 +210,14 @@ class CodeArtsAccountProtocolTest {
     }
 
     @Test fun catalogDispatchUsesCodeArtsModelParserAndExcludesDisabled() {
-        assertEquals(listOf("fixture-model"), AccountProviderProtocol.models(kind, JsonParser.parseString(models).asJsonObject).map { it.id })
+        assertEquals(
+            listOf(
+                "fixture-model"
+            ),
+            AccountProviderProtocol.models(kind, JsonParser.parseString(models).asJsonObject).map {
+                it.id
+            }
+        )
     }
 
     @Test fun actualGatewayUsesCloudRoutesAndBothResponseModes() = runBlocking {
@@ -179,9 +228,11 @@ class CodeArtsAccountProtocolTest {
             server.enqueue(MockResponse().setBody(models))
             server.enqueue(MockResponse().setBody("""{"result":{"session_id":"fixture-session"}}"""))
             server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(sse))
-            val client = OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.CLEARTEXT)).addInterceptor(manager.interceptor()).build()
+            val client = OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.CLEARTEXT)).addInterceptor(manager
+                .interceptor()).build()
             val request = Request.Builder().url(manager.baseUrl(kind, "provider") + "/chat/completions").post(
-                """{"model":"fixture-model","stream":$streaming,"messages":[{"role":"user","content":"Hello"}]}""".toRequestBody()).build()
+                """{"model":"fixture-model","stream":$streaming,"messages":[{"role":"user","content":"Hello"}]}"""
+                    .toRequestBody()).build()
             client.newCall(request).execute().use { response ->
                 val body = response.body!!.string()
                 assertEquals(body, 200, response.code)
@@ -193,7 +244,8 @@ class CodeArtsAccountProtocolTest {
                             .getAsJsonObject("delta").get("content")?.asString.orEmpty()
                     }
                     assertEquals(expected, text)
-                } else assertEquals(expected, JsonParser.parseString(body).asJsonObject.getAsJsonArray("choices")[0].asJsonObject.getAsJsonObject("message").get("content").asString)
+                } else assertEquals(expected, JsonParser.parseString(body).asJsonObject.getAsJsonArray("choices")[0]
+                    .asJsonObject.getAsJsonObject("message").get("content").asString)
             }
             assertEquals(CodeArtsAccountProtocol.MODELS, server.takeRequest(1, TimeUnit.SECONDS)!!.path)
             val create = server.takeRequest(1, TimeUnit.SECONDS)!!
@@ -227,13 +279,16 @@ class CodeArtsAccountProtocolTest {
                 assertEquals(2, manager.accounts("provider", kind).size)
                 repeat(4) { assertNotNull(server.takeRequest(1, TimeUnit.SECONDS)) }
                 server.enqueue(MockResponse().setBody(models))
-                if (stage == "send_message") server.enqueue(MockResponse().setBody("""{"result":{"session_id":"fixture-session"}}"""))
+                if (stage == "send_message") server.enqueue(MockResponse()
+                    .setBody("""{"result":{"session_id":"fixture-session"}}"""))
                 server.enqueue(MockResponse().setResponseCode(status).setBody(
                     """{"error_code":"CODEBASE.FIXTURE","error_msg":"private-fixture-cookie"}"""))
                 server.enqueue(MockResponse().setBody(models))
-                val client = OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.CLEARTEXT)).addInterceptor(manager.interceptor()).build()
+                val client = OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.CLEARTEXT))
+                    .addInterceptor(manager.interceptor()).build()
                 val request = Request.Builder().url(manager.baseUrl(kind, "provider") + "/chat/completions")
-                    .post("""{"model":"fixture-model","stream":true,"messages":[{"role":"user","content":"Hello"}]}""".toRequestBody()).build()
+                    .post("""{"model":"fixture-model","stream":true,"messages":[{"role":"user","content":"Hello"}]}"""
+                        .toRequestBody()).build()
                 client.newCall(request).execute().use { response ->
                     assertEquals(status, response.code)
                     val body = response.body!!.string()
@@ -255,8 +310,24 @@ class CodeArtsAccountProtocolTest {
             CodeArtsAccountProtocol.SESSION_CREATE to "create_session",
             "/chat/codebaseservice/v1/cloudagent/sessions/fixture-session/messages" to "send_message",
         )) MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error_code":"CODEBASE.00010001.400","error_msg":"private-fixture-cookie"}"""))
-            val credential = AccountCredential(kind, "website-session", null, null, "device", "user", CodeArtsAccountProtocol.WEB, webCookie = cookie)
+            server.enqueue(
+                MockResponse().setResponseCode(
+                    400
+                ).setBody(
+                    """{"error_code":"CODEBASE.00010001.400","error_msg":"private-fixture-cookie"}"""
+                )
+            )
+            val credential =
+                AccountCredential(
+                    kind,
+                    "website-session",
+                    null,
+                    null,
+                    "device",
+                    "user",
+                    CodeArtsAccountProtocol.WEB,
+                    webCookie = cookie
+                )
             try {
                 CodeArtsAccountProtocol.request(manager(server), credential, path).close()
                 fail("Upstream 400 must remain a failure")
@@ -275,7 +346,8 @@ class CodeArtsAccountProtocolTest {
             "event: tool_authorization\ndata: {\"permission_id\":\"fixture\"}\n\n",
         )) {
             val raw = value.toResponseBody("text/event-stream".toMediaType())
-            try { CodeArtsAccountProtocol.sseBody(raw, "fixture-model").use { it.string() }; fail("Failure must propagate") }
+            try { CodeArtsAccountProtocol.sseBody(raw,
+                "fixture-model").use { it.string() }; fail("Failure must propagate") }
             catch (_: IOException) { }
         }
     }

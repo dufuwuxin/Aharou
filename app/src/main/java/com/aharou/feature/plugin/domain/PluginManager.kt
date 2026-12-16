@@ -45,6 +45,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
+private const val MAX_PAYLOAD_PATH = 1024
+private const val BYTE_MASK = 0xff
+private const val MAX_PORT = 65535
+private const val PROBE_TIMEOUT_MS = 1500
+private const val HTTP_OK = 200
+private const val HTTP_CLIENT_ERROR_MAX = 499
+
 /**
  * 插件管理器：把 `.txplugin` 包（zip：manifest.json + payload/）落到容器里安装、启动、停止与卸载。
  *
@@ -100,7 +107,8 @@ class PluginManager @Inject constructor(
         val fields = json.parseToJsonElement(text) as kotlinx.serialization.json.JsonObject
         val version = fields["schemaVersion"]?.toString()?.trim('"')?.toIntOrNull() ?: 1
         // The nested plugin key was ignored in v1, including when it had an unrelated shape.
-        val selected = if (version < 2 && "plugin" in fields) kotlinx.serialization.json.JsonObject(fields - "plugin") else fields
+        val selected = if (version < 2 && "plugin" in fields) kotlinx.serialization.json.JsonObject(fields -
+            "plugin") else fields
         return json.decodeFromJsonElement(PluginManifest.serializer(), selected)
     }
 
@@ -198,7 +206,8 @@ class PluginManager @Inject constructor(
             "schema 2 插件仅支持包含版本和启动类型的 PROCESS 运行模式"
         }
         require(manifest.plugin?.execution == "PROCESS") { "不支持的 schema 2 插件执行后端" }
-        require(manifest.commandLinks.isNotEmpty() && manifest.commandLinks.distinct().size == manifest.commandLinks.size &&
+        require(manifest.commandLinks.isNotEmpty() && manifest.commandLinks.distinct().size ==
+            manifest.commandLinks.size &&
             manifest.commandLinks.all { processCommandName.matches(it) }) { "PROCESS commandLinks 缺失或无效" }
         require(processCommandName.matches(manifest.launchCommand) && manifest.launchCommand in manifest.commandLinks) {
             "PROCESS launchCommand 必须是清单内单个 commandLinks 名称"
@@ -257,7 +266,7 @@ class PluginManager @Inject constructor(
     }
 
     private fun validPayloadPath(path: String): Boolean =
-        path.length <= 1024 && path.startsWith("$PAYLOAD_DIR/") &&
+        path.length <= MAX_PAYLOAD_PATH && path.startsWith("$PAYLOAD_DIR/") &&
             path.none { it == '\\' || it.isISOControl() } &&
             path.split('/').none { it.isEmpty() || it == "." || it == ".." }
 
@@ -292,7 +301,7 @@ class PluginManager @Inject constructor(
                     hash.update(buffer, 0, read)
                 }
             }
-            val actual = hash.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            val actual = hash.digest().joinToString("") { "%02x".format(it.toInt() and BYTE_MASK) }
             require(actual.equals(digest, ignoreCase = true)) { "PROCESS payload checksum changed: $relative" }
         }
     }
@@ -313,7 +322,7 @@ class PluginManager @Inject constructor(
             }
         }
         require(size == entry.size) { "插件负载长度不符：${entry.name}" }
-        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and BYTE_MASK) }
     }
 
     /** 安装失败恢复本次文件前态；data 始终原位保留，不删除用户持久数据。 */
@@ -330,7 +339,8 @@ class PluginManager @Inject constructor(
             }
         } else readManifest(id) ?: error("插件未导入：$id")
         require(manifest.id == id) { "Staged manifest changed plugin identity" }
-        if (manifest.hostRuntime == null || manifest.installSteps.isNotEmpty() || manifest.verifyCommand.isNotBlank()) ensureContainer()
+        if (manifest.hostRuntime == null || manifest.installSteps.isNotEmpty() ||
+            manifest.verifyCommand.isNotBlank()) ensureContainer()
         val previous = recordStore.get(id)
         val previousManifest = readManifest(id)
         val capabilityContractUnchanged = previousManifest != null &&
@@ -389,7 +399,8 @@ class PluginManager @Inject constructor(
                     check(recordStore.get(id) == previous) { "Plugin record recovery failed" }
                 } catch (recoveryFailure: Throwable) {
                     recovered = false
-                    failure.addSuppressed(IllegalStateException("Plugin recovery failed; backup: $backup", recoveryFailure))
+                    failure.addSuppressed(IllegalStateException("Plugin recovery failed; backup: $backup",
+                        recoveryFailure))
                 }
             }
             throw failure
@@ -442,7 +453,8 @@ class PluginManager @Inject constructor(
             val sessions = requireNotNull(terminal)
             interactiveTabs[id]?.let { tab -> sessions.closeInteractiveCommand(tab); interactiveTabs.remove(id, tab) }
             val dir = containerDir(id)
-            val tab = sessions.startInteractiveCommand(resolveLaunchCommand(manifest, dir), manifest.name, launchEnvironment(manifest, dir))
+            val tab = sessions.startInteractiveCommand(resolveLaunchCommand(manifest, dir), manifest.name,
+                launchEnvironment(manifest, dir))
             interactiveTabs[id] = tab
             onPtyStarted(tab)
             return@pluginResult
@@ -479,7 +491,7 @@ class PluginManager @Inject constructor(
                 running.remove(id)
                 error("启动进程已退出（检查容器内 node / 依赖是否齐备）")
             }
-            delay(500)
+            delay(timeMillis = 500)
         }
         handle.process.destroy()
         handle.clearLedger()
@@ -505,7 +517,8 @@ class PluginManager @Inject constructor(
             val previous = recordStore.get(id)
             recordStore.setEnabled(id, false)
             try { requireNotNull(hostRuntime).unload(id) }
-            catch (failure: Throwable) { if (previous != null) recordStore.save(previous); throw failure }
+            catch (failure: Throwable) { if (previous != null) recordStore.save(previous)
+                throw failure }
             lastFailure.remove(id)
             return@pluginResult
         }
@@ -544,7 +557,7 @@ class PluginManager @Inject constructor(
         // 4. 等端口释放；仍被占用则视为失败
         if (manifest != null && manifest.isService) {
             val deadline = System.currentTimeMillis() + STOP_TIMEOUT_MS
-            while (System.currentTimeMillis() < deadline && isPortReady(manifest)) delay(300)
+            while (System.currentTimeMillis() < deadline && isPortReady(manifest)) delay(timeMillis = 300)
             if (isPortReady(manifest)) error("停止失败：端口 ${manifest.servicePort} 仍被占用")
         }
         // 主动停止成功：清掉上次的启动失败记录，否则卡片会一直挂着「失败」
@@ -587,7 +600,8 @@ class PluginManager @Inject constructor(
                 manifest.hostRuntime != null && failure != null -> PluginStatus.FAILED
                 manifest.hostRuntime != null -> PluginStatus.STOPPED
                 manifest.isPty -> when {
-                    interactiveTabs[record.id]?.let { terminal?.tab(it)?.runState } is RunState.Running -> PluginStatus.RUNNING
+                    interactiveTabs[record.id]?.let { terminal?.tab(it)?.runState } is RunState.Running -> PluginStatus
+                        .RUNNING
                     failure != null -> PluginStatus.FAILED
                     else -> PluginStatus.STOPPED
                 }
@@ -623,16 +637,19 @@ class PluginManager @Inject constructor(
 
     suspend fun setEnabled(id: String, enabled: Boolean): Result<Unit> = if (enabled) launch(id) else stop(id)
 
-    suspend fun setCapabilityGranted(id: String, capability: String, granted: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun setCapabilityGranted(id: String, capability: String,
+        granted: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
         mutations.withLock {
             pluginResult {
                 val manifest = readManifest(id) ?: error("Plugin is not installed")
                 val hostSpec = requireNotNull(manifest.hostRuntime) { "Plugin has no host runtime" }
-                require(hostSpec.capabilityMode.equals("SCOPED", ignoreCase = true)) { "Legacy plugin capabilities are not individually managed" }
+                require(hostSpec.capabilityMode.equals("SCOPED",
+                    ignoreCase = true)) { "Legacy plugin capabilities are not individually managed" }
                 val requested = manifest.permissions.map { it.trim().substringBefore(' ').uppercase() }.toSet()
                 require(capability in requested) { "Capability was not requested by this plugin" }
                 val previous = recordStore.get(id) ?: error("Plugin is not installed")
-                val grants = if (granted) previous.grantedCapabilities + capability else previous.grantedCapabilities - capability
+                val grants = if (granted) previous.grantedCapabilities + capability else previous.grantedCapabilities -
+                    capability
                 if (grants == previous.grantedCapabilities) return@pluginResult
                 val updated = previous.copy(grantedCapabilities = grants)
                 recordStore.save(updated)
@@ -643,7 +660,8 @@ class PluginManager @Inject constructor(
                         requireNotNull(hostRuntime).load(manifest, hostDir(id), grants)
                     } catch (failure: Throwable) {
                         recordStore.save(previous)
-                        runCatching { requireNotNull(hostRuntime).load(manifest, hostDir(id), previous.grantedCapabilities) }
+                        runCatching { requireNotNull(hostRuntime).load(manifest, hostDir(id),
+                            previous.grantedCapabilities) }
                         throw failure
                     }
                 }
@@ -658,7 +676,8 @@ class PluginManager @Inject constructor(
     }
 
     private val emptyHostGenerations = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Long>>(emptyMap())
-    private val emptyHostProviders = kotlinx.coroutines.flow.MutableStateFlow<List<HostPluginRuntime.PluginProvider>>(emptyList())
+    private val emptyHostProviders =
+        kotlinx.coroutines.flow.MutableStateFlow<List<HostPluginRuntime.PluginProvider>>(emptyList())
     val hostGenerations: kotlinx.coroutines.flow.StateFlow<Map<String, Long>>
         get() = hostRuntime?.generations ?: emptyHostGenerations
 
@@ -666,7 +685,8 @@ class PluginManager @Inject constructor(
         get() = hostRuntime?.providers ?: emptyHostProviders
 
     fun streamHostProvider(pluginId: String, providerId: String, requestJson: String, contextJson: String):
-        kotlinx.coroutines.flow.Flow<String> = requireNotNull(hostRuntime).streamProvider(pluginId, providerId, requestJson, contextJson)
+        kotlinx.coroutines.flow.Flow<String> = requireNotNull(hostRuntime).streamProvider(pluginId, providerId,
+            requestJson, contextJson)
 
     suspend fun hostSessionComponents(contextJson: String): List<HostPluginRuntime.SessionComponent> =
         hostRuntime?.sessionComponents(contextJson).orEmpty()
@@ -678,7 +698,8 @@ class PluginManager @Inject constructor(
 
     fun hostSettingsPages(id: String): List<PluginSettingsPage> = hostRuntime?.settingsPages(id).orEmpty()
 
-    suspend fun createHostView(id: String, context: Context): View? = requireNotNull(hostRuntime).createView(id, context)
+    suspend fun createHostView(id: String, context: Context): View? = requireNotNull(hostRuntime).createView(id,
+        context)
 
     suspend fun createHostView(id: String, pageId: String, context: Context): View? =
         requireNotNull(hostRuntime).createView(id, pageId, context)
@@ -733,8 +754,8 @@ class PluginManager @Inject constructor(
 
     /** 退出码非 0 表示失败；null 表示超时或容器未就绪——两种情况都不能当作成功。 */
     private fun errorIfFailed(code: Int?, output: String, what: String) {
-        if (code == null) error("$what 未返回退出码（超时或容器未就绪）：${output.take(300)}")
-        if (code != 0) error("$what 失败（退出码 $code）：${output.take(300)}")
+        if (code == null) error("$what 未返回退出码（超时或容器未就绪）：${output.take(n = 300)}")
+        if (code != 0) error("$what 失败（退出码 $code）：${output.take(n = 300)}")
     }
 
     /** 清单里的架构名（ARM64 / amd64 等）是否被本机 ABI 覆盖；不认识的写法按原样比对。 */
@@ -757,7 +778,8 @@ class PluginManager @Inject constructor(
             require(cmd in manifest.commandLinks && cmd.matches(Regex("[A-Za-z0-9_][A-Za-z0-9._-]*"))) {
                 "PROCESS command is not declared: $cmd"
             }
-            check(recordStore.get(manifest.id)?.version == manifest.version) { "PROCESS plugin is not registered as installed" }
+            check(recordStore.get(manifest.id)?.version ==
+                manifest.version) { "PROCESS plugin is not registered as installed" }
             val bin = ProcessPluginBins.installed(containerInstaller.aharouDir, recordStore)
                 .getValue("/root/.aharou/plugins/${manifest.id}/bin")
             check(ProcessPluginBins.isExecutable(bin, cmd)) { "PROCESS launch binary is missing or unsafe: $cmd" }
@@ -784,17 +806,17 @@ class PluginManager @Inject constructor(
     /** 端口就绪探测：GET servicePath，拿到任意 HTTP 响应即认为服务已起（含 4xx，说明在监听）。 */
     private suspend fun isPortReady(manifest: PluginManifest): Boolean = withContext(Dispatchers.IO) {
         val port = manifest.servicePort
-        if (port !in 1..65535) return@withContext false
+        if (port !in 1..MAX_PORT) return@withContext false
         val path = manifest.servicePath.ifBlank { "/" }.let { if (it.startsWith("/")) it else "/$it" }
         runCatching {
             val conn = (URL("http://127.0.0.1:$port$path").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 1500
-                readTimeout = 1500
+                connectTimeout = PROBE_TIMEOUT_MS
+                readTimeout = PROBE_TIMEOUT_MS
                 instanceFollowRedirects = false
             }
             try {
-                conn.responseCode in 200..499
+                conn.responseCode in HTTP_OK..HTTP_CLIENT_ERROR_MAX
             } finally {
                 conn.disconnect()
             }

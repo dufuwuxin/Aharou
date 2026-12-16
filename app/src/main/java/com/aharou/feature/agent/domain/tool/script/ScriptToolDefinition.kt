@@ -5,7 +5,11 @@ import kotlinx.serialization.json.JsonObject
 import java.security.MessageDigest
 
 @Serializable
-enum class ScriptToolType { @kotlinx.serialization.SerialName("tool") TOOL, @kotlinx.serialization.SerialName("live_context") LIVE_CONTEXT }
+enum class ScriptToolType {
+    @kotlinx.serialization.SerialName("tool")
+    TOOL,
+    @kotlinx.serialization.SerialName("live_context")
+    LIVE_CONTEXT }
 
 @Serializable
 data class ScriptToolDefinition(
@@ -28,7 +32,7 @@ data class ScriptToolDefinition(
     val toolName: String
         get() {
             val hash = MessageDigest.getInstance("SHA-256").digest(command.toByteArray(Charsets.UTF_8))
-                .take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                .take(n = 16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
             return "script_${name}_$hash"
         }
 

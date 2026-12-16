@@ -147,7 +147,8 @@ fun McpServerEditDialog(
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
                     Text(
-                        text = if (initial == null) stringResource(R.string.mcp_add) else stringResource(R.string.mcp_edit),
+                        text = if (initial ==
+                            null) stringResource(R.string.mcp_add) else stringResource(R.string.mcp_edit),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
@@ -235,7 +236,8 @@ fun McpServerEditDialog(
                             // 是否启用 Card
                             Card(
                                 shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                                colors = CardDefaults.cardColors(containerColor =
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -266,7 +268,8 @@ fun McpServerEditDialog(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = stringResource(R.string.mcp_keep_alive),
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight =
+                                                FontWeight.Medium),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
@@ -355,7 +358,8 @@ fun McpServerEditDialog(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                 )
                                 Text(
-                                    text = if (initial == null) stringResource(R.string.mcp_save_first_hint) else stringResource(R.string.mcp_no_tools_hint),
+                                    text = if (initial == null) stringResource(R.string
+                                        .mcp_save_first_hint) else stringResource(R.string.mcp_no_tools_hint),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -393,14 +397,19 @@ fun McpServerEditDialog(
                                         ) {
                                             Text(
                                                 text = tool.name,
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = if (isToolEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = if (isToolEnabled) MaterialTheme.colorScheme
+                                                    .onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    .copy(alpha = 0.6f),
                                                 modifier = Modifier.weight(1f)
                                             )
                                             AppSwitch(
                                                 checked = isToolEnabled,
                                                 onCheckedChange = { checked ->
-                                                    if (checked) disabledToolsSet.remove(tool.name) else disabledToolsSet.add(tool.name)
+                                                    if (checked) disabledToolsSet.remove(tool
+                                                        .name) else disabledToolsSet.add(tool.name)
                                                 }
                                             )
                                         }
@@ -413,7 +422,8 @@ fun McpServerEditDialog(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = stringResource(if (descriptionExpanded) R.string.common_collapse else R.string.common_expand),
+                                            text = stringResource(if (descriptionExpanded) R.string
+                                                .common_collapse else R.string.common_expand),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier
@@ -509,7 +519,12 @@ fun McpServerEditDialog(
                     ) {
                         Icon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.common_save), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            stringResource(R.string.common_save),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
                     }
                 }
         }

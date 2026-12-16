@@ -31,7 +31,8 @@ object ContextLibraryPlanner {
         val renderedEntries = linkedMapOf<String, String>()
         var fullChars = 0
         var indexChars = 0
-        val audience = if (injectionCategory == ContextCategory.ROLE_INJECTED) WorldbookAudience.ROLE else WorldbookAudience.MAIN
+        val audience = if (injectionCategory ==
+            ContextCategory.ROLE_INJECTED) WorldbookAudience.ROLE else WorldbookAudience.MAIN
         for (entry in entries.distinctBy { it.id }.sortedWith(
             compareBy<ContextEntry> { isTransient(it) }
                 .thenByDescending { it.worldbook.priority }
@@ -46,7 +47,8 @@ object ContextLibraryPlanner {
                 omitted += entry to "ordinary memory disabled"
                 continue
             }
-            if (entry.category == ContextCategory.TEMPORARY && (sessionId.isNullOrBlank() || entry.sessionId != sessionId)) {
+            if (entry.category == ContextCategory.TEMPORARY && (sessionId.isNullOrBlank() || entry.sessionId !=
+                sessionId)) {
                 omitted += entry to "temporary: different or missing session"
                 continue
             }
@@ -69,7 +71,8 @@ object ContextLibraryPlanner {
                 " retrieval=${metadata(entry.requestKey ?: entry.id)}]"
             val body = if (entry.loading == ContextLoad.FULL && !entry.pending) safe(entry.content) else ""
             val block = "$header\n$body"
-            if (entry.loading == ContextLoad.FULL && !entry.pending && body.length <= FULL_ENTRY_CHARS && fullChars + block.length <= FULL_TOTAL_CHARS) {
+            if (entry.loading == ContextLoad.FULL && !entry.pending && body.length <= FULL_ENTRY_CHARS && fullChars +
+                block.length <= FULL_TOTAL_CHARS) {
                 full += entry
                 if (onlyOrigin == null || entry.origin == onlyOrigin) {
                     output += block
@@ -78,9 +81,13 @@ object ContextLibraryPlanner {
                 fullChars += block.length
             } else {
                 if (entry.loading == ContextLoad.FULL) {
-                    omitted += entry to if (entry.pending) "pending: body not inlined; index fallback" else "full budget exceeded: whole-entry index fallback"
+                    omitted += entry to if (entry.pending)
+                        "pending: body not inlined; index fallback"
+                    else "full budget exceeded: whole-entry index fallback"
                 }
-                val index = "$header\n${safe(entry.description).take(240)}${if (entry.pending) " [pending: unconfirmed]" else ""}"
+                val index = "$header\n${safe(
+                    entry.description
+                ).take(n = 240)}${if (entry.pending) " [pending: unconfirmed]" else ""}"
                 if (indexChars + index.length <= INDEX_TOTAL_CHARS) {
                     indexed += entry
                     if (onlyOrigin == null || entry.origin == onlyOrigin) {
@@ -91,7 +98,18 @@ object ContextLibraryPlanner {
                 } else omitted += entry to "index budget exceeded"
             }
         }
-        return ContextPreview(full.filter { onlyOrigin == null || it.origin == onlyOrigin }, indexed.filter { onlyOrigin == null || it.origin == onlyOrigin }, omitted.filter { onlyOrigin == null || it.first.origin == onlyOrigin }, output.joinToString("\n\n"), renderedEntries,
+        return ContextPreview(
+            full.filter {
+                onlyOrigin == null || it.origin == onlyOrigin
+            },
+            indexed.filter {
+                onlyOrigin == null || it.origin == onlyOrigin
+            },
+            omitted.filter {
+                onlyOrigin == null || it.first.origin == onlyOrigin
+            },
+            output.joinToString("\n\n"),
+            renderedEntries,
             (full + indexed).associate { it.id to it.worldbook.explanation() })
     }
 }

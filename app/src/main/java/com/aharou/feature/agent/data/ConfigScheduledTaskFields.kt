@@ -18,6 +18,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
 
+private const val DEFAULT_DAILY_HOUR = 9
+private const val MINUTES_PER_HOUR = 60
+
 /**
  * 自动化任务 → 配置通道（集合式）。
  *
@@ -147,7 +150,7 @@ class ConfigScheduledTaskFields @Inject constructor(
                     "schedule_type 为 daily 时有效：当天第几分钟（0=00:00、510=08:30）；改动后重排下次运行。",
                     schema = ConfigSchema.Int(min = 0, max = 24 * 60 - 1),
                 ) { ConfigValue.Int(t.dailyMinuteOfDay) } write { v ->
-                    val minute = intOf(v).coerceIn(0, 24 * 60 - 1)
+                    val minute = intOf(v).coerceIn(0, maximumValue = 24 * 60 - 1)
                     val at = now()
                     mutate(forId) { task ->
                         val updated = task.copy(dailyMinuteOfDay = minute, updatedAt = at)
@@ -203,7 +206,11 @@ class ConfigScheduledTaskFields @Inject constructor(
 
                 scalar("$basePath.$forId.workspace_path", "工作区（$forId）", "新建会话时使用的工程工作区；在既有会话里跑时以该会话自身为准。") {
                     ConfigValue.Str(t.workspacePath.orEmpty())
-                } write { v -> mutate(forId) { it.copy(workspacePath = strOf(v).ifBlank { null }, updatedAt = now()) } },
+                } write { v ->
+                    mutate(forId) {
+                        it.copy(workspacePath = strOf(v).ifBlank { null }, updatedAt = now())
+                    }
+                },
 
                 scalar(
                     "$basePath.$forId.trigger_type",
@@ -220,7 +227,8 @@ class ConfigScheduledTaskFields @Inject constructor(
                             // 只有换触发方式才动到期时刻：事件类不能留着按时间算出来的值（没等到事件就先跑了），
                             // 换回 time 则按运行方式重排；写回原值不动计划，免得顺手把快到的任务推迟一轮。
                             nextRunAt = when {
-                                TriggerType.isTimeTrigger(type) == TriggerType.isTimeTrigger(it.triggerType) -> it.nextRunAt
+                                TriggerType.isTimeTrigger(type) ==
+                                    TriggerType.isTimeTrigger(it.triggerType) -> it.nextRunAt
                                 TriggerType.isTimeTrigger(type) -> ScheduledTaskScheduler.nextRunFor(it, now())
                                 else -> Long.MAX_VALUE
                             },
@@ -324,7 +332,12 @@ class ConfigScheduledTaskFields @Inject constructor(
                     ConfigValue.Int(t.runCount)
                 },
 
-                ReadOnlyField("$basePath.$forId.next_run_at", "下次运行（$forId）", "epoch 毫秒；时间触发由调度层维护，事件触发在事件发生那一刻写入、平时是一个远期值（表示在等事件）。", ConfigSchema.Str()) {
+                ReadOnlyField(
+                    "$basePath.$forId.next_run_at",
+                    "下次运行（$forId）",
+                    "epoch 毫秒；时间触发由调度层维护，事件触发在事件发生那一刻写入、平时是一个远期值（表示在等事件）。",
+                    ConfigSchema.Str()
+                ) {
                     ConfigValue.Str(t.nextRunAt.toString())
                 },
 
@@ -332,7 +345,14 @@ class ConfigScheduledTaskFields @Inject constructor(
                     ConfigValue.Str(t.lastRunAt?.toString().orEmpty())
                 },
 
-                ReadOnlyField("$basePath.$forId.last_outcome", "上次结果（$forId）", "dispatched（已派发）/ completed（这一轮正常跑完）/ failed（这一轮抛异常中断，具体原因看 App 日志的 ScheduledTaskExecutionService 行）/ skipped_missed（错过太久未补跑）/ skipped_condition:原因（条件不满足，原因取 out_of_window / not_charging / battery_too_low / state_unknown，旧值只有 skipped_condition）/ skipped_debounce（在防抖窗口内）/ skipped_running（上一次还在跑）；从未运行为空串。", ConfigSchema.Str()) {
+                ReadOnlyField("$basePath.$forId.last_outcome", "上次结果（$forId）",
+                    "dispatched（已派发）" +
+                    "/ completed（这一轮正常跑完）/ failed（这一轮抛异常中断，具体原因看 App 日志的 ScheduledTaskExecutionService 行）" +
+                    "/ skipped_missed（错过太久未补跑）/ skipped_condition:原因（条件不满足，原因取 out_of_window" +
+                    " / not_charging / battery_too_low / state_unknown，旧值只有 skipped_condition）" +
+                    "/ skipped_debounce（在防抖窗口内）" +
+                    "/ skipped_running（上一次还在跑）；从未运行为空串。",
+                    ConfigSchema.Str()) {
                     ConfigValue.Str(t.lastOutcome.orEmpty())
                 },
             )
@@ -355,7 +375,7 @@ class ConfigScheduledTaskFields @Inject constructor(
                 )
             }
             val dailyMinuteOfDay = (obj["daily_minute_of_day"] as? ConfigValue.Int)?.value
-                ?: (9 * 60)
+                ?: (DEFAULT_DAILY_HOUR * MINUTES_PER_HOUR)
             val onceAtMillis = parseOnceAt((obj["once_at_millis"] as? ConfigValue.Str)?.value.orEmpty())
             // once 没给时刻就永远跑不了：建的时候直接拦下，别建出一个永不触发的任务。
             if (scheduleType == ScheduledTaskEntity.TYPE_ONCE && onceAtMillis <= 0L) {

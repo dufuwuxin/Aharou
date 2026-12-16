@@ -7,6 +7,8 @@ import androidx.compose.ui.graphics.toArgb
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 
+private const val BLEND_AMOUNT = 0.08f
+
 /**
  * 编辑器配色与绘制相关的零散渲染逻辑，从 `CodeEditorScreen` 拆出来（该文件卡在行数棘轮基线上）。
  * 都只吃 `CodeEditor` 实例，与页面状态无关。
@@ -35,7 +37,7 @@ internal fun applyLineNumberBackground(editor: CodeEditor, dark: Boolean) {
     val scheme = editor.colorScheme
     val base = Color(scheme.getColor(EditorColorScheme.WHOLE_BACKGROUND))
     val target = if (dark) Color.White else Color.Black
-    scheme.setColor(EditorColorScheme.LINE_NUMBER_BACKGROUND, lerp(base, target, 0.08f).toArgb())
+    scheme.setColor(EditorColorScheme.LINE_NUMBER_BACKGROUND, lerp(base, target, BLEND_AMOUNT).toArgb())
 }
 
 /** 把 sp 换算为像素，用于行号左边距等需 px 的 sora API。 */

@@ -3,7 +3,10 @@ package com.aharou.feature.settings.data.account
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.Socket
 
@@ -14,7 +17,8 @@ class TraeLoginCallbackTest {
     }
 
     @Test fun officialPcCallbackEncodingAndTraceAreBoundToCurrentPending() = runBlocking {
-        val manager = AccountProviderManager(Vault(), OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build())
+        val manager = AccountProviderManager(Vault(),
+            OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build())
         val login = manager.beginLogin("provider", AccountProviderKind.TRAE)
         try {
             val authorization = login.url.toHttpUrl()
@@ -44,14 +48,22 @@ class TraeLoginCallbackTest {
 
     @Test fun officialRefreshCallbackExchangesRotatesAndValidatesIdentity() = runBlocking {
         okhttp3.mockwebserver.MockWebServer().use { server ->
-            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("""{"Result":{"Token":"fixture-access","RefreshToken":"fixture-rotated","TokenExpireAt":4102444800}}"""))
-            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("""{"Result":{"UserID":"verified-user","EnterpriseID":"verified-tenant"}}"""))
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(
+                (
+                """{"Result":{"Token":"fixture-access",""" +
+                """"RefreshToken":"fixture-rotated","TokenExpireAt":4102444800}}"""
+            )))
+            server.enqueue(okhttp3.mockwebserver.MockResponse()
+                .setBody("""{"Result":{"UserID":"verified-user","EnterpriseID":"verified-tenant"}}"""))
             val values = mutableMapOf<String, String>()
             val vault = object : AccountCredentialVault {
                 override fun read(id: String) = values[id]
-                override fun write(id: String, value: String?) { if (value == null) values.remove(id) else values[id] = value }
+                override fun write(id: String,
+                    value: String?) { if (value == null) values.remove(id) else values[id] = value }
             }
-            val manager = AccountProviderManager(vault, OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build(), AccountEndpoints(traeOAuth = server.url("/").toString().trimEnd('/')))
+            val manager = AccountProviderManager(vault,
+                OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build(),
+                AccountEndpoints(traeOAuth = server.url("/").toString().trimEnd('/')))
             val login = manager.beginLogin("provider", AccountProviderKind.TRAE)
             try {
                 val authorization = login.url.toHttpUrl()
@@ -64,7 +76,8 @@ class TraeLoginCallbackTest {
                 val callback = login.callbackPrefix!!.toHttpUrl().newBuilder()
                     .addQueryParameter("refreshToken", "fixture-refresh")
                     .addQueryParameter("loginTraceID", login.state).build()
-                assertFalse(manager.acceptCallback(login, callback.newBuilder().setQueryParameter("loginTraceID", "wrong").build().toString()))
+                assertFalse(manager.acceptCallback(login, callback.newBuilder().setQueryParameter("loginTraceID",
+                    "wrong").build().toString()))
                 assertTrue(manager.acceptCallback(login, callback.toString()))
                 manager.awaitLogin(login)
                 val exchange = server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS)!!
@@ -81,12 +94,18 @@ class TraeLoginCallbackTest {
                 assertEquals("verified-user", saved.text("userId"))
                 assertEquals("fixture-rotated", saved.text("refreshToken"))
                 assertEquals("trae-solo", saved.text("domain"))
-                server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("""{"Result":{"Token":"fixture-access-next","RefreshToken":"fixture-rotated-next","TokenExpireAt":4102444800}}"""))
+                server.enqueue(okhttp3.mockwebserver.MockResponse().setBody(
+                    (
+                    """{"Result":{"Token":"fixture-access-next",""" +
+                    """"RefreshToken":"fixture-rotated-next",""" +
+                    """"TokenExpireAt":4102444800}}"""
+                )))
                 manager.refresh("provider", AccountProviderKind.TRAE, "fixture-access")
                 val refreshed = server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS)!!
                 assertEquals("/cloudide/api/v3/trae/oauth/ExchangeToken", refreshed.path)
                 assertEquals("Trae/0.1.52", refreshed.getHeader("User-Agent"))
-                assertEquals("fixture-rotated", com.google.gson.JsonParser.parseString(refreshed.body.readUtf8()).asJsonObject.text("RefreshToken"))
+                assertEquals("fixture-rotated",
+                    com.google.gson.JsonParser.parseString(refreshed.body.readUtf8()).asJsonObject.text("RefreshToken"))
                 assertNull(login.traeTokens)
                 assertFalse(manager.acceptCallback(login, callback.toString()))
             } finally { manager.cancelLogin(login) }
@@ -96,12 +115,19 @@ class TraeLoginCallbackTest {
     @Test fun authorizationCodeKeepsTheClientAndOAuthHostOfItsLogin() = runBlocking {
         okhttp3.mockwebserver.MockWebServer().use { oauth ->
             okhttp3.mockwebserver.MockWebServer().use { usage ->
-                oauth.enqueue(okhttp3.mockwebserver.MockResponse().setBody("""{"Result":{"Token":"fixture-access","RefreshToken":"fixture-refresh","UserID":"fixture-user"}}"""))
-                val manager = AccountProviderManager(Vault(), OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build(),
-                    AccountEndpoints(traeOAuth = oauth.url("/").toString().trimEnd('/'), traeAccount = usage.url("/").toString().trimEnd('/')))
+                oauth.enqueue(okhttp3.mockwebserver.MockResponse().setBody(
+                    (
+                    """{"Result":{"Token":"fixture-access",""" +
+                    """"RefreshToken":"fixture-refresh","UserID":"fixture-user"}}"""
+                )))
+                val manager = AccountProviderManager(Vault(),
+                    OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build(),
+                    AccountEndpoints(traeOAuth = oauth.url("/").toString().trimEnd('/'),
+                        traeAccount = usage.url("/").toString().trimEnd('/')))
                 val login = manager.beginLogin("provider", AccountProviderKind.TRAE)
                 try {
-                    val callback = login.callbackPrefix!!.toHttpUrl().newBuilder().addQueryParameter("loginTraceID", login.state)
+                    val callback = login.callbackPrefix!!.toHttpUrl().newBuilder().addQueryParameter("loginTraceID",
+                        login.state)
                         .addQueryParameter("authCodeInfo", """{"AuthCode":"fixture-code"}""").build()
                     assertTrue(manager.acceptCallback(login, callback.toString()))
                     val credential = AccountProviderLogin.await(manager, login)
@@ -119,16 +145,20 @@ class TraeLoginCallbackTest {
     }
 
     @Test fun userJwtRequiresBoundTraceAndRejectsAmbiguousOrMalformedTokens() = runBlocking {
-        val manager = AccountProviderManager(Vault(), OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build())
+        val manager = AccountProviderManager(Vault(),
+            OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build())
         val login = manager.beginLogin("provider", AccountProviderKind.TRAE_GLOBAL)
         try {
-            val callback = login.callbackPrefix!!.toHttpUrl().newBuilder().addQueryParameter("loginTraceID", login.state)
+            val callback = login.callbackPrefix!!.toHttpUrl().newBuilder().addQueryParameter("loginTraceID",
+                login.state)
                 .addQueryParameter("userJwt", """{"Token":"fixture-access","TokenExpireAt":4102444800}""").build()
             for (bad in listOf(
                 callback.newBuilder().setQueryParameter("userJwt", "not-json").build(),
-                callback.newBuilder().setQueryParameter("userJwt", """{"RefreshToken":"fixture-nested"}""").addQueryParameter("refreshToken", "different").build(),
+                callback.newBuilder().setQueryParameter("userJwt",
+                    """{"RefreshToken":"fixture-nested"}""").addQueryParameter("refreshToken", "different").build(),
                 callback.newBuilder().addQueryParameter("error", "denied").build(),
-                callback.newBuilder().setQueryParameter("userJwt", """{"Token":"fixture-access","TokenExpireAt":1}""").build(),
+                callback.newBuilder().setQueryParameter("userJwt",
+                    """{"Token":"fixture-access","TokenExpireAt":1}""").build(),
                 callback.newBuilder().addQueryParameter("userJwt", "{}").build(),
             )) assertFalse(manager.acceptCallback(login, bad.toString()))
             assertTrue(manager.acceptCallback(login, callback.toString()))
@@ -140,13 +170,15 @@ class TraeLoginCallbackTest {
     }
 
     @Test fun actualLoopbackHttpRequestParsesOfficialPcPayload() = runBlocking {
-        val manager = AccountProviderManager(Vault(), OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build())
+        val manager = AccountProviderManager(Vault(),
+            OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build())
         val login = manager.beginLogin("provider", AccountProviderKind.TRAE)
         try {
             val callback = login.callbackPrefix!!.toHttpUrl().newBuilder()
                 .addQueryParameter("loginTraceID", login.state)
                 .addQueryParameter("authCodeInfo", """{"Code":"fixture-http-code"}""").build()
-            val method = AccountProviderLogin::class.java.getDeclaredMethod("readLoopback", AccountLogin::class.java).apply { isAccessible = true }
+            val method = AccountProviderLogin::class.java.getDeclaredMethod("readLoopback",
+                AccountLogin::class.java).apply { isAccessible = true }
             val reader = java.util.concurrent.Executors.newSingleThreadExecutor()
             val operation = reader.submit { method.invoke(AccountProviderLogin, login) }
             try {

@@ -398,7 +398,10 @@ internal fun AddModelSheet(
                     isError = topPError,
                     enabled = supportsCustomTopP
                 )
-                    Text(stringResource(R.string.provider_model_tools_override), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        stringResource(R.string.provider_model_tools_override),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                     AppSwitch(checked = disableTools == true, onCheckedChange = {
                         disableTools = if (it) true else null
@@ -583,7 +586,8 @@ internal fun FetchModelsDialog(
     val availableNewModels = remember(fetchState, existingModels, isOnboarding) {
         when (fetchState) {
             is FetchState.Success -> fetchState.models.filter { it !in existingModels }
-            is FetchState.Error -> if (isOnboarding) listOf("deepseek-v4-flash").filter { it !in existingModels } else emptyList()
+            is FetchState.Error -> if (isOnboarding) listOf("deepseek-v4-flash").filter { it !in
+                existingModels } else emptyList()
             else -> emptyList()
         }
     }
@@ -596,7 +600,7 @@ internal fun FetchModelsDialog(
 
     LaunchedEffect(Unit) {
         // Wait for bottom sheet animation to smooth out before firing network request
-        delay(300)
+        delay(timeMillis = 300)
         onFetchModels()
     }
 
@@ -674,12 +678,14 @@ internal fun FetchModelsDialog(
                                         .heightIn(min = 360.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(stringResource(R.string.provider_no_matching_models), style = MaterialTheme.typography.bodyMedium)
+                                    Text(stringResource(R.string.provider_no_matching_models),
+                                        style = MaterialTheme.typography.bodyMedium)
                                 }
                             }
                         } else {
                             val grouped = fallbackModels.groupBy { m -> modelBrandKey(m) }
-                                .toSortedMap(compareBy<String> { it == "other" }.thenBy { brandDisplayName(context, it) })
+                                .toSortedMap(compareBy<String> { it == "other" }.thenBy { brandDisplayName(context,
+                                    it) })
                             LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -707,7 +713,8 @@ internal fun FetchModelsDialog(
                                                         onOnboardingModelAdded?.invoke()
                                                     }
                                                 },
-                                                modifier = if (isFirstTarget) Modifier.onboardingTarget(OnboardingStep.SIMULATE_FETCH_DIALOG) else Modifier
+                                                modifier = if (isFirstTarget) Modifier.onboardingTarget(OnboardingStep
+                                                    .SIMULATE_FETCH_DIALOG) else Modifier
                                             )
                                         }
                                     }
@@ -724,11 +731,18 @@ internal fun FetchModelsDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 val displayMsg = if (debugInfo != null && debugInfo.responseCode > 0) {
-                                    stringResource(R.string.provider_fetch_http_error, debugInfo.responseCode, debugInfo.latencyMs)
+                                    stringResource(
+                                        R.string.provider_fetch_http_error,
+                                        debugInfo.responseCode,
+                                        debugInfo.latencyMs
+                                    )
                                 } else {
-                                    val codeMatch = Regex("""(?i)(HTTP\s*\d{3}|code[:\s]+[a-zA-Z0-9_]+)""").find(fetchState.message)
+                                    val codeMatch = Regex(
+                                        """(?i)(HTTP\s*\d{3}|code[:\s]+[a-zA-Z0-9_]+)"""
+                                    ).find(fetchState.message)
                                     if (codeMatch != null) codeMatch.value
-                                    else fetchState.message.lines().firstOrNull()?.let { if (it.length > 28) it.take(28) + "..." else it } ?: stringResource(R.string.common_error)
+                                    else fetchState.message.lines().firstOrNull()?.let { if (it.length > 28) it.take(n =
+                                        28) + "..." else it } ?: stringResource(R.string.common_error)
                                 }
 
                                 Row(
@@ -736,7 +750,8 @@ internal fun FetchModelsDialog(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .then(
-                                            if (debugInfo != null) Modifier.clickable { showDebugSheet = true } else Modifier
+                                            if (debugInfo != null) Modifier.clickable { showDebugSheet =
+                                                true } else Modifier
                                         )
                                         .padding(horizontal = Spacing.md, vertical = Spacing.sm)
                                 ) {
@@ -782,7 +797,8 @@ internal fun FetchModelsDialog(
                                     .heightIn(min = 360.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(stringResource(R.string.provider_no_matching_models), style = MaterialTheme.typography.bodyMedium)
+                                Text(stringResource(R.string.provider_no_matching_models),
+                                    style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     } else {
@@ -806,7 +822,8 @@ internal fun FetchModelsDialog(
                                             if (index > 0) {
                                                 SettingsDivider()
                                             }
-                                            val isFirstTarget = isOnboarding && brandKey == grouped.firstKey() && index == 0
+                                            val isFirstTarget = isOnboarding && brandKey == grouped.firstKey() &&
+                                                index == 0
                                             FetchModelRow(
                                                 model = m,
                                                 metadata = modelMetadata[modelMetadataKey(providerId, m)],
@@ -817,7 +834,8 @@ internal fun FetchModelsDialog(
                                                         onOnboardingModelAdded?.invoke()
                                                     }
                                                 },
-                                                modifier = if (isFirstTarget) Modifier.onboardingTarget(OnboardingStep.SIMULATE_FETCH_DIALOG) else Modifier
+                                                modifier = if (isFirstTarget) Modifier.onboardingTarget(OnboardingStep
+                                                    .SIMULATE_FETCH_DIALOG) else Modifier
                                             )
                                         }
                                     }
@@ -834,7 +852,10 @@ internal fun FetchModelsDialog(
                                 .heightIn(min = 360.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(stringResource(R.string.provider_please_wait), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                stringResource(R.string.provider_please_wait),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
                         }
                     }
                 }
@@ -894,7 +915,7 @@ private fun FetchModelsSkeleton() {
             .heightIn(min = 360.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
-        repeat(3) {
+        repeat(times = 3) {
             SkeletonBlock(
                 width = 80.dp,
                 height = 14.dp,
@@ -902,7 +923,7 @@ private fun FetchModelsSkeleton() {
                 modifier = Modifier.padding(horizontal = Spacing.md)
             )
             SettingsGroup {
-                repeat(3) { idx ->
+                repeat(times = 3) { idx ->
                     if (idx > 0) {
                         SettingsDivider()
                     }

@@ -3,7 +3,12 @@ package com.aharou.feature.agent.presentation
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.feature.agent.domain.model.ChatSession
 import com.aharou.feature.workspace.domain.model.Workspace
@@ -46,8 +51,12 @@ class SessionListRunningStateTest {
         compose.onNodeWithText("/projects/alpha").assertExists()
         compose.onNodeWithText("/projects/beta").assertExists()
         compose.onNodeWithText(alpha.title).assertExists()
-        compose.onAllNodesWithContentDescription(compose.activity.getString(com.aharou.R.string.session_workspace_move)).onFirst().performClick()
-        compose.onNodeWithText(compose.activity.getString(com.aharou.R.string.session_workspace_move_title)).assertExists()
+        compose.onAllNodesWithContentDescription(
+            compose.activity.getString(com.aharou.R.string.session_workspace_move)
+        ).onFirst().performClick()
+        compose.onNodeWithText(
+            compose.activity.getString(com.aharou.R.string.session_workspace_move_title)
+        ).assertExists()
         compose.onAllNodesWithText("beta").onLast().performClick()
         compose.runOnIdle { assertEquals("/projects/beta", movedTo.value) }
     }
@@ -61,14 +70,23 @@ class SessionListRunningStateTest {
                     {}, {}, {}, showNewSession = false, activeSessionIds = active.value)
             }
         }
-        val idleLeft = compose.onNodeWithText(session.title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        val idleLeft = compose.onNodeWithText(
+            session.title,
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot.left
         compose.runOnIdle { active.value = setOf("s") }
         compose.waitForIdle()
-        val runningLeft = compose.onNodeWithText(session.title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        val runningLeft = compose.onNodeWithText(
+            session.title,
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot.left
         assertTrue("The real job adds its running indicator", runningLeft > idleLeft)
         compose.runOnIdle { active.value = emptySet() }
         compose.waitForIdle()
-        val stoppedLeft = compose.onNodeWithText(session.title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        val stoppedLeft = compose.onNodeWithText(
+            session.title,
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot.left
         assertEquals(idleLeft, stoppedLeft, 0.1f)
     }
 }

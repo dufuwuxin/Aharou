@@ -33,16 +33,33 @@ fun projectMiddlewareTransport(rawConfig: String?, provider: AIProvider): AIProv
     val config = RequestMiddleware.parseConfig(rawConfig)
     if (config?.enabled != true || (!config.sanitizeSystemPrompt && !config.stripAssistantThink)) return provider
     return object : AIProvider by provider {
-        override suspend fun complete(systemPrompt: String, messages: List<AgentMessage>, tools: List<AgentTool>, reasoningEffort: String?) =
-            provider.complete(projectMiddlewareSystemPrompt(config, systemPrompt), projectMiddlewareHistory(config, messages), tools, reasoningEffort)
+        override suspend fun complete(
+            systemPrompt: String,
+            messages: List<AgentMessage>,
+            tools: List<AgentTool>,
+            reasoningEffort: String?
+        ) =
+            provider.complete(
+                projectMiddlewareSystemPrompt(config, systemPrompt),
+                projectMiddlewareHistory(config, messages),
+                tools,
+                reasoningEffort
+            )
 
-        override fun completeStream(systemPrompt: String, messages: List<AgentMessage>, tools: List<AgentTool>, reasoningEffort: String?) =
-            provider.completeStream(projectMiddlewareSystemPrompt(config, systemPrompt), projectMiddlewareHistory(config, messages), tools, reasoningEffort)
+        override fun completeStream(systemPrompt: String, messages: List<AgentMessage>, tools: List<AgentTool>,
+            reasoningEffort: String?) =
+            provider.completeStream(
+                projectMiddlewareSystemPrompt(config, systemPrompt),
+                projectMiddlewareHistory(config, messages),
+                tools,
+                reasoningEffort
+            )
     }
 }
 
 fun projectMiddlewareSystemPrompt(config: MiddlewareConfig?, systemPrompt: String): String =
-    if (config?.enabled == true && config.sanitizeSystemPrompt) SystemPromptSanitizer.sanitize(systemPrompt) else systemPrompt
+    if (config?.enabled == true &&
+        config.sanitizeSystemPrompt) SystemPromptSanitizer.sanitize(systemPrompt) else systemPrompt
 
 /** Only projects assistant body text. User/tool objects and native signed reasoning remain intact. */
 fun projectMiddlewareHistory(config: MiddlewareConfig?, messages: List<AgentMessage>): List<AgentMessage> {
@@ -61,9 +78,11 @@ internal fun transformMiddlewareText(config: MiddlewareConfig, body: JsonObject)
     fun text(value: JsonElement, transform: (String) -> String): JsonElement = when (value) {
         is JsonPrimitive -> if (value.isString) JsonPrimitive(transform(value.content)) else value
         is JsonArray -> JsonArray(value.map { block ->
-            if (block is JsonObject && (block["type"] as? JsonPrimitive)?.content in setOf("text", "input_text", "output_text")) {
+            if (block is JsonObject && (block["type"] as? JsonPrimitive)?.content in setOf("text", "input_text",
+                "output_text")) {
                 val original = block["text"] as? JsonPrimitive
-                if (original?.isString == true) block.field("text", JsonPrimitive(transform(original.content))) else block
+                if (original?.isString == true) block.field("text",
+                    JsonPrimitive(transform(original.content))) else block
             } else block
         })
         else -> value

@@ -20,7 +20,8 @@ class LanguageRoutingProvider(
     private suspend fun prose(text: String, target: String): String =
         if (isStructuredTranslationPayload(text)) text else translator.translate(text, target)
 
-    private suspend fun messages(source: List<AgentMessage>, target: String): List<AgentMessage> = source.map { message ->
+    private suspend fun messages(source: List<AgentMessage>,
+        target: String): List<AgentMessage> = source.map { message ->
         when (message) {
             is AgentMessage.UserMessage -> message.copy(content = prose(message.content, target))
             is AgentMessage.AssistantMessage -> message.copy(content = prose(message.content, target))
@@ -36,7 +37,8 @@ class LanguageRoutingProvider(
         reasoningEffort: String?,
     ): AIResponse {
         val selected = policy()
-        if (selected == ProviderLanguagePolicy.NATIVE) return delegate.complete(systemPrompt, messages, tools, reasoningEffort)
+        if (selected == ProviderLanguagePolicy.NATIVE) return delegate.complete(systemPrompt, messages, tools,
+            reasoningEffort)
         return delegate.complete(
             prose(systemPrompt, selected.wireValue),
             messages(messages, selected.wireValue),

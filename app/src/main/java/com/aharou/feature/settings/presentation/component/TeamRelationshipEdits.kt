@@ -15,9 +15,18 @@ import com.aharou.feature.agent.domain.subagent.TeamTask
 
 internal fun teamNodeReference(node: TeamFlowNode): String = "${node.stageId}/${node.taskId}"
 
-internal fun removeDeletedTeamNodeReferences(previous: List<AgentTeamStageForm>, updated: List<AgentTeamStageForm>): List<AgentTeamStageForm> {
-    val oldReferences = previous.flatMap { stage -> stage.tasks.map { teamNodeReference(TeamFlowNode(stage.id, it.id)) } }.toSet()
-    val newReferences = updated.flatMap { stage -> stage.tasks.map { teamNodeReference(TeamFlowNode(stage.id, it.id)) } }.toSet()
+internal fun removeDeletedTeamNodeReferences(previous: List<AgentTeamStageForm>,
+    updated: List<AgentTeamStageForm>): List<AgentTeamStageForm> {
+    val oldReferences = previous.flatMap { stage ->
+        stage.tasks.map {
+            teamNodeReference(TeamFlowNode(stage.id, it.id))
+        }
+    }.toSet()
+    val newReferences = updated.flatMap { stage ->
+        stage.tasks.map {
+            teamNodeReference(TeamFlowNode(stage.id, it.id))
+        }
+    }.toSet()
     val removed = oldReferences - newReferences
     return updated.map { stage -> stage.copy(tasks = stage.tasks.map { task ->
         task.copy(interfaces = task.interfaces.filterNot { it.with in removed })
@@ -35,7 +44,11 @@ internal fun teamDefaultRoutes(stages: List<AgentTeamStageForm>): List<TeamRoute
     }
 
 internal fun editTeamCollaboration(stages: List<AgentTeamStageForm>, sources: Set<TeamFlowNode>,
-    targets: Set<TeamFlowNode>, bidirectional: Boolean, about: String, remove: Boolean = false): List<AgentTeamStageForm> {
+    targets: Set<TeamFlowNode>,
+    bidirectional: Boolean,
+    about: String,
+    remove: Boolean = false
+): List<AgentTeamStageForm> {
     val nodes = stages.flatMap { s -> s.tasks.map { TeamFlowNode(s.id, it.id) } }.toSet()
     require(sources.isNotEmpty() && targets.isNotEmpty() && nodes.containsAll(sources + targets))
     val pairs = sources.flatMap { from -> targets.filter { it != from }.map { from to it } }.toMutableSet()
@@ -45,26 +58,52 @@ internal fun editTeamCollaboration(stages: List<AgentTeamStageForm>, sources: Se
             val from = TeamFlowNode(stage.id, task.id)
             val affected = pairs.filter { it.first == from }.map { it.second }.toSet()
             val kept = task.interfaces.filterNot { edge -> affected.any { edge.with == teamNodeReference(it) } }
-            task.copy(interfaces = kept + if (remove) emptyList() else affected.map { TeamInterface(teamNodeReference(it), about) })
+            task.copy(interfaces = kept +
+                if (remove) emptyList() else affected.map { TeamInterface(teamNodeReference(it), about) })
         }
-        stage.copy(tasks = tasks, interfaces = tasks.flatMap { task -> task.interfaces.map { TeamInterfaceEdgeForm(task.agent, it.with, it.about) } })
+        stage.copy(
+            tasks = tasks,
+            interfaces = tasks.flatMap { task ->
+                task.interfaces.map {
+                    TeamInterfaceEdgeForm(task.agent, it.with, it.about)
+                }
+            }
+        )
     }
 }
 
 internal fun editTeamRoutes(stages: List<AgentTeamStageForm>, routes: List<TeamRoute>,
     sources: Set<TeamFlowNode>, targets: Set<TeamFlowNode>, action: TeamRouteAction,
     remove: Boolean = false, feedback: Boolean = false): List<TeamRoute>? {
-    val nodes = stages.flatMap { stage -> stage.tasks.filter { it.prompt.isNotBlank() }.map { TeamFlowNode(stage.id, it.id) } }.toSet()
-    if (sources.isEmpty() || targets.isEmpty() || !nodes.containsAll(sources + targets) || sources.any { it in targets }) return null
+    val nodes = stages.flatMap { stage ->
+        stage.tasks.filter {
+            it.prompt.isNotBlank()
+        }.map { TeamFlowNode(stage.id, it.id) }
+    }.toSet()
+    if (sources.isEmpty() || targets.isEmpty() || !nodes.containsAll(sources + targets) || sources.any { it in
+        targets }) return null
     val base = routes.ifEmpty { teamDefaultRoutes(stages) }
     if (feedback && action == TeamRouteAction.EXECUTE) return null
     val isFeedback = feedback || action == TeamRouteAction.REJECT
     val kept = base.filterNot { it.from in sources && it.to in targets && it.isFeedback == isFeedback &&
         (isFeedback.not() || it.action == action) }
-    val updated = (kept + if (remove) emptyList() else sources.flatMap { from -> targets.map { TeamRoute(from, it, action, feedback) } }).distinct()
+    val updated = (kept + if (remove) emptyList() else sources.flatMap { from -> targets.map { TeamRoute(from, it,
+        action, feedback) } }).distinct()
     val team = AgentTeam("", "", stages.map { stage -> TeamStage(stage.title,
-        stage.tasks.filter { it.prompt.isNotBlank() }.map { TeamTask(agent = it.agent.takeIf(String::isNotBlank), prompt = it.prompt, id = it.id) },
+        stage.tasks.filter {
+            it.prompt.isNotBlank()
+        }.map {
+            TeamTask(
+                agent = it.agent.takeIf(String::isNotBlank),
+                prompt = it.prompt,
+                id = it.id
+            )
+        },
         id = stage.id, isReview = stage.isReview, condition = stage.condition) }, "", admins = listOf(MAIN_AGENT_ADMIN),
-        members = stages.flatMap { it.tasks }.map { it.agent }.filter(String::isNotBlank).distinct().map { TeamMemberRef(it) }, routes = updated)
+        members = stages.flatMap {
+            it.tasks
+        }.map { it.agent }.filter(String::isNotBlank).distinct().map { TeamMemberRef(it) },
+        routes = updated
+    )
     return updated.takeIf { TeamFlowGraph.validate(team) == null }
 }

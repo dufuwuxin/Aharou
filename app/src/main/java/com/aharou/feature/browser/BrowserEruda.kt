@@ -60,7 +60,10 @@ object BrowserEruda {
         val js = """
             (function(){
                 if(window.eruda){ $showCall return; }
-                try{ $script window.eruda.init(); $showCall }catch(e){ console.error('eruda init failed', e); }
+                try{
+                    ${script.trimEnd()}
+                    window.eruda.init(); $showCall
+                }catch(e){ console.error('eruda init failed', e); }
             })()
         """.trimIndent()
         webView.post { webView.evaluateJavascript(js, null) }

@@ -85,7 +85,7 @@ class MemoryDistiller @Inject constructor(
         val entries = DistilledEntryParser.parse(distilled)
         if (entries.isEmpty()) {
             // 整段都拆不出条目：这轮不写盘，让下一轮重新蒸——写进去反而是一段没法检索的文本。
-            FileLogger.w(TAG, "蒸馏产出解析不出条目，本轮跳过：${distilled.take(80)}")
+            FileLogger.w(TAG, "蒸馏产出解析不出条目，本轮跳过：${distilled.take(n = 80)}")
             return false
         }
 

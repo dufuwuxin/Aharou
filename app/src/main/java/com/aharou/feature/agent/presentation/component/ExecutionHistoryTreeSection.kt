@@ -51,19 +51,23 @@ internal fun ExecutionHistoryTreeSection(
         if (!ready) emptyMap() else filterExecutionEvents(history.tree.events, query).groupBy { it.groupKey }
     }
     Column(modifier.testTag("execution_history_tree"), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Text(stringResource(if (!ready || history.hasMore) R.string.execution_tree_partial else R.string.conversation_map_loaded),
+        Text(stringResource(if (!ready ||
+            history.hasMore) R.string.execution_tree_partial else R.string.conversation_map_loaded),
             Modifier.padding(horizontal = Spacing.lg), style = MaterialTheme.typography.bodySmall)
-        AppTextField(value = query, onValueChange = { query = it.take(160) },
-            label = stringResource(R.string.execution_tree_search), modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg))
+        AppTextField(value = query, onValueChange = { query = it.take(n = 160) },
+            label = stringResource(R.string.execution_tree_search),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg))
         if (jumpUnavailable) Text(stringResource(R.string.execution_tree_jump_unavailable),
             Modifier.padding(horizontal = Spacing.lg), color = MaterialTheme.colorScheme.error)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             if (groups.isEmpty()) item { Text(stringResource(R.string.execution_tree_empty)) }
             items(groups.entries.toList(), key = { it.key }) { (groupKey, events) ->
                 val open = groupKey in expanded
                 SettingsGroup {
                     TextButton(onClick = { expanded = if (open) expanded - groupKey else expanded + groupKey },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("execution_group_${events.first().key}")) {
+                        modifier = Modifier.fillMaxWidth().heightIn(min =
+                            48.dp).testTag("execution_group_${events.first().key}")) {
                         val event = events.first()
                         Text(stringResource(R.string.execution_tree_group, if (open) "−" else "+",
                             treeLabel(event.path ?: "${event.category}/${event.action}"), events.size),
@@ -75,7 +79,8 @@ internal fun ExecutionHistoryTreeSection(
                                 if (ready && anchor != null && history.sources.containsKey(anchor)) {
                                     sourceId = anchor
                                     jumpUnavailable = false
-                                } else if (!executionTreeJumpAllowed(sessionId, history.sessionId, ready, bodyVisible, anchor, canLocate) ||
+                                } else if (!executionTreeJumpAllowed(sessionId, history.sessionId, ready, bodyVisible,
+                                    anchor, canLocate) ||
                                     anchor == null || !onJump(anchor)) jumpUnavailable = true
                                 else jumpUnavailable = false
                             }
@@ -87,7 +92,7 @@ internal fun ExecutionHistoryTreeSection(
     }
 }
 
-private fun treeLabel(text: String): String = ContextLibraryPlanner.safe(text).take(512)
+private fun treeLabel(text: String): String = ContextLibraryPlanner.safe(text).take(n = 512)
     .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t").filterNot { it.isISOControl() }
 
 @Composable
@@ -105,15 +110,18 @@ private fun ExecutionEventRow(event: ExecutionHistoryEvent, history: SessionExec
             style = MaterialTheme.typography.bodyMedium)
         timestamp?.let { Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        Text(stringResource(R.string.execution_tree_call, treeLabel(event.callId)), style = MaterialTheme.typography.labelSmall)
-        listOf(R.string.execution_tree_user to event.userMessageId, R.string.execution_tree_assistant to event.assistantMessageId,
+        Text(stringResource(R.string.execution_tree_call, treeLabel(event.callId)),
+            style = MaterialTheme.typography.labelSmall)
+        listOf(R.string.execution_tree_user to event.userMessageId,
+            R.string.execution_tree_assistant to event.assistantMessageId,
             R.string.execution_tree_receipt to event.toolMessageId).forEach { (title, anchor) ->
             val available = ready && anchor != null && (history.sources.containsKey(anchor) || canLocate(anchor))
             Text(stringResource(title, anchor?.let(::treeLabel) ?: "—"),
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onJump(anchor) }
                     .padding(vertical = Spacing.sm),
                 style = MaterialTheme.typography.labelMedium,
-                color = if (available) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                color =
+                    if (available) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

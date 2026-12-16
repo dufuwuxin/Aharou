@@ -85,18 +85,22 @@ internal fun ContextNotice(text: String, error: Boolean = false) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.mdLarge),
-        color = if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+        color = if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
+            .copy(alpha = 0.6f),
     ) {
         Text(text, modifier = Modifier.padding(Spacing.md), style = MaterialTheme.typography.bodySmall,
-            color = if (error) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer)
+            color = if (error) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme
+                .onSecondaryContainer)
     }
 }
 
 @Composable
 internal fun ContextChoiceRow(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, enabled: Boolean = true) {
-    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         labels.forEachIndexed { index, label ->
-            FilterChip(selected = selected == index, onClick = { onSelect(index) }, enabled = enabled, label = { Text(label) })
+            FilterChip(selected = selected == index, onClick = { onSelect(index) }, enabled = enabled,
+                label = { Text(label) })
         }
     }
 }
@@ -112,29 +116,38 @@ internal fun ContextEntryCard(entry: ContextEntry, query: String = "", onClick: 
         Column(modifier = Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 Icon(if (entry.kind == ContextKind.INSTRUCTION) FeatherIcons.FileText else FeatherIcons.BookOpen,
-                    contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                    contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    Text(com.aharou.core.translation.rememberTranslatedText(entry.title), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(com.aharou.core.translation.rememberTranslatedText(if (query.isNotBlank()) com.aharou.feature.settings.presentation.contextSearchSnippet(entry, query)
+                    Text(com.aharou.core.translation.rememberTranslatedText(entry.title),
+                        style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(com.aharou.core.translation.rememberTranslatedText(if (query.isNotBlank()) com.aharou.feature
+                        .settings.presentation.contextSearchSnippet(entry, query)
                         else entry.description.ifBlank { entry.content.lineSequence().firstOrNull().orEmpty() }),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Surface(shape = RoundedCornerShape(Radius.sm), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)) {
-                    Text(stringResource(entry.loading.label()), modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Surface(shape = RoundedCornerShape(Radius.sm),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)) {
+                    Text(stringResource(entry.loading.label()), modifier = Modifier.padding(horizontal = Spacing.sm,
+                        vertical = Spacing.xs),
+                        style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
-            Text(stringResource(R.string.context_entry_metadata, stringResource(entry.scope.label()), stringResource(entry.kind.label())),
+            Text(stringResource(R.string.context_entry_metadata, stringResource(entry.scope.label()),
+                stringResource(entry.kind.label())),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (entry.worldbook.tags.isNotEmpty()) Text(
                 stringResource(R.string.asset_tags_summary, entry.worldbook.tags.joinToString(" · ")),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (query.isNotBlank()) Text(stringResource(R.string.context_search_location,
-                stringResource(entry.category.label()), entry.folder.ifEmpty { stringResource(R.string.context_folder_root_title) }, entry.sourceLabel),
+                stringResource(entry.category.label()),
+                    entry.folder.ifEmpty { stringResource(R.string.context_folder_root_title) }, entry.sourceLabel),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (entry.pending) Text(stringResource(R.string.context_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            if (entry.pending) Text(stringResource(R.string.context_pending),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
         }
     }
 }

@@ -19,6 +19,18 @@ import kotlinx.serialization.json.long
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+private const val MIN_ARCHIVE_PARTS = 4
+private const val MIN_API_PARTS = 5
+private const val ZIPBALL_INDEX = 3
+private const val COMMIT_INDEX = 4
+private const val HTTP_REDIRECT_MIN = 300
+private const val HTTP_REDIRECT_MAX = 399
+private const val HTTPS_PORT = 443
+private const val HTTP_PORT = 80
+private const val CONNECT_SECONDS = 8L
+private const val READ_SECONDS = 20L
+private const val WRITE_SECONDS = 10L
+
 /** Read-only adapter for ClawHub's public v1 skill endpoints. */
 class ClawHubClient internal constructor(
     private val client: OkHttpClient,
@@ -78,12 +90,15 @@ class ClawHubClient internal constructor(
             val requestedVersion = version?.takeIf(String::isNotBlank) ?: return null
             val manifest = hostedManifest(slug, requestedVersion) ?: return null
             val archive = readZip(responseBytes) ?: return null
-            val verified = verifyHostedFiles(archive, manifest.files, slug, requestedVersion, manifest.createdAt) ?: return null
+            val verified = verifyHostedFiles(archive, manifest.files, slug, requestedVersion,
+                manifest.createdAt) ?: return null
             val verifiedZip = zipOf(verified)
             return VerifiedPackage(verifiedZip, sha256(verifiedZip))
         }
         if (mediaType != "application/json") return null
-        val handoff = runCatching { json.parseToJsonElement(responseBytes.toString(Charsets.UTF_8)).jsonObject }.getOrNull()
+        val handoff = runCatching {
+            json.parseToJsonElement(responseBytes.toString(Charsets.UTF_8)).jsonObject
+        }.getOrNull()
             ?: return null
         if (handoff.string("sourceRef") != "public-github") return null
         val repo = handoff.string("repo")?.takeIf(::validRepo) ?: return null
@@ -126,7 +141,11 @@ class ClawHubClient internal constructor(
             removed = it.boolean("isRemoved"),
             matchesRequestedVersion = it.booleanOrNull("matchesRequestedVersion"),
             verdict = it.string("verdict").orEmpty(),
-            reasonCodes = it["reasonCodes"]?.let { reasons -> runCatching { reasons.jsonArray.map { it.jsonPrimitive.content } }.getOrNull() }.orEmpty()
+            reasonCodes = it["reasonCodes"]?.let { reasons ->
+                runCatching {
+                    reasons.jsonArray.map { it.jsonPrimitive.content }
+                }.getOrNull()
+            }.orEmpty()
         )
     }
 
@@ -135,7 +154,9 @@ class ClawHubClient internal constructor(
     private fun getResponse(path: String): HttpPayload? = request("$baseUrl$path", ::isAllowedApiUrl)
 
     private fun getBytes(url: String, repo: String, commit: String): ByteArray? =
-        request(url) { candidate -> isAllowedArchiveUrl(candidate) && archiveIdentityMatches(candidate, repo, commit) }?.bytes
+        request(
+            url
+        ) { candidate -> isAllowedArchiveUrl(candidate) && archiveIdentityMatches(candidate, repo, commit) }?.bytes
 
     private fun hostedManifest(slug: String, requestedVersion: String): HostedManifest? {
         val body = get("/skills/${encodePath(slug)}/versions/${encodePath(requestedVersion)}") ?: return null
@@ -193,7 +214,7 @@ class ClawHubClient internal constructor(
                     if (!seenPaths.add(path)) return null
                     if (entry.isDirectory) { zip.closeEntry(); continue }
                     val output = ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
+                    val buffer = ByteArray(size = 8192)
                     while (true) {
                         val read = zip.read(buffer)
                         if (read < 0) break
@@ -273,16 +294,17 @@ class ClawHubClient internal constructor(
         val sameApiOrigin = uri.host.equals(api.host, true) && uri.scheme.equals(api.scheme, true) &&
             effectivePort(uri) == effectivePort(api)
         if (uri.host.equals("github.com", true)) {
-            parts.size >= 4 && parts[0] == repoParts[0] && parts[1] == repoParts[1] &&
+            parts.size >= MIN_ARCHIVE_PARTS && parts[0] == repoParts[0] && parts[1] == repoParts[1] &&
                 parts[2] == "archive" && sameCommit(parts.last().removeSuffix(".zip"), commit)
         } else if (uri.host.equals("codeload.github.com", true)) {
-            parts.size >= 4 && parts[0] == repoParts[0] && parts[1] == repoParts[1] &&
+            parts.size >= MIN_ARCHIVE_PARTS && parts[0] == repoParts[0] && parts[1] == repoParts[1] &&
                 parts[2] in setOf("legacy.zip", "zip") && sameCommit(parts.last(), commit)
         } else if (uri.host.equals("api.github.com", true)) {
-            parts.size >= 5 && parts[0] == "repos" && parts[1] == repoParts[0] && parts[2] == repoParts[1] &&
-                parts[3] == "zipball" && sameCommit(parts[4], commit)
+            parts.size >= MIN_API_PARTS && parts[0] == "repos" &&
+                parts[1] == repoParts[0] && parts[2] == repoParts[1] &&
+                parts[ZIPBALL_INDEX] == "zipball" && sameCommit(parts[COMMIT_INDEX], commit)
         } else if (sameApiOrigin) {
-            parts.size >= 4 && parts[0] == repoParts[0] && parts[1] == repoParts[1] &&
+            parts.size >= MIN_ARCHIVE_PARTS && parts[0] == repoParts[0] && parts[1] == repoParts[1] &&
                 parts[2] == "archive" && sameCommit(parts.last().removeSuffix(".zip"), commit)
         } else false
     }.getOrDefault(false)
@@ -305,7 +327,7 @@ class ClawHubClient internal constructor(
             if (!allowedRedirect(currentUrl)) return null
             val request = Request.Builder().url(currentUrl).header("User-Agent", "aharou-android").get().build()
             val redirectedUrl = requestClient.newCall(request).execute().use { response ->
-                if (response.code in 300..399) {
+                if (response.code in HTTP_REDIRECT_MIN..HTTP_REDIRECT_MAX) {
                     val location = response.header("Location") ?: return null
                     if (redirectCount == MAX_REDIRECTS) return null
                     val nextUrl = java.net.URI(currentUrl).resolve(location).toString()
@@ -316,7 +338,7 @@ class ClawHubClient internal constructor(
                     val body = response.body ?: return HttpPayload(response.header("Content-Type"), null)
                     val source = body.source()
                     val output = ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
+                    val buffer = ByteArray(size = 8192)
                     var total = 0L
                     while (true) {
                         val read = source.read(buffer, 0, buffer.size)
@@ -345,13 +367,13 @@ class ClawHubClient internal constructor(
         val api = java.net.URI(baseUrl)
         val sameApiOrigin = uri.host.equals(api.host, true) && uri.scheme.equals(api.scheme, true) &&
             effectivePort(uri) == effectivePort(api)
-        val allowedGithubHost = uri.scheme.equals("https", true) && (uri.port == -1 || uri.port == 443) &&
+        val allowedGithubHost = uri.scheme.equals("https", true) && (uri.port == -1 || uri.port == HTTPS_PORT) &&
             uri.host.lowercase() in setOf("github.com", "api.github.com", "codeload.github.com")
         uri.isAbsolute && uri.userInfo == null && uri.host != null && (sameApiOrigin || allowedGithubHost)
     }.getOrDefault(false)
 
     private fun effectivePort(uri: java.net.URI): Int = uri.port.takeIf { it >= 0 }
-        ?: if (uri.scheme == "https") 443 else 80
+        ?: if (uri.scheme == "https") HTTPS_PORT else HTTP_PORT
 
     private fun matchesSha256(bytes: ByteArray, expected: String): Boolean {
         val normalized = expected.trim().removePrefix("sha256:").removePrefix("sha256-")
@@ -367,7 +389,9 @@ class ClawHubClient internal constructor(
     private fun JsonObject.string(key: String): String? = runCatching { this[key]?.jsonPrimitive?.content }.getOrNull()
     private fun JsonObject.long(key: String): Long? = runCatching { this[key]?.jsonPrimitive?.long }.getOrNull()
     private fun JsonObject.boolean(key: String): Boolean = booleanOrNull(key) ?: false
-    private fun JsonObject.booleanOrNull(key: String): Boolean? = runCatching { this[key]?.jsonPrimitive?.content?.toBooleanStrict() }.getOrNull()
+    private fun JsonObject.booleanOrNull(
+        key: String
+    ): Boolean? = runCatching { this[key]?.jsonPrimitive?.content?.toBooleanStrict() }.getOrNull()
 
     data class ClawHubSkill(
         val slug: String,
@@ -409,9 +433,9 @@ class ClawHubClient internal constructor(
         val json = Json { ignoreUnknownKeys = true }
 
         fun defaultClient() = OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(WRITE_SECONDS, TimeUnit.SECONDS)
             .proxyAuthenticator(AppProxy.okHttpAuthenticator)
             .build()
     }

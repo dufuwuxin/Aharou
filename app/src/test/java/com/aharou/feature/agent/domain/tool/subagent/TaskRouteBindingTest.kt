@@ -24,12 +24,18 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
 class TaskRouteBindingTest {
-    private val group = ModelRouteGroup("g", "Ordered", listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B"), ModelRouteMember("c", "C")))
+    private val group = ModelRouteGroup("g", "Ordered", listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B"),
+        ModelRouteMember("c", "C")))
     private val groups = mockk<ModelRouteGroupRepository>()
     private val sessionRoutes = mutableMapOf<String, String>()
     private val defaults = mockk<DefaultModelSettingsRepository>()
@@ -37,9 +43,11 @@ class TaskRouteBindingTest {
     private val assignments = mutableMapOf<Pair<String, String>, ModelRouteMember>()
     private val allocatedMembers = mutableSetOf<String>()
     private val resolver = TaskRouteBinding(groups, defaults, providers, RouteGroupAllocation(null))
-    private fun parent(id: String = "main", provider: String? = "route:g") = ChatSessionEntity(id = id, title = "main", workspacePath = "/project", createdAt = 1, updatedAt = 1, providerId = provider, model = "g")
+    private fun parent(id: String = "main", provider: String? = "route:g") = ChatSessionEntity(id = id, title = "main",
+        workspacePath = "/project", createdAt = 1, updatedAt = 1, providerId = provider, model = "g")
     private fun prepare() {
-        val configs = group.models.map { AIProviderConfig(it.providerId, it.providerId, ProviderType.OPENAI, "fixture", baseUrl = "https://example.invalid", defaultModel = it.model, models = listOf(it.model)) }
+        val configs = group.models.map { AIProviderConfig(it.providerId, it.providerId, ProviderType.OPENAI, "fixture",
+            baseUrl = "https://example.invalid", defaultModel = it.model, models = listOf(it.model)) }
         coEvery { groups.get("g") } returns group
         coEvery { groups.routeForSession(any()) } answers { sessionRoutes[firstArg<String>()] }
         coEvery { groups.bindSessionRoute(any(), any()) } answers {
@@ -66,7 +74,8 @@ class TaskRouteBindingTest {
             val replace = arg<Boolean>(5)
             val key = route.id to recipient
             val existing = assignments[key]?.takeIf { it in available && !replace && it != excluded }
-            val choices = if (excluded != null && available.any { it != excluded }) available.filterNot { it == excluded } else available
+            val choices = if (excluded != null && available.any { it != excluded }) available.filterNot { it ==
+                excluded } else available
             val selected = existing ?: preferred?.takeIf { it in choices } ?: choices.minByOrNull { candidate ->
                 assignments.values.count { it == candidate }
             } ?: available.first()
@@ -81,16 +90,19 @@ class TaskRouteBindingTest {
     @Test fun recipientsSharingRouteGroupGetDifferentModelsAndKeepTheirAssignments() = runTest {
         prepare()
         val first = resolver.prepare(parent(), null, null, recipientId = "recipient:coder")
-        val firstSession = parent("child-one").copy(parentId = "main", providerId = first.binding.providerId, model = first.binding.model)
+        val firstSession = parent("child-one").copy(parentId = "main", providerId = first.binding.providerId,
+            model = first.binding.model)
         resolver.saveMember(firstSession, first) {}
         val second = resolver.prepare(parent(), null, null, recipientId = "recipient:researcher")
-        val secondSession = parent("child-two").copy(parentId = "main", providerId = second.binding.providerId, model = second.binding.model)
+        val secondSession = parent("child-two").copy(parentId = "main", providerId = second.binding.providerId,
+            model = second.binding.model)
         resolver.saveMember(secondSession, second) {}
 
         assertEquals(RouteModelBinding("a", "A"), first.binding)
         assertEquals(RouteModelBinding("b", "B"), second.binding)
         assertEquals(first.binding, resolver.prepare(firstSession, null, null, recipientId = "recipient:coder").binding)
-        assertEquals(second.binding, resolver.prepare(secondSession, null, null, recipientId = "recipient:researcher").binding)
+        assertEquals(second.binding, resolver.prepare(secondSession, null, null,
+            recipientId = "recipient:researcher").binding)
         assertEquals("g", groups.routeForSession(firstSession.id))
         assertEquals("g", groups.routeForSession(secondSession.id))
     }
@@ -111,7 +123,8 @@ class TaskRouteBindingTest {
     @Test fun failedSessionWriteReleasesOnlyItsRecipientReservation() = runTest {
         prepare()
         val selected = resolver.prepare(parent(), null, null, recipientId = "recipient:coder")
-        val child = parent("new-child").copy(parentId = "main", providerId = selected.binding.providerId, model = selected.binding.model)
+        val child = parent("new-child").copy(parentId = "main", providerId = selected.binding.providerId,
+            model = selected.binding.model)
         val failure = IOException("injected DAO failure")
         val result = runCatching { resolver.saveMember(child, selected) { throw failure } }
 
@@ -119,14 +132,17 @@ class TaskRouteBindingTest {
         assertSame(failure, result.exceptionOrNull())
         assertNull(groups.routeForSession(child.id))
         assertFalse(groups.isAllocatedMember(child.id))
-        assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null, recipientId = "recipient:coder").binding)
+        assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null,
+            recipientId = "recipient:coder").binding)
     }
 
     @Test fun drainKeepsRecipientBindingAfterSuccessfulCreation() = runTest {
         prepare()
-        coEvery { groups.get("g") } returns group.copy(strategy = com.aharou.feature.settings.domain.model.ModelRouteStrategy.DRAIN)
+        coEvery { groups.get("g") } returns group.copy(strategy =
+            com.aharou.feature.settings.domain.model.ModelRouteStrategy.DRAIN)
         val first = resolver.prepare(parent(), null, null, recipientId = "recipient:coder")
-        val session = parent("child").copy(parentId = "main", providerId = first.binding.providerId, model = first.binding.model)
+        val session = parent("child").copy(parentId = "main", providerId = first.binding.providerId,
+            model = first.binding.model)
         resolver.saveMember(session, first) {}
         assertEquals(first.binding, resolver.prepare(session, null, null, recipientId = "recipient:coder").binding)
     }
@@ -138,7 +154,8 @@ class TaskRouteBindingTest {
         val marks = mutableListOf<Boolean>()
         coEvery { groups.markMember("new-child", any()) } answers { marks += secondArg<Boolean>() }
         val selected = resolver.prepare(parent(), null, null)
-        val child = parent("new-child").copy(parentId = "main", providerId = selected.binding.providerId, model = selected.binding.model)
+        val child = parent("new-child").copy(parentId = "main", providerId = selected.binding.providerId,
+            model = selected.binding.model)
         val failure = IOException("injected DAO failure")
         val result = runCatching {
             resolver.saveMember(child, selected) {
@@ -209,7 +226,8 @@ class TaskRouteBindingTest {
     @Test fun inheritedMemberPersistsItsRouteBeforeSavingTheConcreteSession() = runTest {
         prepare()
         val selected = resolver.prepare(parent(), null, null)
-        val child = parent("inherited-child").copy(parentId = "main", providerId = selected.binding.providerId, model = selected.binding.model)
+        val child = parent("inherited-child").copy(parentId = "main", providerId = selected.binding.providerId,
+            model = selected.binding.model)
         var routeAtSave: String? = null
         var saves = 0
 
@@ -237,7 +255,8 @@ class TaskRouteBindingTest {
         )
         for ((index, override) in overrides.withIndex()) {
             val selected = resolver.prepare(parent(), override.first, override.second)
-            val child = parent("fixed-$index").copy(parentId = "main", providerId = selected.binding.providerId, model = selected.binding.model)
+            val child = parent("fixed-$index").copy(parentId = "main", providerId = selected.binding.providerId,
+                model = selected.binding.model)
             var saves = 0
 
             resolver.saveMember(child, selected) { saves++ }
@@ -255,7 +274,8 @@ class TaskRouteBindingTest {
     @Test fun cancelledInheritedSessionWritePropagatesAndReclaimsOnlyTheChildRoute() = runTest {
         prepare()
         val selected = resolver.prepare(parent(), null, null)
-        val child = parent("cancelled-child").copy(parentId = "main", providerId = selected.binding.providerId, model = selected.binding.model)
+        val child = parent("cancelled-child").copy(parentId = "main", providerId = selected.binding.providerId,
+            model = selected.binding.model)
         sessionRoutes["main"] = group.id
         sessionRoutes["other-child"] = "other-group"
         val marks = mutableListOf<Boolean>()

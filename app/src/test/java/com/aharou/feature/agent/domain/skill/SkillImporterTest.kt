@@ -30,7 +30,8 @@ class SkillImporterTest {
         return out.toByteArray()
     }
 
-    private fun importZip(root: File, bytes: ByteArray, existing: Set<String> = emptySet(), fallback: String = "archive") =
+    private fun importZip(root: File, bytes: ByteArray, existing: Set<String> = emptySet(),
+        fallback: String = "archive") =
         SkillImporter.importArchive(provider, root.absolutePath, existing, ByteArrayInputStream(bytes), fallback)
 
     @Test fun dynamicDenialInSecondSkillRestoresEntireImportAndPreservesUnrelatedBackup() {
@@ -47,7 +48,14 @@ class SkillImporterTest {
             val bytes = zipOf("first/SKILL.md" to "---\nname: first\n---\nnew", "first/new.txt" to "new resource",
                 "second/SKILL.md" to "---\nname: second\n---\nsecond")
             try {
-                SkillImporter.importArchive(access, root.path, emptySet(), bytes.inputStream(), "batch", overwrite = true)
+                SkillImporter.importArchive(
+                    access,
+                    root.path,
+                    emptySet(),
+                    bytes.inputStream(),
+                    "batch",
+                    overwrite = true
+                )
                 throw AssertionError("Second-skill revocation must fail")
             } catch (expected: SecurityException) { assertEquals("WRITE_LEASE_DENIED", expected.message) }
             assertEquals("old instruction", old.readText())

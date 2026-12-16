@@ -18,6 +18,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+private const val MAX_SNIPPET_CHARS = 60
+
 @Singleton
 class CheckpointManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -74,7 +76,7 @@ class CheckpointManager @Inject constructor(
         prompt: String
     ): CheckpointEntity = withContext(Dispatchers.IO) {
         val checkpointId = UUID.randomUUID().toString()
-        val snippet = if (prompt.length > 60) prompt.take(60) + "..." else prompt
+        val snippet = if (prompt.length > MAX_SNIPPET_CHARS) prompt.take(n = MAX_SNIPPET_CHARS) + "..." else prompt
         val entity = CheckpointEntity(
             id = checkpointId,
             sessionId = sessionId,
@@ -306,7 +308,7 @@ class CheckpointManager @Inject constructor(
             val dir = undoDir(sessionId)
             dir.mkdirs()
             val now = System.currentTimeMillis()
-            val name = "$now-${UUID.randomUUID().toString().take(6)}.json"
+            val name = "$now-${UUID.randomUUID().toString().take(n = 6)}.json"
             File(dir, name).writeText(Json.encodeToString(UndoRecord(kind, now, entries)))
             undoRecords(sessionId).drop(MAX_UNDO_RECORDS).forEach { it.delete() }
         }.onFailure { FileLogger.w(TAG, "写入撤销记录失败", it) }

@@ -53,7 +53,9 @@ class ContextPromptPartitionerTest {
         assertEquals("block:stable\n\nblock:stable-template", parts.system)
         assertEquals("block:dynamic-template\n\nblock:reference\n\nblock:pending\n\nblock:temporary", parts.data)
 
-        val updatedEntries = entries.map { if (it.id == dynamicTemplate.id) it.copy(content = "Workspace=/new") else it }
+        val updatedEntries = entries.map {
+            if (it.id == dynamicTemplate.id) it.copy(content = "Workspace=/new") else it
+        }
         val updatedBlocks = blocks + (dynamicTemplate.id to "block:dynamic-template-updated")
         val next = ContextPromptPartitioner.partition(
             preview.copy(full = updatedEntries, renderedEntries = updatedBlocks), originals

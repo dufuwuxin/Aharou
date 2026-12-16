@@ -6,7 +6,10 @@ import com.aharou.feature.agent.domain.task.ProjectTask
 import com.aharou.feature.agent.domain.task.ProjectTaskStatus
 import com.aharou.feature.agent.domain.task.ProjectTaskGraph
 import com.aharou.feature.agent.domain.task.ProjectWorkflowPlan
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Read-only projections. No conversation content, execution commands or guessed identities. */
 internal object ProjectMindMapModels {
@@ -50,7 +53,8 @@ internal object ProjectMindMapModels {
             "websearch", "webfetch" -> MapReceiptKind.WEB
             "memory_cloud_search", "read" -> if (name == "memory_cloud_search" || receipt.toolName == "memory.read")
                 MapReceiptKind.MEMORY else MapReceiptKind.OTHER
-            "memory" -> if (Regex("""(?:"?action"?)\s*[:=]\s*"?(read|list|search|library_read|library_list|library_search|stats)"?(?=[,}\s]|$)""")
+            "memory" -> if (Regex("""(?:"?action"?)\s*[:=]\s*"?(read|list|search""" +
+                """|library_read|library_list|library_search|stats)"?(?=[,}\s]|$)""")
                 .containsMatchIn(receipt.argsPreview)) MapReceiptKind.MEMORY else MapReceiptKind.OTHER
             "readfile", "writefile", "editfile", "list", "search" -> MapReceiptKind.FILE
             else -> MapReceiptKind.OTHER

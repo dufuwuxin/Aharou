@@ -28,6 +28,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
+private const val LIGHT_BACKGROUND = 0.5f
+private const val DISABLED_ALPHA = 0.4f
+
 /**
  * 全局统一的精致紧凑型开关组件：
  * - 紧凑尺寸（42.dp × 24.dp），告别 Material 3 默认 Switch 的笨重厚重感；
@@ -42,13 +45,13 @@ fun AppSwitch(
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
 ) {
-    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val isLight = MaterialTheme.colorScheme.background.luminance() > LIGHT_BACKGROUND
 
     // 轨道颜色
     val targetTrackColor = when {
         checked -> MaterialTheme.colorScheme.primary
-        isLight -> Color(0xFFE2E8F0)
-        else -> Color(0xFF334155)
+        isLight -> Color(color = 0xFFE2E8F0)
+        else -> Color(color = 0xFF334155)
     }
     val animatedTrackColor by animateColorAsState(
         targetValue = targetTrackColor,
@@ -57,7 +60,7 @@ fun AppSwitch(
     )
 
     // 滑块颜色
-    val thumbColor = if (isLight) Color.White else Color(0xFFF8FAFC)
+    val thumbColor = if (isLight) Color.White else Color(color = 0xFFF8FAFC)
 
     // 滑块位移（轨道宽 42dp，内边距 2dp，滑块 20dp，位移范围 2dp -> 20dp）
     val thumbOffset by animateDpAsState(
@@ -84,7 +87,7 @@ fun AppSwitch(
 
     Box(
         modifier = modifier
-            .alpha(if (enabled) 1f else 0.4f)
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .then(toggleModifier)
             .size(width = 42.dp, height = 24.dp)
             .clip(RoundedCornerShape(12.dp))

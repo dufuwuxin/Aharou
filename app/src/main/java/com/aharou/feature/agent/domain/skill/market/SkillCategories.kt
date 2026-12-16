@@ -33,7 +33,7 @@ object SkillCategories {
             .map { it.trim() }
             .filter { it in allowed }
             .distinct()
-            .take(3)
+            .take(n = 3)
             .toList()
         return kept.ifEmpty { listOf(OTHER) }
     }

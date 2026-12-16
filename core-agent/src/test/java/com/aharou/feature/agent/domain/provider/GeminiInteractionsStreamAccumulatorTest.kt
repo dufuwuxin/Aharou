@@ -54,7 +54,11 @@ class GeminiInteractionsStreamAccumulatorTest {
         val deltas = feed(
             acc,
             "{'event_type':'step.start','index':0,'step':{'type':'thought'}}",
-            "{'event_type':'step.delta','index':0,'delta':{'type':'thought_summary','content':{'type':'text','text':'先看文件'}}}",
+            (
+                "{'event_type':'step.delta','index':0," +
+                "'delta':{'type':'thought_summary','content':{'type':'text'," +
+                "'text':'先看文件'}}}"
+            ),
             "{'event_type':'step.delta','index':0,'delta':{'type':'thought_signature','signature':'sig-1'}}",
             "{'event_type':'step.stop','index':0}",
             "{'event_type':'step.start','index':1,'step':{'type':'model_output'}}",
@@ -97,15 +101,27 @@ class GeminiInteractionsStreamAccumulatorTest {
 
         // 同一个 step 只播报一次，参数增量不产生声明
         assertNull(
-            acc.accept(event("{'event_type':'step.delta','index':1,'delta':{'type':'arguments_delta','arguments':'{}'}}"))
+            acc.accept(
+                event(
+                    "{'event_type':'step.delta','index':1,'delta':{'type':'arguments_delta','arguments':'{}'}}"
+                )
+            )
         )
 
         // 声明不能打断本 step 的其他解析：step.start 带的完整 arguments 仍要落进聚合结果
         val withArgs = GeminiInteractionsStreamAccumulator()
         withArgs.accept(
-            event("{'event_type':'step.start','index':1,'step':{'type':'function_call','id':'fc_2','name':'readFile','arguments':{'path':'b.kt'}}}")
+            event((
+                "{'event_type':'step.start','index':1," +
+                "'step':{'type':'function_call','id':'fc_2','name':'readFile'," +
+                "'arguments':{'path':'b.kt'}}}"
+            ))
         )
-        withArgs.accept(event("{'event_type':'interaction.requires_action','interaction':{'status':'requires_action'}}"))
+        withArgs.accept(
+            event(
+                "{'event_type':'interaction.requires_action','interaction':{'status':'requires_action'}}"
+            )
+        )
         val call = withArgs.toResponse().toolCalls.single()
         assertEquals("readFile", call.name)
         assertEquals("b.kt", call.arguments["path"].toString().trim('"'))

@@ -83,21 +83,24 @@ class AgentSkillBindingTest {
     @Test
     fun bind_missingMemberDoesNotRecreateDefinition() {
         every { global.listDefinitions() } returns emptyList()
-        assertEquals(AgentSaveError.IO_FAILED, repository.setSkillBinding("member", AgentDefinitionScope.GLOBAL, "shared", true))
+        assertEquals(AgentSaveError.IO_FAILED, repository.setSkillBinding("member", AgentDefinitionScope.GLOBAL,
+            "shared", true))
         verify(exactly = 0) { files.writeFile(any(), any(), any(), any()) }
     }
 
     @Test
     fun bind_memberRemovedDuringSaveDoesNotRecreateDefinition() {
         every { global.listDefinitions() } returnsMany listOf(listOf(original), emptyList())
-        assertEquals(AgentSaveError.IO_FAILED, repository.setSkillBinding("member", AgentDefinitionScope.GLOBAL, "shared", true))
+        assertEquals(AgentSaveError.IO_FAILED, repository.setSkillBinding("member", AgentDefinitionScope.GLOBAL,
+            "shared", true))
         verify(exactly = 0) { files.writeFile(any(), any(), any(), any()) }
     }
 
     @Test
     fun bind_missingOriginalFileDoesNotCreateAnotherFilename() {
         every { files.isFile("/global/original.md") } returns false
-        assertEquals(AgentSaveError.IO_FAILED, repository.setSkillBinding("member", AgentDefinitionScope.GLOBAL, "shared", true))
+        assertEquals(AgentSaveError.IO_FAILED, repository.setSkillBinding("member", AgentDefinitionScope.GLOBAL,
+            "shared", true))
         verify(exactly = 0) { files.writeFile(any(), any(), any(), any()) }
     }
 

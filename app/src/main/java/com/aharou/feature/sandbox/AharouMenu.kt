@@ -154,11 +154,12 @@ fun AharouMenu(
         AnimatedVisibility(
             visibleState = visibleState,
             enter = scaleIn(
-                animationSpec = tween(200),
+                animationSpec = tween(durationMillis = 200),
                 initialScale = 0.85f,
                 transformOrigin = origin,
-            ) + fadeIn(animationSpec = tween(200)),
-            exit = scaleOut(animationSpec = tween(120)) + fadeOut(animationSpec = tween(120)),
+            ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+            exit = scaleOut(animationSpec = tween(durationMillis = 120)) + fadeOut(animationSpec =
+                tween(durationMillis = 120)),
         ) {
             Surface(
                 // [T-android-minis-menu-width] Size to the CONTENT's intrinsic

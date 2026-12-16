@@ -125,9 +125,7 @@ class ProviderDashboardRunner @Inject constructor(
 
             // visible 字段过滤：false 时直接跳过不渲染
             val visible = obj["visible"]?.primitiveBooleanOrNull()
-            if (visible == false) return null
-
-            return when (type) {
+            return if (visible == false) null else when (type) {
                 "columnset", "columns" -> parseColumnSet(obj)
                 "column" -> parseColumn(obj)
                 "container", "box", "card" -> parseContainer(obj)
@@ -167,7 +165,8 @@ class ProviderDashboardRunner @Inject constructor(
             val margin = parsePadding(obj["margin"])
             val minHeightDp = parseDpOrNull(obj["minHeight"] ?: obj["min_height"])
             val maxHeightDp = parseDpOrNull(obj["maxHeight"] ?: obj["max_height"])
-            val horizontalAlignment = (obj["horizontalAlignment"] ?: obj["horizontal_alignment"] ?: obj["align"])?.primitiveStringOrNull()
+            val horizontalAlignment = (obj["horizontalAlignment"] ?: obj["horizontal_alignment"] ?:
+                obj["align"])?.primitiveStringOrNull()
 
             return ColumnSetElement(
                 columns = columns,
@@ -191,8 +190,10 @@ class ProviderDashboardRunner @Inject constructor(
             val maxHeightDp = parseDpOrNull(obj["maxHeight"] ?: obj["max_height"])
             val minWidthDp = parseDpOrNull(obj["minWidth"] ?: obj["min_width"])
             val maxWidthDp = parseDpOrNull(obj["maxWidth"] ?: obj["max_width"])
-            val verticalContentAlignment = (obj["verticalContentAlignment"] ?: obj["vertical_content_alignment"] ?: obj["verticalAlignment"])?.primitiveStringOrNull()
-            val horizontalAlignment = (obj["horizontalAlignment"] ?: obj["horizontal_alignment"] ?: obj["align"])?.primitiveStringOrNull()
+            val verticalContentAlignment = (obj["verticalContentAlignment"] ?: obj["vertical_content_alignment"] ?:
+                obj["verticalAlignment"])?.primitiveStringOrNull()
+            val horizontalAlignment = (obj["horizontalAlignment"] ?: obj["horizontal_alignment"] ?:
+                obj["align"])?.primitiveStringOrNull()
 
             val items = mutableListOf<AdaptiveCardElement>()
             val itemsArray = obj["items"] as? JsonArray ?: obj["body"] as? JsonArray
@@ -260,7 +261,8 @@ class ProviderDashboardRunner @Inject constructor(
             val margin = parsePadding(obj["margin"])
             val minHeightDp = parseDpOrNull(obj["minHeight"] ?: obj["min_height"])
             val maxHeightDp = parseDpOrNull(obj["maxHeight"] ?: obj["max_height"])
-            val verticalAlignment = (obj["verticalAlignment"] ?: obj["vertical_alignment"] ?: obj["align"])?.primitiveStringOrNull()
+            val verticalAlignment = (obj["verticalAlignment"] ?: obj["vertical_alignment"] ?:
+                obj["align"])?.primitiveStringOrNull()
 
             val items = mutableListOf<AdaptiveCardElement>()
             val itemWeights = mutableListOf<Float?>()
@@ -290,14 +292,16 @@ class ProviderDashboardRunner @Inject constructor(
             val text = (obj["text"] ?: obj["value"] ?: obj["label"])?.primitiveStringOrNull().orEmpty()
             val sizeStr = obj["size"]?.primitiveStringOrNull()
             val size = TextSize.fromString(sizeStr)
-            val fontSizeSp = parseSpOrNull(obj["fontSize"] ?: obj["font_size"] ?: if (sizeStr != null && sizeStr.any { it.isDigit() }) obj["size"] else null)
+            val fontSizeSp = parseSpOrNull(obj["fontSize"] ?: obj["font_size"] ?: if (sizeStr != null &&
+                sizeStr.any { it.isDigit() }) obj["size"] else null)
             val lineHeightSp = parseSpOrNull(obj["lineHeight"] ?: obj["line_height"])
             val weight = TextWeight.fromString(obj["weight"]?.primitiveStringOrNull())
             val color = CardColor.fromString(obj["color"]?.primitiveStringOrNull())
             val isSubtle = obj["isSubtle"]?.primitiveBooleanOrNull() ?: false
             val maxLines = obj["maxLines"]?.primitiveIntOrNull()
             val verticalAlignment = (obj["verticalAlignment"] ?: obj["vertical_alignment"])?.primitiveStringOrNull()
-            val horizontalAlignment = (obj["horizontalAlignment"] ?: obj["horizontal_alignment"] ?: obj["align"])?.primitiveStringOrNull()
+            val horizontalAlignment = (obj["horizontalAlignment"] ?: obj["horizontal_alignment"] ?:
+                obj["align"])?.primitiveStringOrNull()
             val padding = parsePadding(obj["padding"])
             val margin = parsePadding(obj["margin"])
 
@@ -322,7 +326,7 @@ class ProviderDashboardRunner @Inject constructor(
             if (value in 0.0001f..1.0f) {
                 value *= 100f
             }
-            value = value.coerceIn(0f, 100f)
+            value = value.coerceIn(0f, maximumValue = 100f)
 
             val color = CardColor.fromString(obj["color"]?.primitiveStringOrNull())
             val trackColor = obj["trackColor"]?.primitiveStringOrNull()
@@ -330,8 +334,11 @@ class ProviderDashboardRunner @Inject constructor(
             val animated = obj["animated"]?.primitiveBooleanOrNull() ?: true
             val cornerRadiusDp = parseDpOrNull(obj["cornerRadius"] ?: obj["corner_radius"] ?: obj["radius"])
             val text = (obj["text"] ?: obj["label"])?.primitiveStringOrNull()
-            val showPercent = obj["showPercent"]?.primitiveBooleanOrNull() ?: obj["show_percent"]?.primitiveBooleanOrNull() ?: false
-            val textColor = CardColor.fromString(obj["textColor"]?.primitiveStringOrNull() ?: obj["text_color"]?.primitiveStringOrNull())
+            val showPercent = obj["showPercent"]?.primitiveBooleanOrNull() ?:
+                obj["show_percent"]?.primitiveBooleanOrNull() ?: false
+            val textColor = CardColor.fromString(
+                obj["textColor"]?.primitiveStringOrNull() ?: obj["text_color"]?.primitiveStringOrNull()
+            )
             val margin = parsePadding(obj["margin"])
 
             return ProgressBarElement(
@@ -350,15 +357,17 @@ class ProviderDashboardRunner @Inject constructor(
 
         private fun parseMetric(obj: JsonObject): MetricElement {
             val label = (obj["label"] ?: obj["title"] ?: obj["name"])?.primitiveStringOrNull().orEmpty()
-            val value = (obj["value"] ?: obj["amount"] ?: obj["text"] ?: obj["balance"])?.primitiveStringOrNull().orEmpty()
+            val value = (obj["value"] ?: obj["amount"] ?: obj["text"] ?:
+                obj["balance"])?.primitiveStringOrNull().orEmpty()
             val unit = obj["unit"]?.primitiveStringOrNull().orEmpty()
-            val subText = (obj["subText"] ?: obj["sub_text"] ?: obj["info"] ?: obj["description"] ?: obj["detail"])?.primitiveStringOrNull().orEmpty()
+            val subText = (obj["subText"] ?: obj["sub_text"] ?: obj["info"] ?: obj["description"] ?:
+                obj["detail"])?.primitiveStringOrNull().orEmpty()
 
             var percent = (obj["percent"] ?: obj["percentage"] ?: obj["progress"])?.primitiveDoubleOrNull()?.toFloat()
             if (percent != null && percent in 0.0001f..1.0f) {
                 percent *= 100f
             }
-            percent = percent?.coerceIn(0f, 100f)
+            percent = percent?.coerceIn(0f, maximumValue = 100f)
 
             val color = CardColor.fromString(obj["color"]?.primitiveStringOrNull())
             val trend = obj["trend"]?.primitiveStringOrNull()
@@ -659,8 +668,7 @@ class ProviderDashboardRunner @Inject constructor(
             val lastArr = text.lastIndexOf(']')
             val end = maxOf(lastObj, lastArr)
 
-            if (end <= start) return null
-            return text.substring(start, end + 1).trim()
+            return if (end <= start) null else text.substring(start, end + 1).trim()
         }
     }
 
@@ -724,7 +732,7 @@ class ProviderDashboardRunner @Inject constructor(
 
         if (result.exitCode != null && result.exitCode != 0) {
             FileLogger.w(TAG, "自定义面板脚本执行非零退出 code=${result.exitCode} output=$output")
-            throw IllegalStateException("脚本退出码: ${result.exitCode}\n$output")
+            error("脚本退出码: ${result.exitCode}\n$output")
         }
 
         parseDashboardJson(output)

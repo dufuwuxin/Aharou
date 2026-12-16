@@ -14,9 +14,11 @@ enum class ProviderLanguagePolicy(val wireValue: String) {
 
 internal fun isStructuredTranslationPayload(text: String): Boolean {
     val value = text.trim()
-    if (value.isEmpty()) return true
-    if (value.first() !in "{[\"") return false
-    return runCatching { Json.parseToJsonElement(value) }.isSuccess
+    return when {
+        value.isEmpty() -> true
+        value.first() !in "{[\"" -> false
+        else -> runCatching { Json.parseToJsonElement(value) }.isSuccess
+    }
 }
 
 fun interface ProviderTextTranslator {

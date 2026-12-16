@@ -5,6 +5,10 @@ import java.io.File
 import java.io.InputStream
 import java.nio.charset.Charset
 
+private const val HASH_PREFIX_LENGTH = 7
+private const val BYTE_MASK = 0xFF
+private const val NIBBLE_BITS = 4
+
 /** 目录条目信息，供 [FileAccessProvider.listFiles] 返回。 */
 data class FileEntry(
     val name: String,
@@ -209,11 +213,11 @@ internal fun resourcePathParts(relative: String): List<String> {
  */
 internal fun sha256Fingerprint(bytes: ByteArray): String {
     val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
-    return buildString(digest.size * 2 + 7) {
+    return buildString(digest.size * 2 + HASH_PREFIX_LENGTH) {
         append("sha256:")
         for (b in digest) {
-            val v = b.toInt() and 0xFF
-            append(HEX_CHARS[v ushr 4])
+            val v = b.toInt() and BYTE_MASK
+            append(HEX_CHARS[v ushr NIBBLE_BITS])
             append(HEX_CHARS[v and 0x0F])
         }
     }

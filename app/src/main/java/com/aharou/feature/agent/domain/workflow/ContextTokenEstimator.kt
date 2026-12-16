@@ -5,6 +5,11 @@ import com.aharou.feature.agent.domain.tool.AgentTool
 import com.aharou.feature.settings.domain.model.ModelContextPolicy
 import com.google.gson.Gson
 
+private const val TOOL_OVERHEAD_TOKENS = 16
+private const val IMAGE_TOKENS = 4_096L
+private const val MESSAGE_OVERHEAD_TOKENS = 12
+private const val FULL_PERCENT = 100
+
 object ContextTokenEstimator {
     private val gson = Gson()
 
@@ -14,7 +19,8 @@ object ContextTokenEstimator {
     fun estimate(systemPrompt: String, messages: List<AgentMessage>, tools: List<AgentTool>): Int {
         val total = ModelContextPolicy.estimateTextTokens(systemPrompt).toLong() +
             tools.sumOf { tool ->
-                ModelContextPolicy.estimateTextTokens(tool.name + tool.description + gson.toJson(tool.toJsonSchema())).toLong() + 16
+                ModelContextPolicy.estimateTextTokens(tool.name + tool.description +
+                    gson.toJson(tool.toJsonSchema())).toLong() + TOOL_OVERHEAD_TOKENS
             } + messages.sumOf { estimate(it).toLong() }
         return total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
@@ -22,7 +28,7 @@ object ContextTokenEstimator {
     fun estimate(message: AgentMessage): Int {
         val text = RequestContextComposition.messageText(message)
         val images = RequestContextComposition.images(message)
-        return (ModelContextPolicy.estimateTextTokens(text).toLong() + images * 4_096L + 12)
+        return (ModelContextPolicy.estimateTextTokens(text).toLong() + images * IMAGE_TOKENS + MESSAGE_OVERHEAD_TOKENS)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
@@ -53,7 +59,7 @@ object ContextTokenEstimator {
         if (baselineUsage > 0) {
             calibrated(estimated, baselineEstimate, baselineUsage)
         } else {
-            (estimated.toLong() * UNCALIBRATED_SAFETY_PERCENT / 100)
+            (estimated.toLong() * UNCALIBRATED_SAFETY_PERCENT / FULL_PERCENT)
                 .coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
         }
 }

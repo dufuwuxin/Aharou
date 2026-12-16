@@ -31,6 +31,8 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val PROBE_SECONDS = 5L
+
 /**
  * 「跳转到定义」的目标位置。[path] 已还原成 App 的编辑路径写法，[line] / [column] 均为 0 基
  * （与 LSP 一致），由调用方决定怎么落到界面上。
@@ -146,16 +148,18 @@ class EditorLspManager @Inject constructor(
             val config = remoteResolver.configForProfile(profile.id) ?: return@withContext null
             val pinned = remoteConnection.connectTarget(config)
             if (generation.get() != epoch) return@withContext null
-            val probe = remoteConnection.startProcess("command -v ${com.aharou.core.util.shellQuote(entry.program)} >/dev/null", pinned)
+            val probe = remoteConnection
+                .startProcess("command -v ${com.aharou.core.util.shellQuote(entry.program)} >/dev/null", pinned)
             try {
-                if (!probe.waitFor(5, TimeUnit.SECONDS) || probe.waitFor() != 0) return@withContext null
+                if (!probe.waitFor(PROBE_SECONDS, TimeUnit.SECONDS) || probe.waitFor() != 0) return@withContext null
             } finally { probe.destroy() }
             resolvedRemoteRoot = RemoteLspConnectionProvider.remoteRoot(workspace, config.remoteWorkspacePath)
             pinned
         } else null }
         if (profile.mode == ExecutionMode.REMOTE_SSH && target == null) return false
         if (profile.mode != ExecutionMode.REMOTE_SSH) {
-            val available = withContext(Dispatchers.IO) { engine.runCommandSyncIfReady("command -v ${entry.program}", projectPath = workspace, timeoutMs = 15_000L) }
+            val available = withContext(Dispatchers.IO) { engine.runCommandSyncIfReady("command -v ${entry.program}",
+                projectPath = workspace, timeoutMs = 15_000L) }
             if (available == null || available.exitCode != 0 || available.output.isBlank()) return false
         }
         val launchRoot = resolvedRemoteRoot ?: pathHomeResolver.expandHome(WorkspacePathMapper.CONTAINER_ROOT)
@@ -163,7 +167,8 @@ class EditorLspManager @Inject constructor(
             else RemoteLspConnectionProvider.filePath(containerFilePath, launchRoot, workspace, target.home)
         return attachLock.withLock {
             if (generation.get() != epoch) return@withLock false
-            if (workspaceRepository.current.value?.path != workspace || profileResolver.forWorkspace(workspace) != profile) return@withLock false
+            if (workspaceRepository.current.value?.path != workspace || profileResolver.forWorkspace(workspace) !=
+                profile) return@withLock false
             // 已经挂上就直接算成功：重复触发不能再抢名额，也不能把已有连接推翻。
             editors[absolutePath]?.takeIf { it.isConnected }?.let { return@withLock true }
             runCatching {
@@ -198,7 +203,8 @@ class EditorLspManager @Inject constructor(
      */
     suspend fun findDefinition(containerFilePath: String, line: Int, column: Int): DefinitionTarget? {
         val absolutePath = activeRemoteRoot?.let { root ->
-            RemoteLspConnectionProvider.filePath(containerFilePath, root, workspaceRepository.currentPath(), remoteConnection.remoteHome ?: return null)
+            RemoteLspConnectionProvider.filePath(containerFilePath, root, workspaceRepository.currentPath(),
+                remoteConnection.remoteHome ?: return null)
         } ?: pathHomeResolver.expandHome(containerFilePath)
         val lspEditor = editors[absolutePath]?.takeIf { it.isConnected } ?: return null
         val params = DefinitionParams(
@@ -254,13 +260,15 @@ class EditorLspManager @Inject constructor(
 
     /** 语言服务器进程的持有者（每个容器内项目根一个）。首次使用时注册收录的服务器定义。 */
     private fun project(profile: com.aharou.feature.agent.domain.container.ContainerProfile,
-        target: com.aharou.feature.agent.domain.container.RemoteSshConnection.BootstrapTarget?, epoch: Long): LspProject = projects.getOrPut(projectRoot) {
+        target: com.aharou.feature.agent.domain.container.RemoteSshConnection.BootstrapTarget?,
+            epoch: Long): LspProject = projects.getOrPut(projectRoot) {
         LspProject(projectRoot).apply {
             val launchRoot = projectRoot
             LspServerCatalog.ALL.forEach { entry ->
                 runCatching { addServerDefinition(ContainerLanguageServerDefinition(entry, engine, projectRoot, profile,
                     if (target == null) null else { { RemoteLspConnectionProvider(remoteConnection, target,
-                        "lsp:${entry.languageId}", launchRoot, entry.program, entry.args) { generation.get() == epoch } } })) }
+                        "lsp:${entry.languageId}", launchRoot, entry.program,
+                            entry.args) { generation.get() == epoch } } })) }
                     .onFailure { FileLogger.w(TAG, "注册语言服务器定义失败: ${entry.languageId}", it) }
             }
         }

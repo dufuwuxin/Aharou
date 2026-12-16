@@ -94,7 +94,12 @@ internal class NpmMarketStateOwner(
             return
         }
         if (query.length > NPM_QUERY_LIMIT) {
-            mutableState.update { it.copy(searchStatus = NpmLoadStatus.ERROR, searchError = NpmRegistryError.INVALID_INPUT) }
+            mutableState.update {
+                it.copy(
+                    searchStatus = NpmLoadStatus.ERROR,
+                    searchError = NpmRegistryError.INVALID_INPUT
+                )
+            }
             return
         }
         dismissDetails()
@@ -132,7 +137,9 @@ internal class NpmMarketStateOwner(
                 throw cancelled
             } catch (error: Exception) {
                 if (generation == searchGeneration) {
-                    mutableState.update { it.copy(searchStatus = NpmLoadStatus.ERROR, searchError = error.registryError()) }
+                    mutableState.update {
+                        it.copy(searchStatus = NpmLoadStatus.ERROR, searchError = error.registryError())
+                    }
                 }
             }
         }
@@ -168,7 +175,9 @@ internal class NpmMarketStateOwner(
                 throw cancelled
             } catch (error: Exception) {
                 if (generation == detailGeneration) {
-                    mutableState.update { it.copy(detailStatus = NpmLoadStatus.ERROR, detailError = error.registryError()) }
+                    mutableState.update {
+                        it.copy(detailStatus = NpmLoadStatus.ERROR, detailError = error.registryError())
+                    }
                 }
             }
         }
@@ -177,7 +186,14 @@ internal class NpmMarketStateOwner(
     fun dismissDetails() {
         detailGeneration++
         detailJob?.cancel()
-        mutableState.update { it.copy(selected = null, detail = null, detailStatus = NpmLoadStatus.IDLE, detailError = null) }
+        mutableState.update {
+            it.copy(
+                selected = null,
+                detail = null,
+                detailStatus = NpmLoadStatus.IDLE,
+                detailError = null
+            )
+        }
     }
 
     private fun Exception.registryError(): NpmRegistryError =
@@ -219,7 +235,7 @@ internal fun npmMetadataFields(metadata: NpmPackageMetadata): List<Pair<NpmMetad
 internal fun npmDisplayText(value: String?): String? {
     if (value == null) return null
     // Bound work before filtering, preserve complete surrogate pairs, and remove bidi overrides.
-    val prefix = value.take(2000).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
+    val prefix = value.take(n = 2000).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }
     val text = prefix.filterNot {
         (it.isISOControl() && it != '\n' && it != '\t') || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069'
     }.takeIf { it.isNotBlank() } ?: return null

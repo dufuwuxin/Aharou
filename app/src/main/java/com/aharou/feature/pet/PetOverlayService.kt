@@ -418,7 +418,14 @@ class PetOverlayService : Service() {
                     }
                     subagentIds.forEach { subId ->
                         val id = "sub:$subId"
-                        add(PetTaskRef(id = id, kind = PetTaskKind.SUBAGENT, label = "", startedAt = firstSeen(id, now)))
+                        add(
+                            PetTaskRef(
+                                id = id,
+                                kind = PetTaskKind.SUBAGENT,
+                                label = "",
+                                startedAt = firstSeen(id, now)
+                            )
+                        )
                     }
                 }
                 // 子代理只有 id，没有开始时间，靠 firstSeen 兜底。事件到达晚于状态更新，
@@ -493,8 +500,7 @@ class PetOverlayService : Service() {
         // 终端由事件自带的 startedAt 给时长；子代理没有时间戳，退化成「首次看见它还在跑」的时刻，
         // 取不到就说明它压根没以运行态出现过（服务刚起），不报。
         val since = startedAt.takeIf { it > 0 } ?: firstSeenAt.remove(taskId) ?: return
-        if (now - since < BG_TASK_DONE_MIN_MS) return
-        if (now - lastBackgroundAnnounceAt < BG_ANNOUNCE_COOLDOWN_MS) return
+        if ((now - since < BG_TASK_DONE_MIN_MS) || (now - lastBackgroundAnnounceAt < BG_ANNOUNCE_COOLDOWN_MS)) return
         lastBackgroundAnnounceAt = now
         val name = label.ifBlank { getString(R.string.pet_bg_task) }
         val line = when {

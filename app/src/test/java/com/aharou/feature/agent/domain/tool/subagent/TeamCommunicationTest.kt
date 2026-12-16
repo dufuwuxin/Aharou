@@ -1,10 +1,23 @@
 package com.aharou.feature.agent.domain.tool.subagent
 
-import com.aharou.feature.agent.domain.subagent.*
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionScope
+import com.aharou.feature.agent.domain.subagent.AgentTeamForm
+import com.aharou.feature.agent.domain.subagent.AgentTeamParser
+import com.aharou.feature.agent.domain.subagent.AgentTeamStageForm
+import com.aharou.feature.agent.domain.subagent.AgentTeamTaskForm
+import com.aharou.feature.agent.domain.subagent.TeamCommunication
+import com.aharou.feature.agent.domain.subagent.toForm
 import com.aharou.testutil.TestFileAccessProvider
 import java.io.File
-import kotlinx.serialization.json.*
-import org.junit.Assert.*
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -87,7 +100,11 @@ class TeamCommunicationTest {
     @Test fun formRoundTripKeepsCommunicationAndLegacyFilesKeepRunScope() {
         val form = AgentTeamForm(name = "controls", stages = listOf(AgentTeamStageForm(
             title = "stage", communication = TeamCommunication.PARENT_ONLY, messageLimit = 3,
-            communicationGuide = "Only interface blockers", tasks = listOf(AgentTeamTaskForm(agent = "worker", prompt = "deliver")))))
+            communicationGuide = "Only interface blockers",
+            tasks = listOf(AgentTeamTaskForm(agent = "worker", prompt = "deliver"))
+        )
+    )
+)
         val file = File(folder.root, "team.md")
         file.writeText(AgentTeamParser.serialize(form))
         val parsed = AgentTeamParser.parse(TestFileAccessProvider(), file.absolutePath)!!
@@ -95,8 +112,18 @@ class TeamCommunicationTest {
         assertEquals(TeamCommunication.PARENT_ONLY, stage.communication)
         assertEquals(3, stage.messageLimit)
         assertEquals("Only interface blockers", stage.communicationGuide)
-        file.writeText(file.readText().lines().filterNot { it.trimStart().startsWith("communication:") }.joinToString("\n"))
-        assertEquals(TeamCommunication.RUN, AgentTeamParser.parse(TestFileAccessProvider(), file.absolutePath)!!.stages.single().communication)
+        file.writeText(
+            file.readText().lines().filterNot {
+                it.trimStart().startsWith("communication:")
+            }.joinToString("\n")
+        )
+        assertEquals(
+            TeamCommunication.RUN,
+            AgentTeamParser.parse(
+                TestFileAccessProvider(),
+                file.absolutePath
+            )!!.stages.single().communication
+        )
         assertEquals(TeamCommunication.RUN, AgentTeamStageForm().communication)
     }
 }

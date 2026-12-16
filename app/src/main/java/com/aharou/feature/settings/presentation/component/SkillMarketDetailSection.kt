@@ -130,13 +130,18 @@ internal fun SkillMarketDetailSection(
             item {
                 val moderation = detail?.moderation
                 val scanStatus = when {
-                    moderation == null || moderation.matchesRequestedVersion == false -> stringResource(R.string.skills_market_scan_unknown)
+                    moderation == null || moderation.matchesRequestedVersion == false -> stringResource(
+                        R.string.skills_market_scan_unknown
+                    )
                     moderation.malwareBlocked -> stringResource(R.string.skills_market_scan_malware_blocked)
                     moderation.suspicious -> stringResource(R.string.skills_market_scan_suspicious)
                     moderation.pending -> stringResource(R.string.skills_market_scan_pending)
                     moderation.hidden -> stringResource(R.string.skills_market_scan_hidden)
                     moderation.removed -> stringResource(R.string.skills_market_scan_removed)
-                    moderation.verdict.equals("clean", ignoreCase = true) -> stringResource(R.string.skills_market_scan_clean)
+                    moderation.verdict.equals(
+                        "clean",
+                        ignoreCase = true
+                    ) -> stringResource(R.string.skills_market_scan_clean)
                     else -> stringResource(R.string.skills_market_scan_unknown)
                 }
                 SettingsGroup {
@@ -226,8 +231,18 @@ internal fun SkillMarketDetailSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Button(
-                    onClick = { onInstall(skill.copy(version = effectiveClawHubVersion(skill.version, clawHubSkill?.version))) },
-                    enabled = !bundledReadOnly && (skill.clawHubSlug.isBlank() || canInstallClawHubModeration(detail?.moderation)),
+                    onClick = {
+                        onInstall(
+                            skill.copy(
+                                version = effectiveClawHubVersion(
+                                    skill.version,
+                                    clawHubSkill?.version
+                                )
+                            )
+                        )
+                    },
+                    enabled = !bundledReadOnly && (skill.clawHubSlug.isBlank() ||
+                        canInstallClawHubModeration(detail?.moderation)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -264,7 +279,7 @@ private fun SafetyCard(safety: SkillSafety) {
                 Text(
                     text = stringResource(
                         R.string.skills_market_risk_scripts_detail,
-                        safety.scripts.take(10).joinToString("、")
+                        safety.scripts.take(n = 10).joinToString("、")
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

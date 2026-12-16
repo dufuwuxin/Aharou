@@ -49,7 +49,7 @@ object BrowserExtras {
     // -- Wait --
 
     suspend fun wait(webView: WebView, input: BrowserActionInput): BrowserActionResult {
-        val timeout = (input.timeoutMs ?: DEFAULT_WAIT_TIMEOUT_MS).coerceIn(200, MAX_WAIT_TIMEOUT_MS)
+        val timeout = (input.timeoutMs ?: DEFAULT_WAIT_TIMEOUT_MS).coerceIn(minimumValue = 200, MAX_WAIT_TIMEOUT_MS)
         val condition = resolveWaitCondition(input)
             ?: return BrowserActionResult.error("wait requires 'condition', 'selector' or 'text'")
         val ok = if (condition == "domStable") {

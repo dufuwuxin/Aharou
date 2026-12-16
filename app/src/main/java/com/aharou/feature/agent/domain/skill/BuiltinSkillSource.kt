@@ -32,13 +32,16 @@ class BuiltinSkillSource @Inject constructor(
         val skill = readSkill(directory, files) ?: return null
         val resources = files.keys.map { it.removePrefix("$directory/") }
             .filterNot { it.equals(SKILL_FILE, true) || it.equals("CLAUDE.md", true) }
-        return skill.instructions + SkillResources.manifest("~/.aharou/builtin-skills/$directory", skill.requiredTools, resources)
+        return skill.instructions + SkillResources.manifest("~/.aharou/builtin-skills/$directory", skill.requiredTools,
+            resources)
     }
 
     internal fun resourceFiles(name: String): Map<String, ByteArray> {
         val files = selectedFiles()
         val directory = files.keys.filter { it.endsWith("/$SKILL_FILE") && it.count { char -> char == '/' } == 1 }
-            .map { it.substringBefore('/') }.firstOrNull { readSkill(it, files)?.name?.equals(name, ignoreCase = true) == true }
+            .map {
+                it.substringBefore('/')
+            }.firstOrNull { readSkill(it, files)?.name?.equals(name, ignoreCase = true) == true }
             ?: return emptyMap()
         require(directory.matches(Regex("[A-Za-z0-9_-]+")))
         return files.filterKeys { it.startsWith("$directory/") }

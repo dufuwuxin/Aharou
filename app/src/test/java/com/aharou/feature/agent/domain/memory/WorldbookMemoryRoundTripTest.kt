@@ -9,7 +9,11 @@ import com.aharou.feature.agent.domain.context.WorldbookRules
 import com.aharou.feature.settings.presentation.ContextEditorDraft
 import com.aharou.core.memory.AharouMemoryStore
 import java.io.File
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -58,10 +62,13 @@ class WorldbookMemoryRoundTripTest {
         assertEquals(rules, current.worldbook)
         assertEquals("new body", current.content)
         assertTrue(MemoryFileStorage.saveChecked(root, MemoryScope.GLOBAL, old.name, old.description,
-            "stale", null, null, null, null, old.version, worldbook = WorldbookRules()) is MemoryWriteResult.VersionConflict)
+            "stale", null, null, null, null, old.version, worldbook = WorldbookRules()
+        ) is MemoryWriteResult.VersionConflict
+    )
         assertEquals(current, MemoryParser.parse(requireNotNull(old.file), MemoryScope.GLOBAL))
         assertEquals(MemoryWriteResult.Success, MemoryFileStorage.saveChecked(root, MemoryScope.GLOBAL,
-            old.name, old.description, current.content, null, null, null, null, current.version, worldbook = WorldbookRules()))
+            old.name, old.description, current.content, null, null, null, null, current.version,
+                worldbook = WorldbookRules()))
         assertEquals(WorldbookRules(), MemoryParser.parse(requireNotNull(old.file), MemoryScope.GLOBAL)?.worldbook)
     }
 

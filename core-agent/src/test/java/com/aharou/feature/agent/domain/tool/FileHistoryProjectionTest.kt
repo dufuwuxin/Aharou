@@ -3,7 +3,10 @@ package com.aharou.feature.agent.domain.tool
 import com.aharou.feature.agent.domain.model.AgentImage
 import com.aharou.feature.agent.domain.model.AgentMessage
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FileHistoryProjectionTest {
@@ -68,7 +71,10 @@ class FileHistoryProjectionTest {
     }
 
     private fun pair(id: String, result: String, image: Boolean = false) = listOf(
-        AgentMessage.AssistantMessage(content = "", toolCalls = listOf(ToolCall(id, "editFile", mapOf("path" to JsonPrimitive("src/A.kt"))))),
+        AgentMessage.AssistantMessage(
+            content = "",
+            toolCalls = listOf(ToolCall(id, "editFile", mapOf("path" to JsonPrimitive("src/A.kt"))))
+        ),
         AgentMessage.ToolResultMessage(id = id, toolName = "editFile", result = result,
             images = if (image) listOf(AgentImage("image/png", "fixture")) else emptyList()))
     private fun success(body: String) = "{\"status\":\"success\",\"data\":{\"content\":\"$body\"}}"
@@ -90,7 +96,8 @@ class FileHistoryProjectionTest {
     }
 
     @Test fun imagesErrorsAndNotificationsStayOnTheirOriginalMessage() {
-        val messages = pair("a", success("x".repeat(1200)), true) + pair("b", "{\"status\":\"error\",\"message\":\"failed\"}") + pair("c", success("y".repeat(1200)))
+        val messages = pair("a", success("x".repeat(1200)), true) + pair("b",
+            "{\"status\":\"error\",\"message\":\"failed\"}") + pair("c", success("y".repeat(1200)))
         assertEquals(messages, projectFileHistory(messages, 0).messages)
     }
 }

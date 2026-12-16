@@ -141,7 +141,11 @@ class ScheduledTaskExecutionService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, getString(R.string.scheduled_task_service_channel), NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(
+                    CHANNEL_ID,
+                    getString(R.string.scheduled_task_service_channel),
+                    NotificationManager.IMPORTANCE_LOW
+                )
             )
         }
     }
@@ -194,7 +198,14 @@ class ScheduledTaskExecutionService : Service() {
         const val EXTRA_TARGET_SESSION_ID = "target_session_id"
 
         /** Worker 投递失败时启动本服务；Android 8+ 必须走 startForegroundService。 */
-        fun start(context: Context, taskId: String, taskName: String, prompt: String, workspacePath: String?, targetSessionId: String?) {
+        fun start(
+            context: Context,
+            taskId: String,
+            taskName: String,
+            prompt: String,
+            workspacePath: String?,
+            targetSessionId: String?
+        ) {
             val intent = Intent(context, ScheduledTaskExecutionService::class.java).apply {
                 putExtra(EXTRA_TASK_ID, taskId)
                 putExtra(EXTRA_TASK_NAME, taskName)

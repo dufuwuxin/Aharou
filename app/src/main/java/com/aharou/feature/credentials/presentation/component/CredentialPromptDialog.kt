@@ -79,13 +79,15 @@ fun CredentialPromptDialog(
                     onValueChange = { token = it },
                     label = stringResource(R.string.credential_token),
                     singleLine = true,
-                    visualTransformation = if (tokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    visualTransformation =
+                        if (tokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     trailingIcon = {
                         IconButton(onClick = { tokenVisible = !tokenVisible }) {
                             Icon(
                                 if (tokenVisible) FeatherIcons.EyeOff else FeatherIcons.Eye,
-                                contentDescription = if (tokenVisible) stringResource(R.string.common_hide) else stringResource(R.string.common_show)
+                                contentDescription = if (tokenVisible) stringResource(R.string
+                                    .common_hide) else stringResource(R.string.common_show)
                             )
                         }
                     },

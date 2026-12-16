@@ -55,7 +55,7 @@ fun rememberImeBottomInset(): Dp {
     var progressPx by remember { mutableIntStateOf(restingPx) }
     var animating by remember { mutableStateOf(false) }
 
-    if (Build.VERSION.SDK_INT >= 30) {
+    if (Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
         DisposableEffect(view) {
             val callback = object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
                 override fun onPrepare(animation: WindowInsetsAnimationCompat) {
@@ -94,7 +94,7 @@ fun rememberImeBottomInset(): Dp {
     )
     val px = when {
         animating -> progressPx
-        Build.VERSION.SDK_INT >= 30 -> animatedRestingPx
+        Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R -> animatedRestingPx
         else -> restingPx
     }
     return with(density) { px.toDp() }

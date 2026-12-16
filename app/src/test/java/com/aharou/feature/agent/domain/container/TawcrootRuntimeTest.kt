@@ -9,7 +9,10 @@ import org.junit.Test
 class TawcrootRuntimeTest {
     @Test fun backendSelectionBelongsToEachProfileAndRemoteNeverUsesTawcroot() {
         val experimental = ContainerProfile.BUILTIN_UBUNTU.copy(runtimeBackend = ContainerRuntimeBackend.TAWCROOT)
-        val regular = ContainerProfile.BUILTIN_UBUNTU.copy(id = "custom-ubuntu", runtimeBackend = ContainerRuntimeBackend.PROOT)
+        val regular = ContainerProfile.BUILTIN_UBUNTU.copy(
+            id = "custom-ubuntu",
+            runtimeBackend = ContainerRuntimeBackend.PROOT
+        )
         val remote = ContainerProfile(
             id = "remote", name = "remote", rootfsSource = RootfsSource.RemoteSsh("ssh", "/workspace"),
             shellPath = null, isBuiltin = false, mode = ExecutionMode.REMOTE_SSH,

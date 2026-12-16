@@ -2,17 +2,28 @@ package com.aharou.feature.settings.presentation
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import com.aharou.feature.agent.domain.subagent.*
+import com.aharou.feature.agent.domain.subagent.AgentTeamStageForm
+import com.aharou.feature.agent.domain.subagent.AgentTeamTaskForm
+import com.aharou.feature.agent.domain.subagent.TeamFlowNode
+import com.aharou.feature.agent.domain.subagent.TeamRoute
+import com.aharou.feature.agent.domain.subagent.TeamRouteAction
 import com.aharou.feature.settings.presentation.component.TeamRelationshipDialog
 import com.aharou.feature.settings.presentation.component.editTeamCollaboration
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.*
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class, sdk = [35], qualifiers = "w411dp-h891dp")
@@ -65,7 +76,11 @@ class TeamRelationshipDialogTest {
         compose.onNodeWithTag("team_relation_action_REJECT").performScrollTo().performClick()
         compose.onNodeWithTag("team_relation_apply").performClick()
         assertTrue(saved.contains(review))
-        assertTrue(saved.any { it.from == review.from && it.to == review.to && it.action == TeamRouteAction.REJECT && it.isFeedback })
+        assertTrue(
+            saved.any {
+                it.from == review.from && it.to == review.to && it.action == TeamRouteAction.REJECT && it.isFeedback
+            }
+        )
     }
 
 }

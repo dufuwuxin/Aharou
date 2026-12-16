@@ -14,6 +14,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
+private const val FLUSH_SECONDS = 5L
+private const val HOURS_PER_DAY = 24L
+private const val MINUTES_PER_HOUR = 60
+private const val SECONDS_PER_MINUTE = 60
+private const val MILLIS_PER_SECOND = 1000
+
 /**
  * 失败异常可实现的接口：携带上游返回的**原始错误响应体**，供会话日志完整记录。
  * 定义在 core 层，[AILogger] 只按此接口取原文，不反向依赖 feature 层的具体异常类型。
@@ -74,7 +80,9 @@ object AILogger {
     private val ioExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "ai-logger").apply { isDaemon = true }
     }
-    private val timestampFormat = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS").withZone(java.time.ZoneId.systemDefault())
+    private val timestampFormat = java.time.format.DateTimeFormatter.ofPattern(
+        "yyyy-MM-dd HH:mm:ss.SSS"
+    ).withZone(java.time.ZoneId.systemDefault())
     // 与 Retrofit 的 GsonConverter 行为对齐（默认字段名、忽略 null），额外开启缩进便于阅读，
     // 关掉 HTML 转义避免把 prompt 里的 < > & 转成实体、影响可读性。
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
@@ -104,7 +112,7 @@ object AILogger {
         val n = counter(sessionId).incrementAndGet()
         appendToSession(sessionId) { w ->
             w.write("\n")
-            w.write("=".repeat(78))
+            w.write("=".repeat(n = 78))
             w.write("\n")
             w.write("${now()}  REQUEST #$n   [$provider / $model]\n")
             w.write("$method $url\n")
@@ -235,7 +243,7 @@ object AILogger {
             }.onFailure { errorSink("清空 AI 会话日志失败", it) }
             latch.countDown()
         }
-        runCatching { latch.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+        runCatching { latch.await(FLUSH_SECONDS, java.util.concurrent.TimeUnit.SECONDS) }
         return freed.get()
     }
 
@@ -295,7 +303,10 @@ object AILogger {
     private fun redactString(value: String, key: String?): String {
         if (value.isEmpty()) return value
         var out = DATA_URL_REGEX.replace(value) { m -> "[base64 omitted: ${m.value.length} chars]" }
-        if (key != null && key in BASE64_FIELD_NAMES && out.length >= BASE64_MIN_CHARS && out.all { it.isBase64Char() }) {
+        if (key != null && key in BASE64_FIELD_NAMES && out.length >= BASE64_MIN_CHARS && out.all {
+                it.isBase64Char()
+            }
+        ) {
             return "[base64 omitted: ${out.length} chars]"
         }
         out = LONG_BASE64_RUN_REGEX.replace(out) { m -> "[base64 omitted: ${m.value.length} chars]" }
@@ -336,7 +347,8 @@ object AILogger {
 
     /** 删除超过 [MAX_AGE_DAYS] 天未更新的会话日志文件。 */
     private fun cleanupOldLogs(dir: File) {
-        val cutoff = System.currentTimeMillis() - MAX_AGE_DAYS * 24L * 60 * 60 * 1000
+        val cutoff = System.currentTimeMillis() - MAX_AGE_DAYS * HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE *
+            MILLIS_PER_SECOND
         dir.listFiles { f -> f.isFile && f.name.startsWith("session-") }?.forEach { file ->
             if (file.lastModified() < cutoff) runCatching { file.delete() }
         }

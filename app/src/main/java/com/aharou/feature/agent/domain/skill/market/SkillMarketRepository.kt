@@ -35,6 +35,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+private const val BYTE_MASK = 0xff
+private const val CONNECT_SECONDS = 8L
+private const val READ_SECONDS = 20L
+private const val WRITE_SECONDS = 10L
+
 /**
  * 技能市场的读写：列技能、下载技能包、安装、查更新。
  *
@@ -62,7 +67,9 @@ internal fun withSourceLicense(
 ): List<Pair<String, ByteArray>>? {
     if (licenseFile.isBlank()) return files
     if (licenseBytes.isEmpty() || !expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) return null
-    val actualSha256 = MessageDigest.getInstance("SHA-256").digest(licenseBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    val actualSha256 = MessageDigest.getInstance("SHA-256").digest(licenseBytes).joinToString("") {
+        "%02x".format(it.toInt() and BYTE_MASK)
+    }
     if (!actualSha256.equals(expectedSha256, ignoreCase = true)) return null
     var upstreamPath = "ANDROID-SKILLS-LICENSE.txt"
     var suffix = 2
@@ -92,7 +99,8 @@ internal fun mergeClawHubModeration(
         removed = matchingScan.removed || detail.removed,
         suspicious = matchingScan.suspicious || detail.suspicious,
         pending = matchingScan.pending || detail.pending,
-        verdict = if (detail.verdict.equals("malicious", true) || matchingScan.verdict.equals("malicious", true)) "malicious"
+        verdict = if (detail.verdict.equals("malicious", true) || matchingScan.verdict.equals("malicious",
+            true)) "malicious"
             else matchingScan.verdict.ifBlank { detail.verdict }
     )
 }
@@ -121,9 +129,9 @@ class SkillMarketRepository @Inject constructor(
     // 用户配了上游代理时，裸 client 会连不通（缺 proxyAuthenticator）。
     private val client by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(WRITE_SECONDS, TimeUnit.SECONDS)
             .proxyAuthenticator(AppProxy.okHttpAuthenticator)
             .build()
     }
@@ -168,7 +176,8 @@ class SkillMarketRepository @Inject constructor(
         val definitions = sources()
         val source = definitions[sourceId] ?: return MarketListing(bundled)
         if (source.isClawHub) return MarketListing(emptyList())
-        val primary = listSource(sourceId, useCache) {
+        val cacheId = if (sourceId == "taixu_android") "taixu_android-v2" else sourceId
+        val primary = listSource(cacheId, useCache) {
             listFrom(sourceId, source) { remote ->
                 onUpdate?.invoke((bundled + remote).distinctBy { it.name.lowercase() })
             }
@@ -181,7 +190,12 @@ class SkillMarketRepository @Inject constructor(
             ?: PINNED_ANDROID_SOURCE
         // Cache each complete side, never a merged result that might be missing a source.
         val android = listSource("aharou-android-dev-v1-${androidSource.branch}", useCache) {
-            listFromDirectory(ANDROID_SOURCE_ID, androidSource, onUpdate = null, allowedDirs = ANDROID_OFFICIAL_DEV_SKILL_DIRS)
+            listFromDirectory(
+                ANDROID_SOURCE_ID,
+                androidSource,
+                onUpdate = null,
+                allowedDirs = ANDROID_OFFICIAL_DEV_SKILL_DIRS
+            )
         }
         return MarketListing(
             skills = (bundled + primary.skills + android.skills.map { it.copy(sourceId = AHAROU_SOURCE_ID) })
@@ -202,7 +216,9 @@ class SkillMarketRepository @Inject constructor(
         return context.assets.list(dir).orEmpty().flatMap { collect("$dir/$it") }.sorted()
     }
 
-    private fun listBundledSkills(): List<MarketSkill> = context.assets.list("skills").orEmpty().sorted().mapNotNull { name ->
+    private fun listBundledSkills(): List<MarketSkill> = context.assets.list(
+        "skills"
+    ).orEmpty().sorted().mapNotNull { name ->
         val dir = "skills/$name"
         val text = runCatching { context.assets.open("$dir/$SKILL_FILE").bufferedReader().use { it.readText() } }
             .getOrNull() ?: return@mapNotNull null
@@ -409,7 +425,11 @@ class SkillMarketRepository @Inject constructor(
     suspend fun loadDetail(skill: MarketSkill): SkillDetail = withContext(Dispatchers.IO) {
         if (skill.bundledAssetDir.isNotBlank()) {
             val files = bundledFiles(skill.bundledAssetDir)
-            val text = context.assets.open("${skill.bundledAssetDir}/$SKILL_FILE").bufferedReader().use { it.readText() }
+            val text = context.assets.open(
+                "${skill.bundledAssetDir}/$SKILL_FILE"
+            ).bufferedReader().use {
+                it.readText()
+            }
             return@withContext SkillDetail(files, text, SkillSafetyScan.scan(files, text))
         }
         if (skill.clawHubSlug.isNotBlank()) {
@@ -472,31 +492,10 @@ class SkillMarketRepository @Inject constructor(
                 })
             }
         } else if (skill.isDirectory) {
-            val bytes = coroutineScope {
-                skill.files.map { relative ->
-                    async(Dispatchers.IO) {
-                        relative to fetchLimiter.withPermit {
-                            fetchBytesFirst(SkillRepoAccess.fileUrls(coord, "${skill.dir}/$relative"))
-                        }
-                    }
-                }.awaitAll()
-            }
-            if (bytes.any { it.second == null }) null
-            else {
-                val skillFiles = bytes.map { it.first to it.second!! }
-                if (skill.licenseFile.isBlank()) zipOf(skillFiles)
-                else {
-                    val licensePath = skill.licenseFile.trim('/')
-                    if (licensePath.split('/').any { it == "." || it == ".." || it.isEmpty() } || '\\' in licensePath) {
-                        return SkillImportReport(emptyList(), fatal = SkillImportError.SOURCE_LICENSE_UNAVAILABLE)
-                    }
-                    val licenseBytes = fetchVerifiedBytesFirst(
-                        SkillRepoAccess.fileUrls(coord, licensePath), skill.licenseSha256
-                    ) ?: return SkillImportReport(emptyList(), fatal = SkillImportError.SOURCE_LICENSE_UNAVAILABLE)
-                    val licensedFiles = withSourceLicense(skillFiles, licensePath, skill.licenseSha256, licenseBytes)
-                        ?: return SkillImportReport(emptyList(), fatal = SkillImportError.SOURCE_LICENSE_UNAVAILABLE)
-                    zipOf(licensedFiles)
-                }
+            directoryFiles(skill, coord)?.let { files ->
+                val licensed = addSourceLicense(skill, coord, files)
+                    ?: return SkillImportReport(emptyList(), fatal = SkillImportError.SOURCE_LICENSE_UNAVAILABLE)
+                zipOf(licensed)
             }
         } else {
             fetchBytesFirst(SkillRepoAccess.fileUrls(coord, skill.archivePath))
@@ -531,6 +530,44 @@ class SkillMarketRepository @Inject constructor(
         return report
     }
 
+    private suspend fun directoryFiles(
+        skill: MarketSkill,
+        coord: SkillRepoAccess.Coord
+    ): List<Pair<String, ByteArray>>? {
+        val blobs = if (skill.sourceId == "taixu_android") {
+            if (coord.host != SkillRepoAccess.GITHUB || !coord.ref.matches(Regex("[0-9a-fA-F]{40}")) ||
+                skill.licenseFile.isBlank()
+            ) return null
+            SkillRepoAccess.treeUrls(coord).firstNotNullOfOrNull { url ->
+                httpGet(url)?.let { SkillRepoAccess.skillBlobs(it, skill) }
+            } ?: return null
+        } else null
+        val files = coroutineScope {
+            (blobs?.keys ?: skill.files).map { relative ->
+                async(Dispatchers.IO) {
+                    fetchLimiter.withPermit {
+                        val urls = SkillRepoAccess.fileUrls(coord, "${skill.dir}/$relative")
+                        fetchBytesFirst(urls) { blobs == null || SkillRepoAccess.matchesBlob(it, blobs.getValue(relative)) }
+                            ?.let { relative to it }
+                    }
+                }
+            }.awaitAll()
+        }
+        return files.map { it ?: return null }
+    }
+
+    private suspend fun addSourceLicense(
+        skill: MarketSkill,
+        coord: SkillRepoAccess.Coord,
+        files: List<Pair<String, ByteArray>>
+    ): List<Pair<String, ByteArray>>? {
+        if (skill.licenseFile.isBlank()) return files
+        val path = skill.licenseFile.trim('/')
+        if (path.split('/').any { it == "." || it == ".." || it.isEmpty() } || '\\' in path) return null
+        val bytes = fetchVerifiedBytesFirst(SkillRepoAccess.fileUrls(coord, path), skill.licenseSha256) ?: return null
+        return withSourceLicense(files, path, skill.licenseSha256, bytes)
+    }
+
     private suspend fun installClawHub(skill: MarketSkill, scope: SkillScope): SkillImportReport {
         val slug = skill.clawHubSlug
         val (installVersion, moderation) = withContext(Dispatchers.IO) {
@@ -543,7 +580,8 @@ class SkillMarketRepository @Inject constructor(
                 ?.let { clawHubClient.scan(slug, it) }
             selectedVersion to mergeClawHubModeration(matchingDetailModeration, scan)
         }
-        if (installVersion.isBlank()) return SkillImportReport(emptyList(), fatal = SkillImportError.CLAWHUB_VERIFICATION_FAILED)
+        if (installVersion.isBlank()) return SkillImportReport(emptyList(),
+            fatal = SkillImportError.CLAWHUB_VERIFICATION_FAILED)
         if (!canInstallClawHubModeration(moderation)) {
             FileLogger.w(TAG, "ClawHub 将该技能标记为 malware/hidden/removed，阻止安装：$slug")
             return SkillImportReport(emptyList(), fatal = SkillImportError.CLAWHUB_INSTALL_BLOCKED)
@@ -577,8 +615,7 @@ class SkillMarketRepository @Inject constructor(
     /** 市场里的 [skill] 相对已安装记录是否有新版（两边都有非空版本号且不同）。 */
     fun hasUpdate(skill: MarketSkill): Boolean {
         val installed = installRepository.record(skill.name) ?: return false
-        if (skill.version.isBlank() || installed.version.isBlank()) return false
-        return skill.version != installed.version
+        return if (skill.version.isBlank() || installed.version.isBlank()) false else skill.version != installed.version
     }
 
     /** 某技能已从市场安装过吗。 */
@@ -648,7 +685,7 @@ class SkillMarketRepository @Inject constructor(
         val coord = coordOf(source)
         val prefix = source.path.trim('/')
         // 取不到就抛：让上层区分「源里确实一个技能都没有」与「没取到」
-        val files = fetchTree(coord, requireComplete = allowedDirs != null)
+        val files = fetchTree(coord, requireComplete = allowedDirs != null || sourceId == "taixu_android")
             ?: error("目录获取失败：${source.repo}")
         val dirs = files
             .filter { it.substringAfterLast('/').equals(SKILL_FILE, ignoreCase = true) }
@@ -742,8 +779,7 @@ class SkillMarketRepository @Inject constructor(
 
     private fun readCache(sourceId: String): List<MarketSkill>? {
         val file = cacheFile(sourceId)
-        if (!file.isFile) return null
-        if (System.currentTimeMillis() - file.lastModified() > CACHE_TTL_MS) return null
+        if ((!file.isFile) || (System.currentTimeMillis() - file.lastModified() > CACHE_TTL_MS)) return null
         return runCatching { json.decodeFromString<List<MarketSkill>>(file.readText(Charsets.UTF_8)) }
             .getOrNull()
             ?.takeIf { it.isNotEmpty() }
@@ -784,8 +820,11 @@ class SkillMarketRepository @Inject constructor(
         body
     }
 
-    private suspend fun fetchBytesFirst(urls: List<String>): ByteArray? {
-        urls.forEach { url -> fetchBytes(url)?.let { return it } }
+    private suspend fun fetchBytesFirst(
+        urls: List<String>,
+        accept: (ByteArray) -> Boolean = { true }
+    ): ByteArray? {
+        urls.forEach { url -> fetchBytes(url)?.takeIf(accept)?.let { return it } }
         return null
     }
 
@@ -793,7 +832,9 @@ class SkillMarketRepository @Inject constructor(
         if (!expectedSha256.matches(Regex("[0-9a-fA-F]{64}"))) return null
         urls.forEach { url ->
             val bytes = fetchBytes(url)?.takeIf { it.isNotEmpty() } ?: return@forEach
-            val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
+                "%02x".format(it.toInt() and BYTE_MASK)
+            }
             if (actual.equals(expectedSha256, ignoreCase = true)) return bytes
         }
         return null

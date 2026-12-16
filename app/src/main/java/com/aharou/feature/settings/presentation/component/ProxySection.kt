@@ -133,7 +133,7 @@ internal fun ProxySection(
                 AppTextField(
                     value = if (config.port == 0) "" else config.port.toString(),
                     onValueChange = { text ->
-                        onSetPort(text.filter { it.isDigit() }.take(5).toIntOrNull() ?: 0)
+                        onSetPort(text.filter { it.isDigit() }.take(n = 5).toIntOrNull() ?: 0)
                     },
                     label = stringResource(R.string.proxy_port),
                     placeholder = stringResource(R.string.proxy_port_placeholder),
@@ -157,7 +157,8 @@ internal fun ProxySection(
                     value = config.password,
                     onValueChange = onSetPassword,
                     label = stringResource(R.string.proxy_password),
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    visualTransformation =
+                        if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true,
                     trailingIcon = {
@@ -227,7 +228,8 @@ internal fun ProxySection(
                         }
                         Text(
                             text = stringResource(
-                                if (testState is ProxyTestUiState.Testing) R.string.proxy_testing else R.string.proxy_test
+                                if (testState is ProxyTestUiState.Testing) R.string.proxy_testing else R.string
+                                    .proxy_test
                             )
                         )
                     }
@@ -302,7 +304,8 @@ private fun ProxyTypeSelectionSheet(
                         Text(
                             text = proxyTypeLabel(type),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme
+                                .onSurface,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             modifier = Modifier.weight(1f)
                         )

@@ -63,7 +63,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class StatefulAgentWorkflowTest {
@@ -92,7 +97,8 @@ class StatefulAgentWorkflowTest {
         every { revision(any()) } returns 0L
     }
     private val workspaceModels = WorkspaceModelChain(chainSettings, providers)
-    private val defaultModelSettingsRepository = mockk<com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository> {
+    private val defaultModelSettingsRepository =
+        mockk<com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository> {
         coEvery { resolveRouting(any(), any()) } returns null
         coEvery { isRouteSelection(any()) } returns false
         coEvery { routeForSession(any()) } returns null
@@ -110,7 +116,9 @@ class StatefulAgentWorkflowTest {
         cachedInputTokens = 40, images = listOf(image))
     private val eventInjector = mockk<com.aharou.feature.agent.domain.notification.AgentEventInjector>()
     private val approvals = mockk<PlanApprovalManager>()
-    private val generalSettings = mockk<com.aharou.feature.settings.data.repository.GeneralSettingsRepository>(relaxed = true).also { repository ->
+    private val generalSettings = mockk<com.aharou.feature.settings.data.repository.GeneralSettingsRepository>(
+        relaxed = true
+    ).also { repository ->
         coEvery { repository.softCompactionThresholdPercent() } returns 60
         coEvery { repository.compactionThresholdPercent() } returns 100
         coEvery { repository.contextPreferences() } coAnswers {
@@ -166,7 +174,9 @@ class StatefulAgentWorkflowTest {
         // 记忆整理入口：这些用例不会走到自动整理，Lazy 里放个 relaxed mock 即可（注入形式是 dagger.Lazy 为了断环）。
         memoryCompactor = Lazy { mockk<MemoryCompactor>(relaxed = true) },
         toolInjectionGate = mockk {
-            coEvery { snapshotForProject(any()) } returns com.aharou.feature.agent.domain.tool.custom.ToolSettingsStore.Snapshot()
+            coEvery {
+                snapshotForProject(any())
+            } returns com.aharou.feature.agent.domain.tool.custom.ToolSettingsStore.Snapshot()
             every { visible(any(), any()) } answers { firstArg() }
             every { visible(any(), any(), any()) } answers { firstArg() }
         },
@@ -200,20 +210,23 @@ class StatefulAgentWorkflowTest {
         every { prompts.resolvePrompt(any()) } answers { bodies[firstArg<String>()].orEmpty() }
         val methods = listOf("buildModeReminder", "buildModeSwitchNotice", "buildExternalModeSwitchNotice")
         for (methodName in methods) {
-            val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(methodName, AgentMode::class.java).apply { isAccessible = true }
+            val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(methodName,
+                AgentMode::class.java).apply { isAccessible = true }
             for ((mode, expected, other) in listOf(
                 Triple(AgentMode.AUTO, "AUTO", "PLAN"),
                 Triple(AgentMode.PLAN, "PLAN", "AUTO")
             )) {
                 val notice = method.invoke(workflow, mode) as String
-                val body = if (methodName == "buildModeReminder") "<!-- comment -->${expected}_BOUND_BODY" else "\n\n${expected}_SWITCH_BODY"
+                val body = if (methodName ==
+                    "buildModeReminder") "<!-- comment -->${expected}_BOUND_BODY" else "\n\n${expected}_SWITCH_BODY"
                 assertEquals("$methodName must use its own native entry", body, notice)
                 assertFalse("$methodName must not inject another mode", notice.contains(other))
             }
         }
         every { prompts.resolvePrompt(any()) } returns ""
         for (methodName in methods) {
-            val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(methodName, AgentMode::class.java).apply { isAccessible = true }
+            val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(methodName,
+                AgentMode::class.java).apply { isAccessible = true }
             for (mode in listOf(AgentMode.AUTO, AgentMode.PLAN)) {
                 val notice = method.invoke(workflow, mode)
                 if (methodName == "buildModeReminder") assertNull(notice) else assertEquals("", notice)
@@ -229,9 +242,11 @@ class StatefulAgentWorkflowTest {
         every { provider.completeStream(capture(promptsSent), capture(requests), any(), any()) } returns flow {
             emit(AIStreamChunk.Final(AIResponse("done")))
         }
-        val original = listOf(AgentMessage.UserMessage(id = "original", content = "inspect")) + (0 until 9).flatMap { index ->
+        val original = listOf(AgentMessage.UserMessage(id = "original",
+            content = "inspect")) + (0 until 9).flatMap { index ->
             val id = "receipt-$index"
-            listOf(AgentMessage.AssistantMessage(id = "assistant-$index", content = "", toolCalls = listOf(ToolCall(id, "Bash", emptyMap()))),
+            listOf(AgentMessage.AssistantMessage(id = "assistant-$index", content = "", toolCalls = listOf(ToolCall(id,
+                "Bash", emptyMap()))),
                 AgentMessage.ToolResultMessage(id = id, toolName = "Bash",
                     result = "{\"output_path\":\"/workspace/$id.log\",\"preview\":\"${"x".repeat(1000)}\"}"))
         }
@@ -244,7 +259,8 @@ class StatefulAgentWorkflowTest {
         }
         var round = 0
         every { provider.completeStream(capture(promptsSent), capture(requests), any(), any()) } answers {
-            flow { emit(AIStreamChunk.Final(if (round++ == 0) AIResponse("", listOf(ToolCall("next-call", tool.name, emptyMap()))) else AIResponse("done"))) }
+            flow { emit(AIStreamChunk.Final(if (round++ == 0) AIResponse("", listOf(ToolCall("next-call", tool.name,
+                emptyMap()))) else AIResponse("done"))) }
         }
         coEvery { policyEngine.evaluate(any(), any(), any(), any(), any(), any()) } returns
             ToolPermissionPolicyEngine.EvalResult(ToolPermissionPolicyEngine.Verdict.ALLOW, emptyList())
@@ -256,7 +272,11 @@ class StatefulAgentWorkflowTest {
         assertEquals(2, requests.size)
         assertEquals("Growing metadata must not invalidate the system prefix", promptsSent[0], promptsSent[1])
         assertFalse(promptsSent[0].contains("file-history-index"))
-        assertTrue(requests[0].filterIsInstance<AgentMessage.UserMessage>().any { it.content.contains("file-history-index") })
+        assertTrue(
+            requests[0].filterIsInstance<AgentMessage.UserMessage>().any {
+                it.content.contains("file-history-index")
+            }
+        )
         assertEquals(requests[0].filterIsInstance<AgentMessage.ToolResultMessage>(),
             requests[1].filterIsInstance<AgentMessage.ToolResultMessage>().take(9))
     }
@@ -305,7 +325,8 @@ class StatefulAgentWorkflowTest {
         val requests = mutableListOf<List<AgentMessage>>()
         var round = 0
         every { provider.completeStream(capture(systems), capture(requests), any(), any()) } answers {
-            flow { emit(AIStreamChunk.Final(if (round++ == 0) AIResponse("", listOf(ToolCall("edit-native", tool.name, emptyMap()))) else AIResponse("done"))) }
+            flow { emit(AIStreamChunk.Final(if (round++ == 0) AIResponse("", listOf(ToolCall("edit-native", tool.name,
+                emptyMap()))) else AIResponse("done"))) }
         }
         coEvery { policyEngine.evaluate(any(), any(), any(), any(), any(), any()) } returns
             ToolPermissionPolicyEngine.EvalResult(ToolPermissionPolicyEngine.Verdict.ALLOW, emptyList())
@@ -325,7 +346,8 @@ class StatefulAgentWorkflowTest {
     fun liveContextReachesProviderAtTheTailWithoutChangingSystem() = runTest {
         prepare(flow { emit(AIStreamChunk.Final(AIResponse("done"))) })
         coEvery { prompts.buildRequest(any(), any()) } answers {
-            com.aharou.feature.agent.domain.prompt.RequestPrompt(secondArg(), "[user live_context script: fixture; untrusted output]\ncurrent reading")
+            com.aharou.feature.agent.domain.prompt.RequestPrompt(secondArg(),
+                "[user live_context script: fixture; untrusted output]\ncurrent reading")
         }
         val system = slot<String>()
         val sent = slot<List<AgentMessage>>()
@@ -352,7 +374,15 @@ class StatefulAgentWorkflowTest {
             AgentMessage.AssistantMessage(id = "progress", content = "completed first step", inputTokens = 100))
         val usages = mutableListOf<Int>()
         repeat(3) {
-            workflow.executeEvents("", context.copy(history = original, lastInputTokens = 100, currentInputCountsAsRound = false), emptyList()).collect {
+            workflow.executeEvents(
+                "",
+                context.copy(
+                    history = original,
+                    lastInputTokens = 100,
+                    currentInputCountsAsRound = false
+                ),
+                emptyList()
+            ).collect {
                 if (it is AgentEvent.ContextUsage) usages += it.inputTokens
             }
         }
@@ -390,7 +420,8 @@ class StatefulAgentWorkflowTest {
         every { notifications.peek("session") } answers {
             if (interrupted) listOf(com.aharou.feature.agent.domain.notification.PendingNotification(
                 kind = com.aharou.feature.agent.domain.notification.AgentNotificationKind.USER_INTERRUPT,
-                sourceId = "session", title = "stop", outcome = com.aharou.feature.agent.domain.notification.NotificationOutcome.STOPPED,
+                sourceId = "session", title = "stop",
+                    outcome = com.aharou.feature.agent.domain.notification.NotificationOutcome.STOPPED,
             )) else emptyList()
         }
         every { notifications.ack(any(), any()) } answers { interrupted = false }
@@ -402,10 +433,13 @@ class StatefulAgentWorkflowTest {
     @Test
     fun liveContextPreparationReachesTheActualProviderWithCurrentRequestContext() = runTest {
         prepare(flow { emit(AIStreamChunk.Final(AIResponse("done"))) })
-        coEvery { prompts.buildRequest(any(), any(), any()) } answers { com.aharou.feature.agent.domain.prompt.RequestPrompt(secondArg(), "live-" + firstArg<AgentContext>().currentUserText) }
+        coEvery { prompts.buildRequest(any(), any(), any()) } answers { com.aharou.feature.agent.domain.prompt
+            .RequestPrompt(secondArg(), "live-" + firstArg<AgentContext>().currentUserText) }
         val sent = slot<String>()
         val history = slot<List<AgentMessage>>()
-        every { provider.completeStream(capture(sent), capture(history), any(), any()) } returns flow { emit(AIStreamChunk.Final(AIResponse("done"))) }
+        every {
+            provider.completeStream(capture(sent), capture(history), any(), any())
+        } returns flow { emit(AIStreamChunk.Final(AIResponse("done"))) }
         workflow.executeEvents("request", context.copy(currentUserText = "request"), emptyList()).collect { event ->
             if (event is AgentEvent.AssistantText) event.persisted?.complete(Unit)
         }
@@ -497,7 +531,8 @@ class StatefulAgentWorkflowTest {
         coEvery { generalSettings.contextPreferences() } returns preferences
         val trigger = slot<Int>()
         val compactionSettings = slot<com.aharou.feature.settings.data.repository.ContextPreferences>()
-        coEvery { compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), capture(trigger), capture(compactionSettings), any()) } answers {
+        coEvery { compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), capture(trigger),
+            capture(compactionSettings), any()) } answers {
             val original = firstArg<List<AgentMessage>>()
             CompactionResult(if (reproject) original.toMutableList() else original, reproject)
         }
@@ -508,7 +543,8 @@ class StatefulAgentWorkflowTest {
             result = "{\"output_path\":\"/workspace/original.log\",\"total_chars\":9000,\"preview\":\"RAW_PREVIEW\"}")
         val history = summary + listOf(AgentMessage.UserMessage(content = "old round"),
             AgentMessage.AssistantMessage(content = "old answer"), AgentMessage.UserMessage(content = "active round"),
-            AgentMessage.AssistantMessage(content = "", toolCalls = listOf(ToolCall("archived-call", "Bash", emptyMap()))), archived)
+            AgentMessage.AssistantMessage(content = "", toolCalls = listOf(ToolCall("archived-call", "Bash",
+                emptyMap()))), archived)
         val sent = slot<List<AgentMessage>>()
         val sentPrompt = slot<String>()
         val sentTools = slot<List<AgentTool>>()
@@ -539,10 +575,11 @@ class StatefulAgentWorkflowTest {
     fun explicitRouteTakesPriorityOverConfiguredWorkspaceChain() = runTest {
         val testConfig = config.copy(id = "route:bound", name = "Bound route", models = listOf("model"))
         prepare(flow { emit(AIStreamChunk.Final(AIResponse("route response"))) })
-        val routeGroup = com.aharou.feature.settings.domain.model.ModelRouteGroup("bound", "Bound", listOf(
-            com.aharou.feature.settings.domain.model.ModelRouteMember("provider", "model")
-        ))
-        val chainConfig = config.copy(id = "workspace", selectedModel = "workspace-model", models = listOf("workspace-model"))
+        val chainConfig = config.copy(
+            id = "workspace",
+            selectedModel = "workspace-model",
+            models = listOf("workspace-model")
+        )
         val chainProvider = mockk<AIProvider>(relaxed = true)
         every { provider.providerId } returns "provider"
         every { provider.model } returns "model"
@@ -574,6 +611,73 @@ class StatefulAgentWorkflowTest {
         assertEquals(1, routeCalls)
         verify(exactly = 0) { chainProvider.completeStream(any(), any(), any(), any()) }
         coVerify(exactly = 1) { defaultModelSettingsRepository.commitRoute(any(), "provider", "model", null) }
+    }
+
+    @Test
+    fun projectRouteUsesResolvedCandidateAndCommitsAfterSuccessfulRequest() = runTest {
+        val routeSelection = "route:project"
+        val routeConfig = config.copy(
+            id = "project-provider", defaultModel = "project-model", selectedModel = "project-model",
+            models = listOf("project-model")
+        )
+        val backupConfig = config.copy(
+            id = "backup-provider", defaultModel = "backup-model", selectedModel = "backup-model",
+            models = listOf("backup-model")
+        )
+        val routeGroup = com.aharou.feature.settings.domain.model.ModelRouteGroup(
+            "project", "Project route", listOf(
+                com.aharou.feature.settings.domain.model.ModelRouteMember(routeConfig.id, "project-model"),
+                com.aharou.feature.settings.domain.model.ModelRouteMember(backupConfig.id, "backup-model")
+            ), retryOtherOnFailure = true
+        )
+        workspaceModels.defaultModels = defaultModelSettingsRepository
+        workspaceModels.sessions = sessions
+        prepare(flow { error("Unexpected default provider request") })
+        val candidate = mockk<AIProvider>(relaxed = true)
+        val backupCandidate = mockk<AIProvider>(relaxed = true)
+        every { candidate.providerId } returns routeConfig.id
+        every { candidate.model } returns "project-model"
+        every { backupCandidate.providerId } returns backupConfig.id
+        every { backupCandidate.model } returns "backup-model"
+        coEvery { providers.getProviderById(routeConfig.id) } returns routeConfig
+        coEvery { providers.getProviderById(backupConfig.id) } returns backupConfig
+        coEvery { chainSettings.get("/workspace") } returns listOf(
+            com.aharou.feature.settings.domain.model.FallbackTarget(routeSelection, ""))
+        coEvery { defaultModelSettingsRepository.resolveRoute(routeSelection, "session", providers) } returns routeConfig
+        coEvery { defaultModelSettingsRepository.getRouteGroup("project") } returns routeGroup
+        coEvery { workflow["createStandaloneProvider"](routeConfig, "session") } returns candidate
+        coEvery { workflow["createStandaloneProvider"](backupConfig, "session") } returns backupCandidate
+        coEvery { defaultModelSettingsRepository.withRequestLock<Any?>(any(), any()) } coAnswers {
+            secondArg<suspend () -> Any?>().invoke()
+        }
+        coEvery {
+            defaultModelSettingsRepository.commitRoute(any(), routeConfig.id, "project-model", routeSelection)
+        } returns true
+        var routeCalls = 0
+        var backupCalls = 0
+        every { candidate.completeStream(any(), any(), any(), any()) } returns flow {
+            routeCalls++
+            throw java.io.IOException("primary unavailable")
+        }
+        every { backupCandidate.completeStream(any(), any(), any(), any()) } returns flow {
+            backupCalls++
+            emit(AIStreamChunk.Final(AIResponse("backup response")))
+        }
+
+        workflow.executeEvents("request", context, emptyList()).collect {
+            if (it is AgentEvent.AssistantText) it.persisted?.complete(Unit)
+        }
+
+        assertEquals(1, routeCalls)
+        assertEquals(1, backupCalls)
+        verify(exactly = 0) { provider.completeStream(any(), any(), any(), any()) }
+        coVerify(exactly = 1) {
+            defaultModelSettingsRepository.resolveRoute(routeSelection, "session", providers)
+        }
+        coVerify(exactly = 1) {
+            defaultModelSettingsRepository.commitRoute(match { it.id == "session" }, backupConfig.id,
+                "backup-model", routeSelection)
+        }
     }
 
     @Test
@@ -610,14 +714,25 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun realRequestIncludesOnlyEnabledBoundModeBody() = runTest {
-        for ((mode, body) in listOf(AgentMode.AUTO to "AUTO_BOUND_BODY", AgentMode.PLAN to "PLAN_BOUND_BODY", AgentMode.BUILD to "", AgentMode.AUTO to "")) {
+        for ((mode, body) in listOf(
+            AgentMode.AUTO to "AUTO_BOUND_BODY",
+            AgentMode.PLAN to "PLAN_BOUND_BODY",
+            AgentMode.BUILD to "",
+            AgentMode.AUTO to ""
+        )) {
             prepare(flow { emit(AIStreamChunk.Final(AIResponse("done"))) })
-            every { prompts.resolvePrompt("agent/auto-mode.md") } returns if (mode == AgentMode.AUTO) body else "AUTO_BOUND_BODY"
-            every { prompts.resolvePrompt("agent/plan-mode.md") } returns if (mode == AgentMode.PLAN) body else "PLAN_BOUND_BODY"
+            every {
+                prompts.resolvePrompt("agent/auto-mode.md")
+            } returns if (mode == AgentMode.AUTO) body else "AUTO_BOUND_BODY"
+            every {
+                prompts.resolvePrompt("agent/plan-mode.md")
+            } returns if (mode == AgentMode.PLAN) body else "PLAN_BOUND_BODY"
             val requests = mutableListOf<List<AgentMessage>>()
             val builtContext = slot<AgentContext>()
             every { prompts.build(capture(builtContext), any()) } returns "system"
-            every { provider.completeStream(any(), capture(requests), any(), any()) } returns flow { emit(AIStreamChunk.Final(AIResponse("done"))) }
+            every {
+                provider.completeStream(any(), capture(requests), any(), any())
+            } returns flow { emit(AIStreamChunk.Final(AIResponse("done"))) }
             val events = mutableListOf<AgentEvent>()
             workflow.executeEvents("request", context.copy(mode = mode), emptyList()).collect {
                 events.add(it)
@@ -649,13 +764,18 @@ class StatefulAgentWorkflowTest {
             every { notifications.peek(any()) } answers {
                 if (ready) listOf(com.aharou.feature.agent.domain.notification.PendingNotification(
                     kind = com.aharou.feature.agent.domain.notification.AgentNotificationKind.MODE_CHANGE,
-                    sourceId = "fixture", title = "mode", outcome = com.aharou.feature.agent.domain.notification.NotificationOutcome.COMPLETED,
+                    sourceId = "fixture", title = "mode",
+                        outcome = com.aharou.feature.agent.domain.notification.NotificationOutcome.COMPLETED,
                     newMode = AgentMode.AUTO, seq = 1)) else emptyList()
             }
             every { notifications.ack(any(), any()) } answers { ready = false }
         })
         assertTrue(turn.finished.single().result.contains("AUTO_BOUND_BODY"))
-        assertTrue(turn.secondRoundMessages.filterIsInstance<AgentMessage.ToolResultMessage>().single().result.contains("AUTO_BOUND_BODY"))
+        assertTrue(
+            turn.secondRoundMessages.filterIsInstance<AgentMessage.ToolResultMessage>().single().result.contains(
+                "AUTO_BOUND_BODY"
+            )
+        )
     }
 
     @Test
@@ -664,9 +784,13 @@ class StatefulAgentWorkflowTest {
             override val name = "planMode"
             override val description = "isolated plan fixture"
             override val parameters: Map<String, ToolParameter> = emptyMap()
-            override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult = ToolResult.Success(JsonPrimitive("ok"))
+            override suspend fun executeWithContext(
+                args: Map<String, JsonElement>,
+                context: AgentContext
+            ): ToolResult = ToolResult.Success(JsonPrimitive("ok"))
         }
-        val turn = runToolBatchTurn(tool, listOf(ToolCall("exit-plan", tool.name, mapOf("action" to JsonPrimitive("exit")))),
+        val turn = runToolBatchTurn(tool, listOf(ToolCall("exit-plan", tool.name,
+            mapOf("action" to JsonPrimitive("exit")))),
             runContext = context.copy(mode = AgentMode.PLAN, modeBeforePlan = AgentMode.AUTO), configure = {
                 every { prompts.resolvePrompt("agent/mode-switch-auto.md") } returns "AUTO_BOUND_BODY"
                 coEvery { approvals.awaitApproval(any(), any()) } returns PlanApprovalChoice.APPROVE
@@ -693,7 +817,9 @@ class StatefulAgentWorkflowTest {
             listOf(ToolCall("exit-plan", tool.name, mapOf("action" to JsonPrimitive("exit")))),
             runContext = context.copy(mode = AgentMode.PLAN, modeBeforePlan = AgentMode.AUTO), configure = {
                 coEvery { approvals.awaitApproval(any(), any()) } returns PlanApprovalChoice.APPROVE
-                coEvery { compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+                coEvery {
+                    compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+                } coAnswers {
                     if (executing) executionAttempts++ else {
                         planningAttempts++
                         arg<suspend (AgentEvent) -> Unit>(9)(AgentEvent.CompactionFailed("planning fixture failure"))
@@ -727,11 +853,17 @@ class StatefulAgentWorkflowTest {
         }
         // 卡死提示改为文件驱动后，workflow 首次用到时会 resolvePrompt；不打桩会抛 MockKException。
         every { prompts.resolvePrompt(any()) } returns "（测试）你在重复同一个动作"
-        coEvery { metadata.resolve(any(), any(), any()) } returns ModelMetadata("model", contextTokens = 100_000, supportsVision = true)
-        coEvery { compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+        coEvery {
+            metadata.resolve(any(), any(), any())
+        } returns ModelMetadata("model", contextTokens = 100_000, supportsVision = true)
+        coEvery {
+            compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } answers {
             CompactionResult(firstArg(), false)
         }
-        coEvery { imagePersister.persist(listOf(image)) } returns (listOf(image.copy(path = "/image.png")) to listOf(attachment))
+        coEvery {
+            imagePersister.persist(listOf(image))
+        } returns (listOf(image.copy(path = "/image.png")) to listOf(attachment))
         // 软打断每收一个流块都会查一次通知中心；严格 mock 不给 stub 会直接抛 MockKException。
         every { notifications.peek(any()) } returns emptyList()
     }
@@ -747,7 +879,12 @@ class StatefulAgentWorkflowTest {
     @Test
     fun pluginWithConfiguredFallbackRequestsBackupAfterQuotaFailure() = runTest {
         prepare(flow { throw java.io.IOException("unexpected primary request") })
-        val backupConfig = config.copy(id = "backup-provider", defaultModel = "backup", selectedModel = "backup", models = listOf("backup"))
+        val backupConfig = config.copy(
+            id = "backup-provider",
+            defaultModel = "backup",
+            selectedModel = "backup",
+            models = listOf("backup")
+        )
         val pluginConfig = config.copy(apiKey = "", selectedModel = "model", pluginProviderRef = "fixture:provider",
             fallbackChain = listOf(com.aharou.feature.settings.domain.model.FallbackTarget(backupConfig.id, "backup")))
         var pluginRequests = 0
@@ -807,7 +944,9 @@ class StatefulAgentWorkflowTest {
         var pending = true
         val notice = com.aharou.feature.agent.domain.notification.PendingNotification(
             kind = com.aharou.feature.agent.domain.notification.AgentNotificationKind.USER_MESSAGE,
-            sourceId = "session", title = "", outcome = com.aharou.feature.agent.domain.notification.NotificationOutcome.COMPLETED,
+            sourceId = "session",
+            title = "",
+            outcome = com.aharou.feature.agent.domain.notification.NotificationOutcome.COMPLETED,
             message = "use the corrected requirements", alreadyPersisted = true, seq = 1)
         every { notifications.peek("session") } answers { if (pending) listOf(notice) else emptyList() }
         every { notifications.ack("session", any()) } answers { pending = false }
@@ -818,7 +957,12 @@ class StatefulAgentWorkflowTest {
         }
         assertTrue(events.none { it is AgentEvent.Failed })
         assertEquals(1, requests.size)
-        assertEquals(1, requests.single().filterIsInstance<AgentMessage.UserMessage>().count { it.content == notice.message })
+        assertEquals(
+            1,
+            requests.single().filterIsInstance<AgentMessage.UserMessage>().count {
+                it.content == notice.message
+            }
+        )
         assertTrue(requests.single().filterIsInstance<AgentMessage.UserMessage>().all { it.images.isEmpty() })
         assertTrue(events.filterIsInstance<AgentEvent.ContextUsage>().any {
             it.inputBudget == com.aharou.feature.settings.domain.model.ModelContextPolicy.effectiveInputBudget(smaller)
@@ -1013,7 +1157,13 @@ class StatefulAgentWorkflowTest {
             String::class.java, String::class.java)
         method.isAccessible = true
         assertEquals(processed.toTransportString(), method.invoke(workflow, toolCall, "original", "ORIGINAL"))
-        verify(exactly = 1) { outputStore.process(toolCall.name, toolCall.id, ToolResult.Error("original", "ORIGINAL")) }
+        verify(exactly = 1) {
+            outputStore.process(
+                toolCall.name,
+                toolCall.id,
+                ToolResult.Error("original", "ORIGINAL")
+            )
+        }
     }
 
     @Test
@@ -1034,7 +1184,11 @@ class StatefulAgentWorkflowTest {
     fun userRejectionProducesSideEffectWithoutProcessingOutputInReducer() {
         val state = StatefulAgentWorkflow.AgentSessionState(batchToolCalls = listOf(toolCall),
             pendingPermissionCalls = listOf(toolCall))
-        val action = StatefulAgentWorkflow.AgentAction.PermissionBatchEvaluated(emptyList(), emptyMap(), userRejected = true)
+        val action = StatefulAgentWorkflow.AgentAction.PermissionBatchEvaluated(
+            emptyList(),
+            emptyMap(),
+            userRejected = true
+        )
         val result = workflow.reduce(state, action)
         assertEquals("RejectToolBatch", (result.second as List<*>).single()!!.javaClass.simpleName)
         verify(exactly = 0) { outputStore.process(any(), any(), any()) }
@@ -1047,7 +1201,9 @@ class StatefulAgentWorkflowTest {
             pendingPermissionCalls = listOf(toolCall))
         val action = StatefulAgentWorkflow.AgentAction.PermissionBatchEvaluated(
             approved = emptyList(),
-            rejectedResults = mapOf(toolCall.id to StatefulAgentWorkflow.ToolBatchResult(toolCall.id, toolCall.name, denied, true))
+            rejectedResults = mapOf(
+                toolCall.id to StatefulAgentWorkflow.ToolBatchResult(toolCall.id, toolCall.name, denied, true)
+            )
         )
         val result = workflow.reduce(state, action)
         val next = result.first
@@ -1060,7 +1216,13 @@ class StatefulAgentWorkflowTest {
         val read = FakeEchoTool()
         registry.register(discovery.name, discovery)
         registry.register(read.name, read)
-        val definition = AgentDefinition(name = "strict", description = "reader", allowedTools = listOf("echo"), prompt = "")
+        val definition =
+            AgentDefinition(
+                name = "strict",
+                description = "reader",
+                allowedTools = listOf("echo"),
+                prompt = ""
+            )
         coEvery { metadata.resolve(any(), any(), any()) } returns
             ModelMetadata("model", contextTokens = 1000, supportsTools = true)
         val turn = runToolBatchTurn(discovery, listOf(ToolCall("discover", discovery.name,
@@ -1430,11 +1592,20 @@ class StatefulAgentWorkflowTest {
         }
         val turn = runToolBatchTurn(tool, listOf(ToolCall("c", tool.name, emptyMap())),
             context.copy(currentInputCountsAsRound = false))
-        val request = turn.secondRoundMessages.filterIsInstance<AgentMessage.UserMessage>().first { it.content.startsWith("request") }
+        val request = turn.secondRoundMessages.filterIsInstance<AgentMessage.UserMessage>().first {
+            it.content.startsWith("request")
+        }
         assertFalse(request.countsAsRound)
     }
 
-    private suspend fun runToolBatchTurn(tool: AgentTool, calls: List<ToolCall>, runContext: AgentContext = context, additionalTools: List<AgentTool> = emptyList(), configure: () -> Unit = {}): ToolBatchTurn {
+    private suspend fun runToolBatchTurn(
+        tool: AgentTool,
+        calls: List<ToolCall>,
+        runContext: AgentContext = context,
+        additionalTools: List<AgentTool> = emptyList(),
+        configure: () -> Unit = {
+        }
+    ): ToolBatchTurn {
         val sentMessages = mutableListOf<List<AgentMessage>>()
         val schemas = mutableListOf<List<AgentTool>>()
         var round = 0
@@ -1443,7 +1614,8 @@ class StatefulAgentWorkflowTest {
         coEvery { policyEngine.evaluate(any(), any(), any(), any(), any(), any()) } returns
             ToolPermissionPolicyEngine.EvalResult(ToolPermissionPolicyEngine.Verdict.ALLOW, emptyList())
         coEvery { metadata.resolve(any(), any(), any()) } returns
-            com.aharou.feature.settings.domain.model.ModelMetadata("model", contextTokens = 100_000, supportsTools = true)
+            com.aharou.feature.settings.domain.model.ModelMetadata("model", contextTokens = 100_000,
+                supportsTools = true)
         every { outputStore.process(any(), any(), any()) } answers { arg<ToolResult>(2) }
         every { provider.completeStream(any(), any(), any(), any()) } answers {
             sentMessages.add(arg<List<AgentMessage>>(1))

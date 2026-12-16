@@ -44,12 +44,16 @@ class StewardBridge @Inject constructor(
                 if (!stewardController.isCurrent(ticket) || finishedTurns[sessionId] == ticket) return null
                 finishedTurns[sessionId] = ticket
             }
-            val lastReport = history.lastOrNull { it.role == MessageRole.ASSISTANT.name && it.content.isNotBlank() }?.content.orEmpty()
+            val lastReport = history.lastOrNull {
+                it.role == MessageRole.ASSISTANT.name && it.content.isNotBlank()
+            }?.content.orEmpty()
             var next: String? = null
             stewardController.onAiIdle(ticket, lastReport) { next = it }
             next?.let { instruction ->
                 val delivered = AtomicBoolean(false)
-                return@let { instruction.takeIf { stewardController.isCurrent(ticket) && delivered.compareAndSet(false, true) } }
+                return@let {
+                    instruction.takeIf { stewardController.isCurrent(ticket) && delivered.compareAndSet(false, true) }
+                }
             }
         } catch (e: CancellationException) {
             throw e

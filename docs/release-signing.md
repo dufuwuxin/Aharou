@@ -6,12 +6,12 @@
 ## 正式包参数
 
 - applicationId：`com.aharou.agent.fork`（debug / beta 使用 `.debug` / `.beta` 后缀，与 Release 同机共存）
-- 应用名（标签）：**Aharou**
+- 应用名（标签）：**代码工坊**
 - R8 混淆 + 资源压缩：开（release 与 beta 同款配置）
 - **正式发布只出 ARM64 单架构包，不发 universal 或 x86**：
   - `armsolo`：仅 arm64-v8a
 - Release workflow 构建 unsigned APK `app/build/outputs/apk/armsolo/release/app-armsolo-release-unsigned.apk`，随后由独立签名 job 签名。
-- 发布资产：`Aharou-arm64-<版本>.apk`、`Aharou-arm64-<版本>-mapping.txt.gz`、签名信息、构建信息与 `SHA256SUMS.txt`。
+- 发布资产：`Codebench-arm64-<版本>.apk`、`Codebench-arm64-<版本>-mapping.txt.gz`、签名信息、构建信息与 `SHA256SUMS.txt`。
 
 ## 签名密钥（一律不入库）
 

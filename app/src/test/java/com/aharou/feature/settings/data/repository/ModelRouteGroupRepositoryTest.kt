@@ -24,7 +24,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelRouteGroupRepositoryTest {
@@ -125,12 +130,56 @@ class ModelRouteGroupRepositoryTest {
         assertFalse(store.current.value.asMap().keys.any { it.name.startsWith("recipient_route_") })
     }
 
+    @Test fun deletingGroupBeforeWritePreventsStaleRecipientAndSessionBindings() = runTest {
+        val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(existing))))
+        val repository = ModelRouteGroupRepository(store)
+        val group = requireNotNull(repository.get(existing.id))
+        val member = group.models.single()
+        val writes: List<suspend () -> Unit> = listOf(
+            { repository.allocateRecipient("child", group, group.models) },
+            { repository.bindRecipientAllocation("child", group.id, member) },
+            { repository.commitRecipientRoute("child", group.id, member) },
+            { repository.bindSessionRoute("child", group.id) },
+        )
+        val deleted = preferencesOf(groupsKey to "[]", membersKey to setOf("other"))
+        for (write in writes) {
+            store.current.value = preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(group)))
+            store.beforeUpdate = { store.current.value = deleted }
+            val failure = runCatching { write() }.exceptionOrNull()
+            assertEquals(deleted, store.current.value)
+            assertTrue(failure is IllegalStateException)
+            assertEquals("MODEL_ROUTE_GROUP_REMOVED", failure?.message)
+        }
+        assertEquals(0, store.commits)
+        store.beforeUpdate = null
+        repository.bindSessionRoute("child", null)
+        assertEquals(deleted, store.current.value)
+    }
+
+    @Test fun clearingRecipientReleasesItsShareWithoutMovingOtherBindings() = runTest {
+        val route = existing.copy(models = listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")))
+        val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(route))))
+        val repository = ModelRouteGroupRepository(store)
+        val first = repository.allocateRecipient("one", route, route.models)
+        val second = repository.allocateRecipient("two", route, route.models)
+        repository.clearSessionRouteAllocations("two")
+        assertEquals(second, ModelRouteGroupRepository(store).allocateRecipient("three", route, route.models))
+        assertEquals(first, repository.recipientAllocation("one", route.id))
+        assertNull(repository.recipientAllocation("two", route.id))
+    }
+
     @Test fun failedRecipientCanBeReassignedAndThenRemainsBoundToReplacement() = runTest {
         val route = existing.copy(models = listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")))
         val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(route))))
         val repository = ModelRouteGroupRepository(store)
         val first = repository.allocateRecipient("recipient", route, route.models)
-        val replacement = repository.allocateRecipient("recipient", route, route.models, excluded = first, replaceExisting = true)
+        val replacement = repository.allocateRecipient(
+            "recipient",
+            route,
+            route.models,
+            excluded = first,
+            replaceExisting = true
+        )
 
         assertEquals(ModelRouteMember("a", "A"), first)
         assertEquals(ModelRouteMember("b", "B"), replacement)
@@ -245,7 +294,9 @@ class ModelRouteGroupRepositoryTest {
         val failure = IOException("injected read failure")
         val store = object : DataStore<Preferences> {
             override val data: Flow<Preferences> = kotlinx.coroutines.flow.flow { throw failure }
-            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences = error("unexpected write")
+            override suspend fun updateData(
+                transform: suspend (Preferences) -> Preferences
+            ): Preferences = error("unexpected write")
         }
         assertSame(failure, runCatching { ModelRouteGroupRepository(store).snapshot() }.exceptionOrNull())
     }

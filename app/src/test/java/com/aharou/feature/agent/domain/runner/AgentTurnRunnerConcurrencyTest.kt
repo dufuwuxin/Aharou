@@ -200,7 +200,10 @@ class AgentTurnRunnerConcurrencyTest {
                 assertSame(failure, caught)
             }
             fixture.assertSettled("unfinished", "a", "unfinished args")
-            assertEquals(ToolRow("a", "real result", false, "original args", callId = "finished"), fixture.row("finished"))
+            assertEquals(
+                ToolRow("a", "real result", false, "original args", callId = "finished"),
+                fixture.row("finished")
+            )
             fixture.assertPending("previous")
             fixture.assertPending("other")
             assertTrue(other.isActive)

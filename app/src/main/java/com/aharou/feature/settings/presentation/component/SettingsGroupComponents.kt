@@ -299,7 +299,6 @@ internal fun ModelSearchField(
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    val isLight = settingsLightMode()
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(50),

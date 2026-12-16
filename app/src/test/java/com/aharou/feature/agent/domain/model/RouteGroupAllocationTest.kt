@@ -41,7 +41,7 @@ class RouteGroupAllocationTest {
     @Test fun `ordinary strategy signal failure falls back to list order`() = runTest {
         val signals = object : RouteStrategySignals {
             override suspend fun recentTokens(group: ModelRouteGroup): Map<ModelRouteMember, Long> =
-                throw IllegalStateException("usage lookup failed")
+                error("usage lookup failed")
             override suspend fun recentDurationMillis(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Double>()
             override suspend fun pricePerMillion(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Double>()
             override suspend fun contextWindowTokens(group: ModelRouteGroup) = emptyMap<ModelRouteMember, Int>()
@@ -56,14 +56,25 @@ class RouteGroupAllocationTest {
         val allocation = RouteGroupAllocation(null)
         assertEquals(listOf(b, c, a, b, c), List(5) { allocation.assign("parent", group) })
         assertEquals(b, allocation.assign("different-parent", group))
-        assertEquals(List(3) { a }, List(3) { allocation.assign("one-slot", group.copy(models = group.models.take(1))) })
+        assertEquals(
+            List(3) {
+                a
+            },
+            List(3) { allocation.assign("one-slot", group.copy(models = group.models.take(1))) }
+        )
     }
 
     @Test fun `fixed bindings do not spend ordered slots or inherit synthetic ids`() {
         val allocation = RouteGroupAllocation(null)
-        assertEquals(RouteModelBinding("fixed-provider", "fixed-model"), allocation.assign("parent", group, "fixed-provider", "fixed-model"))
+        assertEquals(
+            RouteModelBinding("fixed-provider", "fixed-model"),
+            allocation.assign("parent", group, "fixed-provider", "fixed-model")
+        )
         assertEquals(c, allocation.assign("parent", group, model = "C"))
-        assertEquals(RouteModelBinding("fixed-provider", null), allocation.assign("parent", group, providerId = "fixed-provider"))
+        assertEquals(
+            RouteModelBinding("fixed-provider", null),
+            allocation.assign("parent", group, providerId = "fixed-provider")
+        )
         assertEquals(b, allocation.assign("parent", group, providerId = "two"))
         assertEquals(RouteModelBinding(null, "unlisted"), allocation.assign("parent", group, model = "unlisted"))
         assertEquals(b, allocation.assign("parent", group))

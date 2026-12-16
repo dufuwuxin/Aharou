@@ -26,7 +26,13 @@ import com.aharou.feature.settings.data.account.AccountProviderManager
 @Composable
 internal fun AccountLegacyLoginDialog(login: AccountLogin, manager: AccountProviderManager, onDismiss: () -> Unit) {
     var feedback by remember(login) { mutableStateOf(R.string.account_login_loading) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.safeDrawingPadding().imePadding()) {
                 Text(stringResource(R.string.account_provider_isolation_unavailable))
@@ -42,7 +48,8 @@ internal fun AccountLegacyLoginDialog(login: AccountLogin, manager: AccountProvi
                                 true
                             } else if (AccountLoginWebPolicy.isHttps(target)) false
                             else { feedback = R.string.account_login_unsupported_link; true }
-                        }, { active -> feedback = if (active) R.string.account_login_loading else R.string.account_login_ready },
+                        }, { active -> feedback =
+                            if (active) R.string.account_login_loading else R.string.account_login_ready },
                             { feedback = R.string.account_login_page_failed })
                         loadUrl(login.url)
                     } },

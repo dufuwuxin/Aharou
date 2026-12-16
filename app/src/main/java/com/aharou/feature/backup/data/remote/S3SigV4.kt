@@ -7,6 +7,10 @@ import java.time.format.DateTimeFormatter
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
+private const val BYTE_MASK = 0xFF
+private const val NIBBLE_BITS = 4
+private const val ENCODED_CAPACITY_NUMERATOR = 3
+
 /**
  * 手写 AWS Signature Version 4 签名（默认服务名 s3），不引 AWS SDK。
  *
@@ -45,8 +49,8 @@ object S3SigV4 {
     fun hex(bytes: ByteArray): String {
         val out = CharArray(bytes.size * 2)
         for (i in bytes.indices) {
-            val v = bytes[i].toInt() and 0xFF
-            out[i * 2] = HEX[v shr 4]
+            val v = bytes[i].toInt() and BYTE_MASK
+            out[i * 2] = HEX[v shr NIBBLE_BITS]
             out[i * 2 + 1] = HEX[v and 0x0F]
         }
         return String(out)
@@ -57,7 +61,7 @@ object S3SigV4 {
      * 为 true 时把 `/` 编成 `%2F`（用于 query 的键与值）。
      */
     fun uriEncode(value: String, encodeSlash: Boolean): String {
-        val sb = StringBuilder(value.length * 3 / 2)
+        val sb = StringBuilder(value.length * ENCODED_CAPACITY_NUMERATOR / 2)
         for (byte in value.toByteArray(Charsets.UTF_8)) {
             val c = byte.toInt().toChar()
             when {
@@ -67,8 +71,8 @@ object S3SigV4 {
                 c == '/' && !encodeSlash -> sb.append(c)
 
                 else -> {
-                    val v = byte.toInt() and 0xFF
-                    sb.append('%').append(HEX_UPPER[v shr 4]).append(HEX_UPPER[v and 0x0F])
+                    val v = byte.toInt() and BYTE_MASK
+                    sb.append('%').append(HEX_UPPER[v shr NIBBLE_BITS]).append(HEX_UPPER[v and 0x0F])
                 }
             }
         }
@@ -121,7 +125,7 @@ object S3SigV4 {
             payloadHash
         ).joinToString("\n")
 
-        val dateStamp = amzDate.substring(0, 8)
+        val dateStamp = amzDate.substring(0, endIndex = 8)
         val scope = "$dateStamp/$region/$service/aws4_request"
         val stringToSign = listOf(
             ALGORITHM,

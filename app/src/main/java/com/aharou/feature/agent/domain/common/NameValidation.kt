@@ -9,9 +9,9 @@ package com.aharou.feature.agent.domain.common
 internal object NameValidation {
     private val ILLEGAL_NAME_CHARS = charArrayOf('/', '\\', ':', '*', '?', '"', '<', '>', '|')
 
-    fun isValid(name: String, maxLength: Int): Boolean {
-        if (name.isBlank() || name.length > maxLength) return false
-        if (name == "." || name == "..") return false
-        return name.none { it in ILLEGAL_NAME_CHARS || it.isISOControl() }
+    fun isValid(name: String, maxLength: Int): Boolean = when {
+        name.isBlank() || name.length > maxLength -> false
+        name == "." || name == ".." -> false
+        else -> name.none { it in ILLEGAL_NAME_CHARS || it.isISOControl() }
     }
 }

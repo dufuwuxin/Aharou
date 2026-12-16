@@ -283,7 +283,11 @@ private fun McpOAuthOverlay(flow: McpOAuthFlow, controller: McpOAuthController) 
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { controller.close() }) {
-                    Icon(FeatherIcons.X, contentDescription = stringResource(R.string.common_close), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(
+                        FeatherIcons.X,
+                        contentDescription = stringResource(R.string.common_close),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 Text(
                     text = stringResource(R.string.mcp_oauth_title, flow.entry.server.name),
@@ -428,7 +432,8 @@ private fun McpOAuthWorking(flow: McpOAuthFlow) {
         Spacer(Modifier.height(Spacing.md))
         Text(
             text = stringResource(
-                if (flow.authUrl == null) R.string.mcp_oauth_working_discovering else R.string.mcp_oauth_working_exchanging
+                if (flow.authUrl ==
+                    null) R.string.mcp_oauth_working_discovering else R.string.mcp_oauth_working_exchanging
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant

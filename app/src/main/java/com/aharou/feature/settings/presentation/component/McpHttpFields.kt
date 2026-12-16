@@ -166,7 +166,9 @@ internal fun McpHttpFields(
             val (k, v) = indexed.value
             Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(

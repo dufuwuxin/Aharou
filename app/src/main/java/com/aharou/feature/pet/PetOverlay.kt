@@ -49,9 +49,9 @@ class PetOverlay(private val context: Context) {
 
     /** 桌宠尺寸档：高度按 dp，跟屏幕密度一起换算成像素。 */
     enum class Size(val key: String, val heightDp: Int) {
-        SMALL("small", 100),
-        MEDIUM("medium", 140),
-        LARGE("large", 190);
+        SMALL("small", PetNumbers.SMALL_HEIGHT_DP),
+        MEDIUM("medium", PetNumbers.MEDIUM_HEIGHT_DP),
+        LARGE("large", PetNumbers.LARGE_HEIGHT_DP);
 
         companion object {
             fun from(key: String?): Size = values().firstOrNull { it.key == key } ?: MEDIUM
@@ -77,73 +77,19 @@ class PetOverlay(private val context: Context) {
         /** 摆件模式：整个悬浮窗不接触摸。 */
         private const val KEY_PASS_THROUGH = "pass_through"
 
-        private const val FRAME_MS = 33L           // ≈30fps
-        private const val IDLE_FRAME_MS = 200L     // 菜单展开后的降帧
-        private const val DRAG_SLOP_DP = 6
 
-        /**
-         * 溜达速度（dp/秒）与步幅（dp/步）。步频由两者相除得出。
-         *
-         * 她只有一张侧视图、没有逐帧腿部动作，所以「像在走路」全靠叠加的起伏与微倾，
-         * 只把她平移过去看起来就是滑行（见 [applyBodyMotion]）。
-         */
-        private const val WALK_SPEED_DP = 62f
-        private const val WALK_STRIDE_DP = 26f
-        private const val WALK_BOB_DP = 2.4f
-        private const val WALK_TILT_DEG = 2f
 
-        /** 拖动松手时离屏边这么近就吸过去（dp）。 */
-        private const val EDGE_SNAP_DP = 28
 
-        /** 探头素材的缩放基准：素材管线里「1 个身高 = 512 像素」，按它缩小才跟其它姿势的头一样大。 */
-        private const val PEEK_CANON = 512f
 
-        /** 收/出的滑动时长（秒），跟主流悬浮窗贴边动画一个量级。 */
-        private const val TUCK_SECONDS = 0.30f
 
-        /** 被叫出来后至少隔这么久才允许再收起，免得你在戳她她还往边上缩。 */
-        private const val TUCK_COOLDOWN_MS = 20_000L
 
-        /** 贴在边上待机时，有多大概率选择「收进去」。 */
-        private const val TUCK_CHANCE = 0.8f
 
-        /** 贴边站住后多久做下一次决定：够短，让她很快收进去。 */
-        private const val EDGE_SETTLE_MS = 2_500L
 
-        /** 甩出去：阈值（px/秒）与衰减系数（越大停得越快）、撞屏边的反弹系数。 */
-        private const val FLING_MIN_VX = 800f
-        private const val FLING_MAX_VX = 3000f
-        private const val FLING_DECAY = 3.2f
-        private const val FLING_BOUNCE = 0.45f
-
-        /** 连点判定：这段时间内的单击算同一串。 */
-        private const val TAP_COMBO_MS = 2_000L
-
-        private const val IDLE_MIN_MS = 3_000L
-        private const val IDLE_MAX_MS = 9_000L
-        private const val BUBBLE_MS = 3_500L
-        private const val EDGE_PADDING_DP = 10
-        private const val BUBBLE_MIN_WIDTH_DP = 132
-
-        /** 图片气泡的停留时长（比文字略长，图里本来就有内容要看）。 */
-        private const val IMAGE_BUBBLE_MS = 4_500L
-
-        /** 随机搭话时冒图片气泡的概率（角色自带图片气泡时才有意义）。 */
-        private const val IMAGE_BUBBLE_CHANCE = 0.5f
 
         /** 立绘姿态名。角色没画到的（如只有一张立绘）会在选图时回退 front。 */
         private val POSE_NAMES = listOf("front", "side", "side_walk", "sleep", "drag", "wave")
 
-        /**
-         * 视频角色的显示比例：素材原片 1280x360（左右拼合），左半边才是真画面，所以是 640/360。
-         */
-        private const val VIDEO_ASPECT = 640f / 360f
 
-        /** 视频角色的一次性动作播多久后回常驻（素材每段都是 10 秒长循环，不能整段放完）。 */
-        private const val ONE_SHOT_MS = 4_000L
-
-        /** 视频角色贴边收起时窗口滑出屏幕的比例（留 40% 在外面）。 */
-        private const val VIDEO_TUCK_RATIO = 0.6f
 
         /** 视频角色的常驻动作（文件名沿用 dsh-pet 那套素材，搬运时原样保留）。 */
         private const val VIDEO_IDLE = "待机呼吸休闲.mp4"
@@ -152,30 +98,13 @@ class PetOverlay(private val context: Context) {
         private const val VIDEO_DRAG = "被鼠标拖拽悬空反馈.mp4"
         private const val VIDEO_TURN = "东张西望.mp4"
 
-        /** 闲着时冒一段随机小动作的概率。 */
-        private const val VIDEO_RANDOM_CHANCE = 0.5f
 
-        /** 没人搭理她这么久就自己打盹（毫秒）；深夜缩短，她更早睡。 */
-        private const val SLEEP_AFTER_MS = 90_000L
 
-        /** 深夜（真正冷清的时段）打盹阈值。 */
-        private const val SLEEP_AFTER_MS_NIGHT = 20_000L
 
-        /** 各闲事的冷却，避免刚走完又走、刚看完又看。 */
-        private const val GLANCE_COOLDOWN_MS = 8_000L
-        private const val WALK_COOLDOWN_MS = 3_000L
-        private const val NAP_COOLDOWN_MS = 120_000L
 
-        /** 打盹时降帧：呼吸本来就慢，没必要跑 30fps 费电。 */
-        private const val SLEEP_FRAME_MS = 110L
 
-        /** 头部热区（长按唤菜单）占角色高度的比例。 */
-        private const val HEAD_TOP_RATIO = 0.02f
-        private const val HEAD_HEIGHT_RATIO = 0.36f
-        private const val MENU_HEAD_CENTER_RATIO = 0.20f
 
-        /** 隔这么多天没见，重逢时她会说句话。 */
-        private const val MISS_YOU_DAYS = 3
+
 
         /** 服务没在跑时也能改设置：读写在同一个 prefs 上，下次 attach 生效。 */
         fun readSize(context: Context): Size =
@@ -345,9 +274,9 @@ class PetOverlay(private val context: Context) {
         GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 val now = System.currentTimeMillis()
-                tapCount = if (now - lastTapAt <= TAP_COMBO_MS) tapCount + 1 else 1
+                tapCount = if (now - lastTapAt <= PetNumbers.TAP_COMBO_MS) tapCount + 1 else 1
                 lastTapAt = now
-                if (tapCount >= 3) {
+                if (tapCount >= PetNumbers.ANNOYED_TAP_COUNT) {
                     tapCount = 0
                     annoyed()
                 } else {
@@ -376,10 +305,10 @@ class PetOverlay(private val context: Context) {
             if (!isShown) return
             step()
             val interval = when {
-                toy.isActive -> FRAME_MS
-                menu?.isOpen == true -> IDLE_FRAME_MS
-                sleeping -> SLEEP_FRAME_MS
-                else -> FRAME_MS
+                toy.isActive -> PetNumbers.FRAME_MS
+                menu?.isOpen == true -> PetNumbers.IDLE_FRAME_MS
+                sleeping -> PetNumbers.SLEEP_FRAME_MS
+                else -> PetNumbers.FRAME_MS
             }
             mainHandler.postDelayed(this, interval)
         }
@@ -521,12 +450,12 @@ class PetOverlay(private val context: Context) {
         val candidates = all.filter { it !in said }.ifEmpty { all.toList() }
         val chosen = candidates[Random.nextInt(candidates.size)]
         PetMoodStore.markSaid(context, chosen)
-        waveUntil = System.currentTimeMillis() + BUBBLE_MS
+        waveUntil = System.currentTimeMillis() + PetNumbers.BUBBLE_MS
         applyBubble(chosen, persistent = false)
     }
 
     /** 直接冒一句（服务用来播报任务结果、提醒、以及生成出来的台词）。[wave] 为真时顺手挥个手。 */
-    fun say(text: String, holdMs: Long = BUBBLE_MS, wave: Boolean = false) {
+    fun say(text: String, holdMs: Long = PetNumbers.BUBBLE_MS, wave: Boolean = false) {
         // 收起状态下气泡会被裁掉，先把她叫出来再说
         if (text.isNotBlank()) untuck()
         if (wave) waveUntil = System.currentTimeMillis() + holdMs
@@ -538,7 +467,7 @@ class PetOverlay(private val context: Context) {
         val (settled, missed) = mood.appeared(System.currentTimeMillis())
         mood = settled
         PetMoodStore.write(context, mood)
-        if (missed >= MISS_YOU_DAYS) {
+        if (missed >= PetNumbers.MISS_YOU_DAYS) {
             applyBubble(context.getString(R.string.pet_missed_you), persistent = false)
         }
     }
@@ -564,7 +493,8 @@ class PetOverlay(private val context: Context) {
         }
     }
 
-    private fun applyBubble(text: String, persistent: Boolean, holdMs: Long = BUBBLE_MS, busy: Boolean = false) {
+    private fun applyBubble(text: String, persistent: Boolean, holdMs: Long = PetNumbers.BUBBLE_MS,
+        busy: Boolean = false) {
         mainHandler.post {
             val view = bubble ?: return@post
             val img = bubbleImage
@@ -572,7 +502,8 @@ class PetOverlay(private val context: Context) {
             bubblePersistent = persistent
             mainHandler.removeCallbacks(hideBubble)
             if (text.isBlank()) {
-                if (view.visibility == View.VISIBLE || img?.visibility == View.VISIBLE || spinner?.visibility == View.VISIBLE) {
+                if (view.visibility == View.VISIBLE || img?.visibility == View.VISIBLE || spinner?.visibility ==
+                    View.VISIBLE) {
                     view.visibility = View.GONE
                     img?.visibility = View.GONE
                     spinner?.visibility = View.GONE
@@ -597,18 +528,19 @@ class PetOverlay(private val context: Context) {
 
         val bubbleView = TextView(context).apply {
             visibility = View.GONE
-            maxLines = 4
-            textSize = 11.5f
+            maxLines = PetNumbers.BUBBLE_MAX_LINES
+            textSize = PetNumbers.BUBBLE_TEXT_SIZE_SP
             setTextColor(Color.parseColor("#3C323C"))
-            maxWidth = dpToPx(BUBBLE_MIN_WIDTH_DP) * 2
+            maxWidth = dpToPx(PetNumbers.BUBBLE_MIN_WIDTH_DP) * 2
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 12 * density
-                setColor(Color.argb(238, 255, 255, 255))
+                cornerRadius = PetNumbers.BUBBLE_CORNER_RADIUS_DP * density
+                setColor(Color.argb(PetNumbers.BUBBLE_BACKGROUND_ALPHA, PetNumbers.RGB_WHITE_CHANNEL,
+                    PetNumbers.RGB_WHITE_CHANNEL, PetNumbers.RGB_WHITE_CHANNEL))
             }
             setPadding(
-                (9 * density).toInt(), (6 * density).toInt(),
-                (9 * density).toInt(), (6 * density).toInt(),
+                (PetNumbers.BUBBLE_PADDING_X_DP * density).toInt(), (PetNumbers.BUBBLE_PADDING_Y_DP * density).toInt(),
+                (PetNumbers.BUBBLE_PADDING_X_DP * density).toInt(), (PetNumbers.BUBBLE_PADDING_Y_DP * density).toInt(),
             )
         }
 
@@ -632,7 +564,7 @@ class PetOverlay(private val context: Context) {
             visibility = View.GONE
             adjustViewBounds = true
             scaleType = ImageView.ScaleType.FIT_CENTER
-            maxWidth = dpToPx(BUBBLE_MIN_WIDTH_DP) * 2
+            maxWidth = dpToPx(PetNumbers.BUBBLE_MIN_WIDTH_DP) * 2
         }
         // 文字气泡与图片气泡同一格：显示哪个由 applyBubble / applyBubbleImage 决定。
         // 必须给显式 wrap_content 参数：FrameLayout 默认给子 View 的是 match_parent，
@@ -650,8 +582,9 @@ class PetOverlay(private val context: Context) {
         val bubbleRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(spinnerView, LinearLayout.LayoutParams(dpToPx(13), dpToPx(13)).apply {
-                rightMargin = dpToPx(3)
+            addView(spinnerView, LinearLayout.LayoutParams(dpToPx(PetNumbers.SPINNER_SIZE_DP),
+                dpToPx(PetNumbers.SPINNER_SIZE_DP)).apply {
+                rightMargin = dpToPx(PetNumbers.SPINNER_RIGHT_MARGIN_DP)
             })
             addView(bubbleView)
         }
@@ -711,8 +644,8 @@ class PetOverlay(private val context: Context) {
             anchorX = savedX
             anchorY = savedY
         } else {
-            anchorX = screenWidth() - spriteW - dpToPx(EDGE_PADDING_DP)
-            anchorY = screenHeight() - spriteH - dpToPx(56)
+            anchorX = screenWidth() - spriteW - dpToPx(PetNumbers.EDGE_PADDING_DP)
+            anchorY = screenHeight() - spriteH - dpToPx(PetNumbers.INITIAL_BOTTOM_OFFSET_DP)
         }
         anchorX = anchorX.coerceIn(0, (screenWidth() - spriteW).coerceAtLeast(0))
         anchorY = anchorY.coerceIn(0, (screenHeight() - spriteH).coerceAtLeast(0))
@@ -761,7 +694,7 @@ class PetOverlay(private val context: Context) {
                 velocityTracker.addMovement(event)
                 val dx = event.rawX - downRawX
                 val dy = event.rawY - downRawY
-                if (!dragging && abs(dx) + abs(dy) < DRAG_SLOP_DP * density) return true
+                if (!dragging && abs(dx) + abs(dy) < PetNumbers.DRAG_SLOP_DP * density) return true
                 dragging = true
                 motion = Motion.IDLE
                 targetX = null
@@ -780,12 +713,12 @@ class PetOverlay(private val context: Context) {
                     nextDecisionAt = System.currentTimeMillis() + randomIdle()
                     // 松手时还在快就不算「放下」，算「甩出去」
                     val vx = if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        velocityTracker.computeCurrentVelocity(1000)
+                        velocityTracker.computeCurrentVelocity(PetNumbers.MILLIS_PER_SECOND.toInt())
                         velocityTracker.xVelocity
                     } else {
                         0f
                     }
-                    if (abs(vx) >= FLING_MIN_VX) startFling(vx) else playLanding()
+                    if (abs(vx) >= PetNumbers.FLING_MIN_VX) startFling(vx) else playLanding()
                 }
                 dragging = false
                 inHeadZone = false
@@ -805,8 +738,8 @@ class PetOverlay(private val context: Context) {
         // 视频角色时 PNG 那层是隐藏的（top 是旧值），得拿真正在显示的那层算
         val view = if (videoRole) videoView ?: return false else sprite ?: return false
         val top = view.top.toFloat()
-        val headTop = top + spriteH * HEAD_TOP_RATIO
-        val headBottom = top + spriteH * (HEAD_TOP_RATIO + HEAD_HEIGHT_RATIO)
+        val headTop = top + spriteH * PetNumbers.HEAD_TOP_RATIO
+        val headBottom = top + spriteH * (PetNumbers.HEAD_TOP_RATIO + PetNumbers.HEAD_HEIGHT_RATIO)
         return y in headTop..headBottom
     }
 
@@ -816,15 +749,15 @@ class PetOverlay(private val context: Context) {
         // 菜单要完整画在她身边，收起状态先直接拉出来（不慢慢滑，免得跟菜单抢位置）
         tuckTarget = 0f
         tuckProgress = 0f
-        tuckBlockedUntil = System.currentTimeMillis() + TUCK_COOLDOWN_MS
+        tuckBlockedUntil = System.currentTimeMillis() + PetNumbers.TUCK_COOLDOWN_MS
         motion = Motion.IDLE
         targetX = null
         val pad = menuPad()
-        val petW = maxOf(spriteW, dpToPx(BUBBLE_MIN_WIDTH_DP))
+        val petW = maxOf(spriteW, dpToPx(PetNumbers.BUBBLE_MIN_WIDTH_DP))
         val spriteOffset = (petW - spriteW) / 2f
         val bubbleH = bubbleHeightPx.toFloat()
         val cx = pad + spriteOffset + spriteW / 2f
-        val cy = pad + bubbleH + spriteH * MENU_HEAD_CENTER_RATIO
+        val cy = pad + bubbleH + spriteH * PetNumbers.MENU_HEAD_CENTER_RATIO
         view.open(
             listOf(
                 PetRadialMenu.Item(
@@ -895,10 +828,12 @@ class PetOverlay(private val context: Context) {
     private fun menuRadius(): Float =
         // 视频角色的宽度是整块 16:9 画面（九百多像素），直接拿它算半径会把菜单撑到满屏；
         // 按身高的一半再收一点，圆环就刚好围着她转（PNG 角色算出来与原来基本一致）。
-        maxOf(minOf(spriteW.toFloat(), spriteH * 0.5f) * 0.8f, 48 * density)
+        maxOf(minOf(spriteW.toFloat(), spriteH * PetNumbers.MENU_HEIGHT_RATIO) * PetNumbers.MENU_RADIUS_SCALE,
+            PetNumbers.MENU_MIN_RADIUS_DP * density)
 
     private fun menuPad(): Int =
-        (menuRadius() + 21 * density + 20 * density + 4 * density).roundToInt()
+        (menuRadius() + PetNumbers.MENU_BUTTON_RADIUS_DP * density + PetNumbers.MENU_PADDING_DP * density +
+            PetNumbers.MENU_BUFFER_DP * density).roundToInt()
 
     // ── 布局：窗口位置一律由角色锚点反推 ──────────────────────
     private fun applyLayout() {
@@ -919,7 +854,7 @@ class PetOverlay(private val context: Context) {
         val t = if (peek == null || pad > 0 || bubbleH > 0) 0f else eased(tuckProgress)
 
         val width = lerp(
-            maxOf(spriteW, dpToPx(BUBBLE_MIN_WIDTH_DP)) + pad * 2f,
+            maxOf(spriteW, dpToPx(PetNumbers.BUBBLE_MIN_WIDTH_DP)) + pad * 2f,
             peek?.width?.toFloat() ?: 0f,
             t,
         ).roundToInt()
@@ -961,9 +896,9 @@ class PetOverlay(private val context: Context) {
         val bubbleH = bubbleHeightPx
         val t = if (pad > 0 || bubbleH > 0) 0f else eased(tuckProgress)
 
-        val width = (maxOf(spriteW, dpToPx(BUBBLE_MIN_WIDTH_DP)) + pad * 2f).roundToInt()
+        val width = (maxOf(spriteW, dpToPx(PetNumbers.BUBBLE_MIN_WIDTH_DP)) + pad * 2f).roundToInt()
         val height = spriteH + bubbleH + pad * 2
-        val slide = spriteW * VIDEO_TUCK_RATIO
+        val slide = spriteW * PetNumbers.VIDEO_TUCK_RATIO
         val x = lerp(
             anchorX - pad.toFloat(),
             if (anchorX <= 0) -slide else screenWidth() - width + slide,
@@ -993,7 +928,7 @@ class PetOverlay(private val context: Context) {
         if (view.visibility != View.VISIBLE) return 0
         view.measure(
             View.MeasureSpec.makeMeasureSpec(
-                dpToPx(BUBBLE_MIN_WIDTH_DP) * 2,
+                dpToPx(PetNumbers.BUBBLE_MIN_WIDTH_DP) * 2,
                 View.MeasureSpec.AT_MOST,
             ),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
@@ -1016,9 +951,10 @@ class PetOverlay(private val context: Context) {
             refreshSprite(force = true)
         }
         // 相位按真实间隔推进：菜单展开与打盹时会降帧，动画速度不该跟着变慢。
-        val dt = if (lastFrameAt == 0L) FRAME_MS / 1000f else (now - lastFrameAt) / 1000f
+        val dt = if (lastFrameAt == 0L) PetNumbers.FRAME_MS / PetNumbers.MILLIS_PER_SECOND else (now - lastFrameAt) /
+            PetNumbers.MILLIS_PER_SECOND
         lastFrameAt = now
-        phase += dt.coerceIn(0f, 0.25f)
+        phase += dt.coerceIn(0f, maximumValue = 0.25f)
 
         when {
             // 打盹时不动地方，被碰一下就醒（见 markInteraction）
@@ -1030,14 +966,14 @@ class PetOverlay(private val context: Context) {
                     motion = Motion.IDLE
                 } else {
                     val dx = target - anchorX
-                    val maxStep = WALK_SPEED_DP * density * dt
+                    val maxStep = PetNumbers.WALK_SPEED_DP * density * dt
                     if (abs(dx) <= maxStep) {
                         anchorX = target
                         targetX = null
                         motion = Motion.IDLE
                         // 贴边站着的时候多待一会儿，别刚到就往回走
                         // 贴边站住后很快再做一次决定（多半就是收进去），别磨哪半天
-                        nextDecisionAt = now + if (atEdge()) EDGE_SETTLE_MS else randomIdle()
+                        nextDecisionAt = now + if (atEdge()) PetNumbers.EDGE_SETTLE_MS else randomIdle()
                         if (chasing) {
                             chasing = false
                             toy.pick()
@@ -1055,16 +991,16 @@ class PetOverlay(private val context: Context) {
             }
             motion == Motion.FLING -> {
                 anchorX += (flingVx * dt).roundToInt()
-                flingVx *= exp(-FLING_DECAY * dt)
+                flingVx *= exp(-PetNumbers.FLING_DECAY * dt)
                 clampAnchor()
                 val maxX = (screenWidth() - spriteW).coerceAtLeast(0)
                 val hitEdge = anchorX <= 0 || anchorX >= maxX
-                if (hitEdge && abs(flingVx) > FLING_MIN_VX) {
+                if (hitEdge && abs(flingVx) > PetNumbers.FLING_MIN_VX) {
                     // 撞屏边：软弹回去，弹到余速不够就停
-                    flingVx = -flingVx * FLING_BOUNCE
+                    flingVx = -flingVx * PetNumbers.FLING_BOUNCE
                     direction = if (flingVx > 0) 1 else -1
                     playLanding()
-                } else if (hitEdge || abs(flingVx) < FLING_MIN_VX / 4f) {
+                } else if (hitEdge || abs(flingVx) < PetNumbers.FLING_MIN_VX / PetNumbers.FLING_STOP_VX_DIVISOR) {
                     flingVx = 0f
                     motion = Motion.IDLE
                     nextDecisionAt = now + randomIdle()
@@ -1091,7 +1027,7 @@ class PetOverlay(private val context: Context) {
 
         // 贴边收起／出来的滑动：滑动期间窗口位置每帧重算
         if (tuckProgress != tuckTarget) {
-            val step = dt / TUCK_SECONDS
+            val step = dt / PetNumbers.TUCK_SECONDS
             tuckProgress = if (tuckTarget > tuckProgress) {
                 (tuckProgress + step).coerceAtMost(tuckTarget)
             } else {
@@ -1115,17 +1051,17 @@ class PetOverlay(private val context: Context) {
         if (oneShot || dragging) return
 
         if (sleeping) {
-            val breath = sin(phase * 1.1f)
+            val breath = sin(phase * PetNumbers.SLEEP_BREATH_RATE)
             view.rotation = 0f
             view.translationY = 0f
-            view.scaleX = 1f + 0.02f * breath
-            view.scaleY = 1f + 0.03f * breath
+            view.scaleX = 1f + PetNumbers.SLEEP_BREATH_SCALE_X * breath
+            view.scaleY = 1f + PetNumbers.SLEEP_BREATH_SCALE_Y * breath
             return
         }
 
         if (motion == Motion.FLING) {
             // 滑行不是迈步：只留一点朝前的倾，不颠不缩
-            view.rotation = WALK_TILT_DEG * 1.5f * direction
+            view.rotation = PetNumbers.WALK_TILT_DEG * PetNumbers.FLING_TILT_MULTIPLIER * direction
             view.translationY = 0f
             view.scaleX = 1f
             view.scaleY = 1f
@@ -1135,16 +1071,16 @@ class PetOverlay(private val context: Context) {
         if (motion == Motion.WALK) {
             // 一步一个起伏：|sin| 的周期是完整正弦的一半，频率刚好等于步频
             val bob = abs(sin((walkStepPhase() * PI).toFloat()))
-            view.translationY = -dpToPxF(WALK_BOB_DP) * bob
-            view.scaleX = 1f + 0.012f * bob
-            view.scaleY = 1f - 0.02f * bob
-            view.rotation = WALK_TILT_DEG * direction
+            view.translationY = -dpToPxF(PetNumbers.WALK_BOB_DP) * bob
+            view.scaleX = 1f + PetNumbers.WALK_BOB_SCALE_X * bob
+            view.scaleY = 1f - PetNumbers.WALK_BOB_SCALE_Y * bob
+            view.rotation = PetNumbers.WALK_TILT_DEG * direction
             return
         }
 
         view.rotation = 0f
         view.translationY = 0f
-        val s = 1f + 0.012f * sin(phase * 2f)
+        val s = 1f + PetNumbers.IDLE_BREATH_SCALE * sin(phase * 2f)
         view.scaleX = s
         view.scaleY = s
     }
@@ -1157,7 +1093,7 @@ class PetOverlay(private val context: Context) {
             return
         }
         idle = Idle.STAY
-        idleCooldowns[Idle.WALK] = System.currentTimeMillis() + WALK_COOLDOWN_MS
+        idleCooldowns[Idle.WALK] = System.currentTimeMillis() + PetNumbers.WALK_COOLDOWN_MS
         // 她只往屏幕两侧走：贴边站着挡到的东西最少，中间不待。
         // 已经在一边时抽到同一边就原地不动（见下面的距离判断）。
         val tx = if (Random.nextBoolean()) 0 else maxX
@@ -1175,7 +1111,7 @@ class PetOverlay(private val context: Context) {
         anchorX <= 0 || anchorX >= (screenWidth() - spriteW).coerceAtLeast(0)
 
     /** 已经缩到只留一条了（含滑动过半）。 */
-    private fun tucked(): Boolean = tuckProgress > 0.5f
+    private fun tucked(): Boolean = tuckProgress > PetNumbers.TUCK_MIDPOINT
 
     /** 现在能不能收进去：拖动、菜单、追球、一次性动作、常显气泡都不行。 */
     private fun canTuck(): Boolean =
@@ -1186,17 +1122,18 @@ class PetOverlay(private val context: Context) {
     private fun untuck() {
         if (tuckTarget <= 0f && tuckProgress <= 0f) return
         tuckTarget = 0f
-        tuckBlockedUntil = System.currentTimeMillis() + TUCK_COOLDOWN_MS
+        tuckBlockedUntil = System.currentTimeMillis() + PetNumbers.TUCK_COOLDOWN_MS
     }
 
     /** 滑动用的缓动（首尾慢、中间快）。 */
-    private fun eased(t: Float): Float = t * t * (3f - 2f * t)
+    private fun eased(t: Float): Float = t * t * (PetNumbers.SMOOTHSTEP_CUBIC -
+        PetNumbers.SMOOTHSTEP_QUADRATIC * t)
 
     private fun lerp(from: Float, to: Float, t: Float): Float = from + (to - from) * t
 
     /** 被甩出去：带惯性滑一段，撞到屏幕边会软软弹回来。 */
     private fun startFling(vx: Float) {
-        flingVx = vx.coerceIn(-FLING_MAX_VX, FLING_MAX_VX)
+        flingVx = vx.coerceIn(-PetNumbers.FLING_MAX_VX, PetNumbers.FLING_MAX_VX)
         direction = if (flingVx > 0) 1 else -1
         targetX = null
         motion = Motion.FLING
@@ -1212,7 +1149,7 @@ class PetOverlay(private val context: Context) {
             towardRight = Random.nextBoolean(),
         )
         chasing = false
-        nextDecisionAt = System.currentTimeMillis() + 2_000
+        nextDecisionAt = System.currentTimeMillis() + PetNumbers.TOY_IDLE_DELAY_MS
     }
 
     /** 球停稳了：动身去护。 */
@@ -1257,7 +1194,7 @@ class PetOverlay(private val context: Context) {
             sleeping -> "sleep"
             dragging -> "drag"
             // 贴边收起（含滑动过程）：换侧身、脸朝屏幕里，看上去像从边上探头
-            tuckTarget > 0.5f || tucked() -> if (anchorX <= 0) "peek" else "peek_left"
+            tuckTarget > PetNumbers.TUCK_MIDPOINT || tucked() -> if (anchorX <= 0) "peek" else "peek_left"
             sideways -> {
                 val base = if (motion == Motion.WALK && walkFrame == 1) "side_walk" else "side"
                 if (direction > 0) base else base + "_left"
@@ -1288,7 +1225,8 @@ class PetOverlay(private val context: Context) {
         if (videoOverride != null && now >= videoOverrideUntil) videoOverride = null
         val key = poseKey()
         val path = videoOverride ?: when {
-            key.startsWith("sleep") -> pickVideo("random", prefer = VIDEO_SLEEP) ?: pickVideo("idle", prefer = VIDEO_IDLE)
+            key.startsWith("sleep") -> pickVideo("random", prefer = VIDEO_SLEEP) ?: pickVideo("idle",
+                prefer = VIDEO_IDLE)
             key.startsWith("drag") -> pickVideo("drag", prefer = VIDEO_DRAG)
             // 站着往旁边看用它自带的「东张西望」，别拿走路的片子顶
             idle == Idle.GLANCE -> pickVideo("turn", prefer = VIDEO_TURN)
@@ -1305,12 +1243,12 @@ class PetOverlay(private val context: Context) {
         if (path != null) view.play(path)
     }
 
-    /** 播一段一次性动作（点击回应、随机小动作），[ONE_SHOT_MS] 后自动回常驻动作。 */
+    /** 播一段一次性动作（点击回应、随机小动作），[PetNumbers.ONE_SHOT_MS] 后自动回常驻动作。 */
     private fun playOneShot(category: String, exclude: String? = null) {
         if (!videoRole) return
         val path = pickVideo(category, exclude = exclude) ?: return
         videoOverride = path
-        videoOverrideUntil = System.currentTimeMillis() + ONE_SHOT_MS
+        videoOverrideUntil = System.currentTimeMillis() + PetNumbers.ONE_SHOT_MS
         videoKey = null
         refreshSprite(force = true)
     }
@@ -1340,7 +1278,7 @@ class PetOverlay(private val context: Context) {
     /** 松手时她要是就在屏幕边附近，直接吸到边上（拖到边就贴住）。 */
     private fun snapToEdge() {
         val maxX = (screenWidth() - spriteW).coerceAtLeast(0)
-        val snap = dpToPx(EDGE_SNAP_DP)
+        val snap = dpToPx(PetNumbers.EDGE_SNAP_DP)
         anchorX = when {
             anchorX <= snap -> 0
             anchorX >= maxX - snap -> maxX
@@ -1349,7 +1287,7 @@ class PetOverlay(private val context: Context) {
     }
 
     /** 已经走了多少步（浮点）：步频＝速度÷步幅。 */
-    private fun walkStepPhase(): Float = phase * WALK_SPEED_DP / WALK_STRIDE_DP
+    private fun walkStepPhase(): Float = phase * PetNumbers.WALK_SPEED_DP / PetNumbers.WALK_STRIDE_DP
 
     /**
      * 闲着时挑一件事做：待机 / 往旁边矒两眼 / 溜达 / 打盹。
@@ -1359,23 +1297,24 @@ class PetOverlay(private val context: Context) {
      */
     private fun decideIdle(now: Long) {
         // 已经贴在屏幕边上了：多数时候干脆收进去（换成侧身探头那张素材）
-        if (canTuck() && atEdge() && Random.nextFloat() < TUCK_CHANCE) {
+        if (canTuck() && atEdge() && Random.nextFloat() < PetNumbers.TUCK_CHANCE) {
             tuckTarget = 1f
             idle = Idle.STAY
             nextDecisionAt = now + randomIdle()
             return
         }
-        val options = mutableListOf(Idle.STAY to 30f)
-        if (ready(Idle.GLANCE, now)) options += Idle.GLANCE to 26f
-        if (ready(Idle.WALK, now)) options += Idle.WALK to 28f
-        if (ready(Idle.NAP, now)) options += Idle.NAP to if (isNight()) 40f else 5f
+        val options = mutableListOf(Idle.STAY to PetNumbers.IDLE_STAY_WEIGHT)
+        if (ready(Idle.GLANCE, now)) options += Idle.GLANCE to PetNumbers.IDLE_GLANCE_WEIGHT
+        if (ready(Idle.WALK, now)) options += Idle.WALK to PetNumbers.IDLE_WALK_WEIGHT
+        if (ready(Idle.NAP, now)) options += Idle.NAP to
+            if (isNight()) PetNumbers.IDLE_NAP_NIGHT_WEIGHT else PetNumbers.IDLE_NAP_DAY_WEIGHT
 
         nextDecisionAt = now + randomIdle()
         when (pick(options)) {
             Idle.WALK -> startWalk()
             Idle.GLANCE -> startGlance(now)
             Idle.NAP -> enterSleep()
-            Idle.STAY -> if (Random.nextFloat() < VIDEO_RANDOM_CHANCE) {
+            Idle.STAY -> if (Random.nextFloat() < PetNumbers.VIDEO_RANDOM_CHANCE) {
                 // 闲着时冒一段随机小动作（PNG 角色没素材，playOneShot 自己会跳过）
                 playOneShot("random", exclude = VIDEO_SLEEP)
             }
@@ -1398,17 +1337,17 @@ class PetOverlay(private val context: Context) {
     private fun startGlance(now: Long) {
         idle = Idle.GLANCE
         direction = if (Random.nextBoolean()) 1 else -1
-        idleUntil = now + Random.nextLong(1_200L, 2_600L)
-        idleCooldowns[Idle.GLANCE] = idleUntil + GLANCE_COOLDOWN_MS
+        idleUntil = now + Random.nextLong(PetNumbers.GLANCE_MIN_MS, PetNumbers.GLANCE_MAX_EXCLUSIVE_MS)
+        idleCooldowns[Idle.GLANCE] = idleUntil + PetNumbers.GLANCE_COOLDOWN_MS
         nextDecisionAt = idleUntil
     }
 
     /** 深夜她更早自己睡着。 */
-    private fun sleepAfter(): Long = if (isNight()) SLEEP_AFTER_MS_NIGHT else SLEEP_AFTER_MS
+    private fun sleepAfter(): Long = if (isNight()) PetNumbers.SLEEP_AFTER_MS_NIGHT else PetNumbers.SLEEP_AFTER_MS
 
     private fun isNight(): Boolean {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return hour >= 23 || hour < 6
+        return hour >= PetNumbers.NIGHT_START_HOUR || hour < PetNumbers.NIGHT_END_EXCLUSIVE_HOUR
     }
 
     /** 手动打盹 / 叫醒（菜单里那项）。 */
@@ -1421,7 +1360,7 @@ class PetOverlay(private val context: Context) {
         motion = Motion.IDLE
         targetX = null
         idle = Idle.NAP
-        idleCooldowns[Idle.NAP] = System.currentTimeMillis() + NAP_COOLDOWN_MS
+        idleCooldowns[Idle.NAP] = System.currentTimeMillis() + PetNumbers.NAP_COOLDOWN_MS
         sleeping = true
         sleepingBubble = true
         applyBubble(context.getString(R.string.pet_sleeping), persistent = true)
@@ -1454,12 +1393,13 @@ class PetOverlay(private val context: Context) {
         oneShot = true
         view.animate().cancel()
         view.animate()
-            .scaleX(1.06f).scaleY(0.93f).translationY(dpToPx(2).toFloat())
-            .setDuration(90)
+            .scaleX(PetNumbers.PAT_SQUASH_SCALE_X).scaleY(PetNumbers.PAT_SQUASH_SCALE_Y).translationY(dpToPx(2)
+                .toFloat())
+            .setDuration(PetNumbers.PAT_SQUASH_MS)
             .withEndAction {
                 view.animate()
                     .scaleX(1f).scaleY(1f).translationY(0f)
-                    .setDuration(180)
+                    .setDuration(PetNumbers.PAT_RECOVER_MS)
                     .withEndAction { oneShot = false }
                     .start()
             }
@@ -1482,11 +1422,11 @@ class PetOverlay(private val context: Context) {
         val view = body ?: return
         oneShot = true
         view.animate().cancel()
-        view.animate().rotation(7f).setDuration(70)
+        view.animate().rotation(PetNumbers.ANNOYED_SHAKE_DEG).setDuration(PetNumbers.ANNOYED_SHAKE_START_MS)
             .withEndAction {
-                view.animate().rotation(-7f).setDuration(90)
+                view.animate().rotation(-PetNumbers.ANNOYED_SHAKE_DEG).setDuration(PetNumbers.ANNOYED_SHAKE_FOLLOWUP_MS)
                     .withEndAction {
-                        view.animate().rotation(0f).setDuration(90)
+                        view.animate().rotation(0f).setDuration(PetNumbers.ANNOYED_SHAKE_FOLLOWUP_MS)
                             .withEndAction { oneShot = false }
                             .start()
                     }
@@ -1506,12 +1446,13 @@ class PetOverlay(private val context: Context) {
         oneShot = true
         view.animate().cancel()
         view.animate()
-            .scaleX(1.05f).scaleY(0.95f).translationY(dpToPx(1).toFloat())
-            .setDuration(120)
+            .scaleX(PetNumbers.HUG_SQUASH_SCALE_X).scaleY(PetNumbers.HUG_SQUASH_SCALE_Y).translationY(dpToPx(1)
+                .toFloat())
+            .setDuration(PetNumbers.HUG_SQUASH_MS)
             .withEndAction {
                 view.animate()
                     .scaleX(1f).scaleY(1f).translationY(0f)
-                    .setDuration(220)
+                    .setDuration(PetNumbers.HUG_RECOVER_MS)
                     .withEndAction { oneShot = false }
                     .start()
             }
@@ -1525,12 +1466,12 @@ class PetOverlay(private val context: Context) {
         oneShot = true
         view.animate().cancel()
         view.animate()
-            .scaleX(1.07f).scaleY(0.9f)
-            .setDuration(90)
+            .scaleX(PetNumbers.LAND_SQUASH_SCALE_X).scaleY(PetNumbers.LAND_SQUASH_SCALE_Y)
+            .setDuration(PetNumbers.LAND_SQUASH_MS)
             .withEndAction {
                 view.animate()
                     .scaleX(1f).scaleY(1f)
-                    .setDuration(170)
+                    .setDuration(PetNumbers.LAND_RECOVER_MS)
                     .withEndAction { oneShot = false }
                     .start()
             }
@@ -1545,7 +1486,7 @@ class PetOverlay(private val context: Context) {
             // 视频角色不加载 PNG：画面比例 16:9（左半边 640x360），高度照样跟着尺寸档走。
             // 其余逻辑（锤点、菜单半径、贴边）都只认 spriteW/spriteH，不受影响。
             spriteH = target
-            spriteW = (target * VIDEO_ASPECT).roundToInt()
+            spriteW = (target * PetNumbers.VIDEO_ASPECT).roundToInt()
             bitmaps = mutableMapOf()
             loadBubbleImages()
             loadNoMirrorNames()
@@ -1561,7 +1502,7 @@ class PetOverlay(private val context: Context) {
         }
         // 探头素材只有上半身，不能按身高归一（会变成巨人）：按画布约定缩放
         if (spriteH > 0) {
-            scaleByRatio("peek", spriteH / PEEK_CANON)?.let { loaded["peek"] = it }
+            scaleByRatio("peek", spriteH / PetNumbers.PEEK_CANON)?.let { loaded["peek"] = it }
         }
         bitmaps = loaded
         loadBubbleImages()
@@ -1645,7 +1586,7 @@ class PetOverlay(private val context: Context) {
             img.visibility = View.VISIBLE
             bubbleHeightPx = measureBubbleHeight()
             applyLayout()
-            mainHandler.postDelayed(hideBubble, IMAGE_BUBBLE_MS)
+            mainHandler.postDelayed(hideBubble, PetNumbers.IMAGE_BUBBLE_MS)
         }
     }
 
@@ -1656,7 +1597,7 @@ class PetOverlay(private val context: Context) {
      */
     private fun tryBubbleImage(): Boolean {
         val images = bubbleImages
-        if (images.isEmpty() || Random.nextFloat() >= IMAGE_BUBBLE_CHANCE) return false
+        if (images.isEmpty() || Random.nextFloat() >= PetNumbers.IMAGE_BUBBLE_CHANCE) return false
         var index = Random.nextInt(images.size)
         // 别连着两次同一张（只有一张图时就只能重复了）
         if (images.size > 1 && index == bubbleImageIndex) index = (index + 1) % images.size
@@ -1679,7 +1620,7 @@ class PetOverlay(private val context: Context) {
         bubbleImageIndex = -1
     }
 
-    private fun randomIdle(): Long = Random.nextLong(IDLE_MIN_MS, IDLE_MAX_MS + 1)
+    private fun randomIdle(): Long = Random.nextLong(PetNumbers.IDLE_MIN_MS, PetNumbers.IDLE_MAX_MS + 1)
 
     private fun screenWidth(): Int = context.resources.displayMetrics.widthPixels
 

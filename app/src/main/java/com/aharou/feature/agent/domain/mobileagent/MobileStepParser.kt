@@ -38,8 +38,8 @@ object MobileStepParser {
         val (thinking, action) = splitHead(head)
         val conclusion = action.trim().trim('"').ifBlank { describe(arguments) }
         return MobileStep(
-            thought = thinking.take(400).trim(),
-            action = conclusion.take(200),
+            thought = thinking.take(n = 400).trim(),
+            action = conclusion.take(n = 200),
             name = name,
             arguments = arguments,
         )
@@ -50,7 +50,8 @@ object MobileStepParser {
         val tagStart = text.indexOf("<tool_call>")
         if (tagStart >= 0) {
             val end = text.indexOf("</tool_call>", tagStart)
-            val inner = if (end > tagStart) text.substring(tagStart + 11, end) else text.substring(tagStart + 11)
+            val inner = if (end > tagStart) text.substring(startIndex = tagStart + 11,
+                end) else text.substring(startIndex = tagStart + 11)
             extractJsonObject(inner)?.let { return text.substring(0, tagStart) to it }
         }
         val fence = Regex("```(?:json)?\\s*", RegexOption.IGNORE_CASE).find(text)
@@ -95,7 +96,10 @@ object MobileStepParser {
      * 取出函数名与参数。支持 `{"name":…, "arguments":{…}}` 包装，也支持裸的参数对象
      * （此时归到 [tool] 名下）。都取不到返回 null。
      */
-    private fun extractCall(obj: JsonObject, tool: String): Pair<String, Map<String, kotlinx.serialization.json.JsonElement>>? {
+    private fun extractCall(
+        obj: JsonObject,
+        tool: String
+    ): Pair<String, Map<String, kotlinx.serialization.json.JsonElement>>? {
         val args = obj["arguments"]
         if (args is JsonObject) {
             val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim().takeUnless { it.isNullOrEmpty() } ?: tool
@@ -121,7 +125,7 @@ object MobileStepParser {
         return when (kind) {
             "click", "long_press" -> "$kind (${int("x")}, ${int("y")})"
             "swipe" -> "swipe (${int("x")},${int("y")}) → (${int("x2")},${int("y2")})"
-            "type" -> "type ${(args["text"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(60)}"
+            "type" -> "type ${(args["text"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(n = 60)}"
             "key" -> "press ${int("key")}"
             "open" -> "open ${(args["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()}"
             "wait" -> "wait ${int("time")}s"

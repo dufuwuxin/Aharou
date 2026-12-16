@@ -115,7 +115,7 @@ FIXTURES = {
         }
         deletingProject?.let { project ->
             AlertDialog(confirmButton = {
-                TextButton(onClick = { viewModel.deleteProject(project.id); deletingProject = null }) {}
+                TextButton(onClick = { viewModel.deleteProject(project); deletingProject = null }) {}
             })
         }
     }''',
@@ -352,7 +352,16 @@ class NativeMemoryContractTest(unittest.TestCase):
                     'always-visible project delete button')
 
     def test_confirmation_preserved(self) -> None:
-        self.mutate(PROJECTS, 'viewModel.deleteProject(project.id)', 'dismiss()',
+        self.mutate(PROJECTS, 'viewModel.deleteProject(project)', 'dismiss()',
+                    'existing deletion confirmation must remain')
+
+    def test_confirmation_rejects_id_only_deletion(self) -> None:
+        self.mutate(PROJECTS, 'viewModel.deleteProject(project)', 'viewModel.deleteProject(project.id)',
+                    'existing deletion confirmation must remain')
+
+    def test_confirmation_comment_cannot_impersonate_call(self) -> None:
+        self.mutate(PROJECTS, 'viewModel.deleteProject(project)',
+                    '/* viewModel.deleteProject(project) */ dismiss()',
                     'existing deletion confirmation must remain')
 
     def test_cli_exit_status(self) -> None:

@@ -46,6 +46,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val MAX_DEPTH_LEVEL = 5
+
 /**
  * 只读观察面板（路由层）：把 [ObservePanelViewModel] 接上无状态 UI。
  *
@@ -201,7 +203,7 @@ private fun ObserveHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.width(Spacing.sm))
-                for (level in 1..5) {
+                for (level in 1..MAX_DEPTH_LEVEL) {
                     PillButton(
                         text = level.toString(),
                         selected = state.depth == level,
@@ -299,7 +301,8 @@ private fun MemberPill(
         onClick = onClick,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(start = (kotlin.math.abs(member.depth).coerceAtMost(5) * 12).dp)
+        modifier = Modifier.fillMaxWidth().padding(start = (kotlin.math.abs(member.depth).coerceAtMost(maximumValue =
+            5) * 12).dp)
             .testTag("observe_member_${member.id}").semantics { this.selected = selected }
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.sm)) {
@@ -327,7 +330,10 @@ private fun MemberPill(
             Spacer(Modifier.width(Spacing.xs))
             StatePill(member.runState)
         }
-        Text(member.roleName ?: stringResource(R.string.observe_main_session), style = MaterialTheme.typography.labelSmall)
+        Text(
+            member.roleName ?: stringResource(R.string.observe_main_session),
+            style = MaterialTheme.typography.labelSmall
+        )
         }
     }
 }
@@ -394,24 +400,33 @@ private fun ObserveMessageList(
             }
         }
         item(key = "member-trace") {
-            Column(Modifier.fillMaxWidth().testTag("observe_member_trace"), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Column(
+                Modifier.fillMaxWidth().testTag("observe_member_trace"),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
                 Text(stringResource(R.string.observe_linked_tasks), style = MaterialTheme.typography.titleSmall)
-                if (state.taskLinks.isEmpty()) Text(stringResource(R.string.observe_no_task_link), style = MaterialTheme.typography.bodySmall)
+                if (state.taskLinks.isEmpty()) Text(stringResource(R.string.observe_no_task_link),
+                    style = MaterialTheme.typography.bodySmall)
                 state.taskLinks.forEach { task ->
                     Text(stringResource(R.string.observe_task_trace, task.title, task.id,
-                        task.role ?: stringResource(R.string.observe_trace_unknown), task.outcome ?: stringResource(R.string.observe_trace_unknown)),
+                        task.role ?: stringResource(R.string.observe_trace_unknown),
+                        task.outcome ?: stringResource(R.string.observe_trace_unknown)
+                    ),
                         Modifier.testTag("observe_task_${task.id}"), style = MaterialTheme.typography.bodySmall)
                 }
                 Text(stringResource(R.string.observe_file_changes), style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(R.string.observe_file_changes_scope), style = MaterialTheme.typography.labelSmall)
-                if (state.fileChanges.isEmpty()) Text(stringResource(R.string.observe_no_file_changes), style = MaterialTheme.typography.bodySmall)
+                if (state.fileChanges.isEmpty()) Text(stringResource(R.string.observe_no_file_changes),
+                    style = MaterialTheme.typography.bodySmall)
             }
         }
         items(state.fileChanges, key = { "change:${it.toolMessageId}" }) { change ->
             Column(Modifier.fillMaxWidth().testTag("observe_change_${change.toolMessageId}")) {
                 Text(change.path, style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.observe_file_change_record, change.action,
-                    change.timestamp?.let(::timeText) ?: stringResource(R.string.observe_trace_unknown), change.toolMessageId),
+                    change.timestamp?.let(::timeText) ?: stringResource(R.string.observe_trace_unknown),
+                    change.toolMessageId
+                ),
                     style = MaterialTheme.typography.labelSmall)
             }
         }

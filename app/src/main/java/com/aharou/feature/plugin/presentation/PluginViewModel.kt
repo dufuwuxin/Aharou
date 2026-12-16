@@ -52,7 +52,8 @@ class PluginViewModel @Inject constructor(
 
     suspend fun sessionComponents(contextJson: String) = pluginManager.hostSessionComponents(contextJson)
 
-    suspend fun executeSessionComponentAction(pluginId: String, componentId: String, actionId: String, contextJson: String) =
+    suspend fun executeSessionComponentAction(pluginId: String, componentId: String, actionId: String,
+        contextJson: String) =
         pluginManager.executeHostSessionComponentAction(pluginId, componentId, actionId, contextJson)
 
     /** 正在处理的插件 id；[IMPORT_BUSY] 表示正在导入。null 表示空闲。 */
@@ -86,7 +87,11 @@ class PluginViewModel @Inject constructor(
 
     fun hostSettingsPages(id: String) = pluginManager.hostSettingsPages(id)
 
-    fun openHostView(id: String, androidContext: Context = context) = openHostSettingsPage(id, "default", androidContext)
+    fun openHostView(id: String, androidContext: Context = context) = openHostSettingsPage(
+        id,
+        "default",
+        androidContext
+    )
 
     fun openHostSettingsPage(id: String, pageId: String, androidContext: Context = context) = operate(id) {
         try {

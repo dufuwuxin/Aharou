@@ -20,6 +20,10 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+private const val CONNECT_SECONDS = 8L
+private const val READ_SECONDS = 30L
+private const val WRITE_SECONDS = 10L
+
 /** 缓存文件名不接受市场条目的任何字段，避免远端 id 改变落盘路径。 */
 internal fun createMarketPackageTempFile(cacheDir: File): File =
     File.createTempFile("plugin-market-", ".txplugin", cacheDir)
@@ -40,9 +44,9 @@ class PluginMarketRepository @Inject constructor(
 ) {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(WRITE_SECONDS, TimeUnit.SECONDS)
         .proxyAuthenticator(AppProxy.okHttpAuthenticator)
         .build()
 

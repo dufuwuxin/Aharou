@@ -131,6 +131,9 @@ import compose.icons.feathericons.Square
 import compose.icons.feathericons.Zap
 import compose.icons.feathericons.Shield
 import kotlinx.coroutines.launch
+
+private const val LUMINANCE_THRESHOLD = 0.5f
+private const val FULL_PERCENT = 100
 /** 输入框区域蒙版高度：盖住圆角容器，滚动内容滑入时被渐变遮罩；随键盘（IME）上移。 */
 private val INPUT_BAR_MASK_HEIGHT = 110.dp
 
@@ -261,7 +264,7 @@ internal fun ChatInputBar(
         // 滚动弱化：内容区（slash 菜单/排队面板/数据面板/输入框本体）整体淡出到 40%，蒙版渐变保持不透明。
         val contentAlpha by animateFloatAsState(
             targetValue = if (isScrolling) 0.4f else 1f,
-            animationSpec = tween(200),
+            animationSpec = tween(durationMillis = 200),
             label = "inputbar-content-alpha"
         )
         // 渐变终点固定在蒙版可视高度内：若跟随整个 Box（含 imeInset 被键盘拉长的部分），
@@ -486,19 +489,18 @@ internal fun ChatInputBar(
                             val referenced = pastedIdsIn(folded.text)
                             pastedTexts.filterNot { it.id in referenced }
                                 .forEach { onRemovePaste(it.id) }
-                        },
-                        modifier = Modifier
+                        }, modifier = Modifier
                             .weight(1f)
                             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                             .heightIn(min = INPUT_FIELD_MIN_HEIGHT, max = INPUT_FIELD_MAX_HEIGHT)
                             .onSizeChanged { inputFieldWidthPx = it.width },
                         placeholder = {
                             Text(
-                                stringResource(if (isBusy) R.string.chat_queue_hint else R.string.chat_input_placeholder),
+                                stringResource(if (
+                                    isBusy) R.string.chat_queue_hint else R.string.chat_input_placeholder),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        },
-                        enabled = true,
+                        }, enabled = true,
                         keyboardOptions = if (enterToSend) {
                             KeyboardOptions(imeAction = ImeAction.Send)
                         } else {
@@ -570,10 +572,9 @@ internal fun ChatInputBar(
                         // 档位一律全列：models.dev 的声明常缺档（例如只给 low/high/max），
                         // 按声明过滤会让用户选不到「中」这类档位；声明只用来在弹层里提示「未必支持」。
                         ReasoningEffortSelector(
-                            effort = reasoningEffort,
-                            onChange = onReasoningEffortChange,
-                            enabled = !isBusy,
-                            modelMetadata = activeProvider?.let { modelMetadata[modelMetadataKey(it.id, it.effectiveModel)] },
+                            effort = reasoningEffort, onChange = onReasoningEffortChange, enabled = !isBusy,
+                            modelMetadata = activeProvider?.let { modelMetadata[modelMetadataKey(it.id,
+                                it.effectiveModel)] },
                             serviceTierSummary = openAIServiceTierSummary(activeProvider),
                             serviceTierSelector = {
                                 OpenAIServiceTierSelector(activeProvider, !isBusy, onSelectServiceTier)
@@ -592,7 +593,12 @@ internal fun ChatInputBar(
                         if (isBusy && hasContent && pendingAttachments.isEmpty()) {
                             ForceInsertButton(onClick = { onForceInsert(inputFieldValue.text) })
                         }
-                        SendButton(canSend = canSend, hasContent = hasContent, isBusy = isBusy, canForceStop = canForceStop, tokenProgress = tokenProgress, tokenEstimated = tokenEstimated, onSend = { onSend(inputFieldValue.text) }, onStop = onStop, onForceStop = onForceStop)
+                        SendButton(
+                            canSend = canSend, hasContent = hasContent, isBusy = isBusy,
+                            canForceStop = canForceStop, tokenProgress = tokenProgress,
+                            tokenEstimated = tokenEstimated, onSend = { onSend(inputFieldValue.text) },
+                            onStop = onStop, onForceStop = onForceStop
+                        )
                     }
                 }
             }
@@ -652,7 +658,7 @@ private fun FullScreenInputDialog(
     ) {
         // dialog 有自己的 window：系统栏图标色要单独按当前主题设置，否则浅色主题下状态栏图标压在浅底上看不见。
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
-        val lightBackground = MaterialTheme.colorScheme.background.luminance() > 0.5f
+        val lightBackground = MaterialTheme.colorScheme.background.luminance() > LUMINANCE_THRESHOLD
         SideEffect {
             dialogWindow?.let { window ->
                 WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -729,18 +735,15 @@ private fun FullScreenInputDialog(
 internal fun UploadIconButton(
     enabled: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit
+    contentDescription: String, onClick: () -> Unit
 ) {
     IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(36.dp)
+        onClick = onClick, enabled = enabled, modifier = Modifier.size(36.dp)
     ) {
         Icon(
-            icon,
-            contentDescription = contentDescription,
-            tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+            icon, contentDescription = contentDescription,
+            tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
             modifier = Modifier.size(20.dp)
         )
     }
@@ -749,10 +752,7 @@ internal fun UploadIconButton(
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 internal fun SendButton(
-    canSend: Boolean,
-    hasContent: Boolean,
-    isBusy: Boolean,
-    canForceStop: Boolean,
+    canSend: Boolean, hasContent: Boolean, isBusy: Boolean, canForceStop: Boolean,
     tokenProgress: Float,
     tokenEstimated: Boolean,
     onSend: () -> Unit,
@@ -774,7 +774,7 @@ internal fun SendButton(
     // 前景色相对按钮底色而非主题：深色主题下的亮绿底用主题 onSurface（近白）会看不清。
     val iconTint = when {
         !clickable -> MaterialTheme.colorScheme.onSurfaceVariant
-        buttonColor.luminance() > 0.5f -> Color(0xFF1C1C1E)
+        buttonColor.luminance() > LUMINANCE_THRESHOLD -> Color(color = 0xFF1C1C1E)
         else -> Color.White
     }
     val arcColor = buttonColor.copy(alpha = 0.85f)
@@ -788,7 +788,7 @@ internal fun SendButton(
         if (clampedProgress > 0f) {
             val usageLabel = stringResource(
                 if (tokenEstimated) R.string.chat_context_usage_estimated else R.string.chat_context_usage,
-                (clampedProgress * 100).toInt()
+                (clampedProgress * FULL_PERCENT).toInt()
             )
             Canvas(
                 modifier = Modifier
@@ -992,8 +992,8 @@ internal fun ToolPermissionPanel(
 
             AnimatedVisibility(
                 visible = effectiveExpanded,
-                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                enter = fadeIn(tween(durationMillis = 180)) + expandVertically(tween(durationMillis = 220)),
+                exit = fadeOut(tween(durationMillis = 140)) + shrinkVertically(tween(durationMillis = 180))
             ) {
                 Column {
                     Spacer(Modifier.height(Spacing.sm))
@@ -1035,38 +1035,38 @@ internal fun ToolPermissionPanel(
 
                     val canRemember = request.rememberablePatterns.isNotEmpty()
                     val rememberLabel = when {
-                        !canRemember -> request.rememberDisabledReason ?: stringResource(R.string.chat_perm_single_use_desc)
-                        request.rememberablePatterns == listOf("*") -> stringResource(R.string.chat_perm_always_tool_desc)
-                        else -> stringResource(R.string.chat_perm_always_prefix) + request.rememberablePatterns.joinToString("、")
+                        !canRemember ->
+                            request.rememberDisabledReason ?: stringResource(R.string.chat_perm_single_use_desc)
+                        request.rememberablePatterns == listOf("*") ->
+                            stringResource(R.string.chat_perm_always_tool_desc)
+                        else -> stringResource(
+                            R.string.chat_perm_always_prefix) + request.rememberablePatterns.joinToString("、")
                     }
                     Spacer(Modifier.height(Spacing.xs))
                     Text(
-                        text = rememberLabel,
-                        style = MaterialTheme.typography.labelSmall,
+                        text = rememberLabel, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Row(modifier = Modifier.padding(top = Spacing.sm), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Row(modifier = Modifier.padding(top = Spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         AgentActionButton(
                             text = stringResource(R.string.chat_perm_deny),
                             onClick = { onChoice(PermissionChoice.REJECT) },
-                            modifier = Modifier.weight(1f),
-                            tone = AgentActionTone.Danger
+                            modifier = Modifier.weight(1f), tone = AgentActionTone.Danger
                         )
                         AgentActionButton(
                             text = stringResource(R.string.common_allow),
                             onClick = { onChoice(PermissionChoice.ONCE) },
-                            modifier = Modifier.weight(1f),
-                            tone = AgentActionTone.Success
+                            modifier = Modifier.weight(1f), tone = AgentActionTone.Success
                         )
                     }
-                    Row(modifier = Modifier.padding(top = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Row(modifier = Modifier.padding(top = Spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         AgentActionButton(
                             text = stringResource(R.string.chat_perm_scope_session),
                             onClick = { onChoice(PermissionChoice.SESSION) },
-                            modifier = Modifier.weight(1f),
-                            enabled = canRemember,
-                            tone = AgentActionTone.Neutral
+                            modifier = Modifier.weight(1f), enabled = canRemember, tone = AgentActionTone.Neutral
                         )
                         AgentActionButton(
                             text = stringResource(R.string.chat_perm_scope_24h),
@@ -1246,8 +1246,8 @@ internal fun PlanApprovalPanel(
 
             AnimatedVisibility(
                 visible = effectiveExpanded,
-                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                enter = fadeIn(tween(durationMillis = 180)) + expandVertically(tween(durationMillis = 220)),
+                exit = fadeOut(tween(durationMillis = 140)) + shrinkVertically(tween(durationMillis = 180))
             ) {
                 Column {
                     // 审批按 id 解析，但界面文案来自这张卡片：多会话并行时告诉用户批的是哪一个，

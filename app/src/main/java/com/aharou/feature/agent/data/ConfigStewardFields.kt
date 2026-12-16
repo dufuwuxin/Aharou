@@ -50,7 +50,8 @@ class ConfigStewardFields @Inject constructor(
                             if ((value as ConfigValue.Bool).value) {
                                 val anchor = runBlocking { messages.getMessagesOnce(forId) }.lastOrNull {
                                     it.role == "USER" && it.content.isNotBlank() &&
-                                        !it.content.startsWith(com.aharou.feature.agent.presentation.BACKGROUND_NOTIFICATION_PREFIX)
+                                        !it.content.startsWith(com.aharou.feature.agent.presentation
+                                            .BACKGROUND_NOTIFICATION_PREFIX)
                                 }?.content.orEmpty()
                                 controller.enable(forId, anchor)
                             } else controller.disable(forId)
@@ -74,7 +75,9 @@ class ConfigStewardFields @Inject constructor(
                     ),
                 )
             }
-            override fun add(payload: ConfigValue): String = throw ConfigError.PermissionDenied("Create a chat session first")
+            override fun add(
+                payload: ConfigValue
+            ): String = throw ConfigError.PermissionDenied("Create a chat session first")
             override fun remove(id: String) { throw ConfigError.PermissionDenied("Delete the chat session instead") }
         })
     }

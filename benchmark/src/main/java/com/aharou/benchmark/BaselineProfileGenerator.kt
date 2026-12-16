@@ -11,6 +11,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private const val MAIN_CONTENT_TIMEOUT_MS = 5_000L
+
 /**
  * 生成 baseline profile：把冷启动到会话页出现这段真实调用链采样下来。
  *
@@ -36,7 +38,7 @@ class BaselineProfileGenerator {
             pressHome()
             startActivityAndWait()
             // 等首帧后的主内容（会话列表或空态提示）出来，别只采样到闪屏。
-            device.wait(Until.hasObject(By.pkg(targetPackage).depth(0)), 5_000)
+            device.wait(Until.hasObject(By.pkg(targetPackage).depth(0)), MAIN_CONTENT_TIMEOUT_MS)
             device.waitForIdle()
         }
     }

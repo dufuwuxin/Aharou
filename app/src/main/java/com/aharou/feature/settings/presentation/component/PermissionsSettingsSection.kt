@@ -172,7 +172,7 @@ private fun SafetyConfirmDialog(
     var secondsLeft by rememberSaveable { mutableStateOf(SAFETY_CONFIRM_COUNTDOWN_SECONDS) }
     LaunchedEffect(Unit) {
         while (secondsLeft > 0) {
-            delay(1_000)
+            delay(timeMillis = 1_000)
             secondsLeft--
         }
     }

@@ -257,7 +257,7 @@ def _changed_files(root: Path, locations: list[Location]) -> dict[str, bytes]:
     grouped: dict[str, list[tuple[int, str]]] = {}
     for file, line, snippet in locations:
         grouped.setdefault(file, []).append((line, snippet))
-    changed: dict[str, tuple[bytes, str]] = {}
+    changed: dict[str, bytes] = {}
     for file, rows in grouped.items():
         relative = PurePosixPath(file)
         target = root / relative

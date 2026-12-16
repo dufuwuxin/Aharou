@@ -55,8 +55,14 @@ class LocalFileAccessTest {
             File(tmp.root, "$workspace/${input.removePrefix("~/workspace/").removePrefix("./")}")
         }
         val access = LocalFileAccess(mapper)
-        assertEquals(access.forWorkspace("one").transactionKey("~/workspace/file.kt"), access.forWorkspace("one").transactionKey("./file.kt"))
-        assertNotEquals(access.forWorkspace("one").transactionKey("~/workspace/file.kt"), access.forWorkspace("two").transactionKey("~/workspace/file.kt"))
+        assertEquals(
+            access.forWorkspace("one").transactionKey("~/workspace/file.kt"),
+            access.forWorkspace("one").transactionKey("./file.kt")
+        )
+        assertNotEquals(
+            access.forWorkspace("one").transactionKey("~/workspace/file.kt"),
+            access.forWorkspace("two").transactionKey("~/workspace/file.kt")
+        )
     }
 
     // ---------- readFile / writeFile ----------

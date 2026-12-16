@@ -81,7 +81,12 @@ internal object AccountLoginWebPolicy {
             }
         }
         view.webChromeClient = object : WebChromeClient() {
-            override fun onCreateWindow(owner: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            override fun onCreateWindow(
+                owner: WebView,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message
+            ): Boolean {
                 // Async authorization redirects may lose WebView's gesture flag; keep them in the pending login.
                 val popup = WebView(owner.context)
                 configure(popup, navigate, loading, failed)

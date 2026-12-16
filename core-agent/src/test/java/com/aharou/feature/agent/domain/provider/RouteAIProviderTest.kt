@@ -28,10 +28,27 @@ class RouteAIProviderTest {
         val provider = RequestRoutingAIProvider(a) {
             RequestRoute(members[slot % members.size]) { slot++ }
         }
-        val assistant = AgentMessage.AssistantMessage(content = "", toolCalls = listOf(ToolCall("tool-1", "probe", emptyMap())))
+        val assistant = AgentMessage.AssistantMessage(
+            content = "",
+            toolCalls = listOf(ToolCall("tool-1", "probe", emptyMap()))
+        )
         provider.completeStream("", emptyList(), emptyList(), null).toList()
-        provider.completeStream("", listOf(assistant, AgentMessage.ToolResultMessage(toolName = "probe", result = "ok")), emptyList(), null).toList()
-        provider.completeStream("", listOf(assistant, AgentMessage.ToolResultMessage(toolName = "probe", result = "ok"), AgentMessage.AssistantMessage(content = "b")), emptyList(), null).toList()
+        provider.completeStream(
+            "",
+            listOf(assistant, AgentMessage.ToolResultMessage(toolName = "probe", result = "ok")),
+            emptyList(),
+            null
+        ).toList()
+        provider.completeStream(
+            "",
+            listOf(
+                assistant,
+                AgentMessage.ToolResultMessage(toolName = "probe", result = "ok"),
+                AgentMessage.AssistantMessage(content = "b")
+            ),
+            emptyList(),
+            null
+        ).toList()
         assertEquals(listOf("a", "b", "a"), calls)
         assertEquals(3, slot)
     }
@@ -83,7 +100,8 @@ class RouteAIProviderTest {
         assertEquals(2, resolutions)
     }
 
-    private fun fake(id: String, response: suspend kotlinx.coroutines.flow.FlowCollector<AIStreamChunk>.() -> Unit): AIProvider =
+    private fun fake(id: String,
+        response: suspend kotlinx.coroutines.flow.FlowCollector<AIStreamChunk>.() -> Unit): AIProvider =
         object : AIProvider {
             override var apiKey = ""
             override var baseUrl = ""
@@ -100,8 +118,18 @@ class RouteAIProviderTest {
             override var firstByteTimeoutMs = 0L
             override var streamIdleTimeoutMs = 0L
             override var maxNetworkRetries = 0
-            override suspend fun complete(systemPrompt: String, messages: List<AgentMessage>, tools: List<AgentTool>, reasoningEffort: String?) =
+            override suspend fun complete(
+                systemPrompt: String,
+                messages: List<AgentMessage>,
+                tools: List<AgentTool>,
+                reasoningEffort: String?
+            ) =
                 error("stream expected")
-            override fun completeStream(systemPrompt: String, messages: List<AgentMessage>, tools: List<AgentTool>, reasoningEffort: String?): Flow<AIStreamChunk> = flow(response)
+            override fun completeStream(
+                systemPrompt: String,
+                messages: List<AgentMessage>,
+                tools: List<AgentTool>,
+                reasoningEffort: String?
+            ): Flow<AIStreamChunk> = flow(response)
         }
 }

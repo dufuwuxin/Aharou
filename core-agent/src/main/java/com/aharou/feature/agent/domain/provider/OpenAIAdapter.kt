@@ -64,7 +64,8 @@ class OpenAIAdapter @Inject constructor(
     private val codexInstallationId: String get() = codexProcessInstallationId
     private val fallbackCodexSessionId: String by lazy { java.util.UUID.randomUUID().toString() }
     private val codexSessionId: String get() = logSessionId?.takeIf(String::isNotBlank)?.let {
-        java.util.UUID.nameUUIDFromBytes(("aharou-codex:${providerId.length}:$providerId:$it").toByteArray(Charsets.UTF_8)).toString()
+        java.util.UUID.nameUUIDFromBytes(("aharou-codex:${providerId.length}:$providerId:$it").toByteArray(Charsets
+            .UTF_8)).toString()
     } ?: fallbackCodexSessionId
 
     /** 每次请求换一个 turn id；header 与请求体里的 codex 痕迹必须一致，因此提出来存。 */
@@ -96,7 +97,7 @@ class OpenAIAdapter @Inject constructor(
         val identity = listOf(providerId, model, sessionId).joinToString("") { "${it.length}:$it\u0000" }
         return java.security.MessageDigest.getInstance("SHA-256")
             .digest(identity.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            .joinToString("") { "%02x".format(it.toUByte().toInt()) }
     }
 
     private fun isOfficialOpenAiEndpoint(): Boolean = runCatching {
@@ -133,6 +134,17 @@ class OpenAIAdapter @Inject constructor(
         return joinUrl(baseUrl, path)
     }
 
+    private fun toolDefinitions(tools: List<AgentTool>) =
+        tools.takeIf { it.isNotEmpty() }?.map { tool ->
+            OpenAIToolDefinition(
+                function = OpenAIFunctionDefinition(
+                    name = tool.name,
+                    description = tool.description,
+                    parameters = tool.toJsonSchema()
+                )
+            )
+        }
+
     override suspend fun complete(
         systemPrompt: String,
         messages: List<AgentMessage>,
@@ -148,30 +160,22 @@ class OpenAIAdapter @Inject constructor(
             addAll(convertToOpenAIMessages(messages))
         }
 
-        val toolDefs = tools.takeIf { it.isNotEmpty() }?.map { tool ->
-            OpenAIToolDefinition(
-                function = OpenAIFunctionDefinition(
-                    name = tool.name,
-                    description = tool.description,
-                    parameters = tool.toJsonSchema()
-                )
-            )
-        }
+        val toolDefs = toolDefinitions(tools)
 
         val url = resolveApiUrl()
         val request = ChatCompletionRequest(
             model = model,
             messages = openAIMessages,
             temperature = temperature,
-            max_tokens = maxOutputTokensOverride,
-            top_p = topP.takeIf { reasoningEffort == null },
-            reasoning_effort = normalizeReasoningEffort(reasoningEffort),
-            service_tier = serviceTier,
+            maxTokens = maxOutputTokensOverride,
+            topP = topP.takeIf { reasoningEffort == null },
+            reasoningEffort = normalizeReasoningEffort(reasoningEffort),
+            serviceTier = serviceTier,
             tools = toolDefs,
-            tool_choice = if (toolDefs != null) "auto" else null,
-            parallel_tool_calls = parallelToolCalls.takeIf { toolDefs != null },
+            toolChoice = if (toolDefs != null) "auto" else null,
+            parallelToolCalls = parallelToolCalls.takeIf { toolDefs != null },
             stream = false,
-            prompt_cache_key = promptCacheKey()
+            promptCacheKey = promptCacheKey()
         ).withThinkingDisabled(reasoningEffort)
         val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", url, request)
 
@@ -181,7 +185,8 @@ class OpenAIAdapter @Inject constructor(
                 maxRetries = maxNetworkRetries,
                 onKeyFailure = { e, _ -> switchKeyOnFailure(e, triedKeys) != null }
             ) {
-                api.createChatCompletion(url = url, authorization = bearerTokenOrNull(apiKey), extraHeaders = extraHeaders(), request = request)
+                api.createChatCompletion(url = url, authorization = bearerTokenOrNull(apiKey),
+                    extraHeaders = extraHeaders(), request = request)
             }
         } catch (e: CancellationException) {
             throw e
@@ -193,15 +198,19 @@ class OpenAIAdapter @Inject constructor(
         AILogger.logResponse(logSessionId, "OpenAI", response, seq)
 
         val message = response.choices.firstOrNull()?.message
-        val finishReason = response.choices.firstOrNull()?.finish_reason
-        val content = message?.content.asTextContent()
+        val finishReason = response.choices.firstOrNull()?.finishReason
+        val content = message?.content.asOpenAITextContent()
         val images = message?.images?.mapNotNull { it.toAgentImage() } ?: emptyList()
-        val toolCalls = message?.tool_calls?.map { convertToToolCall(it) } ?: emptyList()
-        val reasoning = message?.reasoning_content?.takeIf { it.isNotEmpty() }
+        val toolCalls = message?.toolCalls?.map { convertToToolCall(it) } ?: emptyList()
+        val reasoning = message?.reasoningContent?.takeIf { it.isNotEmpty() }
             ?: message?.reasoning?.takeIf { it.isNotEmpty() }
         val usage = response.usage
 
-        return sanitizeTruncatedToolCalls(AIResponse(content = content, toolCalls = toolCalls, stopReason = finishReason, reasoning = reasoning, inputTokens = usage?.prompt_tokens ?: 0, outputTokens = usage?.completion_tokens ?: 0, cachedInputTokens = usage?.prompt_tokens_details?.cached_tokens ?: usage?.prompt_cache_hit_tokens ?: -1, cacheCreationTokens = usage?.prompt_tokens_details?.cache_write_tokens ?: 0, images = images))
+        return sanitizeTruncatedToolCalls(AIResponse(content = content, toolCalls = toolCalls,
+            stopReason = finishReason, reasoning = reasoning, inputTokens = usage?.promptTokens ?: 0,
+            outputTokens = usage?.completionTokens ?: 0,
+            cachedInputTokens = usage?.promptTokensDetails?.cachedTokens ?: usage?.promptCacheHitTokens ?: -1,
+            cacheCreationTokens = usage?.promptTokensDetails?.cacheWriteTokens ?: 0, images = images))
     }
 
     /**
@@ -261,7 +270,7 @@ class OpenAIAdapter @Inject constructor(
         if (effort != "none") return this
         return when (thinkingOffField()) {
             ThinkingOffField.THINKING_DISABLED -> copy(thinking = ThinkingConfig("disabled"))
-            ThinkingOffField.ENABLE_THINKING_FALSE -> copy(enable_thinking = false)
+            ThinkingOffField.ENABLE_THINKING_FALSE -> copy(enableThinking = false)
             null -> this
         }
     }
@@ -394,7 +403,8 @@ class OpenAIAdapter @Inject constructor(
                 maxRetries = maxNetworkRetries,
                 onKeyFailure = { e, _ -> switchKeyOnFailure(e, triedKeys) != null }
             ) {
-                api.createResponses(url = url, authorization = bearerTokenOrNull(apiKey), extraHeaders = extraHeaders(), request = request)
+                api.createResponses(url = url, authorization = bearerTokenOrNull(apiKey), extraHeaders = extraHeaders(),
+                    request = request)
             }
         } catch (e: CancellationException) {
             throw e
@@ -444,15 +454,7 @@ class OpenAIAdapter @Inject constructor(
             }
             addAll(convertToOpenAIMessages(messages))
         }
-        val toolDefs = tools.takeIf { it.isNotEmpty() }?.map { tool ->
-            OpenAIToolDefinition(
-                function = OpenAIFunctionDefinition(
-                    name = tool.name,
-                    description = tool.description,
-                    parameters = tool.toJsonSchema()
-                )
-            )
-        }
+        val toolDefs = toolDefinitions(tools)
 
         val url = resolveApiUrl()
 
@@ -460,16 +462,16 @@ class OpenAIAdapter @Inject constructor(
             model = model,
             messages = openAIMessages,
             temperature = temperature,
-            max_tokens = maxOutputTokensOverride,
-            top_p = topP.takeIf { reasoningEffort == null },
-            reasoning_effort = normalizeReasoningEffort(reasoningEffort),
-            service_tier = serviceTier,
+            maxTokens = maxOutputTokensOverride,
+            topP = topP.takeIf { reasoningEffort == null },
+            reasoningEffort = normalizeReasoningEffort(reasoningEffort),
+            serviceTier = serviceTier,
             tools = toolDefs,
-            tool_choice = if (toolDefs != null) "auto" else null,
-            parallel_tool_calls = parallelToolCalls.takeIf { toolDefs != null },
+            toolChoice = if (toolDefs != null) "auto" else null,
+            parallelToolCalls = parallelToolCalls.takeIf { toolDefs != null },
             stream = true,
-            stream_options = StreamOptions(include_usage = true),
-            prompt_cache_key = promptCacheKey()
+            streamOptions = StreamOptions(includeUsage = true),
+            promptCacheKey = promptCacheKey()
         ).withThinkingDisabled(reasoningEffort)
         val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", url, request)
         // 原始 SSE 分批落盘（见 AILogger.beginRawSse），本轮结束在 finally 收尾。
@@ -546,11 +548,18 @@ class OpenAIAdapter @Inject constructor(
                         // 必须放行 CancellationException，否则会吞掉协程取消信号。
                         try {
                             obj.get("usage")?.takeIf { it.isJsonObject }?.asJsonObject?.let { u ->
-                                streamInputTokens = u.get("prompt_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: streamInputTokens
-                                streamOutputTokens = u.get("completion_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: streamOutputTokens
-                                streamCachedInputTokens = u.getAsJsonObject("prompt_tokens_details")?.get("cached_tokens")?.takeIf { !it.isJsonNull }?.asInt
-                                    ?: u.get("prompt_cache_hit_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: streamCachedInputTokens
-                                streamCacheCreationTokens = u.getAsJsonObject("prompt_tokens_details")?.get("cache_write_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: streamCacheCreationTokens
+                                streamInputTokens = u.get("prompt_tokens")?.takeIf { !it.isJsonNull }?.asInt ?:
+                                    streamInputTokens
+                                streamOutputTokens = u.get("completion_tokens")?.takeIf {
+                                    !it.isJsonNull
+                                }?.asInt ?: streamOutputTokens
+                                streamCachedInputTokens = u.getAsJsonObject("prompt_tokens_details")
+                                    ?.get("cached_tokens")?.takeIf { !it.isJsonNull }?.asInt
+                                    ?: u.get("prompt_cache_hit_tokens")?.takeIf { !it.isJsonNull }?.asInt ?:
+                                        streamCachedInputTokens
+                                streamCacheCreationTokens = u.getAsJsonObject("prompt_tokens_details")
+                                    ?.get("cache_write_tokens")?.takeIf { !it.isJsonNull }?.asInt ?:
+                                    streamCacheCreationTokens
                             }
                             val choice = obj.getAsJsonArray("choices")?.firstOrNull()?.asJsonObject ?: continue
                             choice.get("finish_reason")?.takeIf { !it.isJsonNull }?.asString?.let {
@@ -597,15 +606,19 @@ class OpenAIAdapter @Inject constructor(
                                 val idx = tc.get("index")?.asInt ?: 0
                                 val acc = toolAccs.getOrPut(idx) { OpenAIToolAcc() }
                                 // 仅在 id/name 非空时更新，避免增量 chunk 的空值覆盖首 chunk 的有效值
-                                tc.get("id")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotEmpty() }?.let { acc.id = it }
+                                tc.get(
+                                    "id"
+                                )?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotEmpty() }?.let { acc.id = it }
                                 tc.getAsJsonObject("function")?.let { fn ->
-                                    fn.get("name")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotEmpty() }?.let { name ->
+                                    fn.get("name")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotEmpty() }
+                                        ?.let { name ->
                                         // 首次拿到工具名（后续增量只给 arguments 片段）：通知 UI
                                         // 「模型准备调什么」，免得长参数流式期间一直停在「正在思考」
                                         if (acc.name.isEmpty()) send(AIStreamChunk.ToolCallDeclared(name))
                                         acc.name = name
                                     }
-                                    fn.get("arguments")?.takeIf { !it.isJsonNull }?.asString?.let { budget.add(it); acc.args.append(it) }
+                                    fn.get("arguments")?.takeIf { !it.isJsonNull }?.asString?.let { budget.add(it); acc
+                                        .args.append(it) }
                                 }
                             }
                             // 生图扩展：图片整块到达、无增量，累积待 Final 交工作流落盘。
@@ -634,8 +647,12 @@ class OpenAIAdapter @Inject constructor(
 
             val toolCalls = toolAccs.values
                 .filter { it.id.isNotEmpty() || it.name.isNotEmpty() }
-                .map { acc -> ToolCall(id = acc.id, name = acc.name, arguments = parseToolArguments(acc.args.toString())) }
-            send(AIStreamChunk.Final(sanitizeTruncatedToolCalls(AIResponse(content = textBuilder.toString(), toolCalls = toolCalls, stopReason = finishReason, inputTokens = streamInputTokens, outputTokens = streamOutputTokens, cachedInputTokens = streamCachedInputTokens, cacheCreationTokens = streamCacheCreationTokens, images = streamedImages))))
+                .map { acc -> ToolCall(id = acc.id, name = acc.name,
+                    arguments = parseToolArguments(acc.args.toString())) }
+            send(AIStreamChunk.Final(sanitizeTruncatedToolCalls(AIResponse(content = textBuilder.toString(),
+                toolCalls = toolCalls, stopReason = finishReason, inputTokens = streamInputTokens,
+                outputTokens = streamOutputTokens, cachedInputTokens = streamCachedInputTokens,
+                cacheCreationTokens = streamCacheCreationTokens, images = streamedImages))))
                     }
             },
             onRetry = { attempt, max, error -> send(AIStreamChunk.Retrying(attempt, max, error)) }
@@ -711,7 +728,8 @@ class OpenAIAdapter @Inject constructor(
                                 sseLog.append(line)
                                 // 官方 Responses 不发 [DONE]，但部分兼容服务会补发，收到即视为流结束。
                                 if (data == "[DONE]") break
-                                val obj = runCatching { JsonParser.parseString(data).asJsonObject }.getOrNull() ?: continue
+                                val obj = runCatching { JsonParser.parseString(data).asJsonObject }.getOrNull() ?:
+                                    continue
                                 obj.get("error")?.takeIf { it.isJsonObject }?.asJsonObject?.let { errObj ->
                                     val code = errObj.get("code")?.takeIf { !it.isJsonNull }?.asString
                                     val msg = errObj.get("message")?.takeIf { !it.isJsonNull }?.asString ?: "未知错误"
@@ -806,8 +824,8 @@ class OpenAIAdapter @Inject constructor(
                     OpenAIChatMessage(
                         role = "assistant",
                         content = message.content,
-                        tool_calls = toolCalls,
-                        reasoning_content = reasoningContent
+                        toolCalls = toolCalls,
+                        reasoningContent = reasoningContent
                     )
                 }
                 is AgentMessage.ToolResultMessage -> {
@@ -830,7 +848,7 @@ class OpenAIAdapter @Inject constructor(
                     OpenAIChatMessage(
                         role = "tool",
                         content = content,
-                        tool_call_id = message.id
+                        toolCallId = message.id
                     )
                 }
             }
@@ -850,22 +868,23 @@ class OpenAIAdapter @Inject constructor(
         for (i in raw.indices) {
             if (consumed[i]) continue
             val msg = raw[i]
-            if (msg.role == "assistant" && msg.tool_calls?.isNotEmpty() == true) {
-                val remaining = msg.tool_calls.map { it.id }.toMutableSet()
+            if (msg.role == "assistant" && msg.toolCalls?.isNotEmpty() == true) {
+                val remaining = msg.toolCalls.map { it.id }.toMutableSet()
                 val matchedTools = mutableListOf<OpenAIChatMessage>()
                 for (j in i + 1 until raw.size) {
                     if (consumed[j]) continue
                     val m = raw[j]
-                    if (m.role == "tool" && m.tool_call_id != null && m.tool_call_id in remaining) {
+                    if (m.role == "tool" && m.toolCallId != null && m.toolCallId in remaining) {
                         matchedTools.add(m)
                         consumed[j] = true
-                        remaining.remove(m.tool_call_id)
+                        remaining.remove(m.toolCallId)
                         if (remaining.isEmpty()) break
                     }
                 }
-                val keptCalls = if (remaining.isEmpty()) msg.tool_calls
-                else msg.tool_calls.filter { it.id !in remaining }
-                cleaned.add(if (keptCalls === msg.tool_calls) msg else msg.copy(tool_calls = keptCalls.ifEmpty { null }))
+                val keptCalls = if (remaining.isEmpty()) msg.toolCalls
+                else msg.toolCalls.filter { it.id !in remaining }
+                cleaned.add(if (keptCalls === msg.toolCalls) msg else msg.copy(toolCalls =
+                    keptCalls.ifEmpty { null }))
                 cleaned.addAll(matchedTools)
             } else if (msg.role == "tool") {
                 consumed[i] = true // 孤立 tool 消息，跳过
@@ -902,7 +921,7 @@ class OpenAIAdapter @Inject constructor(
         if (!url.startsWith("data:", ignoreCase = true)) return null
         val comma = url.indexOf(',')
         if (comma < 0) return null
-        val header = url.substring(5, comma)
+        val header = url.substring(startIndex = 5, comma)
         if (!header.contains(";base64", ignoreCase = true)) return null
         val mime = header.substringBefore(';').ifBlank { "image/png" }
         val data = url.substring(comma + 1)
@@ -922,55 +941,8 @@ class OpenAIAdapter @Inject constructor(
 
     /** 非流式 message.images 的单个图片项 → AgentImage。 */
     private fun OpenAIImagePart.toAgentImage(): AgentImage? {
-        val url = image_url?.url ?: return null
+        val url = imageUrl?.url ?: return null
         return dataUrlToAgentImage(url)
-    }
-
-    /**
-     * OpenAI chat completion 返回的 content 可能是字符串或数组（多模态/生图模型）。
-     * 数组元素里可能含 image_url 的 base64 data URL（几 MB），直接 toString() 会把整段 base64
-     * 当成 assistant 文本落库，撑爆 SQLite CursorWindow 导致启动崩溃。这里只提取文本部分，
-     * 图片只保留说明/远程 URL 引用，绝不把 base64 写进 content。
-     */
-    private fun Any?.asTextContent(): String = when (this) {
-        null -> ""
-        is String -> this
-        is List<*> -> extractTextFromContentParts(this)
-        else -> toString()
-    }
-
-    private fun extractTextFromContentParts(parts: List<*>): String {
-        val text = StringBuilder()
-        for (part in parts) {
-            when (part) {
-                is Map<*, *> -> {
-                    when (val type = part["type"] as? String) {
-                        "text", "input_text", "output_text" -> {
-                            (part["text"] as? String)?.let { text.append(it) }
-                        }
-                        "image_url" -> {
-                            val url = when (val img = part["image_url"]) {
-                                is String -> img
-                                is Map<*, *> -> img["url"] as? String
-                                else -> null
-                            }
-                            if (url != null && url.startsWith("data:image", ignoreCase = true)) {
-                                text.append("\n[图片已省略：内嵌图片数据过大]")
-                            } else if (!url.isNullOrBlank()) {
-                                text.append("\n[图片：").append(url).append("]")
-                            }
-                        }
-                        "input_image" -> {
-                            text.append("\n[图片已省略：内嵌图片数据过大]")
-                        }
-                        else -> {}
-                    }
-                }
-                is String -> text.append(part)
-                else -> {}
-            }
-        }
-        return text.toString()
     }
 
     private fun convertToToolCall(openAIToolCall: OpenAIToolCall): ToolCall {

@@ -185,7 +185,11 @@ fun BrowserSheet(
                     enabled = tabs.size < 3 && !isAgentBusy,
                     modifier = Modifier.size(36.dp),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.browser_new_tab), modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = stringResource(R.string.browser_new_tab),
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
                 LazyRow(
                     modifier = Modifier
@@ -199,7 +203,7 @@ fun BrowserSheet(
                         val domain = tab.manager.currentURL.collectAsState().value
                             .let { url -> try { java.net.URI(url).host } catch (_: Exception) { null } }
                         val displayTitle = title.ifEmpty { domain ?: "Tab ${tab.id}" }
-                            .take(20)
+                            .take(n = 20)
                         val isSelected = tab.id == selectedTabId
 
                         TabChip(
@@ -227,7 +231,11 @@ fun BrowserSheet(
                     enabled = !isAgentBusy,
                     modifier = Modifier.size(36.dp),
                 ) {
-                    Icon(Icons.Default.History, contentDescription = stringResource(R.string.browser_history_action), modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Default.History,
+                        contentDescription = stringResource(R.string.browser_history_action),
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 
@@ -601,7 +609,7 @@ private fun BrowserAddressBarIcon(isLoading: Boolean, accent: Color) {
     val transition = rememberInfiniteTransition(label = "addrIcon")
     val angle by transition.animateFloat(
         initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(1000, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(durationMillis = 1000, easing = LinearEasing)),
         label = "angle",
     )
     Box(
@@ -632,7 +640,7 @@ private fun AgentBrowsingOverlay(accent: Color, onTakeover: () -> Unit) {
     val transition = rememberInfiniteTransition(label = "breathing")
     val breathingAlpha by transition.animateFloat(
         initialValue = 0.3f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(durationMillis = 1500), RepeatMode.Reverse),
         label = "breathingAlpha",
     )
 

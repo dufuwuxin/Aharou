@@ -17,10 +17,10 @@ import kotlinx.serialization.json.JsonObject
  * 被截断」时才自动续写（见 StatefulAgentWorkflowReducer.reduce），清空即复用该续写分支，
  * 让模型重新给出完整参数。未截断、或参数完整时原样返回，不影响正常批次执行。
  */
-internal fun sanitizeTruncatedToolCalls(response: AIResponse): AIResponse {
-    if (!response.isTruncated || response.toolCalls.isEmpty()) return response
-    if (response.toolCalls.none { it.arguments.isEmpty() }) return response
-    return response.copy(toolCalls = emptyList())
+internal fun sanitizeTruncatedToolCalls(response: AIResponse): AIResponse = when {
+    !response.isTruncated || response.toolCalls.isEmpty() -> response
+    response.toolCalls.none { it.arguments.isEmpty() } -> response
+    else -> response.copy(toolCalls = emptyList())
 }
 
 /** 工具定义 → Responses 扁平 function 定义；无工具时返回 null（不发 `tools` 字段）。 */

@@ -44,6 +44,8 @@ import com.aharou.R
 import com.aharou.core.ui.MinisTextButton
 import com.aharou.feature.browser.BrowserTabPool
 
+private const val FULL_PERCENT = 100
+
 /**
  * [T-android-browser-download-ux] Downloads panel — Android port of iOS
  * BrowserDownloadPanelSheet (T-browser-download-ux v2/v3): entries
@@ -133,7 +135,7 @@ private fun DownloadRow(
             BrowserTabPool.DownloadState.DOWNLOADING ->
                 Icons.Default.Download to MaterialTheme.colorScheme.primary
             BrowserTabPool.DownloadState.COMPLETED ->
-                Icons.Default.CheckCircle to androidx.compose.ui.graphics.Color(0xFF34C759)
+                Icons.Default.CheckCircle to androidx.compose.ui.graphics.Color(color = 0xFF34C759)
             BrowserTabPool.DownloadState.FAILED ->
                 Icons.Default.ErrorOutline to MaterialTheme.colorScheme.error
         }
@@ -156,7 +158,7 @@ private fun DownloadRow(
                     val statusText = if (entry.totalBytes > 0) {
                         val totalText = android.text.format.Formatter
                             .formatShortFileSize(context, entry.totalBytes)
-                        val pct = (entry.bytesDone * 100 / entry.totalBytes).toInt()
+                        val pct = (entry.bytesDone * FULL_PERCENT / entry.totalBytes).toInt()
                         "$pct% · $doneText / $totalText"
                     } else {
                         doneText

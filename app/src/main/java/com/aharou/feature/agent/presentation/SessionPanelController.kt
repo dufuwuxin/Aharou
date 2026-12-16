@@ -38,7 +38,7 @@ class SessionPanelController @Inject constructor(
             if (id.isNullOrBlank()) flowOf(emptyList())
             else todoItemDao.getBySession(id).map { entities -> entities.map { it.toDomain() } }
         }
-        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), emptyList())
 
     /** 当前会话的工具执行回执（含被拒与编译），最新的在前。 */
     fun receipts(sessionIds: Flow<String?>, scope: CoroutineScope): StateFlow<List<ToolCallReceiptEntity>> =
@@ -47,5 +47,5 @@ class SessionPanelController @Inject constructor(
                 if (id.isNullOrBlank()) flowOf(emptyList())
                 else toolCallReceiptDao.observeSession(id, RECEIPT_PAGE_SIZE)
             }
-            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            .stateIn(scope, SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000), emptyList())
 }

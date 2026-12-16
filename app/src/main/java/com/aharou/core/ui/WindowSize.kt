@@ -6,6 +6,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+private const val MEDIUM_MIN_DP = 600
+private const val EXPANDED_MIN_DP = 840
+
 /**
  * 窗口宽度档位，断点沿用 Material 3 window size class：600dp / 840dp。
  *
@@ -17,8 +20,8 @@ enum class WindowWidthClass { COMPACT, MEDIUM, EXPANDED }
 
 /** 断点判定。纯函数，便于单测覆盖边界值。 */
 fun windowWidthClassOf(widthDp: Int): WindowWidthClass = when {
-    widthDp < 600 -> WindowWidthClass.COMPACT
-    widthDp < 840 -> WindowWidthClass.MEDIUM
+    widthDp < MEDIUM_MIN_DP -> WindowWidthClass.COMPACT
+    widthDp < EXPANDED_MIN_DP -> WindowWidthClass.MEDIUM
     else -> WindowWidthClass.EXPANDED
 }
 

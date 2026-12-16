@@ -50,7 +50,8 @@ internal fun EditorSaveConflictDialog(
         title = { Text(stringResource(R.string.editor_save_conflict_title)) },
         text = {
             Text(
-                stringResource(R.string.editor_save_conflict_message) + "\n\n" + LineDiff.toUnified(diskContent, localContent),
+                stringResource(R.string.editor_save_conflict_message) + "\n\n" + LineDiff.toUnified(diskContent,
+                    localContent),
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             )

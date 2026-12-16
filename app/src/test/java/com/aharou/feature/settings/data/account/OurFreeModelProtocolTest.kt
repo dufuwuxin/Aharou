@@ -11,7 +11,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -24,8 +29,14 @@ class OurFreeModelProtocolTest {
     }
 
     private val kind = AccountProviderKind.OUR_FREE_MODEL
-    private val catalog = """{"data":[{"id":"vendor/free","name":"Free","isFree":true},{"id":"vendor/paid","isFree":false},{"id":"pretend-free","isFree":"true"},{"id":"unknown-free"}]}"""
-    private val sse = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\n    \"},\"finish_reason\":null}]}\n\n" +
+    private val catalog =
+        (
+        """{"data":[{"id":"vendor/free","name":"Free","isFree":true},""" +
+        """{"id":"vendor/paid","isFree":false},{"id":"pretend-free",""" +
+        """"isFree":"true"},{"id":"unknown-free"}]}"""
+    )
+    private val sse =
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\n    \"},\"finish_reason\":null}]}\n\n" +
         "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"return 1\\n\"},\"finish_reason\":null}]}\n\n" +
         "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
 
@@ -45,9 +56,16 @@ class OurFreeModelProtocolTest {
         .connectionSpecs(listOf(ConnectionSpec.CLEARTEXT))
         .addInterceptor(AccountGatewayInterceptor(manager)).build()
 
-    private fun completion(manager: AccountProviderManager, streaming: Boolean, model: String = "vendor/free") = Request.Builder()
+    private fun completion(manager: AccountProviderManager, streaming: Boolean,
+        model: String = "vendor/free") = Request.Builder()
         .url(manager.baseUrl(kind, "provider") + "/chat/completions")
-        .post("""{"model":"$model","messages":[{"role":"user","content":"Hi"}],"stream":$streaming,"tools":[{"type":"function","function":{"name":"fixture","parameters":{"type":"object"}}}]}""".toRequestBody("application/json".toMediaType()))
+        .post((
+            """{"model":"$model","messages":[{"role":"user","content":"Hi"}],""" +
+            """"stream":$streaming,"tools":[{"type":"function",""" +
+            """"function":{"name":"fixture","parameters":{"type":"object"}}}]""" +
+            """}"""
+        )
+            .toRequestBody("application/json".toMediaType()))
         .build()
 
     @Test fun onlyExplicitBooleanFreeRowsAreSelectable() {
@@ -105,7 +123,12 @@ class OurFreeModelProtocolTest {
             val body = JsonParser.parseString(request.body.readUtf8()).asJsonObject
             assertEquals("vendor/free", body.get("model").asString)
             assertEquals(streaming, body.get("stream").asBoolean)
-            assertEquals("fixture", body.getAsJsonArray("tools")[0].asJsonObject.getAsJsonObject("function").get("name").asString)
+            assertEquals(
+                "fixture",
+                body.getAsJsonArray(
+                    "tools"
+                )[0].asJsonObject.getAsJsonObject("function").get("name").asString
+            )
             assertEquals(3, server.requestCount)
         }
     }
@@ -123,7 +146,8 @@ class OurFreeModelProtocolTest {
                 add("function", function)
             }
             "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[$call]},\"finish_reason\":null}]}\n\n"
-        }.joinToString("") + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+        }.joinToString("") +
+            "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
         for (streaming in listOf(true, false)) MockWebServer().use { server ->
             val manager = manager(server)
             server.enqueue(MockResponse().setBody(catalog))
@@ -144,7 +168,15 @@ class OurFreeModelProtocolTest {
                 }
             }
             repeat(3) { assertNotNull(server.takeRequest(1, TimeUnit.SECONDS)) }
-            val followup = JsonParser.parseString("""{"model":"vendor/free","stream":false,"messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"call-fixture","type":"function","function":{"name":"fixture","arguments":"{\"text\":\" value \"}"}}]},{"role":"tool","tool_call_id":"call-fixture","content":"\n  result\t\n"}]}""").asJsonObject
+            val followup = JsonParser.parseString(
+                (
+                """{"model":"vendor/free","stream":false,""" +
+                """"messages":[{"role":"assistant","content":null,""" +
+                """"tool_calls":[{"id":"call-fixture","type":"function",""" +
+                """"function":{"name":"fixture","arguments":"{\"text\":\" value """ +
+                """\"}"}}]},{"role":"tool","tool_call_id":"call-fixture",""" +
+                """"content":"\n  result\t\n"}]}"""
+            )).asJsonObject
             server.enqueue(MockResponse().setBody(catalog))
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json")
                 .setBody("""{"choices":[{"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]}"""))
@@ -193,7 +225,8 @@ class OurFreeModelProtocolTest {
             server.enqueue(MockResponse().setBody(catalog))
             manager.connectFreeModels("provider")
             server.enqueue(MockResponse().setBody(catalog))
-            if (model == "vendor/free") server.enqueue(MockResponse().setResponseCode(400).setBody("invalid parameters"))
+            if (model ==
+                "vendor/free") server.enqueue(MockResponse().setResponseCode(400).setBody("invalid parameters"))
             gateway(manager).newCall(completion(manager, true, model)).execute().use { assertEquals(400, it.code) }
             assertEquals(if (model == "vendor/free") 3 else 2, server.requestCount)
         }

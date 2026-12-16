@@ -11,6 +11,9 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.min
 
+private const val PNG_QUALITY = 100
+private const val ALPHA_SHIFT = 24
+
 /**
  * 用户在导入预览框里调好的位置与缩放。
  *
@@ -55,7 +58,7 @@ class PetAvatarImporter(private val context: Context) {
                 val target = File(PetUserRoles.dir(context, id), FRONT_NAME)
                 target.parentFile?.mkdirs()
                 target.outputStream().use { out ->
-                    if (!baked.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    if (!baked.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)) {
                         throw IOException("png-encode-failed")
                     }
                 }
@@ -127,7 +130,7 @@ class PetAvatarImporter(private val context: Context) {
         for (y in 0 until height) {
             val row = y * width
             for (x in 0 until width) {
-                if (pixels[row + x] ushr 24 > ALPHA_THRESHOLD) {
+                if (pixels[row + x] ushr ALPHA_SHIFT > ALPHA_THRESHOLD) {
                     if (x < left) left = x
                     if (x > right) right = x
                     if (y < top) top = y

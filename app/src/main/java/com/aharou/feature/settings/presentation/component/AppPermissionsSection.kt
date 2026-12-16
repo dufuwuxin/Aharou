@@ -135,11 +135,32 @@ internal fun AppPermissionsSection(
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
         val runtimePermRows = listOf(
-            RuntimePermRow(Manifest.permission.CAMERA, R.string.permissions_camera, R.string.permissions_camera_desc, FeatherIcons.Camera),
-            RuntimePermRow(Manifest.permission.ACCESS_FINE_LOCATION, R.string.permissions_location, R.string.permissions_location_desc, FeatherIcons.MapPin),
-            RuntimePermRow(Manifest.permission.READ_CONTACTS, R.string.permissions_contacts, R.string.permissions_contacts_desc, FeatherIcons.Users),
-            RuntimePermRow(Manifest.permission.READ_CALENDAR, R.string.permissions_calendar, R.string.permissions_calendar_desc, FeatherIcons.Calendar),
-            RuntimePermRow(Manifest.permission.READ_PHONE_STATE, R.string.permissions_phone, R.string.permissions_phone_desc, FeatherIcons.Phone),
+            RuntimePermRow(
+                Manifest.permission.CAMERA,
+                R.string.permissions_camera,
+                R.string.permissions_camera_desc,
+                FeatherIcons.Camera
+            ),
+            RuntimePermRow(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                R.string.permissions_location,
+                R.string.permissions_location_desc,
+                FeatherIcons.MapPin
+            ),
+            RuntimePermRow(
+                Manifest.permission.READ_CONTACTS,
+                R.string.permissions_contacts,
+                R.string.permissions_contacts_desc,
+                FeatherIcons.Users
+            ),
+            RuntimePermRow(
+                Manifest.permission.READ_CALENDAR,
+                R.string.permissions_calendar,
+                R.string.permissions_calendar_desc,
+                FeatherIcons.Calendar
+            ),
+            RuntimePermRow(Manifest.permission.READ_PHONE_STATE, R.string.permissions_phone,
+                R.string.permissions_phone_desc, FeatherIcons.Phone),
         )
         // 读取 tick 以订阅「从系统页返回 / 申请回调」后的状态刷新
         permsTick.let { }
@@ -656,8 +677,10 @@ private fun checkStorageGranted(context: android.content.Context): Boolean =
         //（33+ 更是完全失效），直读设备目录靠「所有文件访问」。
         Environment.isExternalStorageManager()
     } else {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        ContextCompat.checkSelfPermission(context,
+            Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
 
 private fun isIgnoringBatteryOptimizations(context: android.content.Context): Boolean {

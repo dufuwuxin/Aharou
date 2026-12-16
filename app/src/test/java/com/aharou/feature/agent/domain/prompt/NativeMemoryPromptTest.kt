@@ -4,12 +4,22 @@ import com.aharou.core.memory.AharouMemoryStore
 import com.aharou.core.memory.MemoryUsageStore
 import com.aharou.feature.agent.data.local.dao.ChatSessionDao
 import com.aharou.feature.agent.domain.container.ContainerInstaller
-import com.aharou.feature.agent.domain.context.*
+import com.aharou.feature.agent.domain.context.ContextCategory
+import com.aharou.feature.agent.domain.context.ContextKind
+import com.aharou.feature.agent.domain.context.ContextLibraryPlanner
+import com.aharou.feature.agent.domain.context.ContextLibraryRepository
+import com.aharou.feature.agent.domain.context.ContextLoad
+import com.aharou.feature.agent.domain.context.ContextOrigin
+import com.aharou.feature.agent.domain.context.WorldbookRules
 import com.aharou.feature.agent.domain.memory.GlobalMemorySource
 import com.aharou.feature.agent.domain.memory.MemoryRepository
 import com.aharou.feature.agent.domain.memory.MemoryScope
 import com.aharou.feature.agent.domain.model.AgentContext
-import com.aharou.feature.agent.domain.subagent.*
+import com.aharou.feature.agent.domain.subagent.AgentDefinition
+import com.aharou.feature.agent.domain.subagent.AgentTeam
+import com.aharou.feature.agent.domain.subagent.AgentTeamEntry
+import com.aharou.feature.agent.domain.subagent.AgentTeamRepository
+import com.aharou.feature.agent.domain.subagent.TeamMemberRef
 import com.aharou.feature.settings.data.repository.ExecutionModeHolder
 import com.aharou.feature.workspace.domain.ProjectAharouRoot
 import io.mockk.Called
@@ -17,7 +27,9 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -40,9 +52,12 @@ class NativeMemoryPromptTest {
         val store = mockk<AharouMemoryStore>()
         every { store.dir } returns temp.root
         val executionMode = mockk<ExecutionModeHolder>()
-        every { executionMode.currentMode() } returns com.aharou.feature.settings.data.repository.ExecutionMode.LOCAL_PROOT
+        every {
+            executionMode.currentMode()
+        } returns com.aharou.feature.settings.data.repository.ExecutionMode.LOCAL_PROOT
         memories = MemoryRepository(GlobalMemorySource(store), executionMode,
-            mockk<ContainerInstaller>(), mockk<ProjectAharouRoot>(relaxed = true), mockk<MemoryUsageStore>(relaxed = true))
+            mockk<ContainerInstaller>(), mockk<ProjectAharouRoot>(relaxed = true),
+                mockk<MemoryUsageStore>(relaxed = true))
         library = ContextLibraryRepository(memories)
         every { projectTaskContext.build(any(), any()) } returns null
         provider = SystemPromptProvider(mockk(), skills, PromptFileResolver(mockk(), mockk(), library),
@@ -119,7 +134,13 @@ class NativeMemoryPromptTest {
     @Test fun nativeDefaultsStayOutOfPayloadWhileRealMatchingRulesStillApply() {
         assertTrue(library.create("rule", "summary", "effective rule", MemoryScope.GLOBAL,
             ContextKind.INSTRUCTION, ContextLoad.SEARCH, null, category = ContextCategory.RULE,
-            folder = "requests/active.md", worldbook = WorldbookRules(triggers = listOf("Kotlin"), excludes = listOf("skip"))))
+            folder = "requests/active.md",
+            worldbook = WorldbookRules(
+                triggers = listOf("Kotlin"),
+                excludes = listOf("skip")
+            )
+        )
+    )
         assertEquals("effective rule", library.resolvePromptForContext("active.md", null, null, "Kotlin"))
         assertEquals("", library.resolvePromptForContext("active.md", null, null, "Kotlin skip"))
         assertEquals("", library.resolvePromptForContext("active.md", null, null, "Java"))
@@ -128,11 +149,21 @@ class NativeMemoryPromptTest {
         assertEquals("", library.resolvePromptForContext("active.md", null, null, "Kotlin"))
     }
 
-    private fun renderAll(ctx: AgentContext): String = listOf(provider.build(ctx), provider.buildContextData(ctx)).filter { it.isNotBlank() }.joinToString("\n\n")
+    private fun renderAll(ctx: AgentContext): String = listOf(
+        provider.build(ctx),
+        provider.buildContextData(ctx)
+    ).filter {
+        it.isNotBlank()
+    }.joinToString("\n\n")
 
     @Test fun skillsAndRulesAreGroupedByTheirActualAdmittedIdentity() {
         add("catalogs", "{{AICODE_SKILLS}}\n{{AICODE_RULES}}", ContextCategory.MAIN_INJECTED)
-        val skill = com.aharou.feature.agent.domain.skill.Skill("visible", "public summary", instructions = "private body", typeId = "engineering")
+        val skill = com.aharou.feature.agent.domain.skill.Skill(
+            "visible",
+            "public summary",
+            instructions = "private body",
+            typeId = "engineering"
+        )
         every { skills.listSkillsForAgent(null, "", true) } returns listOf(skill)
         every { rules.listRules() } returns listOf(com.aharou.feature.agent.domain.rule.RuleRepository.RuleEntry(
             "quality/review", "public rule", "private rule body"))
@@ -205,7 +236,14 @@ class NativeMemoryPromptTest {
         val slot = library.list(null).single { it.title == "project facts" }
         assertTrue(library.save(slot.copy(loading = ContextLoad.OFF), null))
         assertFalse(renderAll(projectContext).contains("project=p; task=t"))
-        assertTrue(library.save(library.list(null).single { it.title == slot.title }.copy(loading = ContextLoad.FULL), null))
+        assertTrue(
+            library.save(
+                library.list(null).single {
+                    it.title == slot.title
+                }.copy(loading = ContextLoad.FULL),
+                null
+            )
+        )
         every { projectTaskContext.build("s", "w") } returns null
         assertFalse(renderAll(projectContext).contains("AICODE_PROJECT_TASK_CONTEXT"))
         every { projectTaskContext.build("s", "w") } returns "project=p; task=t; requirement=Add search"

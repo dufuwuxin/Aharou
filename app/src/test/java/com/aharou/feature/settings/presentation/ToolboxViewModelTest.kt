@@ -7,14 +7,37 @@ import com.aharou.feature.agent.domain.container.CommandResult
 import com.aharou.feature.settings.data.repository.ContainerSettingsRepository
 import com.aharou.feature.agent.domain.permission.ToolPermissionPolicyEngine
 import com.aharou.feature.agent.domain.tool.ToolRegistry
-import com.aharou.feature.agent.domain.tool.custom.*
+import com.aharou.feature.agent.domain.tool.custom.CustomToolDefinition
+import com.aharou.feature.agent.domain.tool.custom.CustomToolParameter
+import com.aharou.feature.agent.domain.tool.custom.CustomToolParameterType
+import com.aharou.feature.agent.domain.tool.custom.PracticalToolTemplates
+import com.aharou.feature.agent.domain.tool.custom.ToolInjectionMode
+import com.aharou.feature.agent.domain.tool.custom.ToolSettingsStore
 import com.aharou.feature.workspace.data.repository.WorkspaceRepository
-import io.mockk.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.test.*
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.flow.first
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -49,7 +72,12 @@ class ToolboxViewModelTest {
     ).also(viewModels::add)
 
     @Test fun strictImportRejectsBadDefinitionsAndRoundTripsOriginalFormat() {
-        val tool = CustomToolDefinition("example", command = "printf %s {{path}}", parameters = listOf(CustomToolParameter("path", required = true)))
+        val tool =
+            CustomToolDefinition(
+                "example",
+                command = "printf %s {{path}}",
+                parameters = listOf(CustomToolParameter("path", required = true))
+            )
         assertEquals(tool, ToolboxContract.parse(ToolboxContract.export(tool)))
         listOf(
             "{\"name\":\"../bad\",\"command\":\"true\"}",
@@ -66,7 +94,11 @@ class ToolboxViewModelTest {
     @Test fun checkTemplatesUseTheInstalledQueryNotAnUnimplementedCli() {
         listOf("check", "symbols", "map", "callers").forEach { action ->
             val tool = PracticalToolTemplates.all.single { it.name == "code_$action" }
-            assertTrue(tool.command.startsWith("python3 -I \"\$HOME/.aharou/lib/codekit/query.py\" $action --path {{path}}"))
+            assertTrue(
+                tool.command.startsWith(
+                    "python3 -I \"\$HOME/.aharou/lib/codekit/query.py\" $action --path {{path}}"
+                )
+            )
         }
     }
 
@@ -98,7 +130,8 @@ class ToolboxViewModelTest {
 
     @Test fun denyDoesNotExecuteOrChangePermissions() = runTest(dispatcher) {
         coEvery { policy.evaluate(any(), any(), any(), any(), any(), any()) } returns
-            ToolPermissionPolicyEngine.EvalResult(ToolPermissionPolicyEngine.Verdict.DENY, emptyList(), denyReason = "denied")
+            ToolPermissionPolicyEngine.EvalResult(ToolPermissionPolicyEngine.Verdict.DENY, emptyList(),
+                denyReason = "denied")
         val vm = vm()
         vm.select(CustomToolDefinition("example", command = "true"))
         vm.run()

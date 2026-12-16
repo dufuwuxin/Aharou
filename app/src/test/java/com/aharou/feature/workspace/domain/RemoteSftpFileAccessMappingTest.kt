@@ -25,7 +25,10 @@ class RemoteSftpFileAccessMappingTest {
     @Test
     fun workspace_child_maps_under_root() {
         assertEquals("$wsRoot/src/Main.kt", remotePathFor("~/workspace/src/Main.kt", wsRoot, home))
-        assertEquals("$wsRoot/app/build.gradle.kts", remotePathFor("/home/dev/workspace/app/build.gradle.kts", wsRoot, home))
+        assertEquals(
+            "$wsRoot/app/build.gradle.kts",
+            remotePathFor("/home/dev/workspace/app/build.gradle.kts", wsRoot, home)
+        )
         assertEquals("$wsRoot/a/b/c.txt", remotePathFor("~/workspace/a/b/c.txt", wsRoot, home))
     }
 

@@ -10,6 +10,12 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val ELF_HEADER_SIZE = 4
+private const val ELF_MARKER: Byte = 0x7f
+private const val ELF_E: Byte = 69
+private const val ELF_L: Byte = 76
+private const val ELF_F: Byte = 70
+
 @Composable
 internal fun rememberElfFile(item: FileItem): State<Boolean?> =
     produceState<Boolean?>(if (item.isElfCandidate) null else false, item.file, item.size, item.modifiedMs) {
@@ -18,10 +24,12 @@ internal fun rememberElfFile(item: FileItem): State<Boolean?> =
 
 internal fun hasElfMagic(file: File): Boolean = runCatching {
     if (!file.isFile) false else file.inputStream().use { stream ->
-        val header = ByteArray(4)
+        val header = ByteArray(size = 4)
         var count = 0
-        while (count < 4) { val n = stream.read(header, count, 4 - count); if (n <= 0) break; count += n }
-        count == 4 && header.contentEquals(byteArrayOf(0x7f, 69, 76, 70))
+        while (count < ELF_HEADER_SIZE) { val n = stream.read(header, count,
+            ELF_HEADER_SIZE - count); if (n <= 0) break
+            count += n }
+        count == ELF_HEADER_SIZE && header.contentEquals(byteArrayOf(ELF_MARKER, ELF_E, ELF_L, ELF_F))
     }
 }.getOrDefault(false)
 

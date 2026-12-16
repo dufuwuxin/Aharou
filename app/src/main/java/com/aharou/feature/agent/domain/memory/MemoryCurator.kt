@@ -17,6 +17,8 @@ import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val BYTE_MASK = 0xff
+
 private const val TAG = "MemoryCurator"
 
 /** 单次抽取的上限条数（与提示词约定一致）。 */
@@ -61,7 +63,11 @@ class MemoryCurator @Inject constructor(
 
         val response = provider.complete(
             systemPrompt = systemPrompt,
-            messages = listOf(AgentMessage.UserMessage(content = transcript.takeLast(MAX_TRANSCRIPT_CHARS).maskIfNeeded(masker))),
+            messages = listOf(
+                AgentMessage.UserMessage(
+                    content = transcript.takeLast(MAX_TRANSCRIPT_CHARS).maskIfNeeded(masker)
+                )
+            ),
             tools = emptyList()
         )
         val candidates = parseCandidates(response.content.restoreIfNeeded(masker))
@@ -70,7 +76,8 @@ class MemoryCurator @Inject constructor(
             if (c.scope == MemoryScope.PROJECT && projectRoot.isNullOrBlank()) continue
             val effectiveScope = c.scope
             val existing = memoryRepository.findMemory(c.name, projectRoot, effectiveScope)
-            if (existing?.let { it.contextCategory.isInjection || it.contextFolder.startsWith("requests/") } == true) continue
+            if (existing?.let { it.contextCategory.isInjection || it.contextFolder.startsWith("requests/") } ==
+                true) continue
             if (existing != null) {
                 if (existing.content.trim() != c.content.trim()) {
                     if (preserveConflict(c, existing, projectRoot, sessionId)) saved++
@@ -92,7 +99,8 @@ class MemoryCurator @Inject constructor(
             val similar = memoryRepository
                 .findSimilarMemories(c.name, c.description, projectRoot, limit = 1, scope = effectiveScope)
                 .firstOrNull()
-            if (similar?.let { it.contextCategory.isInjection || it.contextFolder.startsWith("requests/") } == true) continue
+            if (similar?.let { it.contextCategory.isInjection || it.contextFolder.startsWith("requests/") } ==
+                true) continue
             if (similar?.pending == true) {
                 if (preserveConflict(c, similar, projectRoot, sessionId)) saved++
                 continue
@@ -222,7 +230,7 @@ class MemoryCurator @Inject constructor(
         if (candidate.scope != existing.scope) return false
         val hash = MessageDigest.getInstance("SHA-256")
             .digest(candidate.content.toByteArray(Charsets.UTF_8))
-            .take(6).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            .take(n = 6).joinToString("") { "%02x".format(it.toInt() and BYTE_MASK) }
         val baseName = "${candidate.name}_pending_$hash"
         var name = if (candidate.name.equals(existing.name, ignoreCase = true)) baseName else candidate.name
         var suffix = 0
@@ -353,8 +361,8 @@ class MemoryCurator @Inject constructor(
                     if (name.isEmpty() || body.isEmpty() || description.isEmpty()) return@runCatching null
                     Candidate(
                         name = MemorySource.sanitizeName(name),
-                        description = description.take(200),
-                        content = body.take(2000),
+                        description = description.take(n = 200),
+                        content = body.take(n = 2000),
                         scope = if (isProject) MemoryScope.PROJECT else MemoryScope.GLOBAL,
                         type = type
                     )

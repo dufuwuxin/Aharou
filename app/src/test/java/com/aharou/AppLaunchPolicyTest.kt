@@ -6,7 +6,12 @@ import com.aharou.feature.onboarding.data.OnboardingStatus
 import com.aharou.feature.onboarding.domain.OnboardingStep
 import com.aharou.feature.widget.WidgetActions
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -89,9 +94,21 @@ class AppLaunchPolicyTest {
         val activity = Robolectric.buildActivity(MainActivity::class.java).get()
         val pending = MainActivity::class.java.getDeclaredField("pendingExternalIntent").apply { isAccessible = true }
             .get(activity) as MutableStateFlow<Intent?>
-        val cold = MainActivity::class.java.getDeclaredMethod("handleLaunchIntent", Intent::class.java).apply { isAccessible = true }
-        val warm = MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java).apply { isAccessible = true }
-        for (intent in listOf(launcher(), Intent(Intent.ACTION_PROCESS_TEXT).putExtra(Intent.EXTRA_PROCESS_TEXT, "text"),
+        val cold = MainActivity::class.java.getDeclaredMethod(
+            "handleLaunchIntent",
+            Intent::class.java
+        ).apply {
+            isAccessible = true
+        }
+        val warm = MainActivity::class.java.getDeclaredMethod(
+            "onNewIntent",
+            Intent::class.java
+        ).apply {
+            isAccessible = true
+        }
+        for (intent in listOf(
+            launcher(),
+            Intent(Intent.ACTION_PROCESS_TEXT).putExtra(Intent.EXTRA_PROCESS_TEXT, "text"),
             Intent(WidgetActions.ACTION_OPEN_CHAT), Intent("com.aharou.intent.NEW_CHAT"))) {
             cold.invoke(activity, intent)
             assertSame(intent, pending.value)

@@ -81,8 +81,7 @@ private fun parseDependencyUpdate(element: JsonElement): ParsedDependencyUpdate?
             obj["group"]?.jsonPrimitive?.contentOrNull,
             obj["artifact"]?.jsonPrimitive?.contentOrNull
         ).joinToString(":")
-    if (label.isBlank()) return null
-    return ParsedDependencyUpdate(
+    return if (label.isBlank()) null else ParsedDependencyUpdate(
         label = label,
         current = current,
         latest = latest,

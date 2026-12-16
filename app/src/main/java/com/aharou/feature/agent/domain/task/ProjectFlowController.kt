@@ -75,7 +75,8 @@ class ProjectFlowController @Inject constructor(
                 if (!completed) { rerun -= key; if (generations[key] === generation) generations.remove(key) }
             }
             try {
-                if (rerun.remove(key) && completed && hasPendingTasks(key) && generations[key] === generation) start(key, true)
+                if (rerun.remove(key) && completed && hasPendingTasks(key) && generations[key] ===
+                    generation) start(key, true)
             } finally { if (generations[key] === generation) generations.remove(key) }
         }
         projectJobs[key] = job
@@ -159,14 +160,18 @@ class ProjectFlowController @Inject constructor(
     }
 
     private suspend fun hasPendingTasks(key: ProjectRunKey): Boolean = try {
-        repository.load(key.workspace).tasks.any { it.projectId == key.projectId && !it.isRequirementBranch && !ProjectWorkflowPlan.delivered(it) }
+        repository.load(key.workspace).tasks.any {
+            it.projectId == key.projectId && !it.isRequirementBranch && !ProjectWorkflowPlan.delivered(it)
+        }
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (failure: Exception) { error(key.workspace, failure.message ?: "TASK_READ_FAILED"); false }
 
     private fun publish() {
         mutable.value = mutable.value.copy(projects = projectJobs.keys.toSet(), tasks = taskJobs.keys.toSet())
     }
-    private fun clearError(workspace: String) { mutable.value = mutable.value.copy(errors = mutable.value.errors - workspace) }
+    private fun clearError(
+        workspace: String
+    ) { mutable.value = mutable.value.copy(errors = mutable.value.errors - workspace) }
     private fun error(workspace: String, message: String) {
         mutable.value = mutable.value.copy(errors = mutable.value.errors + (workspace to message))
     }

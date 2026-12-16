@@ -220,7 +220,7 @@ class S3BackupStorage(
     private fun sha256HexOfFile(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
-            val buffer = ByteArray(64 * 1024)
+            val buffer = ByteArray(size = 64 * 1024)
             while (true) {
                 val read = input.read(buffer)
                 if (read < 0) break

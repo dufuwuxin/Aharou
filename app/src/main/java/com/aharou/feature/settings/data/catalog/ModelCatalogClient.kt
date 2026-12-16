@@ -51,7 +51,7 @@ class ModelCatalogClient @Inject constructor(
                 RepoDataFetcher.DEFAULT_CLIENT.newCall(request).execute().use { response ->
                     when {
                         // 304：正文没变，只把抓取时间刷新一下，别让缓存被一直判成过期。
-                        response.code == 304 && cached != null -> {
+                        response.code == java.net.HttpURLConnection.HTTP_NOT_MODIFIED && cached != null -> {
                             cache.markValidated()
                             Snapshot(cached.body, System.currentTimeMillis(), fromCache = true)
                         }
@@ -152,11 +152,10 @@ class ModelCatalogClient @Inject constructor(
                 kept[providerId] = JsonObject(sanitizedProvider)
                 keptModelCount += keptModels.size
             }
-            if (kept.isEmpty() || keptModelCount == 0) {
+            return if (kept.isEmpty() || keptModelCount == 0) {
                 FileLogger.w(TAG, "过滤后没有任何内置 provider / 模型，视为目录不可用")
-                return null
-            }
-            return JsonObject(kept).toString()
+                null
+            } else JsonObject(kept).toString()
         }
 
         // 逐字段校验：已知字段类型不符就剔掉该字段（解析时按缺字段降级），未知字段原样保留。
@@ -174,7 +173,8 @@ class ModelCatalogClient @Inject constructor(
                 val value = out[key]
                 if (value != null) {
                     val obj = value as? JsonObject
-                    if (obj == null) out.remove(key) else out[key] = JsonObject(obj.filterValues { it is JsonPrimitive })
+                    if (obj == null) out.remove(key) else out[key] =
+                        JsonObject(obj.filterValues { it is JsonPrimitive })
                 }
             }
             out["modalities"]?.let { value ->

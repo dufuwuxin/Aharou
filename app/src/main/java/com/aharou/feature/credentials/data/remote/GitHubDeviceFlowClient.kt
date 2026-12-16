@@ -13,6 +13,11 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val CONNECT_SECONDS = 15L
+private const val READ_SECONDS = 20L
+private const val WRITE_SECONDS = 15L
+private const val CALL_SECONDS = 25L
+
 /** 内置 GitHub App 的公开参数（Client ID / slug 属公开信息，非密钥）。 */
 object GitHubAppConfig {
     const val CLIENT_ID = "Iv23liRFlvafoZphgslm"
@@ -75,10 +80,10 @@ class GitHubDeviceFlowClient @Inject constructor() {
     }
 
     private val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(WRITE_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(CALL_SECONDS, TimeUnit.SECONDS)
         .proxyAuthenticator(AppProxy.okHttpAuthenticator)
         .build()
 

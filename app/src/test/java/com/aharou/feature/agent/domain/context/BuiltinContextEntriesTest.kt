@@ -21,7 +21,10 @@ import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -47,7 +50,8 @@ class BuiltinContextEntriesTest {
         "steward-judge-input-request", "mobile-operator-system-request",
         "mobile-operator-format-retry-request", "mobile-operator-input-request")
     private val changedSeedOrder = listOf("archive-execution-supplement") + auxiliaryPromptIds + listOf(
-        "project-task-context-rules-request", "project-task-context-slot") + auditIds + promptDesignIds + listOf(omiMemoryId)
+        "project-task-context-rules-request", "project-task-context-slot"
+    ) + auditIds + promptDesignIds + listOf(omiMemoryId)
     private val legacyRecordedIds = setOf("main-foundation", "member-foundation", "title-request",
         "main-tool-directory", "member-tool-directory")
     private fun seeds() = BuiltinContextEntries(File(temp.root, ".context-defaults-v1")) { asset.readText() }
@@ -76,7 +80,11 @@ class BuiltinContextEntriesTest {
             it.category == ContextCategory.RULE && it.loading == ContextLoad.SEARCH &&
                 it.requestKey == null && it.folder == "执行机制" && it.worldbook.priority == -1
         })
-        assertTrue(promptDesignEntries.all { it.content.contains("oh-my-pi main@4df653426f40ee1eb78ef408528eb9e6a5275b9d") })
+        assertTrue(
+            promptDesignEntries.all {
+                it.content.contains("oh-my-pi main@4df653426f40ee1eb78ef408528eb9e6a5275b9d")
+            }
+        )
         val omiMemory = defaults.single { it.id == omiMemoryId }
         assertEquals("记忆是线索，不是当前事实", omiMemory.title)
         assertTrue(omiMemory.category == ContextCategory.RULE && omiMemory.loading == ContextLoad.SEARCH)
@@ -87,7 +95,11 @@ class BuiltinContextEntriesTest {
             assertEquals(if (it.id == nodeAuditId) 100 else -1, it.worldbook.priority)
         }
         defaults.filter { it.id !in changedSeedOrder }.forEach { assertEquals(0, it.worldbook.priority) }
-        assertTrue(defaults.filter { it.requestKey != null }.all { it.folder == "辅助请求" && it.loading == ContextLoad.SEARCH })
+        assertTrue(
+            defaults.filter {
+                it.requestKey != null
+            }.all { it.folder == "辅助请求" && it.loading == ContextLoad.SEARCH }
+        )
         assertFalse(defaults.any { it.folder == "内置默认" || it.folder.startsWith("requests/") })
         for (category in listOf(ContextCategory.MAIN_INJECTED, ContextCategory.ROLE_INJECTED)) {
             val entries = defaults.filter { it.category == category }.map {
@@ -202,12 +214,17 @@ class BuiltinContextEntriesTest {
         File(temp.root, "renamed-injection.md").writeText(MemoryParser.format("改名注入", "自定义", "保留正文",
             contextCategory = injection.category, contextLoad = ContextLoad.OFF, contextFolder = "内置默认"))
         val entries = ContextLibraryRepository(memory, seeds()).list(null)
-        assertFalse(entries.any { it.title == request.title || it.title == injection.title || it.title == removed.title })
+        assertFalse(
+            entries.any {
+                it.title == request.title || it.title == injection.title || it.title == removed.title
+            }
+        )
         assertEquals(executionIds.size + auditIds.size + 4, entries.size)
         assertEquals(request.requestKey, entries.single { it.title == "改名请求" }.requestKey)
         assertEquals("辅助请求", entries.single { it.title == "改名请求" }.folder)
         assertEquals(ContextLoad.OFF, entries.single { it.title == "改名注入" }.loading)
-        assertEquals(setOf(request.id, injection.id, removed.id, "main-tool-directory", "member-tool-directory") + executionIds + auditIds,
+        assertEquals(setOf(request.id, injection.id, removed.id, "main-tool-directory",
+            "member-tool-directory") + executionIds + auditIds,
             File(temp.root, ".context-defaults-v1").readLines().drop(1).toSet())
         val bytes = File(temp.root, "renamed-request.md").readText()
         ContextLibraryRepository(memory, seeds()).list(null)
@@ -221,7 +238,8 @@ class BuiltinContextEntriesTest {
             contextCategory = ContextCategory.RULE, contextLoad = ContextLoad.OFF,
             contextFolder = "requests/${request.requestKey}"))
         val first = ContextLibraryRepository(memory, seeds()).list(null)
-        val addedTitles = seeds().defaults().filter { it.id in executionIds || it.id in auditIds }.map { it.title }.toSet()
+        val addedTitles = seeds().defaults().filter { it.id in executionIds || it.id in
+            auditIds }.map { it.title }.toSet()
         assertEquals(setOf("仅存规则", "主代理工具目录", "成员工具目录") + addedTitles, first.map { it.title }.toSet())
         assertEquals(5, first.count { it.category.isInjection })
         val second = ContextLibraryRepository(memory, seeds()).list(null)
@@ -274,10 +292,14 @@ class BuiltinContextEntriesTest {
 
     @Test fun legacyToolDirectoryIsAddedOnceWithoutRestoringDeletedOrDisabledEntries() {
         val memory = memories()
-        File(temp.root, ".context-defaults-v1").writeText("version=1-legacy\nmain-foundation\nmember-foundation\ntitle-request\n")
+        File(
+            temp.root,
+            ".context-defaults-v1"
+        ).writeText("version=1-legacy\nmain-foundation\nmember-foundation\ntitle-request\n")
         val library = ContextLibraryRepository(memory, seeds())
         val first = library.list(null)
-        val addedTitles = seeds().defaults().filter { it.id in executionIds || it.id in auditIds }.map { it.title }.toSet()
+        val addedTitles = seeds().defaults().filter { it.id in executionIds || it.id in
+            auditIds }.map { it.title }.toSet()
         assertEquals(setOf("主代理工具目录", "成员工具目录") + addedTitles, first.map { it.title }.toSet())
         val entry = first.single { it.title == "主代理工具目录" }
         assertTrue(library.save(entry.copy(content = "用户目录", loading = ContextLoad.OFF), null))
@@ -318,7 +340,11 @@ class BuiltinContextEntriesTest {
         assertEquals(oldIds, defaults.take(oldIds.size).map { it.id })
         assertEquals(ContextCategory.MAIN_INJECTED, additions.single { it.id == "main-execution-contract" }.category)
         assertEquals(ContextCategory.ROLE_INJECTED, additions.single { it.id == "member-execution-contract" }.category)
-        assertTrue(additions.filter { it.id in setOf("main-execution-contract", "member-execution-contract") }.all { it.loading == ContextLoad.FULL })
+        assertTrue(
+            additions.filter {
+                it.id in setOf("main-execution-contract", "member-execution-contract")
+            }.all { it.loading == ContextLoad.FULL }
+        )
         assertTrue(additions.filter { it.id in setOf("execution-source-map", "archive-execution-supplement",
             "project-task-context-rules-request") + auxiliaryPromptIds }.all {
             it.category == ContextCategory.RULE && it.loading == ContextLoad.SEARCH
@@ -360,7 +386,8 @@ class BuiltinContextEntriesTest {
         val library = ContextLibraryRepository(memory, seeds())
         val first = library.list(null)
         val auxiliaryTitles = defaults.filter { it.id in auxiliaryPromptIds }.map { it.title }.toSet()
-        assertEquals(setOf(main.title, member.title, sourceMap.title, archiveSource.title) + projectPromptTitles + auxiliaryTitles + auditTitles + promptDesignTitles + omiMemoryTitle,
+        assertEquals(setOf(main.title, member.title, sourceMap.title, archiveSource.title) + projectPromptTitles +
+            auxiliaryTitles + auditTitles + promptDesignTitles + omiMemoryTitle,
             first.map { it.title }.toSet())
         assertEquals(bytes, File(existing.sourceLabel).readText())
         assertEquals(existing, first.single { it.title == main.title })
@@ -370,7 +397,8 @@ class BuiltinContextEntriesTest {
         assertTrue(library.delete(first.single { it.title == mobilePrompt.title }, null))
         val recorded = receipt.readText()
         val next = ContextLibraryRepository(memory, seeds()).list(null)
-        assertEquals(setOf(main.title, "用户改名契约", archiveSource.title) + projectPromptTitles + auxiliaryTitles + auditTitles + promptDesignTitles + omiMemoryTitle - mobilePrompt.title,
+        assertEquals(setOf(main.title, "用户改名契约", archiveSource.title) + projectPromptTitles + auxiliaryTitles +
+            auditTitles + promptDesignTitles + omiMemoryTitle - mobilePrompt.title,
             next.map { it.title }.toSet())
         assertEquals("用户已有契约", next.single { it.title == main.title }.content)
         assertEquals("用户改写正文", next.single { it.title == "用户改名契约" }.content)
@@ -411,8 +439,16 @@ class BuiltinContextEntriesTest {
         val main = defaults.single { it.id == "main-execution-contract" }
         val member = defaults.single { it.id == "member-execution-contract" }
         val sourceMap = defaults.single { it.id == "execution-source-map" }
-        val context = com.aharou.feature.agent.domain.model.AgentContext(null, null, temp.root.path, null, sessionId = "main")
-        val mainText = library.withPromptSnapshot(context) { library.render(temp.root.path, "main", ContextOrigin.MEMORY) }
+        val context = com.aharou.feature.agent.domain.model.AgentContext(
+            null,
+            null,
+            temp.root.path,
+            null,
+            sessionId = "main"
+        )
+        val mainText = library.withPromptSnapshot(context) {
+            library.render(temp.root.path, "main", ContextOrigin.MEMORY)
+        }
         assertTrue(mainText.contains(main.content))
         assertFalse(mainText.contains(member.content))
         assertFalse(mainText.contains(sourceMap.content))
@@ -428,7 +464,9 @@ class BuiltinContextEntriesTest {
         assertFalse(memberText.contains(main.content))
         val installed = library.list(null).single { it.title == main.title }
         assertTrue(library.save(installed.copy(loading = ContextLoad.OFF), null))
-        val afterOff = library.withPromptSnapshot(context) { library.render(temp.root.path, "main", ContextOrigin.MEMORY) }
+        val afterOff = library.withPromptSnapshot(context) {
+            library.render(temp.root.path, "main", ContextOrigin.MEMORY)
+        }
         assertFalse(afterOff.contains(main.content))
         assertTrue(library.search("执行机制来源与适配", null).any { it.title == sourceMap.title })
         assertTrue(library.search("附件工程机制补充", null).any { it.title == "附件工程机制补充" })
@@ -553,7 +591,10 @@ class BuiltinContextEntriesTest {
             assertEquals(if (expected.id == nodeAuditId) 100 else -1, actual.worldbook.priority)
             assertNull(actual.requestKey)
             if (expected.id == nodeAuditId) {
-                assertEquals(listOf("节点审计", "审计节点", "AI 节点审计", "审计 AI 节点", "审计内置 AI 节点", "审计提示词"), actual.worldbook.triggers)
+                assertEquals(
+                    listOf("节点审计", "审计节点", "AI 节点审计", "审计 AI 节点", "审计内置 AI 节点", "审计提示词"),
+                    actual.worldbook.triggers
+                )
                 assertTrue(actual.content.contains("软件扫描、格式检查和门禁只能提供材料或发现"))
                 assertTrue(actual.content.contains("声明、静态推断、实测或未验证"))
                 assertTrue(actual.content.contains("阻塞、应该改、可选、做对了的四级"))
@@ -566,7 +607,10 @@ class BuiltinContextEntriesTest {
             val preview = library.preview(null, "审计内置 AI 节点", "audit", roleName = role)
             for (expected in defaults) {
                 if (expected.id == nodeAuditId) {
-                    assertTrue("audit omitted=${preview.omitted.filter { it.first.title == nodeAuditTitle }.map { it.second }}; full=${preview.full.map { it.title }}; rendered=${preview.rendered.length}",
+                    val omittedAuditEntries = preview.omitted.filter { it.first.title == nodeAuditTitle }.map { it.second }
+                    val fullTitles = preview.full.map { it.title }
+                    assertTrue(
+                        "audit omitted=$omittedAuditEntries; full=$fullTitles; rendered=${preview.rendered.length}",
                         preview.full.any { it.title == nodeAuditTitle })
                     assertTrue(preview.rendered.contains(expected.content))
                 } else {
@@ -624,7 +668,12 @@ class BuiltinContextEntriesTest {
         val additions = library.list(null)
         assertEquals(auditTitles, additions.map { it.title }.toSet())
         assertTrue(additions.all { it.category == ContextCategory.RULE })
-        assertTrue("audit additions=${additions.map { it.title to it.loading }}", additions.filter { it.title != nodeAuditTitle }.all { it.loading == ContextLoad.SEARCH })
+        assertTrue(
+            "audit additions=${additions.map { it.title to it.loading }}",
+            additions.filter {
+                it.title != nodeAuditTitle
+            }.all { it.loading == ContextLoad.SEARCH }
+        )
         assertEquals(ContextLoad.FULL, additions.single { it.title == nodeAuditTitle }.loading)
         assertEquals(100, additions.single { it.title == nodeAuditTitle }.worldbook.priority)
         assertEquals(oldIds.toSet() + auditIds, receipt.readLines().drop(1).toSet())
@@ -699,7 +748,8 @@ class BuiltinContextEntriesTest {
         val memory = mockk<MemoryRepository>()
         val receipt = File(temp.root, ".context-defaults-v1")
         val seeds = BuiltinContextEntries(receipt,
-            { com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator.Choice.PENDING }) { asset.readText() }
+            { com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator.Choice.PENDING }
+        ) { asset.readText() }
         seeds.ensureSeeded(memory)
         verify { memory wasNot io.mockk.Called }
         assertFalse(receipt.exists())
@@ -719,13 +769,15 @@ class BuiltinContextEntriesTest {
         val keptDefaultId = seeds().defaults().single { it.title == kept.title }.id
         receipt.writeText("version=1\n$keptDefaultId\n")
         val retained = BuiltinContextEntries(receipt,
-            { com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator.Choice.KEEP }) { asset.readText() }
+            { com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator.Choice.KEEP }
+        ) { asset.readText() }
         retained.ensureSeeded(memory)
         assertEquals(before, ContextLibraryRepository(memory).list(null))
         bytes.forEach { (path, content) -> assertEquals(content, File(path).readBytes().toList()) }
         assertTrue(receipt.readLines().containsAll(retained.defaults().map { it.id }))
         val later = BuiltinContextEntries(receipt,
-            { com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator.Choice.APPLY }) { asset.readText() }
+            { com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator.Choice.APPLY }) { asset
+                .readText() }
         later.ensureSeeded(memory)
         assertEquals(before, ContextLibraryRepository(memory).list(null))
     }
@@ -734,7 +786,8 @@ class BuiltinContextEntriesTest {
         val memory = mockk<MemoryRepository>()
         val receipt = File(temp.root, ".context-defaults-v1")
         val seeds = BuiltinContextEntries(receipt,
-            { com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator.Choice.APPLY }) { asset.readText() }
+            { com.aharou.feature.agent.domain.container.BuiltinAssetUpgradeCoordinator.Choice.APPLY }) { asset
+                .readText() }
         seeds.ensureSeeded(memory)
         verify { memory wasNot io.mockk.Called }
         assertTrue(receipt.readLines().containsAll(seeds.defaults().map { it.id }))

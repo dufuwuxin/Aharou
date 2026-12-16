@@ -63,6 +63,21 @@ import com.aharou.core.ui.MinisTextButton
 import com.aharou.core.util.FileLogger
 import kotlinx.coroutines.launch
 
+private const val IDLE_MINUTES_DIGITS = 3
+private const val DOMAIN_ROW_DP = 44
+private const val PHONE_WIDTH = 412
+private const val PHONE_HEIGHT = 915
+private const val PHONE_PRO_WIDTH = 430
+private const val PHONE_PRO_HEIGHT = 932
+private const val TABLET_WIDTH = 820
+private const val TABLET_HEIGHT = 1180
+private const val LAPTOP_WIDTH = 1280
+private const val LAPTOP_HEIGHT = 800
+private const val DESKTOP_WIDTH = 1440
+private const val DESKTOP_HEIGHT = 900
+private const val FULL_HD_WIDTH = 1920
+private const val FULL_HD_HEIGHT = 1080
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserSettingsSheet(
@@ -182,7 +197,10 @@ fun BrowserSettingsSheet(
                             prefs.edit()
                                 .putString("user_agent_profile", profile.name)
                                 .apply()
-                            tabPool.setUserAgentFromUI(profile, if (profile == UserAgentProfile.CUSTOM) customUA else null)
+                            tabPool.setUserAgentFromUI(
+                                profile,
+                                if (profile == UserAgentProfile.CUSTOM) customUA else null
+                            )
                         },
                     )
                     Column(modifier = Modifier.weight(1f)) {
@@ -231,8 +249,8 @@ fun BrowserSettingsSheet(
                 widthText = viewportWidthText,
                 heightText = viewportHeightText,
                 showEditor = showCustomViewportEditor,
-                onWidthChange = { viewportWidthText = it.filter { ch -> ch.isDigit() }.take(5) },
-                onHeightChange = { viewportHeightText = it.filter { ch -> ch.isDigit() }.take(5) },
+                onWidthChange = { viewportWidthText = it.filter { ch -> ch.isDigit() }.take(n = 5) },
+                onHeightChange = { viewportHeightText = it.filter { ch -> ch.isDigit() }.take(n = 5) },
                 onSelectDefault = {
                     viewportMode = ViewportMode.DEFAULT
                     FileLogger.i("BrowserSettings", "viewportMode → DEFAULT")
@@ -252,7 +270,10 @@ fun BrowserSettingsSheet(
                     val h = viewportHeightText.toIntOrNull()
                     if (w != null && h != null && w > 0 && h > 0) {
                         coroutineScope.launch {
-                            tabPool.setGlobalViewport(w.coerceIn(VIEWPORT_MIN, VIEWPORT_MAX), h.coerceIn(VIEWPORT_MIN, VIEWPORT_MAX))
+                            tabPool.setGlobalViewport(
+                                w.coerceIn(VIEWPORT_MIN, VIEWPORT_MAX),
+                                h.coerceIn(VIEWPORT_MIN, VIEWPORT_MAX)
+                            )
                             FileLogger.i("BrowserSettings", "viewport set to ${w}x$h (custom)")
                         }
                     }
@@ -305,7 +326,7 @@ fun BrowserSettingsSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = idleTimeoutText,
-                    onValueChange = { new -> idleTimeoutText = new.filter { it.isDigit() }.take(3) },
+                    onValueChange = { new -> idleTimeoutText = new.filter { it.isDigit() }.take(IDLE_MINUTES_DIGITS) },
                     label = { Text(stringResource(R.string.browser_settings_minutes_label)) },
                     singleLine = true,
                     // [T-android-browser-settings-keyboard-overlap] this
@@ -361,7 +382,10 @@ fun BrowserSettingsSheet(
             if (domains.isEmpty()) {
                 Text(
                     when {
-                        cookieFilterText.isNotBlank() -> stringResource(R.string.browser_settings_no_domains_match, cookieFilterText)
+                        cookieFilterText.isNotBlank() -> stringResource(
+                            R.string.browser_settings_no_domains_match,
+                            cookieFilterText
+                        )
                         hasCookies -> stringResource(R.string.browser_settings_cookies_stored)
                         else -> stringResource(R.string.browser_settings_no_cookies)
                     },
@@ -369,7 +393,8 @@ fun BrowserSettingsSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                LazyColumn(modifier = Modifier.height((domains.size.coerceAtMost(6) * 44).dp)) {
+                LazyColumn(modifier = Modifier.height((domains.size.coerceAtMost(maximumValue = 6) *
+                    DOMAIN_ROW_DP).dp)) {
                     items(domains) { domain ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -390,7 +415,10 @@ fun BrowserSettingsSheet(
                             ) {
                                 Icon(
                                     Icons.Default.Delete,
-                                    contentDescription = stringResource(R.string.browser_settings_clear_cookies_for, domain),
+                                    contentDescription = stringResource(
+                                        R.string.browser_settings_clear_cookies_for,
+                                        domain
+                                    ),
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -406,7 +434,10 @@ fun BrowserSettingsSheet(
                 onClick = { showClearConfirm = true },
                 enabled = hasCookies,
             ) {
-                Text(stringResource(R.string.browser_settings_clear_all_cookies), color = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(R.string.browser_settings_clear_all_cookies),
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         }
     }
@@ -464,12 +495,12 @@ private const val VIEWPORT_MAX = 4096
 private const val VIEWPORT_UA_BREAKPOINT = 768
 
 private val viewportPresets = listOf(
-    Triple("Phone", 412, 915),
-    Triple("Phone Pro", 430, 932),
-    Triple("Tablet", 820, 1180),
-    Triple("Laptop", 1280, 800),
-    Triple("Desktop", 1440, 900),
-    Triple("Full HD", 1920, 1080),
+    Triple("Phone", PHONE_WIDTH, PHONE_HEIGHT),
+    Triple("Phone Pro", PHONE_PRO_WIDTH, PHONE_PRO_HEIGHT),
+    Triple("Tablet", TABLET_WIDTH, TABLET_HEIGHT),
+    Triple("Laptop", LAPTOP_WIDTH, LAPTOP_HEIGHT),
+    Triple("Desktop", DESKTOP_WIDTH, DESKTOP_HEIGHT),
+    Triple("Full HD", FULL_HD_WIDTH, FULL_HD_HEIGHT),
 )
 
 @Composable
@@ -651,12 +682,19 @@ private fun ViewportSection(
 
 private fun uaMismatchWarning(profile: UserAgentProfile, widthText: String): String? {
     val width = widthText.toIntOrNull() ?: return null
-    if (width <= 0) return null
-    return when {
+    return if (width <= 0) null else when {
         !profile.isDesktop && width >= VIEWPORT_UA_BREAKPOINT ->
-            "Viewport ≥${VIEWPORT_UA_BREAKPOINT}px while UA is Mobile — sites may serve a desktop layout that renders awkwardly. Consider switching UA to Desktop."
+            (
+                "Viewport ≥${VIEWPORT_UA_BREAKPOINT}px while UA is Mobile — " +
+                "sites may serve a desktop layout that renders awkwardly. " +
+                "Consider switching UA to Desktop."
+            )
         profile.isDesktop && width < VIEWPORT_UA_BREAKPOINT ->
-            "Viewport <${VIEWPORT_UA_BREAKPOINT}px while UA is Desktop — sites may serve a mobile layout that renders awkwardly. Consider switching UA to Mobile."
+            (
+                "Viewport <${VIEWPORT_UA_BREAKPOINT}px while UA is Desktop — " +
+                "sites may serve a mobile layout that renders awkwardly. " +
+                "Consider switching UA to Mobile."
+            )
         else -> null
     }
 }

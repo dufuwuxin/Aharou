@@ -84,7 +84,8 @@ class TaskTool @Inject constructor(
         }
     }
 
-    override val description: String = "查看团队名称与介绍，并根据介绍向团队分配任务。普通团队只提供介绍和公约；唯一管理员为主代理的团队可查完整流程并用 team_assign 改派现有任务，team_run 仍沿原流程执行。"
+    override val description: String =
+        "查看团队名称与介绍，并根据介绍向团队分配任务。普通团队只提供介绍和公约；唯一管理员为主代理的团队可查完整流程并用 team_assign 改派现有任务，team_run 仍沿原流程执行。"
 
     override val parameters: Map<String, ToolParameter> = TaskToolSpec.parameters
 
@@ -128,11 +129,16 @@ class TaskTool @Inject constructor(
                     spawned += id
                     try {
                         if (onCreated != null) {
-                            val session = checkNotNull(sessionUseCase.getSessionById(id)) { "PROJECT_MEMBER_SESSION_MISSING" }
+                            val session =
+                                checkNotNull(
+                                    sessionUseCase.getSessionById(id)
+                                ) { "PROJECT_MEMBER_SESSION_MISSING" }
                             onCreated(id, session.subagentType?.takeIf { it.isNotBlank() } ?: session.title)
                         }
                     } catch (failure: Exception) {
-                        try { stopProjectMember(id, context) } catch (stopFailure: Exception) { failure.addSuppressed(stopFailure) }
+                        try { stopProjectMember(id, context) } catch (
+                            stopFailure: Exception
+                        ) { failure.addSuppressed(stopFailure) }
                         throw failure
                     }
                 }
@@ -140,7 +146,13 @@ class TaskTool @Inject constructor(
             val args = buildJsonObject { put("team", teamName); put("goal", goal) }
             val parentId = context.sessionId.orEmpty()
             return if (context.agentDefinition == null) {
-                teamTasks.run(args, parentId, workspace = context.projectRoot, expectedSignature = signature, exec = execute)
+                teamTasks.run(
+                    args,
+                    parentId,
+                    workspace = context.projectRoot,
+                    expectedSignature = signature,
+                    exec = execute
+                )
             } else {
                 teamTasks.run(args, parentId, workspace = context.projectRoot, expectedSignature = signature,
                     callerRole = context.agentDefinition, exec = execute)
@@ -169,18 +181,32 @@ class TaskTool @Inject constructor(
         return ToolResult.Success(buildJsonObject { put("id", id); put("state", "stopped") })
     }
 
-    private suspend fun conflictError(conflictId: String, mine: Set<String>, next: String, root: String?): ToolResult.Error {
+    private suspend fun conflictError(conflictId: String, mine: Set<String>, next: String,
+        root: String?): ToolResult.Error {
         val title = sessionUseCase.getSessionById(conflictId)?.title
         val theirs = subAgentWriteLease.pathsFor(conflictId)
-        return ToolResult.Error(WriteLease.conflictMessage(conflictId, title, mine, theirs, next, root), "WRITE_CONFLICT")
+        return ToolResult.Error(
+            WriteLease.conflictMessage(conflictId, title, mine, theirs, next, root),
+            "WRITE_CONFLICT"
+        )
     }
 
-    private suspend fun runPipeline(args: Map<String, JsonElement>, context: AgentContext, onCreated: (suspend (String) -> Unit)? = null): ToolResult =
+    private suspend fun runPipeline(
+        args: Map<String, JsonElement>,
+        context: AgentContext,
+        onCreated: (
+            suspend (String) -> Unit
+        )? = null
+    ): ToolResult =
         stageExecutor.pipeline(args, context, eventBus, { argsToCreate ->
             if (onCreated == null) createSubagent(argsToCreate, context) else
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                     createSubagent(argsToCreate, context).also { result ->
-                        ((result as? ToolResult.Success)?.data as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull?.let { onCreated(it) }
+                        ((result as? ToolResult.Success)?.data as? JsonObject)?.get(
+                            "id"
+                        )?.jsonPrimitive?.contentOrNull?.let {
+                            onCreated(it)
+                        }
                     }
                 }
         }, { readSubagentOutput(it, context) })
@@ -218,7 +244,7 @@ class TaskTool @Inject constructor(
             }
             var missing: String? = null
             definition = selector.resolve(enabled) { missing = it }
-            if (missing != null) return ToolResult.Error(missing!!, "AGENT_NOT_FOUND")
+            if (missing != null) return ToolResult.Error(missing, "AGENT_NOT_FOUND")
         }
         val callerRole = context.agentDefinition
         if (callerRole != null && !callerRole.allowsAgent(definition?.name)) {
@@ -257,7 +283,9 @@ class TaskTool @Inject constructor(
         val explicitModel = (args["model"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
         val explicitProvider = (args["provider"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
         val explicitProviderId = explicitProvider?.let { resolveProviderId(it) }
-        val roleProviderId = if (explicitProvider != null) null else definition?.providerId?.takeIf(String::isNotBlank)?.let { resolveProviderId(it) ?: return ToolResult.Error("Role provider is no longer available", "ROLE_PROVIDER_NOT_FOUND") }
+        val roleProviderId = if (explicitProvider != null) null else definition?.providerId?.takeIf(String::isNotBlank)
+            ?.let { resolveProviderId(it) ?: return ToolResult.Error("Role provider is no longer available",
+            "ROLE_PROVIDER_NOT_FOUND") }
         if (explicitProvider != null && explicitProviderId == null) {
             return ToolResult.Error(
                 "找不到提供商: $explicitProvider（可写 providerId，或设置里显示的提供商名称）",
@@ -268,7 +296,10 @@ class TaskTool @Inject constructor(
         val writePaths = parseWritePaths(args)
         val subSession = createMutex.withLock {
             if (writePaths != null && writePaths.isNotEmpty()) {
-                subAgentWriteLease.conflictingSession(writePaths, eventBus.activeSubSessionIds.value)?.let { conflictId ->
+                subAgentWriteLease.conflictingSession(
+                    writePaths,
+                    eventBus.activeSubSessionIds.value
+                )?.let { conflictId ->
                     return conflictError(conflictId, writePaths, WriteLease.NEXT_CREATE, context.projectRoot)
                 }
             }
@@ -292,7 +323,11 @@ class TaskTool @Inject constructor(
                 explicitModel ?: definition?.model,
                 recipientId = child.id,
             ) else null
-            val spawned = (route?.let { child.copy(providerId = it.binding.providerId, model = it.binding.model) } ?: child).also { created ->
+            val spawned = (
+                route?.let {
+                    child.copy(providerId = it.binding.providerId, model = it.binding.model)
+                } ?: child
+                ).also { created ->
                 if (route == null) sessionUseCase.upsertSession(created)
                 else modelRoutes.saveMember(created, route) { sessionUseCase.upsertSession(created) }
                 writePaths?.let { subAgentWriteLease.register(created.id, it) }
@@ -325,7 +360,10 @@ class TaskTool @Inject constructor(
                 put("id", subSessionId)
                 put("state", "running")
                 definition?.let { put("agent", it.name) }
-                put("message", "成员已创建并开始执行，任务完成后会通知。可用 task(action=\"read\", id=...) 读取输出，task(action=\"stop\", id=...) 主动关闭。")
+                put(
+                    "message",
+                    "成员已创建并开始执行，任务完成后会通知。可用 task(action=\"read\", id=...) 读取输出，task(action=\"stop\", id=...) 主动关闭。"
+                )
             }
         )
     }
@@ -440,7 +478,13 @@ class TaskTool @Inject constructor(
         }
         val parentId = context.sessionId.orEmpty()
         return if (context.agentDefinition == null) {
-            teamTasks.run(args, parentId, context.projectRoot, currentUserText = context.currentUserText, exec = execute)
+            teamTasks.run(
+                args,
+                parentId,
+                context.projectRoot,
+                currentUserText = context.currentUserText,
+                exec = execute
+            )
         } else {
             teamTasks.run(args, parentId, context.projectRoot, currentUserText = context.currentUserText,
                 callerRole = context.agentDefinition, exec = execute)

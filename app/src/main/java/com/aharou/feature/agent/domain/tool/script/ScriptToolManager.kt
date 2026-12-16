@@ -42,7 +42,8 @@ class ScriptToolManager @Inject constructor(
     fun reload() {
         // A corrupt file must not leave previously registered scripts executable.
         try {
-            val loaded = if (file.exists()) json.decodeFromString<List<ScriptToolDefinition>>(file.readText()) else emptyList()
+            val loaded =
+                if (file.exists()) json.decodeFromString<List<ScriptToolDefinition>>(file.readText()) else emptyList()
             publish(loaded, persist = false)
         } catch (e: Exception) {
             unregisterOwned()
@@ -130,7 +131,8 @@ class ScriptToolManager @Inject constructor(
             )
 
         override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
-            if (!isCurrent(definition)) return ToolResult.Error("Script was removed, disabled or changed; request the current tool", "SCRIPT_CHANGED")
+            if (!isCurrent(definition)) return ToolResult
+                .Error("Script was removed, disabled or changed; request the current tool", "SCRIPT_CHANGED")
             val input = args["input"] as? JsonObject
                 ?: return ToolResult.Error("input must be a JSON object", "INVALID_ARGUMENTS")
             val commandArgs = args.filterKeys { it in setOf("timeout", "elevate", "reason") } +

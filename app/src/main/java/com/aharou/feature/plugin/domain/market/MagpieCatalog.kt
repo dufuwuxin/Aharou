@@ -4,6 +4,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+private const val MAX_PACKAGE_NAME = 214
+
 @Serializable
 internal data class MagpieListing(
     @SerialName("package") val packageName: String,
@@ -33,7 +35,8 @@ internal object MagpieCatalog {
         require(registry.plugins.isNotEmpty())
         val seen = HashSet<String>()
         require(registry.plugins.all {
-            it.name.isNotBlank() && it.packageName.length <= 214 && packageName.matches(it.packageName) && seen.add(it.packageName)
+            it.name.isNotBlank() && it.packageName.length <= MAX_PACKAGE_NAME && packageName.matches(it.packageName) &&
+                seen.add(it.packageName)
         })
         return registry.plugins
     }

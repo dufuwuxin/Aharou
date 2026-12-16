@@ -3,16 +3,32 @@ package com.aharou.feature.settings.presentation
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
-import com.aharou.feature.agent.domain.context.*
+import com.aharou.feature.agent.domain.context.ContextCategory
+import com.aharou.feature.agent.domain.context.ContextEntry
+import com.aharou.feature.agent.domain.context.ContextKind
+import com.aharou.feature.agent.domain.context.ContextLoad
+import com.aharou.feature.agent.domain.context.ContextOrigin
+import com.aharou.feature.agent.domain.context.WorldbookRelation
+import com.aharou.feature.agent.domain.context.WorldbookRules
 import com.aharou.feature.agent.domain.memory.MemoryScope
 import com.aharou.feature.agent.presentation.ProjectTaskConversationTestApplication
 import com.aharou.feature.settings.presentation.component.ContextLibraryEditor
 import com.aharou.feature.settings.presentation.component.memoryRulesFromDraft
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -124,7 +140,9 @@ class MemoryEntryFieldsTest {
         open()
         replace(R.string.context_worldbook_triggers, "first draft")
         replace(R.string.context_worldbook_confidence, "bad")
-        compose.runOnIdle { selected.value = entry("second").copy(worldbook = WorldbookRules(triggers = listOf("second"))) }
+        compose.runOnIdle {
+            selected.value = entry("second").copy(worldbook = WorldbookRules(triggers = listOf("second")))
+        }
         text(R.string.context_injection_conditions).performScrollTo().performClick()
         field(R.string.context_worldbook_triggers).performScrollTo().assertTextContains("second")
         save()

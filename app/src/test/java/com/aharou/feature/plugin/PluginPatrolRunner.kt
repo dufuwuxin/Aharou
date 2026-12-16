@@ -72,7 +72,10 @@ object PluginPatrolRunner {
             }
             TransformerFactory.newInstance().newTransformer().transform(DOMSource(document),
                 StreamResult(File(directory, "TEST-${suite.name}.xml")))
-            println("PLUGIN_PATROL_SUITE ${suite.name} cases=${cases.size} failures=${result.failureCount} skipped=${result.ignoreCount}")
+            println((
+                "PLUGIN_PATROL_SUITE ${suite.name} cases=${cases.size} " +
+                "failures=${result.failureCount} skipped=${result.ignoreCount}"
+            ))
             unsuccessful = unsuccessful || !result.wasSuccessful() || cases.isEmpty() || cases.values.any { it.skipped }
         }
         check(!unsuccessful) { "Plugin patrol has failed, missing or skipped tests" }

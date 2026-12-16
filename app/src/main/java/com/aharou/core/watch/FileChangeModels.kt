@@ -54,10 +54,10 @@ class IgnoreRules internal constructor(
     private val patterns: List<String>
 ) {
     /** [relativeParts] 为相对订阅根的路径段（调用方只传父段，不含最后一段）。 */
-    fun isIgnoredDir(relativeParts: List<String>): Boolean {
-        if (relativeParts.isEmpty()) return false
-        if (ignoredNames.isNotEmpty() && relativeParts.any { it in ignoredNames }) return true
-        return patterns.isNotEmpty() && GitIgnoreMatcher.isIgnored(patterns, relativeParts)
+    fun isIgnoredDir(relativeParts: List<String>): Boolean = when {
+        relativeParts.isEmpty() -> false
+        ignoredNames.isNotEmpty() && relativeParts.any { it in ignoredNames } -> true
+        else -> patterns.isNotEmpty() && GitIgnoreMatcher.isIgnored(patterns, relativeParts)
     }
 
     companion object {

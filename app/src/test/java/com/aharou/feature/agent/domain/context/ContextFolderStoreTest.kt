@@ -22,7 +22,11 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class ContextFolderStoreTest {
-    private fun store(root: File): ContextFolderStore = ContextFolderStore(object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+    private fun store(
+        root: File
+    ): ContextFolderStore = ContextFolderStore(object : ContextWrapper(
+        RuntimeEnvironment.getApplication()
+    ) {
         override fun getFilesDir(): File = root
     })
 
@@ -45,7 +49,10 @@ class ContextFolderStoreTest {
             assertTrue(store.create(ContextCategory.MAIN_INJECTED, "通用", null))
             assertTrue(store.create(ContextCategory.MAIN_INJECTED, "项目A", "/workspace/a"))
             assertEquals((builtin + "通用").sorted(), store.list("/workspace/b")[ContextCategory.MAIN_INJECTED])
-            assertEquals((builtin + listOf("通用", "项目A")).toSet(), store.list("/workspace/a")[ContextCategory.MAIN_INJECTED]?.toSet())
+            assertEquals(
+                (builtin + listOf("通用", "项目A")).toSet(),
+                store.list("/workspace/a")[ContextCategory.MAIN_INJECTED]?.toSet()
+            )
             assertFalse(store.create(ContextCategory.RULE, "../escape", null))
             assertFalse(store.create(ContextCategory.RULE, "   ", null))
         } finally { root.deleteRecursively() }
@@ -106,8 +113,25 @@ class ContextFolderStoreTest {
                 assertTrue(store.create(ContextCategory.RULE, "资料库/子", project))
                 assertTrue(store.create(ContextCategory.LONG_TERM, "资料/子", project))
             }
-            assertTrue(store.delete(ContextCategory.RULE, "资料/子", com.aharou.feature.agent.domain.memory.MemoryScope.PROJECT, "/workspace/a"))
-            assertFalse(store(root).listScope(ContextCategory.RULE, com.aharou.feature.agent.domain.memory.MemoryScope.PROJECT, "/workspace/a").any { it == "资料/子" || it.startsWith("资料/子/") })
+            assertTrue(
+                store.delete(
+                    ContextCategory.RULE,
+                    "资料/子",
+                    com.aharou.feature.agent.domain.memory.MemoryScope.PROJECT,
+                    "/workspace/a"
+                )
+            )
+            assertFalse(
+                store(
+                    root
+                ).listScope(
+                    ContextCategory.RULE,
+                    com.aharou.feature.agent.domain.memory.MemoryScope.PROJECT,
+                    "/workspace/a"
+                ).any {
+                    it == "资料/子" || it.startsWith("资料/子/")
+                }
+            )
             assertTrue(store(root).list("/workspace/b").getValue(ContextCategory.RULE).contains("资料/子/孙"))
             assertTrue(store(root).list(null).getValue(ContextCategory.RULE).contains("资料/子/孙"))
             assertTrue(store(root).list("/workspace/a").getValue(ContextCategory.LONG_TERM).contains("资料/子"))
@@ -126,7 +150,14 @@ class ContextFolderStoreTest {
             assertNull(store.snapshot(null))
             assertTrue(store.list(null).isEmpty())
             assertFalse(store.create(ContextCategory.RULE, "资料", null))
-            assertFalse(store.delete(ContextCategory.RULE, "资料", com.aharou.feature.agent.domain.memory.MemoryScope.GLOBAL, null))
+            assertFalse(
+                store.delete(
+                    ContextCategory.RULE,
+                    "资料",
+                    com.aharou.feature.agent.domain.memory.MemoryScope.GLOBAL,
+                    null
+                )
+            )
             assertEquals("{corrupt", file.readText())
         } finally { root.deleteRecursively() }
     }
@@ -136,7 +167,12 @@ class ContextFolderStoreTest {
         try {
             val file = File(root, "aharou-global/memory/.context-folders.json")
             requireNotNull(file.parentFile).mkdirs()
-            file.writeText("""{"__global__":{"RULE":["requests","requests/agent","requests/agent/custom.md"],"ROLE_INJECTED":["内置默认"],"INJECTED":["内置默认"]}}""")
+            file.writeText(
+                (
+                """{"__global__":{"RULE":["requests","requests/agent","requests/""" +
+                """agent/custom.md"],"ROLE_INJECTED":["内置默认"],"INJECTED":["内置默认"]""" +
+                """}}"""
+            ))
             val store = store(root)
             assertEquals(listOf("辅助请求"), store.list(null).getValue(ContextCategory.RULE))
             assertFalse(file.readText().contains("requests"))
@@ -145,13 +181,35 @@ class ContextFolderStoreTest {
             assertEquals(bytes, file.readText())
             for (category in listOf(ContextCategory.ROLE_INJECTED, ContextCategory.MAIN_INJECTED)) {
                 val path = store.list(null).getValue(category).single()
-                assertFalse(store.delete(category, path, com.aharou.feature.agent.domain.memory.MemoryScope.GLOBAL, null))
+                assertFalse(
+                    store.delete(
+                        category,
+                        path,
+                        com.aharou.feature.agent.domain.memory.MemoryScope.GLOBAL,
+                        null
+                    )
+                )
             }
             assertTrue(store.create(ContextCategory.RULE, "空/子", null))
             val version = store.snapshot(null)!!.second
             assertTrue(store.create(ContextCategory.RULE, "空/新", null))
-            assertFalse(store.delete(ContextCategory.RULE, "空", com.aharou.feature.agent.domain.memory.MemoryScope.GLOBAL, null, version))
-            assertTrue(store.delete(ContextCategory.RULE, "空", com.aharou.feature.agent.domain.memory.MemoryScope.GLOBAL, null))
+            assertFalse(
+                store.delete(
+                    ContextCategory.RULE,
+                    "空",
+                    com.aharou.feature.agent.domain.memory.MemoryScope.GLOBAL,
+                    null,
+                    version
+                )
+            )
+            assertTrue(
+                store.delete(
+                    ContextCategory.RULE,
+                    "空",
+                    com.aharou.feature.agent.domain.memory.MemoryScope.GLOBAL,
+                    null
+                )
+            )
             assertFalse(store(root).list(null).getValue(ContextCategory.RULE).any { it == "空" || it.startsWith("空/") })
         } finally { root.deleteRecursively() }
     }

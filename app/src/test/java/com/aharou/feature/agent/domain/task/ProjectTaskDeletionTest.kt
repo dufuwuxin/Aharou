@@ -11,7 +11,10 @@ import javax.inject.Provider
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -36,7 +39,15 @@ class ProjectTaskDeletionTest {
         fun store() = ProjectTaskRepository(context, Provider { error("no planner needed") }, Provider { workspaces })
         val repo = store()
         repo.createOwnedProject("project", "purpose", "/source", id)
-        val root = repo.save(ProjectTask(id = "root", projectId = id, workspace = path, title = "root", requirement = "root"))
+        val root = repo.save(
+            ProjectTask(
+                id = "root",
+                projectId = id,
+                workspace = path,
+                title = "root",
+                requirement = "root"
+            )
+        )
         val child = repo.save(ProjectTask(id = "child", projectId = id, workspace = path, parentId = root.id,
             title = "child", requirement = "child"))
         val outside = repo.save(ProjectTask(id = "outside", projectId = id, workspace = path,
@@ -63,7 +74,8 @@ class ProjectTaskDeletionTest {
         val reopened = store()
         assertEquals(listOf(outside.id), reopened.load(path).tasks.map { it.id })
         for (late in listOf(root, child)) {
-            try { reopened.save(late.copy(status = ProjectTaskStatus.REVIEW)); fail("late write resurrected deleted task") }
+            try { reopened.save(late.copy(status =
+                ProjectTaskStatus.REVIEW)); fail("late write resurrected deleted task") }
             catch (expected: IllegalStateException) { assertEquals("TASK_DELETED", expected.message) }
         }
         assertEquals(listOf(outside.id), store().load(path).tasks.map { it.id })

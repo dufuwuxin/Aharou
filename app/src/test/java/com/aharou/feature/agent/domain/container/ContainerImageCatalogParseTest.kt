@@ -64,7 +64,11 @@ class ContainerImageCatalogParseTest {
 
     @Test
     fun `缺EOL字段的旧清单_按无数据处理且展示名不变`() {
-        val json = """{"sources":{},"images":[{"id":"x","name":"X","version":"1.2","path":"p","abiNames":{"arm64":"arm64"}}]}"""
+        val json =
+            (
+            """{"sources":{},"images":[{"id":"x","name":"X","version":"1.2",""" +
+            """"path":"p","abiNames":{"arm64":"arm64"}}]}"""
+        )
         val entry = ContainerImageCatalog.parseContainerImageCatalog(json)!!.images.single()
         assertNull(entry.eol)
         assertNull(entry.supportEnds)

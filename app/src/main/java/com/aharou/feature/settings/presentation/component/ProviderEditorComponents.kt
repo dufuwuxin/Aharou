@@ -38,7 +38,10 @@ internal fun ProviderConnectionSummary(provider: AIProviderConfig, modifier: Mod
     } else {
         stringResource(R.string.provider_detail_limit_unlimited)
     }
-    val proxy = stringResource(if (provider.proxyEnabled) R.string.provider_detail_proxy_custom else R.string.provider_detail_proxy_global)
+    val proxy =
+        stringResource(
+            if (provider.proxyEnabled) R.string.provider_detail_proxy_custom else R.string.provider_detail_proxy_global
+        )
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
@@ -73,7 +76,12 @@ internal fun ProviderDetailOverview(
     val source = when {
         config.pluginProviderRef != null -> stringResource(R.string.provider_detail_source_plugin)
         accountManaged -> stringResource(R.string.provider_detail_source_account)
-        config.multiKeyEnabled -> stringResource(R.string.provider_detail_source_multi_key, config.apiKeys.count { it.value.isNotBlank() })
+        config.multiKeyEnabled -> stringResource(
+            R.string.provider_detail_source_multi_key,
+            config.apiKeys.count {
+                it.value.isNotBlank()
+            }
+        )
         else -> stringResource(R.string.provider_detail_source_builtin, providerTypeLabel(config.type))
     }
     val model = config.effectiveModel.ifBlank { stringResource(R.string.provider_detail_no_model) }

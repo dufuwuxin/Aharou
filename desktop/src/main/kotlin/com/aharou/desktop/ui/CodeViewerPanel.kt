@@ -11,6 +11,8 @@ import org.fife.ui.rsyntaxtextarea.Theme
 import org.fife.ui.rtextarea.RTextScrollPane
 import java.io.File
 
+private const val EDITOR_TAB_SIZE = 4
+
 /**
  * 文件查看/编辑区。
  *
@@ -23,7 +25,7 @@ fun CodeViewerPanel(file: File?, content: String, modifier: Modifier = Modifier)
         RSyntaxTextArea().apply {
             isCodeFoldingEnabled = true
             antiAliasingEnabled = true
-            tabSize = 4
+            tabSize = EDITOR_TAB_SIZE
         }.also { applyDarkTheme(it) }
     }
 
@@ -49,23 +51,27 @@ private fun applyDarkTheme(area: RSyntaxTextArea) {
     }
 }
 
-private fun styleFor(name: String?): String = when (name?.substringAfterLast('.', "")?.lowercase()) {
-    "kt", "kts" -> SyntaxConstants.SYNTAX_STYLE_KOTLIN
-    "java" -> SyntaxConstants.SYNTAX_STYLE_JAVA
+private fun styleFor(name: String?): String = when (val extension = name?.substringAfterLast('.', "")?.lowercase()) {
     "xml", "html", "htm" -> SyntaxConstants.SYNTAX_STYLE_XML
     "json" -> SyntaxConstants.SYNTAX_STYLE_JSON
-    "gradle" -> SyntaxConstants.SYNTAX_STYLE_GROOVY
     "md", "markdown" -> SyntaxConstants.SYNTAX_STYLE_MARKDOWN
+    "yml", "yaml" -> SyntaxConstants.SYNTAX_STYLE_YAML
+    "sql" -> SyntaxConstants.SYNTAX_STYLE_SQL
+    "toml", "ini", "properties", "conf" -> SyntaxConstants.SYNTAX_STYLE_PROPERTIES_FILE
+    else -> sourceStyleFor(extension)
+}
+
+private fun sourceStyleFor(extension: String?): String = when (extension) {
+    "kt", "kts" -> SyntaxConstants.SYNTAX_STYLE_KOTLIN
+    "java" -> SyntaxConstants.SYNTAX_STYLE_JAVA
+    "gradle" -> SyntaxConstants.SYNTAX_STYLE_GROOVY
     "py" -> SyntaxConstants.SYNTAX_STYLE_PYTHON
     "js", "mjs" -> SyntaxConstants.SYNTAX_STYLE_JAVASCRIPT
     "ts" -> SyntaxConstants.SYNTAX_STYLE_TYPESCRIPT
     "sh", "bash" -> SyntaxConstants.SYNTAX_STYLE_UNIX_SHELL
-    "yml", "yaml" -> SyntaxConstants.SYNTAX_STYLE_YAML
-    "sql" -> SyntaxConstants.SYNTAX_STYLE_SQL
     "c", "h" -> SyntaxConstants.SYNTAX_STYLE_C
     "cpp", "hpp", "cc" -> SyntaxConstants.SYNTAX_STYLE_CPLUSPLUS
     "rs" -> SyntaxConstants.SYNTAX_STYLE_RUST
     "go" -> SyntaxConstants.SYNTAX_STYLE_GO
-    "toml", "ini", "properties", "conf" -> SyntaxConstants.SYNTAX_STYLE_PROPERTIES_FILE
     else -> SyntaxConstants.SYNTAX_STYLE_NONE
 }

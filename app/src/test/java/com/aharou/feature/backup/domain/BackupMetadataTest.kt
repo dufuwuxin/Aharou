@@ -42,6 +42,12 @@ class BackupMetadataTest {
     @Test
     fun legacySnapshotPreservesSettingsScope() {
         assertFalse(BackupSnapshot(schemaVersion = 55, createdAt = 0).toMetadata().includesAppSettings)
-        assertTrue(BackupSnapshot(schemaVersion = 55, createdAt = 0, themeMode = "AUTO").toMetadata().includesAppSettings)
+        assertTrue(
+            BackupSnapshot(
+                schemaVersion = 55,
+                createdAt = 0,
+                themeMode = "AUTO"
+            ).toMetadata().includesAppSettings
+        )
     }
 }

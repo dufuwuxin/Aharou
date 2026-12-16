@@ -7,7 +7,11 @@ import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.subagent.AgentDefinition
 import io.mockk.every
 import io.mockk.mockk
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorldbookRulesTest {
@@ -66,7 +70,12 @@ class WorldbookRulesTest {
         assertEquals(6, result.omitted.size)
         assertTrue(ContextLibraryPlanner.plan(entries, userText = "needle", memoryAllowed = false).full.isEmpty())
         assertTrue(ContextLibraryPlanner.plan(listOf(normal)).full.isEmpty())
-        assertTrue(ContextLibraryPlanner.plan(listOf(normal.copy(category = ContextCategory.TEMPORARY)), userText = "needle").full.isEmpty())
+        assertTrue(
+            ContextLibraryPlanner.plan(
+                listOf(normal.copy(category = ContextCategory.TEMPORARY)),
+                userText = "needle"
+            ).full.isEmpty()
+        )
     }
 
     @Test fun priorityIsStableAndStillConsumesBothOriginalBudgets() {
@@ -75,8 +84,16 @@ class WorldbookRulesTest {
         val result = ContextLibraryPlanner.plan(entries)
         assertEquals("e30", result.full.first().id)
         assertEquals(listOf("e30", "e0", "e1"), result.full.map { it.id })
-        assertTrue(result.full.sumOf { result.renderedEntries.getValue(it.id).length } <= ContextLibraryPlanner.FULL_TOTAL_CHARS)
-        assertTrue(result.indexed.sumOf { result.renderedEntries.getValue(it.id).length } <= ContextLibraryPlanner.INDEX_TOTAL_CHARS)
+        assertTrue(
+            result.full.sumOf {
+                result.renderedEntries.getValue(it.id).length
+            } <= ContextLibraryPlanner.FULL_TOTAL_CHARS
+        )
+        assertTrue(
+            result.indexed.sumOf {
+                result.renderedEntries.getValue(it.id).length
+            } <= ContextLibraryPlanner.INDEX_TOTAL_CHARS
+        )
         assertTrue(result.omitted.any { it.second == "index budget exceeded" })
         assertFalse(result.rendered.contains("confidence="))
     }
@@ -99,22 +116,46 @@ class WorldbookRulesTest {
             library.render("/project", "s", ContextOrigin.MEMORY)
         }.isEmpty())
         assertEquals(rendered, library.withPromptSnapshot(ctx) {
-            library.withPromptSnapshot(ctx.copy(currentUserText = "history")) { library.render("/project", "s", ContextOrigin.MEMORY) }
+            library.withPromptSnapshot(ctx.copy(currentUserText = "history")) {
+                library.render("/project", "s", ContextOrigin.MEMORY)
+            }
             library.render("/project", "s", ContextOrigin.MEMORY)
         })
     }
 
     @Test fun rolePreviewMatchesActualRoleAndMemberMemoryDisableStillWins() {
         val memories = mockk<MemoryRepository>()
-        val rules = WorldbookRules(triggers = listOf("needle"), roles = listOf("reviewer"), audiences = listOf(WorldbookAudience.ROLE))
+        val rules =
+            WorldbookRules(
+                triggers = listOf("needle"),
+                roles = listOf("reviewer"),
+                audiences = listOf(WorldbookAudience.ROLE)
+            )
         val rows = listOf(Memory("role", "summary", MemoryScope.GLOBAL, content = "role body", worldbook = rules,
             contextCategory = ContextCategory.ROLE_INJECTED, contextLoad = ContextLoad.FULL),
-            Memory("ordinary", "summary", MemoryScope.GLOBAL, content = "ordinary body", worldbook = rules, contextLoad = ContextLoad.FULL))
+            Memory(
+                "ordinary",
+                "summary",
+                MemoryScope.GLOBAL,
+                content = "ordinary body",
+                worldbook = rules,
+                contextLoad = ContextLoad.FULL
+            )
+        )
         every { memories.listMemoriesInScope(MemoryScope.GLOBAL, any()) } returns rows
         every { memories.listMemoriesInScope(MemoryScope.PROJECT, any()) } returns emptyList()
         val library = ContextLibraryRepository(memories)
         val role = AgentDefinition("reviewer", "review", inject = emptySet(), prompt = "")
-        val ctx = AgentContext(null, null, "/project", null, currentUserText = "needle", sessionId = "s", agentDefinition = role)
+        val ctx =
+            AgentContext(
+                null,
+                null,
+                "/project",
+                null,
+                currentUserText = "needle",
+                sessionId = "s",
+                agentDefinition = role
+            )
         val actual = library.withPromptSnapshot(ctx) { library.render("/project", "s", ContextOrigin.MEMORY) }
         val preview = library.preview("/project", "needle", "s", roleName = "reviewer", memoryAllowed = false)
         assertEquals(preview.rendered, actual)
@@ -157,7 +198,14 @@ class WorldbookRulesTest {
             assertTrue(library.preview("/project", "needle", "s", roleName = "reviewer").full.isEmpty())
             enabled = true
             assertEquals("named-body", read())
-            assertEquals(listOf("named"), library.preview("/project", "needle", "s", roleName = "reviewer").full.map { it.title })
+            assertEquals(
+                listOf(
+                    "named"
+                ),
+                library.preview("/project", "needle", "s", roleName = "reviewer").full.map {
+                    it.title
+                }
+            )
             row = row.copy(contextLoad = ContextLoad.SEARCH)
             assertEquals("named-body", read()) // Explicit retrieval remains distinct from automatic injection.
             assertTrue(library.preview("/project", "needle", "s", roleName = "reviewer").full.isEmpty())
@@ -184,7 +232,12 @@ class WorldbookRulesTest {
     @Test fun invalidMetadataIsRejectedAndDefaultsRoundTrip() {
         assertEquals(WorldbookRules(), WorldbookRules.fromJson("{}"))
         assertEquals(WorldbookRules(), WorldbookRules.fromJson(WorldbookRules().toJson()))
-        for (json in listOf("{\"confidence\":1.1}", "{\"importance\":-1}", "{\"triggers\":[\"\"]}", "{\"unknown\":true}")) {
+        for (json in listOf(
+            "{\"confidence\":1.1}",
+            "{\"importance\":-1}",
+            "{\"triggers\":[\"\"]}",
+            "{\"unknown\":true}"
+        )) {
             assertTrue(runCatching { WorldbookRules.fromJson(json) }.isFailure)
         }
         assertTrue(runCatching { WorldbookRules(confidence = Double.NaN) }.isFailure)

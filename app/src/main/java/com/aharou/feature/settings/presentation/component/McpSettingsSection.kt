@@ -40,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -411,7 +410,6 @@ internal fun McpServerRow(
     onLongClick: (() -> Unit)? = null
 ) {
     val isConnected = server.enabled && status?.state == McpServerStatus.State.CONNECTED
-    val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
     val statusText = when {
         !server.enabled -> stringResource(R.string.mcp_disabled)
@@ -498,9 +496,12 @@ internal fun McpServerRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     McpPill(
-                        text = if (scope == McpScope.PROJECT) stringResource(R.string.mcp_scope_project) else stringResource(R.string.mcp_scope_global),
-                        textColor = if (scope == McpScope.PROJECT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        backgroundColor = if (scope == McpScope.PROJECT) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        text = if (scope == McpScope.PROJECT) stringResource(R.string
+                            .mcp_scope_project) else stringResource(R.string.mcp_scope_global),
+                        textColor = if (scope == McpScope.PROJECT) MaterialTheme.colorScheme.primary else MaterialTheme
+                            .colorScheme.onSurfaceVariant,
+                        backgroundColor = if (scope == McpScope.PROJECT) MaterialTheme.colorScheme.primary.copy(alpha =
+                            0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                     )
                     McpPill(
                         text = typeText,

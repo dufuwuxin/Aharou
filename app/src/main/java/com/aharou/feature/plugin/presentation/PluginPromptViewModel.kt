@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val MAX_PROMPT_LENGTH = 40000
+
 data class PluginPromptDraft(val id: String, val workspace: String, val content: String, val version: String,
                              val saving: Boolean = false, val failed: Boolean = false)
 
@@ -43,7 +45,7 @@ class PluginPromptViewModel @Inject constructor(
     fun save(text: String?) {
         val draft = _draft.value ?: return
         if (draft.saving) return
-        if (workspace.currentPath() != draft.workspace || (text?.length ?: 0) > 40000) {
+        if (workspace.currentPath() != draft.workspace || (text?.length ?: 0) > MAX_PROMPT_LENGTH) {
             _draft.value = draft.copy(failed = true)
             return
         }
@@ -51,7 +53,14 @@ class PluginPromptViewModel @Inject constructor(
         viewModelScope.launch {
             val error = try {
                 withContext(Dispatchers.IO) {
-                    store.editPrompt(ToolPromptMetadata.pluginKey(draft.id), text, draft.version, draft.workspace) { "" }
+                    store.editPrompt(
+                        ToolPromptMetadata.pluginKey(draft.id),
+                        text,
+                        draft.version,
+                        draft.workspace
+                    ) {
+                        ""
+                    }
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure

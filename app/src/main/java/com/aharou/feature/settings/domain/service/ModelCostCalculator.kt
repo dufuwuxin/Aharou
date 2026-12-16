@@ -37,7 +37,8 @@ internal fun pricedTokenCost(
     input: Long, cacheRead: Long, output: Long, cacheWrite: Long,
     inputPrice: Double?, outputPrice: Double?, readPrice: Double?, writePrice: Double?,
 ): Double? {
-    if (input < 0 || output < 0 || cacheRead < 0 || cacheWrite < 0 || cacheRead > input || cacheWrite > input - cacheRead) return null
+    if (input < 0 || output < 0 || cacheRead < 0 || cacheWrite < 0 || cacheRead > input || cacheWrite > input -
+        cacheRead) return null
     val items = listOf(input - cacheRead - cacheWrite to inputPrice, output to outputPrice,
         cacheRead to readPrice, cacheWrite to writePrice)
     var cost = 0.0

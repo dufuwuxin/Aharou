@@ -118,13 +118,13 @@ class CallLogQuery @Inject constructor(
         }
 
     private fun callType(raw: Int?): String = when (raw) {
-        1 -> "incoming"
-        2 -> "outgoing"
-        3 -> "missed"
-        4 -> "voicemail"
-        5 -> "rejected"
-        6 -> "blocked"
-        7 -> "answered_externally"
+        CallLog.Calls.INCOMING_TYPE -> "incoming"
+        CallLog.Calls.OUTGOING_TYPE -> "outgoing"
+        CallLog.Calls.MISSED_TYPE -> "missed"
+        CallLog.Calls.VOICEMAIL_TYPE -> "voicemail"
+        CallLog.Calls.REJECTED_TYPE -> "rejected"
+        CallLog.Calls.BLOCKED_TYPE -> "blocked"
+        CallLog.Calls.ANSWERED_EXTERNALLY_TYPE -> "answered_externally"
         else -> "unknown"
     }
 }

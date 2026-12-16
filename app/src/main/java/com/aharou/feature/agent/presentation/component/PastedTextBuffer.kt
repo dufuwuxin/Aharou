@@ -62,6 +62,9 @@ data class PastedText(
     val placeholder: String get() = placeholderFor(id)
 
     companion object {
+        internal const val ENGLISH_LONG_PASTE_WORD_THRESHOLD = 1_000
+        internal const val NON_ENGLISH_LONG_PASTE_CHAR_THRESHOLD = 1_200
+
         fun placeholderFor(id: Int): String = "[Pasted#$id]"
     }
 }
@@ -147,9 +150,9 @@ fun isLongPastedText(inserted: String): Boolean {
     val asciiLetters = inserted.count { it in 'A'..'Z' || it in 'a'..'z' }
     val englishDominant = asciiLetters > inserted.length / 2
     return if (englishDominant) {
-        inserted.split(' ', '\n', '\t', '\r').count { it.isNotEmpty() } > 1000
+        inserted.split(' ', '\n', '\t', '\r').count { it.isNotEmpty() } > PastedText.ENGLISH_LONG_PASTE_WORD_THRESHOLD
     } else {
-        inserted.length > 1200
+        inserted.length > PastedText.NON_ENGLISH_LONG_PASTE_CHAR_THRESHOLD
     }
 }
 

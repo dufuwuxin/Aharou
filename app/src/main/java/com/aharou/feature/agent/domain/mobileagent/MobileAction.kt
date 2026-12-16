@@ -5,6 +5,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlin.math.roundToInt
 
+private const val MAX_LONG_PRESS_SECONDS = 5.0
+private const val MILLIS_PER_SECOND = 1000
+private const val SWIPE_DURATION_MS = 300
+private const val MAX_WAIT_SECONDS = 10.0
+
 /**
  * 一步的下场：要么落到设备上执行、要么是循环的终点或暂停点。
  *
@@ -39,8 +44,7 @@ object MobileCoordinates {
 
     /** 归一化值 → 像素；越界或尺寸未知返回 null。 */
     fun toPixels(value: Double, dimension: Int): Int? {
-        if (dimension <= 0) return null
-        if (value < 0.0 || value > SPACE.toDouble()) return null
+        if ((dimension <= 0) || (value < 0.0 || value > SPACE.toDouble())) return null
         return (value / SPACE * dimension).roundToInt().coerceIn(0, dimension - 1)
     }
 }
@@ -114,7 +118,8 @@ object MobileAction {
                             put("action", JsonPrimitive("swipe"))
                             put("x", JsonPrimitive(x)); put("y", JsonPrimitive(y))
                             put("x2", JsonPrimitive(x)); put("y2", JsonPrimitive(y))
-                            put("duration", JsonPrimitive(seconds(num("time"), 1.0, 5.0).times(1000).toInt()))
+                            put("duration", JsonPrimitive(seconds(num("time"), 1.0,
+                                MAX_LONG_PRESS_SECONDS).times(MILLIS_PER_SECOND).toInt()))
                             put("label", JsonPrimitive(label))
                         },
                         label,
@@ -135,7 +140,7 @@ object MobileAction {
                             put("action", JsonPrimitive("swipe"))
                             put("x", JsonPrimitive(xy.getValue("x"))); put("y", JsonPrimitive(xy.getValue("y")))
                             put("x2", JsonPrimitive(xy.getValue("x2"))); put("y2", JsonPrimitive(xy.getValue("y2")))
-                            put("duration", JsonPrimitive(300))
+                            put("duration", JsonPrimitive(SWIPE_DURATION_MS))
                             put("label", JsonPrimitive(label))
                         },
                         label,
@@ -147,7 +152,11 @@ object MobileAction {
                 val text = str("text")
                 if (text.isEmpty()) PlannedAction.Invalid("type 需要 text")
                 else PlannedAction.Device(
-                    mapOf("action" to JsonPrimitive("type"), "text" to JsonPrimitive(text), "label" to JsonPrimitive(label)),
+                    mapOf(
+                        "action" to JsonPrimitive("type"),
+                        "text" to JsonPrimitive(text),
+                        "label" to JsonPrimitive(label)
+                    ),
                     label,
                 )
             }
@@ -156,7 +165,11 @@ object MobileAction {
                 val code = KEYCODES[str("key").lowercase()]
                 if (code == null) PlannedAction.Invalid("key 只支持 back / home / recents")
                 else PlannedAction.Device(
-                    mapOf("action" to JsonPrimitive("key"), "keycode" to JsonPrimitive(code), "label" to JsonPrimitive(label)),
+                    mapOf(
+                        "action" to JsonPrimitive("key"),
+                        "keycode" to JsonPrimitive(code),
+                        "label" to JsonPrimitive(label)
+                    ),
                     label,
                 )
             }
@@ -166,7 +179,7 @@ object MobileAction {
                 if (app.isEmpty()) PlannedAction.Invalid("open 需要 App 名称（text）") else PlannedAction.Open(app)
             }
 
-            "wait" -> PlannedAction.Wait(seconds(num("time"), 2.0, 10.0))
+            "wait" -> PlannedAction.Wait(seconds(num("time"), 2.0, MAX_WAIT_SECONDS))
 
             "answer" -> PlannedAction.Finish("done", str("text").ifEmpty { step.thought })
             "terminate" -> {
@@ -203,5 +216,5 @@ object MobileAction {
     }
 
     private fun seconds(value: Double?, default: Double, cap: Double): Double =
-        (value ?: default).coerceIn(0.2, cap)
+        (value ?: default).coerceIn(minimumValue = 0.2, cap)
 }

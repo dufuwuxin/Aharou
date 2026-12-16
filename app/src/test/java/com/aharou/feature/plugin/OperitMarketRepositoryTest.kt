@@ -6,7 +6,10 @@ import android.net.Uri
 import com.aharou.feature.agent.domain.skill.SkillImportReport
 import com.aharou.feature.agent.domain.skill.SkillRepository
 import com.aharou.feature.agent.domain.skill.SkillScope
-import com.aharou.feature.plugin.domain.market.*
+import com.aharou.feature.plugin.domain.market.OperitAsset
+import com.aharou.feature.plugin.domain.market.OperitEntry
+import com.aharou.feature.plugin.domain.market.OperitMarketRepository
+import com.aharou.feature.plugin.domain.market.OperitVersion
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -24,7 +27,11 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -86,7 +93,9 @@ class OperitMarketRepositoryTest {
         val bytes = "---\nname: fixture\ndescription: fixture\n---\nfixture".toByteArray()
         val repo = repository(bytes)
         val entry = item("fixture.md", bytes)
-        every { skills.importMarkdown(any(), any(), SkillScope.GLOBAL, false) } returns SkillImportReport(listOf("fixture"))
+        every {
+            skills.importMarkdown(any(), any(), SkillScope.GLOBAL, false)
+        } returns SkillImportReport(listOf("fixture"))
         assertEquals(listOf("fixture"), repo.importSkill(entry, entry.assets.single()).imported)
         verify(exactly = 1) { skills.importMarkdown(bytes.toString(Charsets.UTF_8), any(), SkillScope.GLOBAL, false) }
         verify(exactly = 0) { resolver.openOutputStream(any(), any()) }

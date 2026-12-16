@@ -15,7 +15,9 @@ class SkillMarketSourceTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     private fun sha256(bytes: ByteArray): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
+            "%02x".format(it.toInt() and 0xff)
+        }
 
     private val skillsSh = SkillMarketSourceDef(
         kind = "search",
@@ -86,7 +88,12 @@ class SkillMarketSourceTest {
     fun sourceLicenseProvidesExpectedFilenameWhenSkillDoesNotHaveOne() {
         val license = "Apache License".toByteArray()
 
-        val packaged = withSourceLicense(listOf("SKILL.md" to byteArrayOf(1)), "LICENSE.txt", sha256(license), license)!!.toMap()
+        val packaged = withSourceLicense(
+            listOf("SKILL.md" to byteArrayOf(1)),
+            "LICENSE.txt",
+            sha256(license),
+            license
+        )!!.toMap()
 
         assertEquals("Apache License", packaged.getValue("LICENSE.txt").decodeToString())
         assertEquals("Apache License", packaged.getValue("ANDROID-SKILLS-LICENSE.txt").decodeToString())
@@ -97,7 +104,12 @@ class SkillMarketSourceTest {
         val existing = listOf("ANDROID-SKILLS-LICENSE.txt" to "user file".toByteArray())
 
         assertNull(withSourceLicense(emptyList(), "LICENSE.txt", sha256("Apache License".toByteArray()), byteArrayOf()))
-        val packaged = withSourceLicense(existing, "LICENSE.txt", sha256("Apache License".toByteArray()), "Apache License".toByteArray())!!.toMap()
+        val packaged = withSourceLicense(
+            existing,
+            "LICENSE.txt",
+            sha256("Apache License".toByteArray()),
+            "Apache License".toByteArray()
+        )!!.toMap()
         assertNull(withSourceLicense(existing, "LICENSE.txt", "0".repeat(64), "Apache License".toByteArray()))
 
         assertEquals("user file", packaged.getValue("ANDROID-SKILLS-LICENSE.txt").decodeToString())

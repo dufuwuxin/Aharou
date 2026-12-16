@@ -80,7 +80,10 @@ class DeviceTool @Inject constructor(
             "contacts_search=查联系人（query 可选，按名字或号码模糊匹配）；contacts_add=建联系人（name，另给 phone 或 email）；" +
             "clipboard_read=读剪贴板（要求本应用在前台）；clipboard_write=写剪贴板（text）；" +
             "location=当前位置（坐标 + 尽量反查地址）；weather=天气（city 可选，不给就用当前位置）；" +
-            "media_control=控制正在播放的媒体（media_action：play / pause / toggle / next / previous / stop / volume_up / volume_down / mute）；" +
+            (
+                "media_control=控制正在播放的媒体（media_action：play / pause / toggle / next / previous / stop / volume_up / " +
+                "volume_down / mute）；"
+            ) +
             "notification_read=读最近的通知（limit 默认 20，可选 package 只看某个应用；需要用户先开「通知使用权」）；" +
             "notification_send=发一条通知提醒用户（title、text）；" +
             "notification_reply=直接在通知里回复（key 取自 notification_read，text 为回复内容；只有 can_reply=true 的通知能回）；" +
@@ -113,14 +116,16 @@ class DeviceTool @Inject constructor(
         "title" to ToolParameter("title", ParameterType.STRING, "calendar_add 专用：事件标题", false),
         "begin" to ToolParameter("begin", ParameterType.STRING, "calendar_add 专用：开始时间，格式 yyyy-MM-dd HH:mm", false),
         "end" to ToolParameter("end", ParameterType.STRING, "calendar_add 专用：结束时间（与 duration_minutes 二选一）", false),
-        "duration_minutes" to ToolParameter("duration_minutes", ParameterType.INTEGER, "calendar_add 专用：时长分钟，默认 60", false),
+        "duration_minutes" to ToolParameter("duration_minutes", ParameterType.INTEGER, "calendar_add 专用：时长分钟，默认 60",
+            false),
         "location" to ToolParameter("location", ParameterType.STRING, "calendar_add 专用：地点", false),
         "description" to ToolParameter("description", ParameterType.STRING, "calendar_add 专用：备注", false),
         "query" to ToolParameter("query", ParameterType.STRING, "contacts_search 专用：名字或号码片段，留空列出前几条", false),
         "name" to ToolParameter("name", ParameterType.STRING, "contacts_add 专用：联系人姓名", false),
         "phone" to ToolParameter("phone", ParameterType.STRING, "contacts_add 专用：电话号码", false),
         "email" to ToolParameter("email", ParameterType.STRING, "contacts_add 专用：邮箱", false),
-        "text" to ToolParameter("text", ParameterType.STRING, "clipboard_write：要写入剪贴板的文本；notification_send：通知正文；notification_reply：要发出的回复内容", false),
+        "text" to ToolParameter("text", ParameterType.STRING,
+            "clipboard_write：要写入剪贴板的文本；notification_send：通知正文；notification_reply：要发出的回复内容", false),
         "key" to ToolParameter(
             "key", ParameterType.STRING,
             "notification_reply 专用：notification_read 返回的那条通知的 key", false,
@@ -165,7 +170,7 @@ class DeviceTool @Inject constructor(
                 }
 
                 "calendar_list" -> {
-                    val days = (args["days"]?.jsonPrimitive?.intOrNull ?: 1).coerceIn(1, 60)
+                    val days = (args["days"]?.jsonPrimitive?.intOrNull ?: 1).coerceIn(1, maximumValue = 60)
                     val start = startOfToday()
                     calendar.list(start, start + days * 24L * 60 * 60 * 1000, args["limit"]?.jsonPrimitive?.intOrNull)
                 }

@@ -14,7 +14,11 @@ class TranslationDocumentTest {
     }
 
     @org.junit.Test fun embeddedJsonWithWhitespaceAndNestedObjectsStaysByteExact() {
-        for (text in listOf("Use { \"message\": \"Hello world\" } here", "Use {\"a\":{\"x\":1},\"label\":\"Keep raw\"} now", "数组 [1, {\"label\":\"原样\"}] 保留")) {
+        for (text in listOf(
+            "Use { \"message\": \"Hello world\" } here",
+            "Use {\"a\":{\"x\":1},\"label\":\"Keep raw\"} now",
+            "数组 [1, {\"label\":\"原样\"}] 保留"
+        )) {
             val parts = TranslationDocument.parts(text, "zh")
             org.junit.Assert.assertEquals(text, parts.joinToString("") { it.text })
             org.junit.Assert.assertTrue(parts.none { it.translate })
@@ -45,7 +49,12 @@ class TranslationDocumentTest {
     }
 
     @Test fun symbolsPathsUrlsAndPlaceholdersNeverGoToTranslator() {
-        val source = "Use `git status` with getAnswer and task_id at /root/project or https://example.com/docs and {{AICODE_PATH}} \u0024{HOME} %1\u0024s --dry-run user@example.com"
+        val source =
+            (
+            "Use `git status` with getAnswer and task_id at /root/project " +
+            "or https://example.com/docs and {{AICODE_PATH}} \u0024{HOME} " +
+            "%1\u0024s --dry-run user@example.com"
+        )
         val inputs = TranslationDocument.parts(source).filter { it.translate }.joinToString("|") { it.text }
         listOf("git", "getAnswer", "task_id", "/root", "example.com", "AICODE_PATH", "HOME", "dry-run").forEach {
             assertFalse("protected value leaked: $it", inputs.contains(it))
@@ -86,11 +95,13 @@ class TranslationDocumentTest {
         assertTrue(parts.filter { it.translate }.all { it.text.split(' ').size <= 64 })
     }
     @Test fun chineseDirectionPreservesCodePathsAndPlaceholders() {
-        val source = "请检查 `保存代码()` 和 /tmp/中文.txt，再打开 https://example.com/a 与 {{name}}。\n```kotlin\nval x = \"中文代码\"\n```"
+        val source =
+            "请检查 `保存代码()` 和 /tmp/中文.txt，再打开 https://example.com/a 与 {{name}}。\n```kotlin\nval x = \"中文代码\"\n```"
         val parts = TranslationDocument.parts(source, "en")
         assertEquals(source, parts.joinToString("") { it.text })
         assertTrue(parts.any { it.translate && it.text.contains("请检查") })
-        assertFalse(parts.filter { it.translate }.any { it.text.contains("保存代码") || it.text.contains("中文代码") || it.text.contains("/tmp/") || it.text.contains("example.com") || it.text.contains("{{") })
+        assertFalse(parts.filter { it.translate }.any { it.text.contains("保存代码") || it.text.contains("中文代码") ||
+            it.text.contains("/tmp/") || it.text.contains("example.com") || it.text.contains("{{") })
     }
     @Test fun chineseChunksHaveBoundedInferenceInput() {
         val source = "中文说明".repeat(1000)
@@ -99,8 +110,20 @@ class TranslationDocumentTest {
         assertTrue(parts.filter { it.translate }.all { it.text.length <= 192 })
     }
     @Test fun credentialLinesAndJsonStringsStayVerbatim() {
-        for (source in listOf("Authorization: Bearer opaque", "api_key=opaque", "\"Hello world\"", "{\"message\":\"中文\"}")) {
-            for (target in listOf("en", "zh")) assertFalse(TranslationDocument.parts(source, target).any { it.translate })
+        for (source in listOf(
+            "Authorization: Bearer opaque",
+            "api_key=opaque",
+            "\"Hello world\"",
+            "{\"message\":\"中文\"}"
+        )) {
+            for (target in listOf(
+                "en",
+                "zh"
+            )) assertFalse(
+                TranslationDocument.parts(source, target).any {
+                    it.translate
+                }
+            )
         }
     }
 

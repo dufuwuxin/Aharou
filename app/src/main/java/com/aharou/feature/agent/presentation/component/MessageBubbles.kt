@@ -86,6 +86,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+private const val HALF_SECOND_MS = 500
+private const val MILLIS_PER_SECOND = 1000
+private const val SECONDS_PER_HOUR = 3600
+private const val SECONDS_PER_MINUTE = 60
+private const val FULL_PERCENT = 100.0
+
 /** 工具卡片入场时长（ms）与上浮起点：略微下移再淡入到位，只走 draw 层不影响布局。 */
 private const val MESSAGE_ENTRY_ANIM_MS = 260
 private val MESSAGE_ENTRY_RISE = 10.dp
@@ -182,10 +188,10 @@ internal fun computeTurnUsage(
 
 /** 任务耗时格式化：不足 1 分钟显示 `12s`，不足 1 小时显示 `2:05`，更长显示 `1:02:05`。 */
 internal fun formatTaskDuration(millis: Long): String {
-    val totalSeconds = ((millis + 500) / 1000).coerceAtLeast(1)
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
+    val totalSeconds = ((millis + HALF_SECOND_MS) / MILLIS_PER_SECOND).coerceAtLeast(1)
+    val hours = totalSeconds / SECONDS_PER_HOUR
+    val minutes = (totalSeconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
+    val seconds = totalSeconds % SECONDS_PER_MINUTE
     val paddedSeconds = seconds.toString().padStart(2, '0')
     return when {
         hours > 0 -> "$hours:${minutes.toString().padStart(2, '0')}:$paddedSeconds"
@@ -200,7 +206,7 @@ internal fun formatTaskDuration(millis: Long): String {
  */
 internal fun formatCacheHitRate(inputTokens: Int, cachedInputTokens: Int): String? {
     if (inputTokens <= 0 || cachedInputTokens < 0) return null
-    val rate = (cachedInputTokens * 100.0 / inputTokens).coerceAtMost(100.0)
+    val rate = (cachedInputTokens * FULL_PERCENT / inputTokens).coerceAtMost(maximumValue = FULL_PERCENT)
     return "${rate.roundToInt()}%"
 }
 
@@ -237,7 +243,8 @@ internal fun AgentMessageItem(
     reasoningVisible: Boolean = true,
     /** 思考过程耗时（ms）：由上层记录的思考实际耗时。 */
     reasoningDurationMs: Long? = null,
-    /** 思考块展开态的外部覆盖（宿主持久化，见 [com.aharou.feature.agent.presentation.AIAgentViewModel.reasoningExpansionOverrides]）；null = 用内部状态。 */
+    /** 思考块展开态的外部覆盖（宿主持久化，见
+     * [com.aharou.feature.agent.presentation.AIAgentViewModel.reasoningExpansionOverrides]）；null = 用内部状态。 */
     reasoningExpandedOverride: Boolean? = null,
     /** 手动展开/收起思考块时回传新状态，由上层持久化。 */
     onReasoningExpandedChange: ((Boolean) -> Unit)? = null,
@@ -290,7 +297,6 @@ internal fun AgentMessageItem(
 
     val isUser = message.role == MessageRole.USER
     // 分块消息：块间只留一个段落间距，视觉上仍是连续的一段正文（DSH 扁平文档流下不再有描边接缝）。
-    val chunked = contentSlice != null
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     // 用户气泡随文字撑开，最大撑到与 AI 气泡同宽（消息列宽 - 列表两侧 padding）。
     // 大屏下消息列已限宽居中，气泡上限跟着收窄，不能再拿整个屏宽算。
@@ -391,7 +397,8 @@ internal fun AgentMessageItem(
                                     CompositionLocalProvider(
                                         LocalTextSelectionColors provides TextSelectionColors(
                                             handleColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            backgroundColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.24f),
+                                            backgroundColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha =
+                                                0.24f),
                                         )
                                     ) {
                                         // 用户消息不走 Markdown 渲染，这里只把纯文本里的 http(s) 链接
@@ -478,7 +485,8 @@ internal fun AgentMessageItem(
                 val durationText = taskDurationMs?.let { formatTaskDuration(it) }
                 val hasMeta = isUser || tokenStats != null || cacheHitRate != null || durationText != null
                 val actionsVisible = isUser || showActions
-                if ((hasContent || hasAttachments || actionsVisible) && message.role != MessageRole.TOOL && isChunkFooter &&
+                if ((hasContent || hasAttachments || actionsVisible) && message.role != MessageRole.TOOL &&
+                    isChunkFooter &&
                     (actionsVisible || hasMeta)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -493,7 +501,8 @@ internal fun AgentMessageItem(
                         val copyButton: @Composable () -> Unit = {
                             MessageActionIconButton(
                                 icon = if (copied) FeatherIcons.Check else FeatherIcons.Copy,
-                                contentDescription = if (copied) stringResource(R.string.chat_copied) else stringResource(R.string.chat_copy),
+                                contentDescription = if (copied) stringResource(R.string
+                                    .chat_copied) else stringResource(R.string.chat_copy),
                                 tint = iconTint,
                                 onClick = {
                                     copyScope.launch {
@@ -574,7 +583,7 @@ internal fun AgentMessageItem(
                     // 复制成功 1.5s 后恢复图标
                     if (copied) {
                         LaunchedEffect(copied) {
-                            delay(1500)
+                            delay(timeMillis = 1500)
                             copied = false
                         }
                     }
@@ -748,7 +757,8 @@ private fun CompactionSummaryCard(message: AgentUIMessage, markdownCache: Markdo
                 )
                 ExpandableChevronIcon(
                     expanded = expanded,
-                    contentDescription = if (expanded) stringResource(R.string.common_collapse_action) else stringResource(R.string.common_expand),
+                    contentDescription = if (expanded) stringResource(R.string
+                        .common_collapse_action) else stringResource(R.string.common_expand),
                     tint = Brand.IconGray,
                     size = 16.dp
                 )
@@ -845,7 +855,8 @@ private fun CompactionFailureCard(message: AgentUIMessage) {
                 }
                 ExpandableChevronIcon(
                     expanded = expanded,
-                    contentDescription = if (expanded) stringResource(R.string.common_collapse_action) else stringResource(R.string.common_expand),
+                    contentDescription = if (expanded) stringResource(R.string
+                        .common_collapse_action) else stringResource(R.string.common_expand),
                     tint = Brand.IconGray,
                     size = 16.dp
                 )

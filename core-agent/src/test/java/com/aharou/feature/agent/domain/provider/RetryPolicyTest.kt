@@ -91,7 +91,9 @@ class RetryPolicyTest {
     }
 
     @Test(timeout = 10000)
-    fun real_http1_body_read_is_cancelled_on_timeout() = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+    fun real_http1_body_read_is_cancelled_on_timeout() = kotlinx.coroutines.runBlocking(
+        kotlinx.coroutines.Dispatchers.IO
+    ) {
         val server = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
         val release = java.util.concurrent.CountDownLatch(1)
         val serverThread = Thread {
@@ -100,7 +102,8 @@ class RetryPolicyTest {
                     val reader = socket.getInputStream().bufferedReader()
                     while (!reader.readLine().isNullOrEmpty()) Unit
                     socket.getOutputStream().apply {
-                        write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n".toByteArray())
+                        write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+                            .toByteArray())
                         flush()
                     }
                     release.await()
@@ -117,7 +120,11 @@ class RetryPolicyTest {
             .create(com.aharou.feature.agent.data.remote.openai.OpenAIApi::class.java)
         val call = api.streamChatCompletion(
             "http://127.0.0.1:${server.localPort}/", "test", emptyMap(),
-            com.aharou.feature.agent.data.remote.openai.ChatCompletionRequest(model = "test", messages = emptyList(), stream = true)
+            com.aharou.feature.agent.data.remote.openai.ChatCompletionRequest(
+                model = "test",
+                messages = emptyList(),
+                stream = true
+            )
         )
         try {
             withFirstContentTimeout(500) { guard ->
@@ -140,7 +147,9 @@ class RetryPolicyTest {
     }
 
     @Test(timeout = 5000)
-    fun network_loss_unblocks_body_after_first_content_even_without_idle_timeout() = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+    fun network_loss_unblocks_body_after_first_content_even_without_idle_timeout() = kotlinx.coroutines.runBlocking(
+        kotlinx.coroutines.Dispatchers.IO
+    ) {
         val network = com.aharou.core.net.NetworkStatus
         network.update(true)
         val released = java.util.concurrent.CountDownLatch(1)
@@ -154,7 +163,10 @@ class RetryPolicyTest {
                 guard.attach { released.countDown() }
                 guard.receivedContent()
                 entered.countDown()
-                assertTrue("Network loss must close the stalled body", released.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                assertTrue(
+                    "Network loss must close the stalled body",
+                    released.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                )
             }
             org.junit.Assert.fail("Network interruption must not become successful EOF")
         } catch (e: IOException) {
@@ -334,7 +346,10 @@ class RetryPolicyTest {
     fun stream_api_codes_map_to_specific_kinds() {
         assertEquals(RetryErrorKind.RATE_LIMIT, StreamApiException("rate_limit_exceeded", "m").toRetryErrorInfo().kind)
         assertEquals(RetryErrorKind.RATE_LIMIT, StreamApiException("insufficient_quota", "m").toRetryErrorInfo().kind)
-        assertEquals(RetryErrorKind.SERVER_OVERLOADED, StreamApiException("server_is_overloaded", "m").toRetryErrorInfo().kind)
+        assertEquals(
+            RetryErrorKind.SERVER_OVERLOADED,
+            StreamApiException("server_is_overloaded", "m").toRetryErrorInfo().kind
+        )
         assertEquals(RetryErrorKind.SERVER_ERROR, StreamApiException("internal_error", "m").toRetryErrorInfo().kind)
         assertEquals(RetryErrorKind.UNKNOWN, StreamApiException("some_other", "m").toRetryErrorInfo().kind)
     }

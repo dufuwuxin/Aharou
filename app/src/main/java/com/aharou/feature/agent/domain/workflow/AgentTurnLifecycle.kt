@@ -6,6 +6,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
+private const val BEFORE_CJK_RADICALS = 0x2E7F
+
 /**
  * 一轮 agent 的触发来源。
  *
@@ -67,7 +69,7 @@ internal object AgentTurnLifecycle {
     /** 开一轮：世代号 +1，并把本轮记为该会话当前活着的轮次。 */
     fun begin(sessionId: String?, trigger: AgentTurnTrigger): AgentTurnStamp {
         val slot = slotFor(sessionId)
-        val turnId = UUID.randomUUID().toString().substring(0, 8)
+        val turnId = UUID.randomUUID().toString().substring(0, endIndex = 8)
         val generation = synchronized(slot) {
             slot.generation += 1
             slot.activeTurnId = turnId
@@ -132,7 +134,7 @@ internal fun String.hasSubstantiveText(): Boolean = any { ch ->
     !ch.isWhitespace() &&
         ch.category != CharCategory.CONTROL &&
         ch.category != CharCategory.FORMAT &&
-        (ch.isLetterOrDigit() || ch.code > 0x2E7F)
+        (ch.isLetterOrDigit() || ch.code > BEFORE_CJK_RADICALS)
 }
 
 /**

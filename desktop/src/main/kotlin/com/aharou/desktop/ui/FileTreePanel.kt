@@ -26,24 +26,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
 
+private const val TREE_INDENT_DP = 12
+
 /** 文件树节点；[depth] 只用于缩进，树本身用扁平列表渲染。 */
 private data class TreeNode(val file: File, val depth: Int)
 
-private fun flatten(dir: File, depth: Int, expanded: Set<String>, maxDepth: Int = 3): List<TreeNode> {
-    if (depth > maxDepth) return emptyList()
-    val children = dir.listFiles()
-        ?.filter { !it.name.startsWith(".") }
-        ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
-        ?: return emptyList()
-    return children.take(300).flatMap { child ->
-        val node = TreeNode(child, depth)
-        if (child.isDirectory && child.absolutePath in expanded) {
-            listOf(node) + flatten(child, depth + 1, expanded)
-        } else {
-            listOf(node)
+private fun flatten(dir: File, depth: Int, expanded: Set<String>, maxDepth: Int = 3): List<TreeNode> =
+    if (depth > maxDepth) {
+        emptyList()
+    } else {
+        val children = dir.listFiles()
+            ?.filter { !it.name.startsWith(".") }
+            ?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
+            ?: emptyList()
+        children.take(n = 300).flatMap { child ->
+            val node = TreeNode(child, depth)
+            if (child.isDirectory && child.absolutePath in expanded) {
+                listOf(node) + flatten(child, depth + 1, expanded)
+            } else {
+                listOf(node)
+            }
         }
     }
-}
 
 @Composable
 fun FileTreePanel(root: File, onOpen: (File) -> Unit, modifier: Modifier = Modifier) {
@@ -61,7 +65,7 @@ fun FileTreePanel(root: File, onOpen: (File) -> Unit, modifier: Modifier = Modif
         DividerLine()
         LazyColumn(Modifier.fillMaxSize()) {
             items(nodes, key = { it.file.absolutePath }) { node ->
-                val indent = (node.depth * 12).dp
+                val indent = (node.depth * TREE_INDENT_DP).dp
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

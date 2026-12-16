@@ -73,7 +73,7 @@ class MemorySyncSettings @Inject constructor(
     /** 上次同步的一句话结果（成功或失败原因），用于界面回显。 */
     var lastResult: String
         get() = prefs.getString(KEY_LAST_RESULT, "").orEmpty()
-        set(value) = prefs.edit().putString(KEY_LAST_RESULT, value.take(400)).apply()
+        set(value) = prefs.edit().putString(KEY_LAST_RESULT, value.take(n = 400)).apply()
 
     /**
      * 上次同步中「疑似被其他设备删除」的条目清单（仓库相对路径，每行一条）；无则空串。
@@ -83,7 +83,7 @@ class MemorySyncSettings @Inject constructor(
      */
     var lastPendingDeletions: String
         get() = prefs.getString(KEY_PENDING_DELETIONS, "").orEmpty()
-        set(value) = prefs.edit().putString(KEY_PENDING_DELETIONS, value.take(4000)).apply()
+        set(value) = prefs.edit().putString(KEY_PENDING_DELETIONS, value.take(n = 4000)).apply()
 
     /**
      * 是否自动同步（后台周期推一次）。

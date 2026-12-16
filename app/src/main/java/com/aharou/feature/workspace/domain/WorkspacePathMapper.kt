@@ -138,9 +138,7 @@ class WorkspacePathMapper @Inject constructor(
         // 所以解析成真实路径后，必须确认它仍落在允许的根之内（工作区 / rootfs / AI 配置 / 记忆）。
         val resolved = runCatching { file.canonicalFile }.getOrElse { file }
         val allowed = listOf(root, rootfsRoot(), aicodeRoot(), aharouMemoryRoot(), sharedRoot())
-        if (allowed.none { resolved.isUnder(it) }) {
-            throw IllegalArgumentException("路径越界，拒绝访问：$path")
-        }
+        require(allowed.any { resolved.isUnder(it) }) { "路径越界，拒绝访问：$path" }
         return file
     }
 

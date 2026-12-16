@@ -29,12 +29,24 @@ class ProviderBackupFallbackChainTest {
             val manager = createManager()
             val export = BackupManagerImpl::class.java.getDeclaredMethod("toDto", AIProviderEntity::class.java)
                 .apply { isAccessible = true }
-            val source = AIProviderEntity(id = "p", name = "P", type = "OPENAI", apiKey = "", baseUrl = "", defaultModel = "m",
+            val source =
+                AIProviderEntity(
+                    id = "p", name = "P", type = "OPENAI", apiKey = "", baseUrl = "", defaultModel = "m",
                 fallbackProviderId = "a", fallbackModel = "m1", fallbackChain = "a|m1\nb|m2",
                 maxConcurrentRequests = 6)
             val dto = export.invoke(manager, source) as ProviderDto
-            val restored = import(manager, json.decodeFromString(ProviderDto.serializer(), json.encodeToString(ProviderDto.serializer(), dto)))
-            assertEquals(listOf(FallbackTarget("a", "m1"), FallbackTarget("b", "m2")), parseFallbackChain(restored.fallbackChain))
+            val restored =
+                import(
+                    manager,
+                    json.decodeFromString(
+                        ProviderDto.serializer(),
+                        json.encodeToString(ProviderDto.serializer(), dto)
+                    )
+                )
+            assertEquals(
+                listOf(FallbackTarget("a", "m1"), FallbackTarget("b", "m2")),
+                parseFallbackChain(restored.fallbackChain)
+            )
             assertEquals(source.fallbackProviderId, restored.fallbackProviderId)
             assertEquals(source.fallbackModel, restored.fallbackModel)
             assertEquals(6, restored.maxConcurrentRequests)
@@ -48,7 +60,10 @@ class ProviderBackupFallbackChainTest {
             val manager = createManager()
             for ((limit, expected) in listOf(33 to 0, -1 to 0, 32 to 32)) {
                 val dto = json.decodeFromString(ProviderDto.serializer(),
-                    """{"id":"p","name":"P","type":"OPENAI","apiKey":"","baseUrl":"","defaultModel":"m","maxConcurrentRequests":$limit}""")
+                    (
+                        """{"id":"p","name":"P","type":"OPENAI","apiKey":"","baseUrl":"",""" +
+                        """"defaultModel":"m","maxConcurrentRequests":$limit}"""
+                    ))
                 assertEquals("imported limit $limit", expected, import(manager, dto).maxConcurrentRequests)
             }
         } finally { unmockkObject(KeystoreCipher) }

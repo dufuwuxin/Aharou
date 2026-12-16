@@ -36,11 +36,15 @@ import javax.inject.Named
 import javax.inject.Singleton
 import kotlin.coroutines.resumeWithException
 
+private const val MAX_IPV4_OCTET = 255
+private const val HTTP_SUCCESS_MIN = 200
+private const val HTTP_SUCCESS_MAX = 299
+
 internal fun isSecureOAuthEndpoint(endpoint: String): Boolean {
     val url = endpoint.toHttpUrlOrNull() ?: return false
     if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.fragment != null) return false
     val loopbackV4 = Regex("127\\.(?:[0-9]{1,3}\\.){2}[0-9]{1,3}").matches(url.host) &&
-        url.host.split('.').all { octet -> octet.toIntOrNull()?.let { it in 0..255 } == true }
+        url.host.split('.').all { octet -> octet.toIntOrNull()?.let { it in 0..MAX_IPV4_OCTET } == true }
     return url.isHttps || url.host == "localhost" || loopbackV4 || url.host == "::1"
 }
 
@@ -423,7 +427,7 @@ class McpOAuthClient @Inject constructor(
     // ───────────────────────── HTTP 辅助 ─────────────────────────
 
     private data class HttpResult(val code: Int, val body: String) {
-        val ok: Boolean get() = code in 200..299
+        val ok: Boolean get() = code in HTTP_SUCCESS_MIN..HTTP_SUCCESS_MAX
     }
 
     private suspend fun getJson(url: String): JsonObject? = withContext(Dispatchers.IO) {

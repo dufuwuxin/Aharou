@@ -7,6 +7,13 @@ import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val FRONTMATTER_MARKER_LENGTH = 3
+private const val MAX_RESOURCE_KIB = 256
+private const val BYTES_PER_KIB = 1024
+private const val KIB_PER_MIB = 1024
+private const val MAX_SKILL_SCAN_DEPTH = 4
+private const val MAX_RESOURCE_DEPTH = 16
+
 /**
  * Skill 仓库，聚合各 [SkillSource]（内置 + 全局目录 + 项目目录）提供的技能，
  * 并按 [SkillConfigRepository] 的禁用名单过滤注入清单。
@@ -26,7 +33,9 @@ class SkillRepository @Inject constructor(
 ) {
     /** 全部技能（含来源作用域），未过滤禁用；同名按 内置 < 全局 < 项目 逐级覆盖。 */
     fun isBuiltinName(name: String): Boolean = builtinSkillSource.listSkills().any { it.name.equals(name.trim(), true) }
-    private fun mayModify(name: String): Boolean = !isBuiltinName(name) || com.aharou.core.config.BuiltinSkillEditCapability.enabled.value
+    private fun mayModify(
+        name: String
+    ): Boolean = !isBuiltinName(name) || com.aharou.core.config.BuiltinSkillEditCapability.enabled.value
 
     fun listAllSkills(): List<SkillEntry> = mergeAll(
         visibleBuiltinSkills(),
@@ -54,7 +63,12 @@ class SkillRepository @Inject constructor(
         val own = definition?.let { role ->
             definitions.firstOrNull { it.name.equals(role.name, ignoreCase = true) }?.skills
         }.orEmpty().map { it.lowercase() }.toSet()
-        return@synchronized filterDisabled(listAllSkills(), skillConfigRepository.disabledNames()).map { it.skill }.filter { skill ->
+        return@synchronized filterDisabled(
+            listAllSkills(),
+            skillConfigRepository.disabledNames()
+        ).map {
+            it.skill
+        }.filter { skill ->
             if (skill.name.lowercase() in exclusive) skill.name.lowercase() in own && !skill.keywordEnabled
             else (!skill.keywordEnabled && includePublic) || (skill.keywordEnabled && skill.keywords.any {
                 it.isNotBlank() && currentTask.contains(it, ignoreCase = true)
@@ -63,15 +77,24 @@ class SkillRepository @Inject constructor(
     }
 
     /** Atomically switches keyword mode; any failed write restores all touched files. */
-    fun setKeywordPolicy(name: String, scope: SkillScope, enabled: Boolean, keywords: List<String>, confirmUnbind: Boolean = false) {
+    fun setKeywordPolicy(
+        name: String,
+        scope: SkillScope,
+        enabled: Boolean,
+        keywords: List<String>,
+        confirmUnbind: Boolean = false
+    ) {
         synchronized(SkillParser) {
             require(scope != SkillScope.BUILTIN) { "Builtin skills are read-only" }
             val words = keywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             require(validKeywordPolicy(enabled, words)) { "At least one keyword is required" }
             val skill = entriesIn(scope).firstOrNull { it.name.equals(name, true) } ?: error("Skill not found")
             val bound = agents.listAll().filter { entry -> entry.definition.skills.any { it.equals(name, true) } }
-            require(canEnableKeywords(enabled && bound.isNotEmpty(), confirmUnbind)) { "Confirm removing member bindings first" }
-            val skillFile = instructionFile(fileAccess, skill.dirPath ?: error("Missing skill directory")) ?: error("Missing skill file")
+            require(canEnableKeywords(enabled && bound.isNotEmpty(), confirmUnbind)) {
+                "Confirm removing member bindings first"
+            }
+            val skillFile = instructionFile(fileAccess,
+                skill.dirPath ?: error("Missing skill directory")) ?: error("Missing skill file")
             val originals = linkedMapOf(skillFile to fileAccess.readFile(skillFile))
             if (enabled) bound.forEach { entry ->
                 val path = entry.definition.filePath ?: error("Missing member file")
@@ -79,13 +102,17 @@ class SkillRepository @Inject constructor(
             }
             try {
                 if (enabled) bound.forEach { entry ->
-                    check(agents.setSkillBinding(entry.definition.name, entry.scope, name, false) == null) { "Failed to remove member binding" }
+                    check(
+                        agents.setSkillBinding(entry.definition.name, entry.scope, name, false) == null
+                    ) {
+                        "Failed to remove member binding"
+                    }
                 }
                 // Patch only these frontmatter keys, preserving translated descriptions and other metadata.
                 val original = originals.getValue(skillFile).replace("\r\n", "\n")
-                val end = if (original.startsWith("---\n")) original.indexOf("\n---", 3) else -1
-                val metadata = if (end >= 0) original.substring(4, end) else ""
-                val body = if (end >= 0) original.substring(end + 4).removePrefix("\n") else original
+                val end = if (original.startsWith("---\n")) original.indexOf("\n---", FRONTMATTER_MARKER_LENGTH) else -1
+                val metadata = if (end >= 0) original.substring(startIndex = 4, end) else ""
+                val body = if (end >= 0) original.substring(startIndex = end + 4).removePrefix("\n") else original
                 val yaml = org.yaml.snakeyaml.Yaml()
                 val fields = (yaml.load<Map<String, Any>>(metadata) ?: emptyMap()).toMutableMap()
                 fields["keyword_enabled"] = enabled
@@ -129,19 +156,24 @@ class SkillRepository @Inject constructor(
         val guidance = types.flatMap { listOf(it.semantics, it.functions) }.filter { it.isNotBlank() }.distinct()
         val content = (guidance + body).joinToString("\n\n")
         return content + (skill?.dirPath?.let { SkillResources.manifest(fileAccess, it, skill.requiredTools) }
-            ?: if (skill?.requiredTools.isNullOrEmpty()) "" else "\n\nRequired tools (no permission grant): ${skill?.requiredTools?.joinToString(", ")}")
+            ?: if (skill?.requiredTools.isNullOrEmpty()) "" else
+                "\n\nRequired tools (no permission grant): ${skill.requiredTools.joinToString(", ")}")
     }
 
     private fun builtinFiles(name: String): Map<String, ByteArray> {
         val files = builtinSkillSource.resourceFiles(name)
         check(files.isNotEmpty()) { "Selected builtin version is unavailable" }
         return files.mapKeys { (path, _) -> path.substringAfter('/') }.also { entries ->
-            entries.keys.filterNot { it.equals(INSTRUCTION_FILE, true) || it.equals("CLAUDE.md", true) }.forEach(SkillResources::relativePath)
+            entries.keys.filterNot {
+                it.equals(INSTRUCTION_FILE, true) || it.equals("CLAUDE.md", true)
+            }.forEach(SkillResources::relativePath)
         }
     }
 
     fun resourcePaths(skill: Skill): List<String> = skill.dirPath?.let { SkillResources.list(fileAccess, it) }
-        ?: builtinFiles(skill.name).keys.filterNot { it.equals(INSTRUCTION_FILE, true) || it.equals("CLAUDE.md", true) }.sorted()
+        ?: builtinFiles(skill.name).keys.filterNot {
+            it.equals(INSTRUCTION_FILE, true) || it.equals("CLAUDE.md", true)
+        }.sorted()
 
     fun resourceTexts(skill: Skill, paths: List<String>): Map<String, String> =
         skill.dirPath?.let { SkillResources.texts(fileAccess, it, paths) } ?: run {
@@ -150,9 +182,12 @@ class SkillRepository @Inject constructor(
             buildMap {
                 for (path in paths) {
                     SkillResources.relativePath(path)
-                    if (path.substringAfterLast('.', "").lowercase() !in setOf("md", "txt", "py", "sh", "js", "ts", "json", "yaml", "yml", "toml", "kt", "xml", "csv", "html", "css", "sql")) continue
+                    if (path.substringAfterLast('.', "").lowercase() !in setOf("md", "txt", "py", "sh", "js", "ts",
+                        "json", "yaml", "yml", "toml", "kt", "xml", "csv", "html", "css", "sql")) continue
                     val bytes = files[path] ?: error("Selected builtin resource is unavailable")
-                    if (bytes.size > 256 * 1024 || total + bytes.size > 1024 * 1024 || bytes.any { it == 0.toByte() }) continue
+                    if (bytes.size > MAX_RESOURCE_KIB * BYTES_PER_KIB ||
+                        total + bytes.size > KIB_PER_MIB * BYTES_PER_KIB ||
+                        bytes.any { it == 0.toByte() }) continue
                     val text = bytes.toString(Charsets.UTF_8)
                     if (!text.toByteArray(Charsets.UTF_8).contentEquals(bytes)) continue
                     total += bytes.size
@@ -177,10 +212,16 @@ class SkillRepository @Inject constructor(
      * 编辑时写回原目录里的原指令文件（可能叫 CLAUDE.md），改名只改 frontmatter 的 name、不动目录名——
      * 技能正文常按 `~/.aharou/skills/<目录>/run.py` 引用同目录脚本，跟着改名会把这些引用打断。
      */
-    fun save(form: SkillForm, scope: SkillScope, originalName: String? = null): SkillSaveError? = synchronized(com.aharou.core.config.BuiltinSkillEditCapability) { synchronized(SkillParser) save@ {
+    fun save(
+        form: SkillForm,
+        scope: SkillScope,
+        originalName: String? = null
+    ): SkillSaveError? = synchronized(com.aharou.core.config.BuiltinSkillEditCapability) {
+        synchronized(SkillParser) save@ {
         if (!mayModify(form.name) || originalName?.let { !mayModify(it) } == true) return@save SkillSaveError.READ_ONLY
         if (scope == SkillScope.BUILTIN) {
-            if (!isBuiltinName(form.name) || originalName != null && !originalName.equals(form.name, true)) return@save SkillSaveError.READ_ONLY
+            if (!isBuiltinName(form.name) || originalName != null && !originalName.equals(form.name,
+                true)) return@save SkillSaveError.READ_ONLY
             return@save save(form, SkillScope.GLOBAL, originalName ?: form.name)
         }
         val name = form.name.trim()
@@ -226,22 +267,34 @@ class SkillRepository @Inject constructor(
             SkillResources.validateEdits(form.resourceEdits)
             val dir = existingDir?.takeIf { provider.isDirectory(it) } ?: "${skillsRoot(scope)}/$name"
             provider.mkdirs(dir)
-            val seed = if (scope == SkillScope.GLOBAL && existingDir == null && originalName?.let(::isBuiltinName) == true)
+            val seed = if (scope == SkillScope.GLOBAL && existingDir == null && originalName?.let(::isBuiltinName) ==
+                true)
                 builtinFiles(requireNotNull(originalName)) else emptyMap()
-            val resourceBytes = seed.filterKeys { !it.equals(INSTRUCTION_FILE, true) && !it.equals("CLAUDE.md", true) } +
+            val resourceBytes = seed.filterKeys {
+                !it.equals(INSTRUCTION_FILE, true) && !it.equals("CLAUDE.md", true)
+            } +
                 form.resourceEdits.mapValues { (_, text) -> text.toByteArray(Charsets.UTF_8) }
-            val resourceTargets = resourceBytes.mapKeys { (relative, _) -> SkillResources.path(provider, dir, relative) }
-            val resourceOriginals = resourceTargets.mapValues { (path, _) -> if (provider.exists(path)) provider.readBytes(path) else null }
+            val resourceTargets = resourceBytes.mapKeys { (relative, _) ->
+                SkillResources.path(
+                    provider,
+                    dir,
+                    relative
+                )
+            }
+            val resourceOriginals =
+                resourceTargets.mapValues { (path, _) -> if (provider.exists(path)) provider.readBytes(path) else null }
             val target = instructionFile(provider, dir) ?: "${dir.trimEnd('/')}/$INSTRUCTION_FILE"
             val original = if (provider.exists(target)) provider.readFile(target) else null
             // Keep unknown/translated frontmatter. Only fields owned by this form are patched.
             val source = original ?: seed[INSTRUCTION_FILE]?.toString(Charsets.UTF_8)
             val updated = if (source == null) text else {
                 val normalized = source.replace("\r\n", "\n")
-                val end = if (normalized.startsWith("---\n")) normalized.indexOf("\n---", 3) else -1
+                val end = if (normalized.startsWith("---\n")) normalized.indexOf("\n---",
+                    FRONTMATTER_MARKER_LENGTH) else -1
                 val yaml = org.yaml.snakeyaml.Yaml()
                 val fields = if (end >= 0) {
-                    (yaml.load<Map<String, Any>>(normalized.substring(4, end)) ?: emptyMap()).toMutableMap()
+                    (yaml.load<Map<String, Any>>(normalized.substring(startIndex = 4,
+                        end)) ?: emptyMap()).toMutableMap()
                 } else mutableMapOf()
                 fields["name"] = name
                 fields["description"] = form.description
@@ -258,11 +311,13 @@ class SkillRepository @Inject constructor(
                 provider.writeFile(target, updated, overwrite = true)
             } catch (failure: Exception) {
                 resourceOriginals.forEach { (path, bytes) ->
-                    try { if (bytes == null) provider.delete(path) else provider.writeBytes(path, bytes, overwrite = true) }
+                    try { if (bytes == null) provider.delete(path) else provider.writeBytes(path, bytes,
+                        overwrite = true) }
                     catch (rollback: Exception) { failure.addSuppressed(rollback) }
                 }
                 try {
-                    if (original != null) provider.writeFile(target, original, overwrite = true) else if (provider.exists(target)) provider.delete(target)
+                    if (original != null) provider.writeFile(target, original,
+                        overwrite = true) else if (provider.exists(target)) provider.delete(target)
                 } catch (rollback: Exception) { failure.addSuppressed(rollback) }
                 throw failure
             }
@@ -298,7 +353,8 @@ class SkillRepository @Inject constructor(
         val root = skillsRoot(scope)
         val existing = importEntries(access, root)
         SkillImporter.importMarkdown(
-            guardedImportAccess(scope, access, root, existing, authorizeWrite), root, existing.map { it.name.lowercase() }.toSet(),
+            guardedImportAccess(scope, access, root, existing, authorizeWrite), root,
+                existing.map { it.name.lowercase() }.toSet(),
             text, fallbackName, overwrite, ::mayModify, includeDiagnostics
         )
     }
@@ -317,7 +373,11 @@ class SkillRepository @Inject constructor(
         val root = skillsRoot(scope)
         val existing = importEntries(access, root)
         SkillImporter.importArchive(
-            guardedImportAccess(scope, access, root, existing, authorizeWrite), root, existing.map { it.name.lowercase() }.toSet(), input, fallbackName, overwrite, ::mayModify,
+            guardedImportAccess(scope, access, root, existing, authorizeWrite), root,
+            existing.map {
+                it.name.lowercase()
+            }.toSet(),
+            input, fallbackName, overwrite, ::mayModify,
             authorizeWrite = { path -> authorizeWrite(access.toDisplayPath(path)) },
             restoreFile = { path, bytes ->
                 access.requireResourcePath(root, path.removePrefix(root.trimEnd('/') + "/"))
@@ -339,18 +399,23 @@ class SkillRepository @Inject constructor(
      */
     private fun importEntries(access: FileAccessProvider, root: String): List<Skill> {
         if (!access.exists(root)) return emptyList()
-        return access.listFilesRecursive(root, 4)
-            .filter { it.substringAfterLast('/').equals("SKILL.md", true) || it.substringAfterLast('/').equals("CLAUDE.md", true) }
+        return access.listFilesRecursive(root, MAX_SKILL_SCAN_DEPTH)
+            .filter { it.substringAfterLast('/').equals("SKILL.md",
+                true) || it.substringAfterLast('/').equals("CLAUDE.md", true) }
             .map { relative ->
                 val dir = relative.substringBeforeLast('/', "")
                 val target = if (dir.isBlank()) root else "$root/$dir"
                 access.requireResourcePath(root, relative)
-                SkillParser.parseText(access.readFile("$root/$relative"), target.substringAfterLast('/')).copy(dirPath = target)
+                SkillParser.parseText(
+                    access.readFile("$root/$relative"),
+                    target.substringAfterLast('/')
+                ).copy(dirPath = target)
             }
     }
 
     private fun guardedImportAccess(
-        scope: SkillScope, access: FileAccessProvider, skillRoot: String, existing: List<Skill>, authorizeWrite: (String) -> Unit,
+        scope: SkillScope, access: FileAccessProvider, skillRoot: String, existing: List<Skill>,
+            authorizeWrite: (String) -> Unit,
     ): FileAccessProvider = object : FileAccessProvider by access {
         private fun checkWrite(path: String, content: String?) {
             val root = skillRoot.trimEnd('/') + "/"
@@ -361,12 +426,16 @@ class SkillRepository @Inject constructor(
             val name = parts.first()
             access.requireResourcePath(root.trimEnd('/'), relative)
             check(mayModify(name)) { "Builtin skill editing is disabled" }
-            existing.filter { it.dirPath != null && path.startsWith(it.dirPath!!.trimEnd('/') + "/") }
+            existing.filter { it.dirPath != null && path.startsWith(it.dirPath.trimEnd('/') + "/") }
                 .forEach { check(mayModify(it.name)) { "Builtin skill editing is disabled" } }
             if (content != null && path.substringAfterLast('/') in setOf("SKILL.md", "CLAUDE.md")) {
                 val parsed = SkillParser.parseText(content, name)
                 check(mayModify(parsed.name)) { "Builtin skill editing is disabled" }
-                check(parsed.selectedTypeIds.all { SkillTypeRepository(access).get(it, scope) != null }) { "Unknown skill type" }
+                check(
+                    parsed.selectedTypeIds.all {
+                        SkillTypeRepository(access).get(it, scope) != null
+                    }
+                ) { "Unknown skill type" }
             }
         }
         override fun writeFile(path: String, content: String, overwrite: Boolean, encoding: java.nio.charset.Charset) {
@@ -395,7 +464,8 @@ class SkillRepository @Inject constructor(
         return runCatching {
             val access = fileAccess.checked()
             val instruction = instructionFile(access, dir) ?: return null
-            val relativeFiles = (access.listFilesRecursive(dir, 16) + instruction.substringAfterLast('/'))
+            val relativeFiles = (access.listFilesRecursive(dir,
+                MAX_RESOURCE_DEPTH) + instruction.substringAfterLast('/'))
                 .distinct().sorted()
             val digest = java.security.MessageDigest.getInstance("SHA-256")
             relativeFiles.forEach { relative ->
@@ -457,7 +527,11 @@ class SkillRepository @Inject constructor(
         if (scope == SkillScope.BUILTIN) return synchronized(this) {
             if (builtinSkillSource.listSkills().none { it.name.equals(name, true) }) return@synchronized false
             val deleted = deletedBuiltinNames() + name.lowercase()
-            val json = kotlinx.serialization.json.JsonArray(deleted.sorted().map { kotlinx.serialization.json.JsonPrimitive(it) })
+            val json = kotlinx.serialization.json.JsonArray(
+                deleted.sorted().map {
+                    kotlinx.serialization.json.JsonPrimitive(it)
+                }
+            )
             fileAccess.writeFile(deletedBuiltinsPath, json.toString(), overwrite = true)
             true
         }
@@ -482,7 +556,8 @@ class SkillRepository @Inject constructor(
         if (name.lowercase() in existingNamesIn(toScope)) return SkillMoveResult.NAME_CONFLICT
 
         val sourceSkill = entriesIn(fromScope).firstOrNull { it.name.equals(name, ignoreCase = true) }
-        if (sourceSkill?.selectedTypeIds.orEmpty().any { skillTypes.get(it, toScope) == null }) return SkillMoveResult.FAILED
+        if (sourceSkill?.selectedTypeIds.orEmpty().any { skillTypes.get(it,
+            toScope) == null }) return SkillMoveResult.FAILED
         val source = sourceSkill?.dirPath
         if (source.isNullOrBlank()) {
             FileLogger.w(TAG, "移动技能失败（找不到源目录）：$name ($fromScope)")
@@ -548,10 +623,11 @@ class SkillRepository @Inject constructor(
         internal fun safeDeleteSkillDir(provider: FileAccessProvider, dirPath: String): Boolean {
             if (!provider.isDirectory(dirPath)) return false
             val hasInstruction = runCatching { provider.listFiles(dirPath) }.getOrNull()?.any {
-                !it.isDirectory && (it.name.equals("SKILL.md", ignoreCase = true) || it.name.equals("CLAUDE.md", ignoreCase = true))
+                !it.isDirectory && (it.name.equals("SKILL.md", ignoreCase = true) || it.name.equals("CLAUDE.md",
+                    ignoreCase = true))
             } ?: false
-            if (!hasInstruction) return false
-            return runCatching { provider.deleteRecursively(dirPath); true }.getOrDefault(false)
+            return if (!hasInstruction) false
+            else runCatching { provider.deleteRecursively(dirPath); true }.getOrDefault(false)
         }
     }
 }

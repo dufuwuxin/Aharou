@@ -27,7 +27,8 @@ class ContextFolderStore @Inject constructor(@ApplicationContext context: Contex
         val global = root.optJSONObject(GLOBAL) ?: JSONObject()
         val project = root.optJSONObject(projectRoot.orEmpty()) ?: JSONObject()
         ContextCategory.entries.associateWith { category ->
-            (listOfNotNull(builtinFolders[category]) + names(global, category) + names(project, category)).distinct().sorted()
+            (listOfNotNull(builtinFolders[category]) + names(global, category) + names(project,
+                category)).distinct().sorted()
         }
     }
 
@@ -38,18 +39,25 @@ class ContextFolderStore @Inject constructor(@ApplicationContext context: Contex
 
     private fun version(text: String): String = ContextIdentity.version(text)
 
-    fun listScope(category: ContextCategory, scope: MemoryScope, projectRoot: String?): List<String> = synchronized(lock) {
+    fun listScope(category: ContextCategory, scope: MemoryScope, projectRoot: String?): List<String> = synchronized(
+        lock
+    ) {
         if (scope == MemoryScope.PROJECT && projectRoot.isNullOrBlank()) return@synchronized emptyList()
         val root = read() ?: return@synchronized emptyList()
-        names(root.optJSONObject(if (scope == MemoryScope.GLOBAL) GLOBAL else checkNotNull(projectRoot)) ?: JSONObject(), category).sorted()
+        names(
+            root.optJSONObject(if (scope == MemoryScope.GLOBAL) GLOBAL else checkNotNull(projectRoot)) ?: JSONObject(),
+            category
+        ).sorted()
     }
 
-    fun canDelete(category: ContextCategory, path: String): Boolean = path.isNotEmpty() && ContextFolderPath.valid(path) &&
+    fun canDelete(category: ContextCategory,
+        path: String): Boolean = path.isNotEmpty() && ContextFolderPath.valid(path) &&
         builtinFolders[category]?.let { it == path || it.startsWith("$path/") } != true
 
     fun delete(category: ContextCategory, path: String, scope: MemoryScope, projectRoot: String?,
                expectedVersion: String? = null): Boolean = synchronized(lock) {
-        if (!canDelete(category, path) || (scope == MemoryScope.PROJECT && projectRoot.isNullOrBlank())) return@synchronized false
+        if (!canDelete(category,
+            path) || (scope == MemoryScope.PROJECT && projectRoot.isNullOrBlank())) return@synchronized false
         val root = read() ?: return@synchronized false
         if (expectedVersion != null && expectedVersion != version(root.toString())) return@synchronized false
         val key = if (scope == MemoryScope.GLOBAL) GLOBAL else checkNotNull(projectRoot)
@@ -110,7 +118,8 @@ class ContextFolderStore @Inject constructor(@ApplicationContext context: Contex
                     val original = (0 until array.length()).map { array.getString(it) }
                     val mapped = original.map { path ->
                         when {
-                            category == ContextCategory.RULE && (path == "requests" || path.startsWith("requests/")) -> "辅助请求"
+                            category == ContextCategory.RULE && (path == "requests" ||
+                                path.startsWith("requests/")) -> "辅助请求"
                             category.isInjection && (path == "内置默认" || path.startsWith("内置默认/")) ->
                                 checkNotNull(builtinFolders[category]) + path.removePrefix("内置默认")
                             else -> path
@@ -131,7 +140,8 @@ class ContextFolderStore @Inject constructor(@ApplicationContext context: Contex
     }
 
     private fun names(root: JSONObject, category: ContextCategory): List<String> {
-        val keys = if (category == ContextCategory.MAIN_INJECTED) listOf(category.name, "INJECTED") else listOf(category.name)
+        val keys = if (category == ContextCategory.MAIN_INJECTED) listOf(category.name,
+            "INJECTED") else listOf(category.name)
         return keys.flatMap { key ->
             val array = root.optJSONArray(key)
             if (array == null) emptyList() else (0 until array.length()).map { array.getString(it) }

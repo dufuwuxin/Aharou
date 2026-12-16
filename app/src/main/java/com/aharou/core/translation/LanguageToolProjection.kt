@@ -42,9 +42,18 @@ internal suspend fun projectLanguageTools(
 }
 
 private class ToolSchemaLanguageProjection(private val translate: suspend (String) -> String) {
-    private val schemaDictionaries = setOf("properties", "patternProperties", "definitions", "\$defs", "dependentSchemas", "dependencies")
+    private val schemaDictionaries =
+        setOf(
+            "properties",
+            "patternProperties",
+            "definitions",
+            "\$defs",
+            "dependentSchemas",
+            "dependencies"
+        )
     // These are instance data, not schemas: an object inside a default/enum may have a literal description key.
-    private val instanceKeywords = setOf("default", "const", "enum", "examples", "example", "required", "dependentRequired")
+    private val instanceKeywords =
+        setOf("default", "const", "enum", "examples", "example", "required", "dependentRequired")
 
     @Suppress("UNCHECKED_CAST")
     suspend fun schema(source: Map<String, Any>): Map<String, Any> = project(source) as Map<String, Any>
@@ -103,12 +112,23 @@ private open class LanguageProjectedTool(
     override fun effectiveCapabilities(args: Map<String, JsonElement>) = delegate.effectiveCapabilities(args)
     override fun isCallSensitive(args: Map<String, JsonElement>) = delegate.isCallSensitive(args)
     override fun permissionCommand(args: Map<String, JsonElement>) = delegate.permissionCommand(args)
-    override fun buildPermissionRequest(callId: String, args: Map<String, JsonElement>, argsPreview: String): PendingToolPermission =
+    override fun buildPermissionRequest(
+        callId: String,
+        args: Map<String, JsonElement>,
+        argsPreview: String
+    ): PendingToolPermission =
         delegate.buildPermissionRequest(callId, args, argsPreview)
-    override suspend fun buildPermissionPreview(callId: String, args: Map<String, JsonElement>, context: AgentContext): PendingToolPermission? =
+    override suspend fun buildPermissionPreview(
+        callId: String,
+        args: Map<String, JsonElement>,
+        context: AgentContext
+    ): PendingToolPermission? =
         delegate.buildPermissionPreview(callId, args, context)
     override suspend fun execute(args: Map<String, JsonElement>) = delegate.execute(args)
-    override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext) = delegate.executeWithContext(args, context)
+    override suspend fun executeWithContext(
+        args: Map<String, JsonElement>,
+        context: AgentContext
+    ) = delegate.executeWithContext(args, context)
 }
 
 private class LanguageProjectedStreamingTool(

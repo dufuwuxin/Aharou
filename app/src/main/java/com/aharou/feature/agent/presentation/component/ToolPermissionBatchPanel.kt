@@ -195,8 +195,8 @@ internal fun ToolPermissionBatchPanel(
 
             AnimatedVisibility(
                 visible = effectiveExpanded,
-                enter = fadeIn(tween(180)) + expandVertically(tween(220)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                enter = fadeIn(tween(durationMillis = 180)) + expandVertically(tween(durationMillis = 220)),
+                exit = fadeOut(tween(durationMillis = 140)) + shrinkVertically(tween(durationMillis = 180))
             ) {
                 Column {
                     Spacer(Modifier.height(Spacing.sm))
@@ -209,7 +209,10 @@ internal fun ToolPermissionBatchPanel(
                     ) {
                         batch.items.forEach { item -> PermissionBatchItemCard(item) }
                     }
-                    Row(modifier = Modifier.padding(top = Spacing.sm), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Row(
+                        modifier = Modifier.padding(top = Spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    ) {
                         AgentActionButton(
                             text = stringResource(R.string.chat_perm_batch_deny_all),
                             onClick = { onChoice(PermissionChoice.REJECT) },
@@ -223,7 +226,10 @@ internal fun ToolPermissionBatchPanel(
                             tone = AgentActionTone.Success
                         )
                     }
-                    Row(modifier = Modifier.padding(top = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Row(
+                        modifier = Modifier.padding(top = Spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    ) {
                         AgentActionButton(
                             text = stringResource(R.string.chat_perm_scope_session),
                             onClick = { onChoice(PermissionChoice.SESSION) },

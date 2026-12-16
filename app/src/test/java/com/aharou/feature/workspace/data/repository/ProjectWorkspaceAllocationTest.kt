@@ -12,6 +12,8 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +48,19 @@ class ProjectWorkspaceAllocationTest {
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), resolver)
         source = requireNotNull(repository.createWorkspace("allocation-source-${UUID.randomUUID()}"))
         repository.selectWorkspaceByPath(source.path)
+    }
+
+    @Test
+    fun sessionSwitchPublishesThePathBeforeSuspendingAndKeepsTheLastChoice() = runBlocking {
+        val other = requireNotNull(repository.createWorkspace("other-${UUID.randomUUID()}"))
+        repository.refreshAvailability()
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { repository.selectWorkspaceByPath(other.path) }
+        assertEquals(other.path, repository.currentPath())
+        if (repository.currentPath() != source.path) repository.selectWorkspaceByPath(source.path)
+        first.join()
+        assertEquals(source.path, repository.currentPath())
+        repository.initialize()
+        assertEquals(source.path, repository.currentPath())
     }
 
     @Test

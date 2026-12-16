@@ -3,22 +3,46 @@ package com.aharou.feature.agent.domain.subagent
 import com.aharou.feature.agent.domain.tool.subagent.TeamRunner
 import com.aharou.testutil.TestFileAccessProvider
 import java.io.File
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MainAgentAdministrationTest {
     private fun team(admin: String = MAIN_AGENT_ADMIN) = AgentTeam("team", "description",
-        listOf(TeamStage("build", listOf(TeamTask(agent = "builder", prompt = "implement", id = "task")), id = "stage")),
+        listOf(
+            TeamStage(
+                "build",
+                listOf(TeamTask(agent = "builder", prompt = "implement", id = "task")),
+                id = "stage"
+            )
+        ),
         "charter", admins = listOf(admin), members = listOf(TeamMemberRef("builder")))
 
     @Test fun mainAdminIsUniqueAndNeverAnExecutableRole() {
         val team = team()
         assertNull(TeamFlowGraph.validate(team))
         assertEquals(listOf("builder"), team.referencedMembers)
-        assertEquals("ONE_ADMIN_REQUIRED", TeamFlowGraph.validate(team.copy(admins = listOf(MAIN_AGENT_ADMIN, "builder"))))
+        assertEquals(
+            "ONE_ADMIN_REQUIRED",
+            TeamFlowGraph.validate(team.copy(admins = listOf(MAIN_AGENT_ADMIN, "builder")))
+        )
         assertEquals("ADMIN_NOT_MEMBER", TeamFlowGraph.validate(team("outsider")))
-        assertEquals("RESERVED_MEMBER", TeamFlowGraph.validate(team.copy(members = team.members + TeamMemberRef(MAIN_AGENT_ADMIN))))
-        val plan = TeamRunner.build(team, "goal", listOf(AgentDefinition("builder", "builder", prompt = "build", filePath = "builder.md")), 3)
+        assertEquals(
+            "RESERVED_MEMBER",
+            TeamFlowGraph.validate(
+                team.copy(members = team.members + TeamMemberRef(MAIN_AGENT_ADMIN))
+            )
+        )
+        val plan = TeamRunner.build(
+            team,
+            "goal",
+            listOf(
+                AgentDefinition("builder", "builder", prompt = "build", filePath = "builder.md")
+            ),
+            3
+        )
         assertTrue(plan is TeamRunner.Plan.Ready)
         val pipeline = (plan as TeamRunner.Plan.Ready).pipeline.toString()
         assertTrue(pipeline.contains("builder"))

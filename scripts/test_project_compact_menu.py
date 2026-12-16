@@ -1,4 +1,5 @@
 """Source contracts for project chrome; these do not replace device interaction tests."""
+import re
 import unittest
 from pathlib import Path
 
@@ -21,13 +22,32 @@ class CompactProjectMenuTest(unittest.TestCase):
 
     def test_project_has_one_header_and_overflow_only(self):
         ui = source("ProjectTaskWorkbench.kt")
-        self.assertEqual(1, ui.count('testTag("project_compact_header")'))
-        header = ui[ui.index('testTag("project_compact_header")'):ui.index("if (planning) Column")]
-        self.assertEqual(2, header.count("IconButton("))
+        tag = r'testTag\s*\(\s*"project_workbench_header"\s*\)'
+        self.assertEqual(1, len(re.findall(tag, ui)))
+        self.assertNotIn('"project_compact_header"', ui)
+        match = re.search(r"\bval\s+header\s*:.*?\{\s*mapMenu\s*->(.*?)\bval\s+sessionIds\b", ui, re.DOTALL)
+        self.assertIsNotNone(match)
+        header = " ".join(match.group(1).split())
+        self.assertRegex(header, tag)
+        self.assertEqual(1, len(re.findall(r"\bIconButton\s*\(", header)))
+        self.assertIn("IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp))", header)
+        self.assertNotIn("onClick = onBack", header)
+        menu = re.search(r"DropdownMenu\(expanded = menuOpen, onDismissRequest = \{ menuOpen = false \}\) "
+                         r"\{ (.*?)sessionMenu \{ menuOpen = false \} \}", header)
+        self.assertIsNotNone(menu)
         for contract in ("mapMenu { menuOpen = false }", "sessionMenu { menuOpen = false }",
                          'testTag("project_flow_start")', 'testTag("project_flow_stop")',
-                         "enabled = !state.loading && !state.busy && !planning"):
-            self.assertIn(contract, header)
+                         "enabled = !state.loading && !state.busy && !planning &&",
+                         "selectedBranch != null && !branchHasChildren",
+                         "executableTasks.isEmpty() &&"):
+            self.assertIn(contract, menu.group())
+
+        detail = " ".join(source("ProjectTaskDetailScreen.kt").split())
+        start = detail.index('testTag("task_compact_header")')
+        detail_header = detail[start:detail.index("state.error?.let", start)]
+        self.assertEqual(2, len(re.findall(r"\bIconButton\s*\(", detail_header)))
+        self.assertIn("IconButton(onClick = onBack)", detail_header)
+        self.assertIn("IconButton(onClick = { menuOpen = true })", detail_header)
 
     def test_mode_switch_only_offers_the_other_view(self):
         ui = source("ProjectTaskWorkbench.kt")
@@ -54,10 +74,13 @@ class CompactProjectMenuTest(unittest.TestCase):
 
     def test_project_menu_owns_sheets_and_useful_navigation(self):
         ui = source("ProjectChatMenu.kt")
-        self.assertIn("CompositionLocalProvider(LocalProjectChatMenu provides menu, LocalProjectDiagnostics provides", ui)
-        provider = ui.index("CompositionLocalProvider(LocalProjectChatMenu provides menu")
-        for sheet in ("stewardOpen",):
-            self.assertGreater(ui.index("if (" + sheet + " && sessionId != null)"), provider)
+        provider = re.search(
+            r"CompositionLocalProvider\s*\(\s*LocalProjectChatMenu\s+provides\s+menu\s*,\s*"
+            r"LocalProjectDiagnostics\s+provides\s+onDiagnostics\.takeIf\s*\{\s*unifiedDiagnostics\s*\}"
+            r"\s*\)\s*\{\s*content\(\)\s*\}", ui,
+        )
+        self.assertIsNotNone(provider)
+        self.assertRegex(ui[provider.end():], r"key\(sessionId\)\s*\{\s*if\s*\(stewardOpen\s*&&\s*sessionId\s*!=\s*null\)\s*StewardSheet\(")
         for entry in ("steward_entry_title", "chat_open_terminal", "chat_open_git",
                       "chat_open_browser", "chat_open_sandbox", "chat_open_shared", "session_diagnostics_title"):
             self.assertIn("R.string." + entry, ui)

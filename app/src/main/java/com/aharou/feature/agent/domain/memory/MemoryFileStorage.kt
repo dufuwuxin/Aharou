@@ -1,6 +1,10 @@
 package com.aharou.feature.agent.domain.memory
 
-import com.aharou.feature.agent.domain.context.*
+import com.aharou.feature.agent.domain.context.ContextCategory
+import com.aharou.feature.agent.domain.context.ContextFolderPath
+import com.aharou.feature.agent.domain.context.ContextKind
+import com.aharou.feature.agent.domain.context.ContextLoad
+import com.aharou.feature.agent.domain.context.WorldbookRules
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.domain.common.Frontmatter
 import java.io.File
@@ -8,6 +12,8 @@ import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+
+private const val BYTE_MASK = 0xff
 
 internal object MemoryFileStorage {
     val lock = Any()
@@ -31,8 +37,8 @@ internal object MemoryFileStorage {
      */
     fun versionOf(text: String): String = MessageDigest.getInstance("SHA-256")
         .digest(text.toByteArray(Charsets.UTF_8))
-        .take(6)
-        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        .take(n = 6)
+        .joinToString("") { "%02x".format(it.toInt() and BYTE_MASK) }
 
     /**
      * 乐观锁校验。返回 null 表示放行。
@@ -110,7 +116,8 @@ internal object MemoryFileStorage {
     fun renameChecked(original: Memory, updated: Memory, expectedVersion: String): Boolean = synchronized(lock) {
         val source = original.file ?: return@synchronized false
         val root = source.absoluteFile.parentFile ?: return@synchronized false
-        if (updated.name.isBlank() || expectedVersion.isBlank() || !ContextFolderPath.valid(updated.contextFolder)) return@synchronized false
+        if (updated.name.isBlank() || expectedVersion.isBlank() ||
+            !ContextFolderPath.valid(updated.contextFolder)) return@synchronized false
         var temporary: File? = null
         var published: File? = null
         try {
@@ -125,14 +132,16 @@ internal object MemoryFileStorage {
             if (target.canonicalFile == source.canonicalFile) {
                 if (MemorySource.archiveExistingFile(root, original.name) == null) return@synchronized false
                 return@synchronized write(source, MemoryParser.format(updated.copy(
-                    type = current.type, keywords = current.keywords, expiresAt = current.expiresAt, pending = current.pending,
+                    type = current.type, keywords = current.keywords, expiresAt = current.expiresAt,
+                        pending = current.pending,
                     graphId = com.aharou.feature.agent.domain.context.ContextGraphIdentity.raw(current),
                     graphAliases = aliases
                 )), expectedVersion)
             }
             if (target.exists()) return@synchronized false
             val payload = MemoryParser.format(updated.copy(
-                type = current.type, keywords = current.keywords, expiresAt = current.expiresAt, pending = current.pending,
+                type = current.type, keywords = current.keywords, expiresAt = current.expiresAt,
+                    pending = current.pending,
                     graphId = com.aharou.feature.agent.domain.context.ContextGraphIdentity.raw(current),
                     graphAliases = aliases
             ))
@@ -224,7 +233,10 @@ internal object MemoryFileStorage {
                     memory.copy(contextFolder = "辅助请求")
                 memory.contextCategory == ContextCategory.RULE &&
                     folder.startsWith("requests/") && folder.removePrefix("requests/").isNotBlank() ->
-                    memory.copy(contextFolder = "辅助请求", contextRequest = memory.contextRequest ?: folder.removePrefix("requests/"))
+                    memory.copy(
+                        contextFolder = "辅助请求",
+                        contextRequest = memory.contextRequest ?: folder.removePrefix("requests/")
+                    )
                 memory.contextCategory.isInjection && (folder == "内置默认" || folder.startsWith("内置默认/")) ->
                     memory.copy(contextFolder = (if (memory.contextCategory == ContextCategory.ROLE_INJECTED)
                         "角色注入" else "主代理注入") + folder.removePrefix("内置默认"))
@@ -235,7 +247,8 @@ internal object MemoryFileStorage {
         if (!rewriteContextMetadata(updates)) return@synchronized memories
         val updatedFiles = updates.map { it.file }.toSet()
         memories.map { memory ->
-            if (memory.file in updatedFiles) checkNotNull(MemoryParser.parse(checkNotNull(memory.file), memory.scope)) else memory
+            if (memory.file in updatedFiles) checkNotNull(MemoryParser.parse(checkNotNull(memory.file),
+                memory.scope)) else memory
         }
     }
 
@@ -244,7 +257,10 @@ internal object MemoryFileStorage {
     ): Boolean = synchronized(lock) {
         if (group.size < 2 || group.any { it.pending || it.file == null }) return@synchronized false
         val first = group.first()
-        if (group.any { it.scope != first.scope || it.type != first.type || it.expiresAt != first.expiresAt || it.contextKind != first.contextKind || it.contextLoad != first.contextLoad || it.contextCategory != first.contextCategory || it.contextFolder != first.contextFolder || it.contextSessionId != first.contextSessionId || it.contextRequest != first.contextRequest || it.worldbook != first.worldbook }) {
+        if (group.any { it.scope != first.scope || it.type != first.type || it.expiresAt != first.expiresAt ||
+            it.contextKind != first.contextKind || it.contextLoad != first.contextLoad || it.contextCategory !=
+            first.contextCategory || it.contextFolder != first.contextFolder || it.contextSessionId !=
+            first.contextSessionId || it.contextRequest != first.contextRequest || it.worldbook != first.worldbook }) {
             return@synchronized false
         }
         val root = first.file?.parentFile ?: return@synchronized false
@@ -263,8 +279,13 @@ internal object MemoryFileStorage {
             if (MemorySource.archiveExistingFile(root, file.nameWithoutExtension) == null) return@synchronized false
         }
         val payload = MemoryParser.format(
-            name, description, content, type ?: first.type, group.flatMap { it.keywords }.distinct(), first.expiresAt, first.pending,
-            first.contextKind, first.contextLoad, first.contextCategory, first.contextFolder, first.contextSessionId, first.contextRequest, first.worldbook
+            name, description, content, type ?: first.type,
+            group.flatMap {
+                it.keywords
+            }.distinct(),
+            first.expiresAt, first.pending,
+            first.contextKind, first.contextLoad, first.contextCategory, first.contextFolder, first.contextSessionId,
+                first.contextRequest, first.worldbook
         )
         if (!write(target, payload)) return@synchronized false
         var deleted = true
@@ -347,7 +368,8 @@ internal object MemoryFileStorage {
                 contextSessionId ?: existing?.contextSessionId,
                 contextRequest ?: existing?.contextRequest,
                 worldbook ?: existing?.worldbook ?: WorldbookRules(),
-                existing?.let(com.aharou.feature.agent.domain.context.ContextGraphIdentity::raw) ?: java.util.UUID.randomUUID().toString(),
+                existing?.let(com.aharou.feature.agent.domain.context.ContextGraphIdentity::raw) ?:
+                    java.util.UUID.randomUUID().toString(),
                 existing?.graphAliases.orEmpty()
             )
             if (currentText == payload) return@synchronized MemoryWriteResult.Success

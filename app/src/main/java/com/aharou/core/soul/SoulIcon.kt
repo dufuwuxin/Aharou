@@ -41,6 +41,8 @@ object SoulIcon {
      */
     const val CORNER_RADIUS_FRACTION = 0.22f
 
+    private const val PNG_QUALITY = 100
+
     /** Why a picked image was refused. */
     enum class Rejection { UNREADABLE, TOO_LARGE }
 
@@ -80,10 +82,14 @@ object SoulIcon {
             Bitmap.createScaledBitmap(square, side, side, true)
         }
 
+        return encodePng(scaled)
+    }
+
+    private fun encodePng(scaled: Bitmap): EncodeResult {
         val png = ByteArrayOutputStream().use { out ->
             // PNG is lossless and ignores the quality argument, so alpha and
             // exact pixels survive the round trip.
-            if (!scaled.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+            if (!scaled.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)) {
                 return EncodeResult.Failure(Rejection.UNREADABLE)
             }
             out.toByteArray()
@@ -93,10 +99,11 @@ object SoulIcon {
         // frontmatter parser is strictly line-oriented — a wrapped payload
         // would be truncated at the first break.
         val encoded = DATA_URI_PREFIX + Base64.encodeToString(png, Base64.NO_WRAP)
-        if (encoded.length > MAX_DATA_URI_CHARS) {
-            return EncodeResult.Failure(Rejection.TOO_LARGE)
+        return if (encoded.length > MAX_DATA_URI_CHARS) {
+            EncodeResult.Failure(Rejection.TOO_LARGE)
+        } else {
+            EncodeResult.Success(encoded)
         }
-        return EncodeResult.Success(encoded)
     }
 
     /** Decode a stored data URI. Returns null for an emoji value or garbage. */
@@ -162,17 +169,18 @@ object SoulIcon {
     fun isEmojiGlyph(cluster: String): Boolean {
         if (cluster.isEmpty()) return false
         val codePoints = cluster.codePoints().toArray()
-        if (codePoints.isEmpty()) return false
-
-        if (codePoints.size > 1) {
-            // A variation selector-16 or keycap makes an otherwise-text base
-            // render as emoji; a ZWJ or regional-indicator pair is emoji by
-            // construction.
-            if (codePoints.any { it == 0xFE0F || it == 0x20E3 || it == 0x200D }) return true
-            if (codePoints.all { it in 0x1F1E6..0x1F1FF }) return true
-            return codePoints.any { hasEmojiPresentation(it) }
+        return when {
+            codePoints.isEmpty() -> false
+            codePoints.size == 1 -> hasEmojiPresentation(codePoints[0])
+            else -> {
+                // A variation selector-16 or keycap makes an otherwise-text base
+                // render as emoji; a ZWJ or regional-indicator pair is emoji by
+                // construction.
+                codePoints.any { it == EMOJI_SELECTOR || it == COMBINING_KEYCAP || it == ZWJ } ||
+                    codePoints.all { it in CodePointRanges.regionalIndicators } ||
+                    codePoints.any { hasEmojiPresentation(it) }
+            }
         }
-        return hasEmojiPresentation(codePoints[0])
     }
 
     /**
@@ -185,60 +193,98 @@ object SoulIcon {
      * (`0-9`, `#`, `*`) and other text-default symbols, which is exactly the
      * case that a property-based test gets wrong.
      */
-    private fun hasEmojiPresentation(cp: Int): Boolean = when (cp) {
-        0x231A, 0x231B,                                  // watch, hourglass
-        0x23E9, 0x23EA, 0x23EB, 0x23EC, 0x23F0, 0x23F3,
-        0x25FD, 0x25FE,
-        0x2614, 0x2615,
-        0x2648, 0x2649, 0x264A, 0x264B, 0x264C, 0x264D,  // zodiac
-        0x264E, 0x264F, 0x2650, 0x2651, 0x2652, 0x2653,
-        0x267F, 0x2693, 0x26A1, 0x26AA, 0x26AB,          // ⚡ is here
-        0x26BD, 0x26BE, 0x26C4, 0x26C5, 0x26CE, 0x26D4,
-        0x26EA, 0x26F2, 0x26F3, 0x26F5, 0x26FA, 0x26FD,
-        0x2705, 0x270A, 0x270B,
-        0x2728,                                          // ✨ the default
-        0x274C, 0x274E,
-        0x2753, 0x2754, 0x2755, 0x2757,
-        0x2795, 0x2796, 0x2797,
-        0x27B0, 0x27BF,
-        0x2B1B, 0x2B1C, 0x2B50, 0x2B55,
-        -> true
-        else -> when (cp) {
-            in 0x2B05..0x2B07 -> false                   // text-default arrows
-            in 0x1F004..0x1F0CF -> true                  // mahjong, playing card
-            in 0x1F18E..0x1F19A -> true
-            in 0x1F1E6..0x1F1FF -> false                 // lone regional indicator
-            in 0x1F200..0x1F251 -> true
-            in 0x1F300..0x1F320 -> true
-            in 0x1F32D..0x1F335 -> true
-            in 0x1F337..0x1F37C -> true
-            in 0x1F37E..0x1F393 -> true
-            in 0x1F3A0..0x1F3CA -> true
-            in 0x1F3CF..0x1F3D3 -> true
-            in 0x1F3E0..0x1F3F0 -> true
-            in 0x1F3F4..0x1F3F4 -> true
-            in 0x1F3F8..0x1F43E -> true
-            in 0x1F440..0x1F4FC -> true
-            in 0x1F4FF..0x1F53D -> true
-            in 0x1F54B..0x1F54E -> true
-            in 0x1F550..0x1F567 -> true
-            in 0x1F57A..0x1F57A -> true
-            in 0x1F595..0x1F596 -> true
-            in 0x1F5A4..0x1F5A4 -> true
-            in 0x1F5FB..0x1F64F -> true
-            in 0x1F680..0x1F6C5 -> true
-            in 0x1F6CC..0x1F6CC -> true
-            in 0x1F6D0..0x1F6D2 -> true
-            in 0x1F6EB..0x1F6EC -> true
-            in 0x1F6F4..0x1F6FC -> true
-            in 0x1F7E0..0x1F7EB -> true
-            in 0x1F90C..0x1F93A -> true
-            in 0x1F93C..0x1F945 -> true
-            in 0x1F947..0x1F978 -> true
-            in 0x1F97A..0x1F9CB -> true
-            in 0x1F9CD..0x1F9FF -> true
-            in 0x1FA70..0x1FAFF -> true
-            else -> false
+    private fun hasEmojiPresentation(cp: Int): Boolean = when {
+        cp in CodePointRanges.basicSymbols -> true
+        cp in CodePointRanges.textDefaultArrows -> false
+        cp in CodePointRanges.gamesAndEnclosedLetters -> true
+        cp in CodePointRanges.regionalIndicators -> false
+        else -> cp in CodePointRanges.pictographs
+    }
+
+    private class CodePointRanges(private vararg val ranges: IntRange) {
+        operator fun contains(cp: Int): Boolean = ranges.any { cp in it }
+
+        companion object {
+            val basicSymbols = CodePointRanges(
+                0x231A..0x231B,  // watch, hourglass
+                0x23E9..0x23EC,
+                0x23F0..0x23F0,
+                0x23F3..0x23F3,
+                0x25FD..0x25FE,
+                0x2614..0x2615,
+                0x2648..0x2653,  // zodiac
+                0x267F..0x267F,
+                0x2693..0x2693,
+                0x26A1..0x26A1,  // ⚡ is here
+                0x26AA..0x26AB,
+                0x26BD..0x26BE,
+                0x26C4..0x26C5,
+                0x26CE..0x26CE,
+                0x26D4..0x26D4,
+                0x26EA..0x26EA,
+                0x26F2..0x26F3,
+                0x26F5..0x26F5,
+                0x26FA..0x26FA,
+                0x26FD..0x26FD,
+                0x2705..0x2705,
+                0x270A..0x270B,
+                0x2728..0x2728,  // ✨ the default
+                0x274C..0x274C,
+                0x274E..0x274E,
+                0x2753..0x2755,
+                0x2757..0x2757,
+                0x2795..0x2797,
+                0x27B0..0x27B0,
+                0x27BF..0x27BF,
+                0x2B1B..0x2B1C,
+                0x2B50..0x2B50,
+                0x2B55..0x2B55,
+            )
+            val textDefaultArrows = 0x2B05..0x2B07  // text-default arrows
+            val gamesAndEnclosedLetters = CodePointRanges(
+                0x1F004..0x1F0CF,  // mahjong, playing card
+                0x1F18E..0x1F19A,
+            )
+            val regionalIndicators = 0x1F1E6..0x1F1FF  // lone regional indicator
+            val pictographs = CodePointRanges(
+                0x1F200..0x1F251,
+                0x1F300..0x1F320,
+                0x1F32D..0x1F335,
+                0x1F337..0x1F37C,
+                0x1F37E..0x1F393,
+                0x1F3A0..0x1F3CA,
+                0x1F3CF..0x1F3D3,
+                0x1F3E0..0x1F3F0,
+                0x1F3F4..0x1F3F4,
+                0x1F3F8..0x1F43E,
+                0x1F440..0x1F4FC,
+                0x1F4FF..0x1F53D,
+                0x1F54B..0x1F54E,
+                0x1F550..0x1F567,
+                0x1F57A..0x1F57A,
+                0x1F595..0x1F596,
+                0x1F5A4..0x1F5A4,
+                0x1F5FB..0x1F64F,
+                0x1F680..0x1F6C5,
+                0x1F6CC..0x1F6CC,
+                0x1F6D0..0x1F6D2,
+                0x1F6EB..0x1F6EC,
+                0x1F6F4..0x1F6FC,
+                0x1F7E0..0x1F7EB,
+                0x1F90C..0x1F93A,
+                0x1F93C..0x1F945,
+                0x1F947..0x1F978,
+                0x1F97A..0x1F9CB,
+                0x1F9CD..0x1F9FF,
+                0x1FA70..0x1FAFF,
+            )
+            val modifiers = CodePointRanges(
+                TEXT_SELECTOR..EMOJI_SELECTOR,      // variation selectors
+                COMBINING_KEYCAP..COMBINING_KEYCAP, // combining keycap
+                0x1F3FB..0x1F3FF,                   // skin tones
+                0x0300..0x036F,                     // combining diacritics
+                0xE0020..0xE007F,                   // tag chars (subdivision flags)
+            )
         }
     }
 
@@ -268,8 +314,8 @@ object SoulIcon {
             val start = i
             i++
             // A flag is exactly two regional indicators.
-            if (isRegionalIndicator(cps[start]) &&
-                i < cps.size && isRegionalIndicator(cps[i])
+            if (cps[start] in CodePointRanges.regionalIndicators &&
+                i < cps.size && cps[i] in CodePointRanges.regionalIndicators
             ) {
                 i++
             } else {
@@ -287,20 +333,14 @@ object SoulIcon {
     }
 
     private const val ZWJ = 0x200D
-
-    private fun isRegionalIndicator(cp: Int) = cp in 0x1F1E6..0x1F1FF
+    private const val TEXT_SELECTOR = 0xFE0E
+    private const val EMOJI_SELECTOR = 0xFE0F
+    private const val COMBINING_KEYCAP = 0x20E3
 
     /** Variation selectors, keycap, skin tones, and combining marks. */
     private fun absorbModifiers(cps: IntArray, from: Int): Int {
         var i = from
-        while (i < cps.size) {
-            val cp = cps[i]
-            val isModifier = cp == 0xFE0E || cp == 0xFE0F ||   // variation selectors
-                cp == 0x20E3 ||                                // combining keycap
-                cp in 0x1F3FB..0x1F3FF ||                      // skin tones
-                cp in 0x0300..0x036F ||                        // combining diacritics
-                cp in 0xE0020..0xE007F                         // tag chars (subdivision flags)
-            if (!isModifier) break
+        while (i < cps.size && cps[i] in CodePointRanges.modifiers) {
             i++
         }
         return i

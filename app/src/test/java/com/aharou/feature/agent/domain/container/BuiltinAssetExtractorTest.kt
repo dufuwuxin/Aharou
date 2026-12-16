@@ -7,7 +7,11 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class BuiltinAssetExtractorTest {
@@ -20,7 +24,9 @@ class BuiltinAssetExtractorTest {
         every { assets.list(any()) } answers {
             val path = firstArg<String>().trimEnd('/')
             val prefix = if (path.isEmpty()) "" else "$path/"
-            files.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix).substringBefore('/') }.distinct().toTypedArray()
+            files.keys.filter {
+                it.startsWith(prefix)
+            }.map { it.removePrefix(prefix).substringBefore('/') }.distinct().toTypedArray()
         }
         every { assets.open(any()) } answers {
             val name = firstArg<String>()
@@ -31,7 +37,8 @@ class BuiltinAssetExtractorTest {
     }
 
     @Test fun builtinSkillResourcesAreDeployedWithoutOverwritingCustomSkills() {
-        val custom = File(root, "skills/security-audit/SKILL.md").apply { requireNotNull(parentFile).mkdirs(); writeText("custom") }
+        val custom = File(root,
+            "skills/security-audit/SKILL.md").apply { requireNotNull(parentFile).mkdirs(); writeText("custom") }
         val source = assets(mapOf("skills/security-audit/scripts/audit.py" to "print('audit')",
             "skills/security-audit/references/checklist.md" to "check"))
         assertEquals(2, BuiltinAssetExtractor().extract(source, root, "skills"))
@@ -53,7 +60,14 @@ class BuiltinAssetExtractorTest {
     @Test fun upgradeOnlyChangesDifferentDocumentsAndRemovesObsoleteBuiltinPaths() {
         BuiltinAssetExtractor().extract(assets(mapOf("docs/old.md" to "old", "docs/keep.md" to "same")), root, "docs")
         val keep = File(root, "docs/keep.md").apply { setLastModified(1000) }
-        assertEquals(1, BuiltinAssetExtractor().extract(assets(mapOf("docs/new/a.md" to "new", "docs/keep.md" to "same")), root, "docs"))
+        assertEquals(
+            1,
+            BuiltinAssetExtractor().extract(
+                assets(mapOf("docs/new/a.md" to "new", "docs/keep.md" to "same")),
+                root,
+                "docs"
+            )
+        )
         assertFalse(File(root, "docs/old.md").exists())
         assertEquals("new", File(root, "docs/new/a.md").readText())
         assertEquals(1000, keep.lastModified())
@@ -63,7 +77,11 @@ class BuiltinAssetExtractorTest {
         BuiltinAssetExtractor().extract(assets(mapOf("docs/existing.md" to "valid")), root, "docs")
         val extractor = BuiltinAssetExtractor()
         try {
-            extractor.extract(assets(mapOf("docs/new.md" to "new", "docs/broken.md" to "bad"), "docs/broken.md"), root, "docs")
+            extractor.extract(
+                assets(mapOf("docs/new.md" to "new", "docs/broken.md" to "bad"), "docs/broken.md"),
+                root,
+                "docs"
+            )
             fail("must report unreadable asset")
         } catch (_: IOException) { }
         assertEquals("valid", File(root, "docs/existing.md").readText())
@@ -86,7 +104,14 @@ class BuiltinAssetExtractorTest {
         File(root, "agents").mkdirs()
         val agent = File(root, "agents/general-specialist.md").apply { writeText("edited") }
         val orphan = File(root, "agents/user.md").apply { writeText("mine") }
-        val source = assets(mapOf("prompts/a.md" to "builtin", "agents/general-specialist.md" to "default", "agents/new.md" to "new"))
+        val source =
+            assets(
+                mapOf(
+                    "prompts/a.md" to "builtin",
+                    "agents/general-specialist.md" to "default",
+                    "agents/new.md" to "new"
+                )
+            )
         val extractor = BuiltinAssetExtractor()
         assertEquals(1, extractor.extract(source, root, "prompts"))
         assertEquals(0, extractor.extract(source, root, "prompts"))
@@ -100,7 +125,8 @@ class BuiltinAssetExtractorTest {
         val outside = File(root, "user.md").apply { writeText("private") }
         File(root, "docs").mkdirs()
         Files.createSymbolicLink(File(root, "docs/a.md").toPath(), outside.toPath())
-        try { BuiltinAssetExtractor().extract(assets(mapOf("docs/a.md" to "replacement")), root, "docs"); fail("symlink must not be followed") }
+        try { BuiltinAssetExtractor().extract(assets(mapOf("docs/a.md" to "replacement")), root,
+            "docs"); fail("symlink must not be followed") }
         catch (_: IllegalStateException) { }
         assertEquals("private", outside.readText())
     }
@@ -143,7 +169,12 @@ class BuiltinAssetExtractorTest {
             val source = seedAssets(mapOf(path to "new"), mapOf(path to "old"))
             assertEquals(1, BuiltinAssetExtractor().extract(source, root, directory))
             assertEquals("new", file.readText())
-            assertEquals(setOf("a"), com.aharou.feature.agent.domain.subagent.AgentDefinitionConfigRepository.parseDisabled(disabled.readText()))
+            assertEquals(
+                setOf("a"),
+                com.aharou.feature.agent.domain.subagent.AgentDefinitionConfigRepository.parseDisabled(
+                    disabled.readText()
+                )
+            )
             assertTrue(File(root, "builtin-seed-state/$directory.json").readText().contains(hash("new")))
         }
     }
@@ -244,7 +275,13 @@ class BuiltinAssetExtractorTest {
     @Test fun identicalArchiveConflictStillPreservesSourceAndBackup() {
         val sourceFile = put("teams/a.md", "old")
         val archive = put("builtin-archive/teams/${hash("old")}/a.md", "old")
-        rejected { BuiltinAssetExtractor().extract(seedAssets(emptyMap(), mapOf("teams/a.md" to "old")), root, "teams") }
+        rejected {
+            BuiltinAssetExtractor().extract(
+                seedAssets(emptyMap(), mapOf("teams/a.md" to "old")),
+                root,
+                "teams"
+            )
+        }
         assertEquals("old", sourceFile.readText())
         assertEquals("old", archive.readText())
     }
@@ -263,7 +300,13 @@ class BuiltinAssetExtractorTest {
         val outside = File(root, "outside").apply { mkdirs() }
         val old = put("agents/a.md", "old")
         Files.createSymbolicLink(File(root, "builtin-archive").toPath(), outside.toPath())
-        rejected { BuiltinAssetExtractor().extract(seedAssets(emptyMap(), mapOf("agents/a.md" to "old")), root, "agents") }
+        rejected {
+            BuiltinAssetExtractor().extract(
+                seedAssets(emptyMap(), mapOf("agents/a.md" to "old")),
+                root,
+                "agents"
+            )
+        }
         assertEquals("old", old.readText())
         Files.createSymbolicLink(File(root, "builtin-seed-state").toPath(), outside.toPath())
         rejected { BuiltinAssetExtractor().extract(assets(mapOf("agents/a.md" to "new")), root, "agents") }
@@ -284,7 +327,11 @@ class BuiltinAssetExtractorTest {
     @Test fun traversalInHistoricalPathCannotTouchFilesOutsideNamespace() {
         val outside = put("user.md", "private")
         try {
-            BuiltinAssetExtractor().extract(seedAssets(emptyMap(), mapOf("agents/../user.md" to "private")), root, "agents")
+            BuiltinAssetExtractor().extract(
+                seedAssets(emptyMap(), mapOf("agents/../user.md" to "private")),
+                root,
+                "agents"
+            )
             fail("traversal must fail")
         } catch (_: IllegalArgumentException) { }
         assertEquals("private", outside.readText())
@@ -292,11 +339,22 @@ class BuiltinAssetExtractorTest {
 
     @Test fun unreadableHistoryAbortsBeforeAnySeedChangesAndRetrySucceeds() {
         val old = put("teams/a.md", "old")
-        val source = assets(mapOf("teams/a.md" to "new", "builtin-seed-history.json" to "{}"), "builtin-seed-history.json")
+        val source =
+            assets(
+                mapOf("teams/a.md" to "new", "builtin-seed-history.json" to "{}"),
+                "builtin-seed-history.json"
+            )
         try { BuiltinAssetExtractor().extract(source, root, "teams"); fail("history read failure must surface") }
         catch (_: IOException) { }
         assertEquals("old", old.readText())
-        assertEquals(1, BuiltinAssetExtractor().extract(seedAssets(mapOf("teams/a.md" to "new"), mapOf("teams/a.md" to "old")), root, "teams"))
+        assertEquals(
+            1,
+            BuiltinAssetExtractor().extract(
+                seedAssets(mapOf("teams/a.md" to "new"), mapOf("teams/a.md" to "old")),
+                root,
+                "teams"
+            )
+        )
     }
     @Test fun pendingOrDeclinedUpgradeDoesNotReadApkOrTouchAnySeed() {
         val source = mockk<AssetManager>()

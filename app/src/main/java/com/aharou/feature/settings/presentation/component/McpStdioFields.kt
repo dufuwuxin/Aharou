@@ -68,7 +68,8 @@ internal fun McpStdioFields(
         args.forEachIndexed { index, value ->
             Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha =
+                    0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -151,7 +152,8 @@ internal fun McpStdioFields(
         env.forEachIndexed { index, (k, v) ->
             Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha =
+                    0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(

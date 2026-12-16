@@ -25,7 +25,7 @@ class SkillMarketTranslator @Inject constructor(
         }
         val done = store.all()
         val todo = skills.filter { it.translationKey() !in done && it.needsTranslation() }
-        for (chunk in todo.chunked(20)) {
+        for (chunk in todo.chunked(size = 20)) {
             val batch = mutableMapOf<String, SkillTranslation>()
             for (skill in chunk) {
                 val sourceName = skill.displayName.ifBlank { skill.name }

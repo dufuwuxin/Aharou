@@ -49,7 +49,8 @@ class LanguageExtensionArtifactTest {
         "extensions" to JsonArray(LanguageExtension.entries.filterNot { it == LanguageExtension.CLANGD }.map(::source)),
     )).toString()
     private fun manifestRaw(): String = JsonObject(header() + mapOf(
-        "extensions" to JsonArray(LanguageExtension.entries.filterNot { it == LanguageExtension.CLANGD }.map { extension ->
+        "extensions" to JsonArray(
+            LanguageExtension.entries.filterNot { it == LanguageExtension.CLANGD }.map { extension ->
             JsonObject(source(extension) + mapOf(
                 "fileName" to JsonPrimitive("${extension.id}-linux-arm64.tar.gz"),
                 "sha256" to JsonPrimitive(hash), "sizeBytes" to JsonPrimitive(10L),
@@ -76,7 +77,10 @@ class LanguageExtensionArtifactTest {
 
     @Test fun exactCatalogAndManifestProduceOnlyFixedOwnRepositoryUrls() {
         val catalog = LanguageExtensionArtifacts.catalog(catalogRaw())
-        assertEquals("https://github.com/dufuwuxin/Aharou/releases/download/language-extensions-$hash/manifest.json", catalog.manifestUrl)
+        assertEquals(
+            "https://github.com/dufuwuxin/Aharou/releases/download/language-extensions-$hash/manifest.json",
+            catalog.manifestUrl
+        )
         val artifacts = LanguageExtensionArtifacts.manifest(manifestRaw(), catalog)
         assertEquals(7, artifacts.size)
         assertEquals("lua-linux-arm64.tar.gz", artifacts.getValue("lua").fileName)
@@ -93,15 +97,46 @@ class LanguageExtensionArtifactTest {
             "sizeBytes" to JsonPrimitive(LanguageExtensionArtifacts.MAX_ARTIFACT_BYTES + 1),
             "sizeBytes" to JsonPrimitive("10"),
         )) reject { LanguageExtensionArtifacts.manifest(mutate(manifestRaw(), key, value), catalog) }
-        reject { LanguageExtensionArtifacts.manifest(manifestRaw().replace("\"schemaVersion\":1", "\"schemaVersion\":\"1\""), catalog) }
-        reject { LanguageExtensionArtifacts.manifest(manifestRaw().replace(LanguageExtensionArtifacts.PLATFORM, "linux-x64"), catalog) }
+        reject {
+            LanguageExtensionArtifacts.manifest(
+                manifestRaw().replace("\"schemaVersion\":1", "\"schemaVersion\":\"1\""),
+                catalog
+            )
+        }
+        reject {
+            LanguageExtensionArtifacts.manifest(
+                manifestRaw().replace(LanguageExtensionArtifacts.PLATFORM, "linux-x64"),
+                catalog
+            )
+        }
         val root = Json.parseToJsonElement(manifestRaw()).jsonObject
         val entries = root.getValue("extensions").jsonArray
-        reject { LanguageExtensionArtifacts.manifest(JsonObject(root + ("extensions" to JsonArray(entries.drop(1)))).toString(), catalog) }
-        reject { LanguageExtensionArtifacts.manifest(JsonObject(root + ("extensions" to JsonArray(entries.dropLast(1) + entries.first()))).toString(), catalog) }
+        reject {
+            LanguageExtensionArtifacts.manifest(
+                JsonObject(root + ("extensions" to JsonArray(entries.drop(1)))).toString(),
+                catalog
+            )
+        }
+        reject {
+            LanguageExtensionArtifacts.manifest(
+                JsonObject(
+                    root + ("extensions" to JsonArray(entries.dropLast(1) + entries.first()))
+                ).toString(),
+                catalog
+            )
+        }
         reject { LanguageExtensionArtifacts.catalog(catalogRaw().replace("language-extensions-$hash", "other-tag")) }
-        reject { LanguageExtensionArtifacts.catalog(catalogRaw().replace("\"sourceSetSha256\":\"$hash\"", "\"sourceSetSha256\":\"bad\"")) }
-        reject { LanguageExtensionArtifacts.manifest(manifestRaw().replace("\"sizeBytes\":10", "\"sizeBytes\":536870912"), catalog) }
+        reject {
+            LanguageExtensionArtifacts.catalog(
+                catalogRaw().replace("\"sourceSetSha256\":\"$hash\"", "\"sourceSetSha256\":\"bad\"")
+            )
+        }
+        reject {
+            LanguageExtensionArtifacts.manifest(
+                manifestRaw().replace("\"sizeBytes\":10", "\"sizeBytes\":536870912"),
+                catalog
+            )
+        }
     }
 
     @Test fun installedMetadataRequiresCurrentSourceSetAndArtifactOrigin() {
@@ -110,8 +145,23 @@ class LanguageExtensionArtifactTest {
             "origin" to JsonPrimitive("ci-artifact"), "sha256" to JsonPrimitive(hash),
         )).toString()
         assertEquals("1.2.3", LanguageExtensionArtifacts.installed(metadata, catalog, LanguageExtension.LUA))
-        assertNull(LanguageExtensionArtifacts.installed(metadata.replace("ci-artifact", "vendored-source"), catalog, LanguageExtension.LUA))
-        assertNull(LanguageExtensionArtifacts.installed(metadata.replace("\"sourceSetSha256\":\"$hash\"", "\"sourceSetSha256\":\"${"c".repeat(64)}\""), catalog, LanguageExtension.LUA))
+        assertNull(
+            LanguageExtensionArtifacts.installed(
+                metadata.replace("ci-artifact", "vendored-source"),
+                catalog,
+                LanguageExtension.LUA
+            )
+        )
+        assertNull(
+            LanguageExtensionArtifacts.installed(
+                metadata.replace(
+                    "\"sourceSetSha256\":\"$hash\"",
+                    "\"sourceSetSha256\":\"${"c".repeat(64)}\""
+                ),
+                catalog,
+                LanguageExtension.LUA
+            )
+        )
         reject { LanguageExtensionArtifacts.installed("{\"version\":\"1.2.3\"}", catalog, LanguageExtension.LUA) }
     }
 
@@ -119,7 +169,12 @@ class LanguageExtensionArtifactTest {
         LanguageExtensionArtifacts.catalog(catalogRaw()).sources.getValue("lua"),
         "lua-linux-arm64.tar.gz", LanguageExtensionArtifacts.digest(file), file.length(),
     )
-    private fun client(code: Int, bytes: ByteArray, range: String? = null, inspect: (Request) -> Unit = {}): OkHttpClient {
+    private fun client(
+        code: Int,
+        bytes: ByteArray,
+        range: String? = null,
+        inspect: (Request) -> Unit = {}
+    ): OkHttpClient {
         val client = mockk<OkHttpClient>()
         every { client.newCall(any()) } answers {
             val request = firstArg<Request>()
@@ -149,12 +204,24 @@ class LanguageExtensionArtifactTest {
             }, "https://github.com/fixture", part, artifact) { }
             assertEquals("abcdef", part.readText())
             part.writeText("xxx")
-            downloadExtensionArtifact(client(200, "abcdef".toByteArray()), "https://github.com/fixture", part, artifact) { }
+            downloadExtensionArtifact(
+                client(200, "abcdef".toByteArray()),
+                "https://github.com/fixture",
+                part,
+                artifact
+            ) {
+            }
             assertTrue(LanguageExtensionArtifacts.verified(part, artifact))
             part.writeText("xxxxxx")
             assertFalse(LanguageExtensionArtifacts.verified(part, artifact))
             try {
-                downloadExtensionArtifact(client(200, "badbad".toByteArray()), "https://github.com/fixture", part, artifact) { }
+                downloadExtensionArtifact(
+                    client(200, "badbad".toByteArray()),
+                    "https://github.com/fixture",
+                    part,
+                    artifact
+                ) {
+                }
                 fail("hash mismatch accepted")
             } catch (_: IllegalStateException) { }
             assertFalse(part.exists())
@@ -172,7 +239,8 @@ class LanguageExtensionArtifactTest {
             every { client.newCall(any()) } answers {
                 val request = firstArg<Request>()
                 requests++
-                client(if (requests == 1) 416 else 200, if (requests == 1) byteArrayOf() else "abcdef".toByteArray()).newCall(request)
+                client(if (requests == 1) 416 else 200,
+                    if (requests == 1) byteArrayOf() else "abcdef".toByteArray()).newCall(request)
             }
             downloadExtensionArtifact(client, "https://github.com/fixture", part, artifact) { }
             assertEquals(2, requests)
@@ -180,7 +248,13 @@ class LanguageExtensionArtifactTest {
             for ((code, bytes, range) in listOf(Triple(206, "def", "bytes 1-3/6"), Triple(200, "too-long", null))) {
                 part.writeText("abc")
                 try {
-                    downloadExtensionArtifact(client(code, bytes.toByteArray(), range), "https://github.com/fixture", part, artifact) { }
+                    downloadExtensionArtifact(
+                        client(code, bytes.toByteArray(), range),
+                        "https://github.com/fixture",
+                        part,
+                        artifact
+                    ) {
+                    }
                     fail("invalid response accepted")
                 } catch (_: IllegalStateException) { }
             }
@@ -198,7 +272,15 @@ class LanguageExtensionArtifactTest {
             val started = CompletableDeferred<Unit>()
             every { client.newCall(any()) } returns call
             every { call.enqueue(any()) } answers { started.complete(Unit); Unit }
-            val download = launch { downloadExtensionArtifact(client, "https://github.com/fixture", part, artifact) { } }
+            val download =
+                launch {
+                    downloadExtensionArtifact(
+                        client,
+                        "https://github.com/fixture",
+                        part,
+                        artifact
+                    ) { }
+                }
             started.await()
             download.cancelAndJoin()
             verify(exactly = 1) { call.cancel() }

@@ -121,8 +121,12 @@ class MessagePersistenceSearchTest {
 
     @Test
     fun missingAndCorruptArchivesKeepPreviewWithoutSyntheticUnavailableOrReferences() = runTest {
-        val missing = store.prepareForStorage(entity("missing", "preview_keyword " + "x".repeat(200_000) + "TAIL_ONLY", 1L))
-        val corrupt = store.prepareForStorage(entity("corrupt", "preview_keyword " + "y".repeat(200_000) + "TAIL_ONLY", 2L))
+        val missing = store.prepareForStorage(
+            entity("missing", "preview_keyword " + "x".repeat(200_000) + "TAIL_ONLY", 1L)
+        )
+        val corrupt = store.prepareForStorage(
+            entity("corrupt", "preview_keyword " + "y".repeat(200_000) + "TAIL_ONLY", 2L)
+        )
         store.deleteMessage(missing.sessionId, missing.id)
         root.walkTopDown().single { it.isFile && it.name.startsWith("content-") }.writeText("damaged")
         assertTrue(store.restore(missing).content.endsWith(MessageArchiveStore.UNAVAILABLE_MARKER))
@@ -278,7 +282,14 @@ class MessagePersistenceSearchTest {
         pages(listOf(entity("excluded").copy(isContextExcluded = true), entity("allowed"),
             entity("foreign", sessionId = "other")), listOf(session(), session("other", "foreign-workspace")))
         assertEquals(listOf("allowed"), useCase.searchInWorkspace("workspace", "keyword", 10).map { it.messageId })
-        assertEquals(listOf("allowed"), useCase.searchInWorkspace("workspace", "keyword", 10, true).map { it.messageId })
+        assertEquals(
+            listOf(
+                "allowed"
+            ),
+            useCase.searchInWorkspace("workspace", "keyword", 10, true).map {
+                it.messageId
+            }
+        )
         coVerify(exactly = 0) { dao.getPageBySessionAfter("other", any(), any(), any()) }
     }
 }

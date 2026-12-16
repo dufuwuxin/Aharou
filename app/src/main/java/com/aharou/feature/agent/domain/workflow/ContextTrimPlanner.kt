@@ -61,12 +61,22 @@ internal class ContextTrimPlanner(
      * 分级裁剪的「键集合」：三级各记一个切点（该级只裁它之前的迭代）。同一份历史重复规划得到同样的切点，
      * 历史只在尾部增长时早消息的裁剪结果逐字节不变——供应商的前缀缓存仍能命中。
      */
-    internal data class TrimKeys(val reasoning: String? = null, val shrink: String? = null, val skeleton: String? = null) {
+    internal data class TrimKeys(
+        val reasoning: String? = null,
+        val shrink: String? = null,
+        val skeleton: String? = null
+    ) {
         val isEmpty: Boolean get() = reasoning == null && shrink == null && skeleton == null
     }
 
     /** 一次分级裁剪：键集合 + 应用后的投影（历史本体与落库内容都没动）。 */
-    internal class TrimPlan(val keys: TrimKeys, val messages: List<AgentMessage>, val before: Int, val after: Int, val steps: List<String>) {
+    internal class TrimPlan(
+        val keys: TrimKeys,
+        val messages: List<AgentMessage>,
+        val before: Int,
+        val after: Int,
+        val steps: List<String>
+    ) {
         val changed: Boolean get() = !keys.isEmpty
     }
 
@@ -79,7 +89,8 @@ internal class ContextTrimPlanner(
             if (messages[index] is AgentMessage.AssistantMessage) {
                 keys += messages[index].id.ifBlank { "idx:$index" }
                 var next = index
-                while (next < messages.size && (next == index || messages[next] is AgentMessage.ToolResultMessage)) ordinals[next++] = keys.lastIndex
+                while (next < messages.size && (next == index ||
+                    messages[next] is AgentMessage.ToolResultMessage)) ordinals[next++] = keys.lastIndex
                 index = next
             } else index++
         }
@@ -100,7 +111,12 @@ internal class ContextTrimPlanner(
      * 字段只要存在就够，空串照发；带签名或 thinking 快照的 Anthropic/Gemini 跳过，否则签名对不上会 400）；
      * L2/L3 只写 modelResult 与工具参数，`result` 与落库内容一字不改；用户消息从不裁。
      */
-    private fun applyTrim(messages: List<AgentMessage>, before: TrimKeys, ordinals: IntArray, keys: List<String>): List<AgentMessage> {
+    private fun applyTrim(
+        messages: List<AgentMessage>,
+        before: TrimKeys,
+        ordinals: IntArray,
+        keys: List<String>
+    ): List<AgentMessage> {
         val reasoningCut = cutBefore(before.reasoning, keys)
         val shrinkCut = cutBefore(before.shrink, keys)
         val skeletonCut = cutBefore(before.skeleton, keys)
@@ -108,7 +124,8 @@ internal class ContextTrimPlanner(
         var changed = false
         val trimmed = messages.mapIndexed { index, message ->
             val ordinal = ordinals[index]
-            val limit = if (ordinal < 0) 0 else if (ordinal < skeletonCut) TRIM_SKELETON_CHARS else if (ordinal < shrinkCut) TRIM_SHRINK_CHARS else 0
+            val limit = if (ordinal < 0) 0 else if (ordinal < skeletonCut) TRIM_SKELETON_CHARS else if (ordinal <
+                shrinkCut) TRIM_SHRINK_CHARS else 0
             val result = when (message) {
                 is AgentMessage.AssistantMessage -> {
                     val signed = message.signature.isNotEmpty() || message.thinkingBlocksJson.isNotEmpty()
@@ -136,28 +153,46 @@ internal class ContextTrimPlanner(
         systemPrompt: String, tools: List<AgentTool>, keepRecent: Int
     ): TrimPlan {
         val (keys, ordinals) = trimIterations(messages)
-        fun measure(list: List<AgentMessage>) = CompactionText.estimateRequest(systemPrompt, tools, projectImagesForEstimate(list, sendsImages))
+        fun measure(
+            list: List<AgentMessage>
+        ) = CompactionText.estimateRequest(
+            systemPrompt,
+            tools,
+            projectImagesForEstimate(list, sendsImages)
+        )
         val before = measure(messages)
         // 没有可裁内容（无 reasoning、无长输出/长参数）时不必逐级测量：纯文本长会话每轮都会走到这里。
         fun longText(text: String) = text.length > TRIM_SHRINK_CHARS
         val trimmable = messages.any {
             when (it) {
-                is AgentMessage.AssistantMessage -> it.reasoning.isNotEmpty() || it.toolCalls.any { call -> call.arguments.values.any { v -> longText((v as? JsonPrimitive)?.content.orEmpty()) } }
+                is AgentMessage.AssistantMessage -> it.reasoning.isNotEmpty() || it.toolCalls.any { call -> call
+                    .arguments.values.any { v -> longText((v as? JsonPrimitive)?.content.orEmpty()) } }
                 is AgentMessage.ToolResultMessage -> longText(it.modelResult ?: it.result)
                 is AgentMessage.UserMessage -> false
             }
         }
-        if (keys.isEmpty() || before <= target || !trimmable) return TrimPlan(TrimKeys(), messages, before, before, emptyList())
+        if (keys.isEmpty() || before <= target || !trimmable) return TrimPlan(TrimKeys(), messages, before, before,
+            emptyList())
         val memo = HashMap<String, Pair<List<AgentMessage>, Int>>()
         fun at(extent: IntArray): Pair<List<AgentMessage>, Int> = memo.getOrPut(extent.joinToString(",")) {
-            val applied = applyTrim(messages, TrimKeys(keyAt(extent[0], keys), keyAt(extent[1], keys), keyAt(extent[2], keys)), ordinals, keys)
+            val applied =
+                applyTrim(
+                    messages,
+                    TrimKeys(
+                        keyAt(extent[0], keys),
+                        keyAt(extent[1], keys),
+                        keyAt(extent[2], keys)
+                    ),
+                    ordinals,
+                    keys
+                )
             applied to measure(applied)
         }
         val older = (keys.size - keepRecent).coerceIn(0, keys.size)
         // L1 也用 older：原来给的是「全部迭代」，于是最新 keepRecent 轮的 reasoning 也被清，
         // 与注释、L2/L3 的保留口径不一致。
         val maxExtent = intArrayOf(older, older, older)
-        var extent = IntArray(3)
+        var extent = IntArray(size = 3)
         var size = before
         val steps = ArrayList<String>()
         for (level in 0..2) {
@@ -185,7 +220,13 @@ internal class ContextTrimPlanner(
             break
         }
         val (applied, after) = at(extent)
-        return TrimPlan(TrimKeys(keyAt(extent[0], keys), keyAt(extent[1], keys), keyAt(extent[2], keys)), applied, before, after, steps)
+        return TrimPlan(
+            TrimKeys(keyAt(extent[0], keys), keyAt(extent[1], keys), keyAt(extent[2], keys)),
+            applied,
+            before,
+            after,
+            steps
+        )
     }
 
     /** L2/L3 的单条工具结果：优先指向工具自己落盘的原件，否则补写到 trim 目录；都落不下就折断并注明。 */
@@ -197,10 +238,14 @@ internal class ContextTrimPlanner(
         val path = storeOriginalToolOutput(message)
         val where = if (path != null) "full output: $path" else "full output stays in the session history"
         val text = if (limit > TRIM_SKELETON_CHARS) {
-            if (path != null) "$TRIM_PREFIX ${message.toolName} output (${current.length} chars) offloaded to $path; use readFile to read it"
-            else current.take(limit / 2) + "\n$TRIM_PREFIX ${message.toolName} output shortened (${current.length} chars); " + where
+            if (path != null) "$TRIM_PREFIX ${message.toolName} output (${current.length} chars) " +
+                "offloaded to $path; use readFile to read it"
+            else current.take(limit / 2) +
+                "\n$TRIM_PREFIX ${message.toolName} output shortened (${current.length} chars); " + where
         } else {
-            val first = current.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }?.take(TRIM_SKELETON_CHARS).orEmpty()
+            val first = current.lineSequence().map {
+                it.trim()
+            }.firstOrNull { it.isNotEmpty() }?.take(TRIM_SKELETON_CHARS).orEmpty()
             "$TRIM_PREFIX ${message.toolName}: $first\n[shortened for context; $where]"
         }
         return if (text.length < current.length) message.copy(modelResult = text) else message
@@ -216,7 +261,8 @@ internal class ContextTrimPlanner(
                 val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.content
                 if (text == null || text.length <= limit || text.startsWith(TRIM_PREFIX)) return@mapValues value
                 val path = archiveTrimText(text, call.name) ?: return@mapValues value
-                val notice = "$TRIM_PREFIX ${call.name} argument (${text.length} chars) offloaded to $path. NOT the real value - read the file if needed"
+                val notice = "$TRIM_PREFIX ${call.name} argument (${text.length} chars) " +
+                    "offloaded to $path. NOT the real value - read the file if needed"
                 if (notice.length >= text.length) return@mapValues value
                 touched = true
                 JsonPrimitive(notice)
@@ -231,8 +277,14 @@ internal class ContextTrimPlanner(
 
     /** 长文本落盘，返回容器内路径；落不下返回 null（该参数保持原样）。 */
     private fun archiveTrimText(text: String, tag: String): String? = try {
-        val hash = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-        val stored = pathHomeResolver.aharouRoot() + "/tool-output/trim-" + tag.filter { it.isLetterOrDigit() } + "-$hash.txt"
+        val hash = MessageDigest.getInstance(
+            "SHA-256"
+        ).digest(text.toByteArray(Charsets.UTF_8)).joinToString("") {
+            "%02x".format(it)
+        }
+        val stored = pathHomeResolver.aharouRoot() + "/tool-output/trim-" + tag.filter {
+            it.isLetterOrDigit()
+        } + "-$hash.txt"
         if (!fileAccess.exists(stored)) fileAccess.writeFile(stored, text, overwrite = false)
         stored
     } catch (e: CancellationException) {
@@ -256,7 +308,10 @@ private const val IMAGE_OMITTED_NOTE = "\n(较早的截图已省略)"
  * 参考 nanomuse vision.py 的 keep_newest_images()：带图消息多为影子屏/浏览器截图，
  * 每轮工具循环都会重发整段历史，不设预算会反复传输全部截图。
  */
-internal fun keepNewestImages(messages: List<AgentMessage>, maxImages: Int = DEFAULT_CONTEXT_IMAGES): List<AgentMessage> {
+internal fun keepNewestImages(
+    messages: List<AgentMessage>,
+    maxImages: Int = DEFAULT_CONTEXT_IMAGES
+): List<AgentMessage> {
     if (maxImages <= 0) return messages
     var budget = maxImages
     val keep = HashSet<Int>()
@@ -267,8 +322,8 @@ internal fun keepNewestImages(messages: List<AgentMessage>, maxImages: Int = DEF
         keep.add(index)
         budget -= count
     }
-    if (keep.isEmpty() || keep.size == messages.count { it.imageCount() > 0 }) return messages
-    return messages.mapIndexed { index, message ->
+    return if (keep.isEmpty() || keep.size == messages.count { it.imageCount() > 0 }) messages
+    else messages.mapIndexed { index, message ->
         if (index in keep || message.imageCount() == 0) message else message.dropImages()
     }
 }

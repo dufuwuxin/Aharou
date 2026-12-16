@@ -84,7 +84,11 @@ internal fun SessionContextStatus(metrics: SessionContextMetrics, onClick: () ->
     Column(modifier.fillMaxWidth().testTag("project_context_status").clickable(onClick = onClick)
         .heightIn(min = 48.dp).padding(horizontal = Spacing.lg, vertical = Spacing.xs)) {
         Row(Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.session_diagnostics_title), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            Text(
+                stringResource(R.string.session_diagnostics_title),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge
+            )
             Text(if (metrics.used == null) stringResource(R.string.session_context_no_usage)
                 else if (metrics.budget == null) stringResource(R.string.session_context_used_only, metrics.used)
                 else stringResource(R.string.session_context_usage, metrics.used, metrics.budget),
@@ -110,11 +114,17 @@ internal fun SessionDiagnosticsSheet(
     executionHistory: com.aharou.feature.agent.presentation.SessionExecutionHistory =
         com.aharou.feature.agent.presentation.SessionExecutionHistory(sessionId),
 ) {
-    val sections = SessionDiagnosticTab.entries.filter { it != SessionDiagnosticTab.PLANNING || projectConversation != null }
+    val sections = SessionDiagnosticTab.entries.filter {
+        it != SessionDiagnosticTab.PLANNING || projectConversation != null
+    }
     AdaptiveModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).testTag("session_diagnostics")) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(fraction = 0.88f).testTag("session_diagnostics")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)) {
-                Text(stringResource(R.string.session_diagnostics_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    stringResource(R.string.session_diagnostics_title),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge
+                )
                 TextButton(onClick = onDismiss, modifier = Modifier.testTag("diagnostics_close")) {
                     Text(stringResource(R.string.conversation_map_close))
                 }
@@ -131,7 +141,8 @@ internal fun SessionDiagnosticsSheet(
                     ) {
                         sections.forEach { section ->
                             val isExpanded = section in expanded
-                            val expandedState = stringResource(if (isExpanded) R.string.conversation_map_expanded else R.string.conversation_map_collapsed)
+                            val expandedState = stringResource(if (isExpanded) R.string.conversation_map_expanded else R
+                                .string.conversation_map_collapsed)
                             SettingsGroup {
                                 SettingsRow(
                                     title = stringResource(section.title),
@@ -139,35 +150,75 @@ internal fun SessionDiagnosticsSheet(
                                     modifier = Modifier.heightIn(min = 48.dp)
                                         .testTag("diagnostics_section_${section.name}")
                                         .semantics { stateDescription = expandedState },
-                                    trailing = { Text(stringResource(if (isExpanded) R.string.common_collapse_action else R.string.common_expand),
+                                    trailing = { Text(stringResource(if (isExpanded) R.string
+                                        .common_collapse_action else R.string.common_expand),
                                         style = MaterialTheme.typography.labelMedium) },
                                 )
                                 if (isExpanded) {
-                                    val contentModifier = Modifier.fillMaxWidth().testTag("diagnostics_content_${section.name}")
+                                    val contentModifier = Modifier.fillMaxWidth().testTag(
+                                        "diagnostics_content_${section.name}"
+                                    )
                                     when (section) {
                                         SessionDiagnosticTab.CONTEXT -> Column(contentModifier) {
                                             SessionContextStatus(metrics, {})
-                                            Text(stringResource(R.string.session_context_budget_note), Modifier.padding(horizontal = Spacing.lg),
+                                            Text(
+                                                stringResource(
+                                                    R.string.session_context_budget_note
+                                                ),
+                                                Modifier.padding(horizontal = Spacing.lg),
                                                 style = MaterialTheme.typography.bodySmall)
-                                            metrics.remaining?.let { Text(stringResource(R.string.session_context_remaining, it),
+                                            metrics.remaining?.let {
+                                                Text(
+                                                    stringResource(
+                                                        R.string.session_context_remaining,
+                                                        it
+                                                    ),
                                                 Modifier.padding(horizontal = Spacing.lg)) }
-                                            metrics.currentModelBudget?.let { Text(stringResource(R.string.session_context_model_budget, it),
-                                                Modifier.padding(horizontal = Spacing.lg), style = MaterialTheme.typography.bodySmall) }
-                                            if (injectedText == null) Text(stringResource(R.string.session_context_no_snapshot), Modifier.padding(Spacing.lg))
+                                            metrics.currentModelBudget?.let {
+                                                Text(
+                                                    stringResource(
+                                                        R.string.session_context_model_budget,
+                                                        it
+                                                    ),
+                                                Modifier.padding(horizontal = Spacing.lg),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                            if (injectedText == null) Text(stringResource(R.string
+                                                .session_context_no_snapshot), Modifier.padding(Spacing.lg))
                                             else InjectedContextSheet(injectedText, onDismiss, embedded = true)
                                         }
                                         SessionDiagnosticTab.ACTIVITY -> Box(contentModifier) {
-                                            ActivityTimelineSheet(receipts.filter { it.sessionId == sessionId }, onDismiss, embedded = true)
+                                            ActivityTimelineSheet(
+                                                receipts.filter { it.sessionId == sessionId },
+                                                onDismiss,
+                                                embedded = true
+                                            )
                                         }
                                         else -> Box(contentModifier.height(readerHeight)) {
                                             when (section) {
                                                 SessionDiagnosticTab.PLANNING -> projectConversation?.invoke()
-                                                SessionDiagnosticTab.TREE -> ExecutionHistoryTreeSection(sessionId, executionHistory,
-                                                    bodyVisible, canLocate, { id -> onJump(id).also { if (it) onDismiss() } }, contentModifier)
-                                                SessionDiagnosticTab.CONVERSATION -> ConversationMapSheet(sessionId, session, messagesState,
+                                                SessionDiagnosticTab.TREE -> ExecutionHistoryTreeSection(
+                                                    sessionId,
+                                                    executionHistory,
+                                                    bodyVisible,
+                                                    canLocate,
+                                                    { id ->
+                                                        onJump(
+                                                            id
+                                                        ).also { if (it) onDismiss() }
+                                                    },
+                                                    contentModifier
+                                                )
+                                                SessionDiagnosticTab.CONVERSATION -> ConversationMapSheet(
+                                                    sessionId,
+                                                    session,
+                                                    messagesState,
                                                     bodyVisible, canLocate, onJump, onDismiss, embedded = true)
-                                                SessionDiagnosticTab.MEMBERS -> SessionMembersDiagnostics(sessionId, onDismiss)
-                                                else -> Unit
+                                                SessionDiagnosticTab.MEMBERS -> SessionMembersDiagnostics(
+                                                    sessionId,
+                                                    onDismiss
+                                                )
                                             }
                                         }
                                     }

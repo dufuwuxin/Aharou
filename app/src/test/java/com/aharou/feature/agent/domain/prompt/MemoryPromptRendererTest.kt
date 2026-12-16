@@ -181,7 +181,10 @@ class MemoryPromptRendererTest {
 
         assertEquals("before $index middle  after", output)
         assertFalse(output.contains(variable))
-        assertEquals("unrelated {{INSTRUCTION}}", MemoryPromptRenderer.expandOnce("unrelated {{INSTRUCTION}}", variable, index))
+        assertEquals(
+            "unrelated {{INSTRUCTION}}",
+            MemoryPromptRenderer.expandOnce("unrelated {{INSTRUCTION}}", variable, index)
+        )
         assertEquals("ab", MemoryPromptRenderer.expandOnce("a${variable}b$variable", variable, null))
     }
 

@@ -31,6 +31,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
+private const val MILLIS_PER_SECOND = 1000L
+private const val SLOW_DOWN_MS = 5000L
+
 /**
  * 凭据页 UI 编排：凭据 CRUD + 提交署名(user.name/email) 配置。
  *
@@ -190,8 +193,9 @@ class CredentialViewModel @Inject constructor(
             }
 
             _quickLogin.value = QuickLoginUiState.Awaiting(device.userCode, device.verificationUri)
-            var intervalMs = device.intervalSeconds.coerceAtLeast(1) * 1000L
-            val deadlineMs = System.currentTimeMillis() + device.expiresInSeconds.coerceAtLeast(60) * 1000L
+            var intervalMs = device.intervalSeconds.coerceAtLeast(1) * MILLIS_PER_SECOND
+            val deadlineMs = System.currentTimeMillis() + device.expiresInSeconds.coerceAtLeast(minimumValue = 60) *
+                MILLIS_PER_SECOND
             while (true) {
                 delay(intervalMs)
                 if (System.currentTimeMillis() > deadlineMs) {
@@ -215,7 +219,7 @@ class CredentialViewModel @Inject constructor(
                         return@launch
                     }
                     GitHubTokenPollResult.Pending -> Unit
-                    GitHubTokenPollResult.SlowDown -> intervalMs += 5000L
+                    GitHubTokenPollResult.SlowDown -> intervalMs += SLOW_DOWN_MS
                     GitHubTokenPollResult.Expired -> {
                         _quickLogin.value = QuickLoginUiState.Failed(
                             context.getString(R.string.credential_quick_login_failed_expired)

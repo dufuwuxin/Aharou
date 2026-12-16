@@ -3,6 +3,10 @@ package com.aharou.feature.settings.domain.model
 import androidx.annotation.StringRes
 import com.aharou.R
 
+private const val BYTES_PER_KIBIBYTE = 1_024L
+private const val BYTES_PER_MEBIBYTE = BYTES_PER_KIBIBYTE * BYTES_PER_KIBIBYTE
+private const val BYTES_PER_GIBIBYTE = BYTES_PER_MEBIBYTE * BYTES_PER_KIBIBYTE
+
 /**
  * 存储占用分类。**各分类互斥**，加总即 App 总占用；枚举顺序即界面展示顺序。
  *
@@ -73,8 +77,8 @@ data class DeviceSpace(
 
 /** 字节数转可读文本。固定用 [java.util.Locale.US] 的小数点，避免跟随系统区域变成逗号。 */
 internal fun formatStorageSize(bytes: Long): String = when {
-    bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
-    bytes >= 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024))
-    bytes >= 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+    bytes >= BYTES_PER_GIBIBYTE -> String.format(java.util.Locale.US, "%.2f GB", bytes / BYTES_PER_GIBIBYTE.toDouble())
+    bytes >= BYTES_PER_MEBIBYTE -> String.format(java.util.Locale.US, "%.1f MB", bytes / BYTES_PER_MEBIBYTE.toDouble())
+    bytes >= BYTES_PER_KIBIBYTE -> String.format(java.util.Locale.US, "%.1f KB", bytes / BYTES_PER_KIBIBYTE.toDouble())
     else -> "$bytes B"
 }

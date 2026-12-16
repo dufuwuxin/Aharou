@@ -2,16 +2,27 @@ package com.aharou.feature.settings.presentation
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -24,6 +35,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -101,6 +115,39 @@ class ProviderEditorNavigationTest {
 
     @After fun clearServices() = unmockkStatic(EntryPointAccessors::class)
 
+    @Test fun apiKeyVisibilityToggleHas48dpTargetAndPreservesKey() {
+        val initial = fixture().copy(multiKeyEnabled = false)
+        open(initial)
+        val show = compose.activity.getString(R.string.provider_show_api_key)
+        val hide = compose.activity.getString(R.string.provider_hide_api_key)
+        val keyField = compose.onNode(hasSetTextAction() and hasText(
+            compose.activity.getString(R.string.provider_api_key)
+        ))
+        val unchangedKey = SemanticsMatcher.expectValue(
+            SemanticsProperties.InputText, AnnotatedString(initial.apiKey)
+        )
+        keyField.performScrollTo().assert(unchangedKey)
+        keyField.assert(SemanticsMatcher.expectValue(SemanticsProperties.Password, Unit))
+        compose.onNodeWithContentDescription(show).assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).performClick()
+        compose.onNodeWithContentDescription(show).assertDoesNotExist()
+        keyField.assert(unchangedKey)
+        keyField.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Password))
+        compose.onNodeWithContentDescription(hide).assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).performClick()
+        compose.onNodeWithContentDescription(hide).assertDoesNotExist()
+        compose.onNodeWithContentDescription(show).assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
+        keyField.assert(unchangedKey)
+        keyField.assert(SemanticsMatcher.expectValue(SemanticsProperties.Password, Unit))
+        compose.runOnIdle { assertEquals(emptyList<AIProviderConfig>(), saves) }
+        back()
+        compose.runOnIdle {
+            assertTrue(saves.isEmpty())
+            assertEquals(1, exits)
+        }
+    }
+
     @Test fun modelShortcutScrollsToInlineSectionAndKeepsDraftUntilSave() {
         val initial = fixture()
         open(initial)
@@ -119,6 +166,56 @@ class ProviderEditorNavigationTest {
         back()
         compose.runOnIdle {
             assertEquals(initial.copy(name = "Renamed fixture"), saves.single())
+            assertEquals(1, exits)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
+    fun smallWindowModelShortcutAndDraftSurviveViewportShrinkUntilSave() {
+        val models = (1..20).map { "small-window-model-$it" }
+        val initial = fixture().copy(models = models, defaultModel = models.first(), selectedModel = models.first())
+        val draft = "Small-window draft"
+        // Resize a measured viewport rather than claim synthetic IME delivery to Compose.
+        val viewportHeight = mutableStateOf(480.dp)
+        open(initial, viewportHeight)
+        compose.runOnIdle {
+            val decor = compose.activity.window.decorView
+            val density = decor.resources.displayMetrics.density
+            assertEquals(360f, decor.width / density, 0.5f)
+            assertEquals(640f, decor.height / density, 0.5f)
+        }
+        compose.onNodeWithTag("provider_test_viewport")
+            .assertWidthIsEqualTo(360.dp).assertHeightIsEqualTo(480.dp)
+        compose.onNodeWithTag("provider_detail_models").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(
+            compose.activity.getString(R.string.provider_models_count, models.size)
+        ).assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText(initial.name))
+            .performScrollTo().performClick().performTextReplacement(draft)
+        compose.onNode(hasSetTextAction() and hasText(draft)).assertIsFocused().assertTextContains(draft)
+        compose.runOnIdle {
+            assertTrue(saves.isEmpty())
+            assertEquals(0, exits)
+            viewportHeight.value = 280.dp
+        }
+        compose.onNodeWithTag("provider_test_viewport")
+            .assertWidthIsEqualTo(360.dp).assertHeightIsEqualTo(280.dp)
+        val list = compose.onNodeWithTag("provider_editor_content")
+        list.performScrollToNode(hasText(models.last()))
+        val lastModel = compose.onNodeWithText(models.last()).assertIsDisplayed()
+        val listBounds = list.getUnclippedBoundsInRoot()
+        val lastBounds = lastModel.getUnclippedBoundsInRoot()
+        assertTrue(lastBounds.top >= listBounds.top)
+        assertTrue(lastBounds.bottom <= listBounds.bottom)
+        compose.runOnIdle {
+            assertTrue(saves.isEmpty())
+            assertEquals(0, exits)
+        }
+        back()
+        compose.runOnIdle {
+            assertEquals(initial.copy(name = draft), saves.single())
             assertEquals(1, exits)
         }
     }
@@ -208,13 +305,24 @@ class ProviderEditorNavigationTest {
         val initial = fixture()
         compose.setContent { AIEditorTheme { ProviderConnectionSummary(initial) } }
         compose.onNodeWithTag("provider_detail_model_summary_${initial.id}")
-            .assertTextContains(compose.activity.getString(R.string.provider_detail_current_model, initial.effectiveModel))
+            .assertTextContains(
+                compose.activity.getString(
+                    R.string.provider_detail_current_model,
+                    initial.effectiveModel
+                )
+            )
         compose.onNodeWithTag("provider_detail_runtime_summary_${initial.id}")
-            .assertTextContains(compose.activity.getString(R.string.provider_detail_limit_count, initial.maxConcurrentRequests), substring = true)
+            .assertTextContains(
+                compose.activity.getString(
+                    R.string.provider_detail_limit_count,
+                    initial.maxConcurrentRequests
+                ),
+                substring = true
+            )
             .assertTextContains(compose.activity.getString(R.string.provider_detail_proxy_custom), substring = true)
     }
 
-    private fun open(initial: AIProviderConfig) {
+    private fun open(initial: AIProviderConfig, viewportHeight: State<Dp>? = null) {
         val editing = mutableStateOf(initial)
         val visible = mutableStateOf(true)
         reopen = { next -> compose.runOnIdle { editing.value = next; visible.value = true } }
@@ -232,7 +340,10 @@ class ProviderEditorNavigationTest {
         every { plugins.providers } returns MutableStateFlow(emptyList())
         val owner = object : ViewModelStoreOwner {
             override val viewModelStore = ViewModelStore().apply {
-                put("androidx.lifecycle.ViewModelProvider.DefaultKey:${PluginViewModel::class.java.canonicalName}", plugins)
+                put(
+                    "androidx.lifecycle.ViewModelProvider.DefaultKey:${PluginViewModel::class.java.canonicalName}",
+                    plugins
+                )
             }
         }
         compose.setContent {
@@ -240,7 +351,14 @@ class ProviderEditorNavigationTest {
                 AIEditorTheme {
                     if (visible.value) {
                         key(editing.value) {
-                            ProviderEditorScreen(settings, editing.value, { exits++; visible.value = false }, { saves += it })
+                            Box(
+                                modifier = viewportHeight?.let {
+                                    Modifier.fillMaxWidth().height(it.value).testTag("provider_test_viewport")
+                                } ?: Modifier
+                            ) {
+                                ProviderEditorScreen(settings, editing.value, { exits++; visible.value = false },
+                                    { saves += it })
+                            }
                         }
                     }
                 }
@@ -263,7 +381,10 @@ class ProviderEditorNavigationTest {
         compose.runOnIdle {
             val saved = RequestMiddleware.shortcutRoot(saves.single().requestMiddleware)
             assertEquals(JsonPrimitive(false), saved["parallelToolCalls"])
-            assertEquals(RequestMiddleware.shortcutRoot(raw), kotlinx.serialization.json.JsonObject(saved - "parallelToolCalls"))
+            assertEquals(
+                RequestMiddleware.shortcutRoot(raw),
+                kotlinx.serialization.json.JsonObject(saved - "parallelToolCalls")
+            )
         }
     }
 
@@ -274,7 +395,12 @@ class ProviderEditorNavigationTest {
         compose.onNodeWithTag("provider_parallel_tool_calls").performScrollTo().performClick()
         compose.onNodeWithText("跟随服务端").performClick()
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.runOnIdle { assertEquals(null, RequestMiddleware.parseConfig(saves.single().requestMiddleware)?.parallelToolCalls) }
+        compose.runOnIdle {
+            assertEquals(
+                null,
+                RequestMiddleware.parseConfig(saves.single().requestMiddleware)?.parallelToolCalls
+            )
+        }
     }
 
     @Test
@@ -306,7 +432,9 @@ class ProviderEditorNavigationTest {
     fun shortcutPreferencesSurviveReopenAndStayIsolatedAcrossRoutes() {
         open(fixture().copy(type = ProviderType.ANTHROPIC, anthropicCacheBreakpoints = false, requestMiddleware = "{}"))
         compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
-        compose.onNodeWithText(compose.activity.getString(R.string.provider_cache_one_hour_inactive_description)).assertExists()
+        compose.onNodeWithText(
+            compose.activity.getString(R.string.provider_cache_one_hour_inactive_description)
+        ).assertExists()
         compose.onNodeWithTag("provider_anthropic_cache_one_hour").performScrollTo().performClick()
         back()
         val persisted = compose.runOnIdle {

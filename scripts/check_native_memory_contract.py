@@ -265,7 +265,7 @@ def violations(root: Path) -> list[str]:
     require(PROJECTS, code, r"DropdownMenuItem\s*\(", "project deletion menu item missing")
     forbid(PROJECTS, code, r"(?:TextButton|IconButton)\s*\(\s*onClick\s*=\s*\{\s*deletingProject\s*=\s*project",
            "always-visible project delete button remains")
-    require(PROJECTS, project, r"AlertDialog\s*\([\s\S]*?confirmButton\s*=\s*\{[\s\S]*?viewModel\.deleteProject\s*\(project\.id\)",
+    require(PROJECTS, code, r"AlertDialog\s*\([\s\S]*?confirmButton\s*=\s*\{[\s\S]*?viewModel\.deleteProject\s*\(\s*project\s*\)",
             "existing deletion confirmation must remain")
     return errors
 

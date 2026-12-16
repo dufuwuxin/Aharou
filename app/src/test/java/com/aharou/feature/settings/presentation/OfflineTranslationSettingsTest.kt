@@ -3,10 +3,15 @@ package com.aharou.feature.settings.presentation
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
-import com.aharou.core.translation.*
+import com.aharou.core.translation.OfflineTranslation
+import com.aharou.core.translation.TranslationEntryPoint
+import com.aharou.core.translation.TranslationModelState
 import com.aharou.feature.settings.presentation.component.OfflineTranslationSettings
 import dagger.hilt.internal.GeneratedComponent
 import dagger.hilt.internal.GeneratedComponentManager
@@ -19,7 +24,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.*
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
 class TranslationSettingsTestApplication : Application(), GeneratedComponentManager<Any> {
     val forward = MutableStateFlow(TranslationModelState.READY)

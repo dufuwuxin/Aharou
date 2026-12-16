@@ -9,6 +9,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val FULL_BATTERY_PERCENT = 100
+
 /**
  * 设备状态快照：电量 / 是否充电 / 当前 WiFi 名。
  *
@@ -26,7 +28,8 @@ data class DeviceStateSnapshot(
         fun read(context: Context): DeviceStateSnapshot {
             val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
             val percent = runCatching {
-                manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
+                manager?.getIntProperty(
+                    BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..FULL_BATTERY_PERCENT }
             }.getOrNull()
             val charging = runCatching {
                 // 传 null 收件人只取这份粘性广播的最后一份副本，不会真的注册接收器。

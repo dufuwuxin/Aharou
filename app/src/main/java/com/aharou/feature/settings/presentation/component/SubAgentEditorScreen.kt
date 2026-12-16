@@ -113,7 +113,9 @@ internal fun SubAgentEditorScreen(
     val skills = initial?.skills.orEmpty()
     // 关键词注入：前端存成「keyword1|content1\nkeyword2|content2\n...」的明文，save 时拆开成 KeywordInjection。
     // 每条是一个「触发词 | 正文」对，便于手抄/粘贴；UI 上展示为一行行的输入框。
-    var keywordInjectionsRaw by rememberSaveable { mutableStateOf(initial?.keywordInjections?.joinToString("\n") { inj ->
+    var keywordInjectionsRaw by rememberSaveable {
+        mutableStateOf(
+            initial?.keywordInjections?.joinToString("\n") { inj ->
         inj.keywords.joinToString(",") + "|" + inj.injectContent
     } ?: "") }
 
@@ -174,7 +176,10 @@ internal fun SubAgentEditorScreen(
                                     keywordInjections = keywordInjectionsRaw.trim().split("\n").mapNotNull { line ->
                                         val pipe = line.indexOf('|')
                                         if (pipe < 0) return@mapNotNull null
-                                        val keywords = line.substring(0, pipe).split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                                        val keywords = line.substring(
+                                            0,
+                                            pipe
+                                        ).split(',').map { it.trim() }.filter { it.isNotEmpty() }
                                         val content = line.substring(pipe + 1).trim()
                                         if (keywords.isEmpty() || content.isEmpty()) return@mapNotNull null
                                         KeywordInjection(keywords, content)
@@ -248,7 +253,8 @@ internal fun SubAgentEditorScreen(
                         maxLines = 4,
                         isError = !tagsValid,
                         supportingText = {
-                            Text(stringResource(if (tagsValid) R.string.subagent_editor_tags_help else R.string.subagent_editor_error_invalid_tags))
+                            Text(stringResource(if (tagsValid) R.string.subagent_editor_tags_help else R.string
+                                .subagent_editor_error_invalid_tags))
                         }
                     )
                     Row(
@@ -426,7 +432,11 @@ internal fun SubAgentEditorScreen(
                 }
             }
 
-            com.aharou.core.translation.TranslationPreview(listOf(description, prompt).filter { it.isNotBlank() }.joinToString("\n\n"))
+            com.aharou.core.translation.TranslationPreview(
+                listOf(description, prompt).filter {
+                    it.isNotBlank()
+                }.joinToString("\n\n")
+            )
             SettingsGroupHeader(text = stringResource(R.string.subagent_prompt))
             SettingsGroup {
                 AppTextField(

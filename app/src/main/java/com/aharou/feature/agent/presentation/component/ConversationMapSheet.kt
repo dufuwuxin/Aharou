@@ -61,6 +61,8 @@ import com.aharou.feature.settings.presentation.component.SettingsRow
 import java.text.DateFormat
 import java.util.Date
 
+private const val SHEET_HEIGHT_FRACTION = 0.88f
+
 @Composable
 internal fun ConversationNavigationPopup(
     sessionId: String?,
@@ -113,10 +115,12 @@ internal fun ConversationNavigationPopup(
                     }
                 }
                 when {
-                    !ready -> Text(stringResource(if (sessionId == null) R.string.conversation_nav_empty else R.string.conversation_nav_loading),
+                    !ready -> Text(stringResource(if (sessionId ==
+                        null) R.string.conversation_nav_empty else R.string.conversation_nav_loading),
                         style = MaterialTheme.typography.bodyMedium)
                     projection.nodes.isEmpty() -> Text(stringResource(
-                        if (projection.hasMore) R.string.conversation_nav_empty_partial else R.string.conversation_nav_empty
+                        if (projection.hasMore) R.string.conversation_nav_empty_partial else R.string
+                            .conversation_nav_empty
                     ), style = MaterialTheme.typography.bodyMedium)
                     else -> LazyColumn(
                         modifier = Modifier.heightIn(max = 300.dp),
@@ -136,15 +140,20 @@ internal fun ConversationNavigationPopup(
                             ) {
                                 Column(Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                                     verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                    Text(node.userSummary?.ifBlank { null } ?: stringResource(R.string.conversation_map_no_text),
+                                    Text(node.userSummary?.ifBlank { null } ?:
+                                        stringResource(R.string.conversation_map_no_text),
                                         style = MaterialTheme.typography.bodyMedium, maxLines = 2,
                                         overflow = TextOverflow.Ellipsis)
                                     Row(verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                        Text(formatConversationTime(node.timestamp), style = MaterialTheme.typography.labelSmall,
+                                        Text(
+                                            formatConversationTime(node.timestamp),
+                                            style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         if (!locatable) Text(stringResource(R.string.conversation_map_unavailable),
-                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
                                     }
                                 }
                             }
@@ -177,22 +186,35 @@ internal fun ConversationMapSheet(
     var detailsExpanded by remember(sessionId) { mutableStateOf(false) }
     var jumpUnavailable by remember(sessionId) { mutableStateOf(false) }
     val nodes = remember(projection, query) {
-        projection.nodes.withIndex().filter { query.isBlank() || it.value.userSummary.orEmpty().contains(query.trim(), ignoreCase = true) }
+        projection.nodes.withIndex().filter {
+            query.isBlank() || it.value.userSummary.orEmpty().contains(query.trim(), ignoreCase = true)
+        }
     }
-    val expandedState = stringResource(if (detailsExpanded) R.string.conversation_map_expanded else R.string.conversation_map_collapsed)
+    val expandedState =
+        stringResource(
+            if (detailsExpanded) R.string.conversation_map_expanded else R.string.conversation_map_collapsed
+        )
     SessionDiagnosticContainer(embedded, onDismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(if (embedded) 1f else 0.88f).imePadding().testTag("conversation_map_sheet")) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier.fillMaxWidth().fillMaxHeight(
+                if (embedded) 1f else SHEET_HEIGHT_FRACTION
+            ).imePadding().testTag("conversation_map_sheet")
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(stringResource(R.string.conversation_map_title), Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.conversation_map_close))
                 }
             }
-            Text(stringResource(if (ready && !projection.hasMore) R.string.conversation_map_loaded else R.string.conversation_map_partial),
+            Text(stringResource(if (ready &&
+                !projection.hasMore) R.string.conversation_map_loaded else R.string.conversation_map_partial),
                 Modifier.padding(horizontal = Spacing.lg), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            AppTextField(value = query, onValueChange = { query = it.take(160) },
+            AppTextField(value = query, onValueChange = { query = it.take(n = 160) },
                 label = stringResource(R.string.conversation_map_search),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm))
             LazyColumn(Modifier.weight(1f).testTag("conversation_map_nodes"),
@@ -204,18 +226,31 @@ internal fun ConversationMapSheet(
                             modifier = Modifier.heightIn(min = 48.dp).semantics { stateDescription = expandedState },
                             trailing = { Text(expandedState, style = MaterialTheme.typography.labelMedium) })
                         if (detailsExpanded) {
-                            ConversationSessionDetails(matchedSession, if (ready) projection.loadedMessageCount else null)
+                            ConversationSessionDetails(
+                                matchedSession,
+                                if (ready) projection.loadedMessageCount else null
+                            )
                         }
                     }
                 }
                 item(key = "status") {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                        Text(stringResource(R.string.conversation_map_counts, nodes.size, projection.nodes.size, projection.loadedMessageCount),
+                        Text(
+                            stringResource(
+                                R.string.conversation_map_counts,
+                                nodes.size,
+                                projection.nodes.size,
+                                projection.loadedMessageCount
+                            ),
                             style = MaterialTheme.typography.labelLarge)
-                        if (!bodyVisible) Text(stringResource(R.string.conversation_map_project_readonly), style = MaterialTheme.typography.bodyMedium)
-                        if (jumpUnavailable) Text(stringResource(R.string.conversation_map_unavailable), color = MaterialTheme.colorScheme.error)
-                        if (!ready) Text(stringResource(if (sessionId == null) R.string.conversation_map_empty else R.string.conversation_map_loading))
-                        else if (nodes.isEmpty()) Text(stringResource(if (projection.nodes.isEmpty()) R.string.conversation_map_empty else R.string.conversation_map_no_results))
+                        if (!bodyVisible) Text(stringResource(R.string.conversation_map_project_readonly),
+                            style = MaterialTheme.typography.bodyMedium)
+                        if (jumpUnavailable) Text(stringResource(R.string.conversation_map_unavailable),
+                            color = MaterialTheme.colorScheme.error)
+                        if (!ready) Text(stringResource(if (sessionId ==
+                            null) R.string.conversation_map_empty else R.string.conversation_map_loading))
+                        else if (nodes.isEmpty()) Text(stringResource(if (projection.nodes.isEmpty()) R.string
+                            .conversation_map_empty else R.string.conversation_map_no_results))
                     }
                 }
                 itemsIndexed(nodes, key = { _, node -> "node:${node.value.id}" }) { index, indexed ->
@@ -231,25 +266,49 @@ internal fun ConversationMapSheet(
 }
 
 @Composable
-private fun ConversationNodeCard(node: ConversationMapNode, number: Int, connected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun ConversationNodeCard(
+    node: ConversationMapNode,
+    number: Int,
+    connected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(32.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                Text(number.toString(), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge)
+            Box(
+                Modifier.size(
+                    32.dp
+                ).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    number.toString(),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
-            if (connected) Box(Modifier.width(2.dp).height(Spacing.xl).background(MaterialTheme.colorScheme.outlineVariant))
+            if (connected) Box(Modifier.width(2.dp).height(Spacing.xl).background(MaterialTheme.colorScheme
+                .outlineVariant))
         }
         Card(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             shape = RoundedCornerShape(Radius.mdLarge)) {
             Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Text(stringResource(if (node.userSummary == null) R.string.conversation_map_prelude else R.string.conversation_map_round, number),
+                Text(stringResource(if (node.userSummary ==
+                    null) R.string.conversation_map_prelude else R.string.conversation_map_round, number),
                     style = MaterialTheme.typography.labelLarge)
                 Text(node.userSummary?.ifBlank { null } ?: stringResource(R.string.conversation_map_no_text),
                     style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.conversation_map_node_counts, node.messageCount, node.assistantCount, node.toolCount),
+                Text(
+                    stringResource(
+                        R.string.conversation_map_node_counts,
+                        node.messageCount,
+                        node.assistantCount,
+                        node.toolCount
+                    ),
                     style = MaterialTheme.typography.bodySmall)
                 Text(formatConversationTime(node.timestamp), style = MaterialTheme.typography.bodySmall)
-                if (!enabled) Text(stringResource(R.string.conversation_map_unavailable), style = MaterialTheme.typography.labelMedium)
+                if (!enabled) Text(stringResource(R.string.conversation_map_unavailable),
+                    style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -257,10 +316,19 @@ private fun ConversationNodeCard(node: ConversationMapNode, number: Int, connect
 
 @Composable
 internal fun ConversationNavigationButton(expanded: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val state = stringResource(if (expanded) R.string.conversation_nav_expanded else R.string.conversation_nav_collapsed)
+    val state =
+        stringResource(
+            if (expanded) R.string.conversation_nav_expanded else R.string.conversation_nav_collapsed
+        )
     val label = stringResource(if (expanded) R.string.conversation_nav_close else R.string.conversation_nav_open)
     Box(modifier.size(52.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(52.dp).blur(12.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.64f), CircleShape))
+        Box(
+            Modifier.size(
+                52.dp
+            ).blur(
+                12.dp
+            ).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.64f), CircleShape)
+        )
         Surface(
             onClick = onClick,
             shape = CircleShape,
@@ -284,16 +352,58 @@ private fun ConversationSessionDetails(session: ChatSession?, loadedCount: Int?)
         SettingsRow(title = stringResource(R.string.conversation_map_unknown))
         return
     }
-    SettingsRow(title = stringResource(R.string.conversation_map_session_title), subtitle = session.title.ifBlank { unavailable })
-    SettingsRow(title = stringResource(R.string.conversation_map_created), subtitle = formatConversationTime(session.createdAt))
-    SettingsRow(title = stringResource(R.string.conversation_map_updated), subtitle = formatConversationTime(session.updatedAt))
-    SettingsRow(title = stringResource(R.string.conversation_map_workspace), subtitle = session.workspacePath.ifBlank { unavailable })
+    SettingsRow(
+        title = stringResource(
+            R.string.conversation_map_session_title
+        ),
+        subtitle = session.title.ifBlank {
+            unavailable
+        }
+    )
+    SettingsRow(
+        title = stringResource(R.string.conversation_map_created),
+        subtitle = formatConversationTime(session.createdAt)
+    )
+    SettingsRow(
+        title = stringResource(R.string.conversation_map_updated),
+        subtitle = formatConversationTime(session.updatedAt)
+    )
+    SettingsRow(
+        title = stringResource(
+            R.string.conversation_map_workspace
+        ),
+        subtitle = session.workspacePath.ifBlank {
+            unavailable
+        }
+    )
     SettingsRow(title = stringResource(R.string.conversation_map_mode), subtitle = session.mode.name)
-    SettingsRow(title = stringResource(R.string.conversation_map_model), subtitle = session.model?.ifBlank { null } ?: unavailable)
-    SettingsRow(title = stringResource(R.string.conversation_map_provider), subtitle = session.providerId?.ifBlank { null } ?: unavailable)
-    SettingsRow(title = stringResource(R.string.conversation_map_messages), subtitle = loadedCount?.toString() ?: unavailable)
+    SettingsRow(
+        title = stringResource(
+            R.string.conversation_map_model
+        ),
+        subtitle = session.model?.ifBlank {
+            null
+        } ?: unavailable
+    )
+    SettingsRow(
+        title = stringResource(
+            R.string.conversation_map_provider
+        ),
+        subtitle = session.providerId?.ifBlank {
+            null
+        } ?: unavailable
+    )
+    SettingsRow(
+        title = stringResource(R.string.conversation_map_messages),
+        subtitle = loadedCount?.toString() ?: unavailable
+    )
     SettingsRow(title = stringResource(R.string.conversation_map_tokens),
-        subtitle = stringResource(R.string.conversation_map_token_counts, session.totalInputTokens, session.totalOutputTokens))
+        subtitle = stringResource(
+            R.string.conversation_map_token_counts,
+            session.totalInputTokens,
+            session.totalOutputTokens
+        )
+    )
 }
 
 private fun formatConversationTime(timestamp: Long): String =

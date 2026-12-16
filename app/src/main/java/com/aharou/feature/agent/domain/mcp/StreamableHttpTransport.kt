@@ -83,7 +83,7 @@ class StreamableHttpTransport(
             try {
                 resp.header("Mcp-Session-Id")?.let { if (it.isNotBlank()) sessionId = it }
 
-                if (resp.code == 401 && authProvider != null && !refreshed) {
+                if (resp.code == java.net.HttpURLConnection.HTTP_UNAUTHORIZED && authProvider != null && !refreshed) {
                     refreshed = true
                     bearer = authProvider.refreshAfterUnauthorized()
                     continue

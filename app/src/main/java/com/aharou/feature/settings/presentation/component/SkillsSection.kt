@@ -221,7 +221,10 @@ internal fun SkillsLibraryContent(
                 entries.isNotEmpty() && filtered.isEmpty() -> Box(
                     Modifier.fillMaxSize(), contentAlignment = Alignment.Center
                 ) {
-                    Text(stringResource(R.string.skills_search_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.skills_search_empty),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 else -> SkillsListContent(
                     entries = filtered, onDelete = onDelete,
@@ -300,7 +303,11 @@ private fun SkillsListContent(
         modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.lg).testTag("skills_list"),
         contentPadding = PaddingValues(bottom = Spacing.xl)
     ) {
-        itemsIndexed(entries, key = { _, entry -> skillSelectionId(entry) }, contentType = { _, _ -> "skill" }) { index, entry ->
+        itemsIndexed(
+            entries,
+            key = { _, entry -> skillSelectionId(entry) },
+            contentType = { _, _ -> "skill" }
+        ) { index, entry ->
             LazyGroupItem(index = index, count = entries.size,
                 modifier = Modifier.animateItem().testTag("skill_row:${skillSelectionId(entry)}")
             ) {
@@ -472,9 +479,13 @@ private fun SkillRowContent(
                     )
                 } else {
                     McpPill(
-                        text = stringResource(if (entry.disabled) R.string.common_disabled else R.string.common_enabled),
-                        textColor = if (entry.disabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary,
-                        backgroundColor = (if (entry.disabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary).copy(alpha = 0.12f)
+                        text = stringResource(
+                            if (entry.disabled) R.string.common_disabled else R.string.common_enabled
+                        ),
+                        textColor = if (entry.disabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme
+                            .primary,
+                        backgroundColor = (if (entry.disabled) MaterialTheme.colorScheme.outline else MaterialTheme
+                            .colorScheme.primary).copy(alpha = 0.12f)
                     )
                 }
             }
@@ -488,7 +499,11 @@ private fun SkillRowContent(
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                text = com.aharou.core.translation.rememberTranslatedText(entry.description.ifBlank { stringResource(R.string.mcp_no_description) }),
+                text = com.aharou.core.translation.rememberTranslatedText(
+                    entry.description.ifBlank {
+                        stringResource(R.string.mcp_no_description)
+                    }
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -505,15 +520,4 @@ private fun SkillRowContent(
             modifier = Modifier.size(18.dp)
         )
     }
-}
-
-/** 分组内空状态：一行灰字，与行内容对齐。 */
-@Composable
-private fun SkillEmptyHint(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = 12.dp)
-    )
 }

@@ -102,7 +102,11 @@ internal fun BackupSection(viewModel: BackupViewModel) {
                 if (os != null) {
                     viewModel.export(pw, opts, os)
                 } else {
-                    Toast.makeText(context, context.getString(R.string.backup_write_failed, uri.toString()), Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.backup_write_failed, uri.toString()),
+                        Toast.LENGTH_LONG
+                    ).show()
                     viewModel.reset()
                 }
             }
@@ -634,19 +638,24 @@ private fun ResultDialog(title: String, message: String, onDismiss: () -> Unit) 
     )
 }
 
-private fun buildImportSummary(context: android.content.Context, stats: com.aharou.feature.backup.domain.RestoreStats): String = buildString {
+private fun buildImportSummary(context: android.content.Context,
+    stats: com.aharou.feature.backup.domain.RestoreStats): String = buildString {
     appendLine(context.getString(R.string.backup_restored_data))
     if (stats.providers > 0) appendLine(context.getString(R.string.backup_stat_providers, stats.providers))
-    if (stats.remoteConnections > 0) appendLine(context.getString(R.string.backup_stat_remote_connections, stats.remoteConnections))
+    if (stats.remoteConnections > 0) appendLine(context.getString(R.string.backup_stat_remote_connections,
+        stats.remoteConnections))
     if (stats.remoteMounts > 0) appendLine(context.getString(R.string.backup_stat_remote_mounts, stats.remoteMounts))
     if (stats.chatSessions > 0) appendLine(context.getString(R.string.backup_stat_chat_sessions, stats.chatSessions))
     if (stats.agentMessages > 0) appendLine(context.getString(R.string.backup_stat_chat_messages, stats.agentMessages))
     if (stats.todoItems > 0) appendLine(context.getString(R.string.backup_stat_todo_items, stats.todoItems))
     if (stats.mcpServers > 0) appendLine(context.getString(R.string.backup_stat_mcp_servers, stats.mcpServers))
-    if (stats.globalPermissionRules > 0) appendLine(context.getString(R.string.backup_stat_permission_rules, stats.globalPermissionRules))
-    if (stats.workspaceFiles > 0) appendLine(context.getString(R.string.backup_stat_workspace_files, stats.workspaceFiles))
+    if (stats.globalPermissionRules > 0) appendLine(context.getString(R.string.backup_stat_permission_rules,
+        stats.globalPermissionRules))
+    if (stats.workspaceFiles > 0) appendLine(context.getString(R.string.backup_stat_workspace_files,
+        stats.workspaceFiles))
     if (stats.memoryFiles > 0) appendLine(context.getString(R.string.backup_stat_memory_files, stats.memoryFiles))
-    if (stats.projectMemoryFiles > 0) appendLine(context.getString(R.string.backup_stat_project_memory_files, stats.projectMemoryFiles))
+    if (stats.projectMemoryFiles > 0) appendLine(context.getString(R.string.backup_stat_project_memory_files,
+        stats.projectMemoryFiles))
     if (stats.appSettingsRestored) appendLine(context.getString(R.string.backup_settings_covered))
     // 换机恢复时凭据解不开，条目会是空的；不说一句用户只会以为备份没带上 API Key
     if (stats.secretsUnavailable > 0) {

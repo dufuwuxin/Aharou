@@ -109,17 +109,18 @@ internal fun messageRenderItems(message: AgentUIMessage, showSoulHeader: Boolean
         message.content.length > CHUNK_SPLIT_THRESHOLD_CHARS
     if (!canSplit) {
         return listOf(
-            ChatRenderItem(message = message, key = message.id, contentType = message.role.name, showSoulHeader = showSoulHeader)
+            ChatRenderItem(message = message, key = message.id, contentType = message.role.name,
+                showSoulHeader = showSoulHeader)
         )
     }
     val slices = splitLongContent(message.content)
-    if (slices.size <= 1) {
+    return if (slices.size <= 1) {
         // 只拆出一块（如无空行的超长单段）：等同普通消息。
-        return listOf(
-            ChatRenderItem(message = message, key = message.id, contentType = message.role.name, showSoulHeader = showSoulHeader)
+        listOf(
+            ChatRenderItem(message = message, key = message.id, contentType = message.role.name,
+                showSoulHeader = showSoulHeader)
         )
-    }
-    return slices.mapIndexed { idx, slice ->
+    } else slices.mapIndexed { idx, slice ->
         ChatRenderItem(
             message = message,
             key = "${message.id}#chunk$idx",

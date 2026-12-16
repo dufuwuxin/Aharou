@@ -29,8 +29,11 @@ object ConfigBuiltins {
         registry.register(ClosureField(
             path = "providers.hidden_types", displayName = "隐藏供应商类型", description = "只隐藏供应商品牌分组，不停用已配置供应商；每行一个品牌标识。",
             valueSchema = ConfigSchema.Str(maxLength = 4000), revertable = true,
-            reader = { ConfigValue.Str(com.aharou.feature.settings.data.local.ProviderLibraryPreferences.hiddenTypes.value.sorted().joinToString("\n")) },
-            writer = { com.aharou.feature.settings.data.local.ProviderLibraryPreferences.setHidden((it as ConfigValue.Str).value.lineSequence().map(String::trim).filter(String::isNotBlank).toSet()) },
+            reader = { ConfigValue.Str(com.aharou.feature.settings.data.local.ProviderLibraryPreferences.hiddenTypes
+                .value.sorted().joinToString("\n")) },
+            writer =
+                { com.aharou.feature.settings.data.local.ProviderLibraryPreferences.setHidden((it as ConfigValue.Str)
+                .value.lineSequence().map(String::trim).filter(String::isNotBlank).toSet()) },
         ))
         val memoryStore = com.aharou.core.memory.AharouMemoryStore(appContext)
         com.aharou.core.memory.NativeProfileMemory.migrate(memoryStore.dir, memoryStore.isMemoryEnabled())
@@ -44,7 +47,14 @@ object ConfigBuiltins {
                 access = ConfigAccess.READWRITE,
                 risk = ConfigRisk.SENSITIVE,
                 revertable = true,
-                reader = { ConfigValue.Str(com.aharou.core.memory.NativeProfileMemory.read(memoryStore.dir, com.aharou.core.memory.NativeProfileMemory.BODY)) },
+                reader = {
+                    ConfigValue.Str(
+                        com.aharou.core.memory.NativeProfileMemory.read(
+                            memoryStore.dir,
+                            com.aharou.core.memory.NativeProfileMemory.BODY
+                        )
+                    )
+                },
                 writer = { v ->
                     val body = (v as? ConfigValue.Str)?.value
                         ?: throw ConfigError.TypeMismatch("string")
@@ -89,7 +99,14 @@ object ConfigBuiltins {
                 description = "记忆库「回复风格」条目的兼容编辑入口；不从旧人格文件另行注入。",
                 valueSchema = ConfigSchema.Str(maxLength = 400),
                 revertable = true,
-                reader = { ConfigValue.Str(com.aharou.core.memory.NativeProfileMemory.read(memoryStore.dir, com.aharou.core.memory.NativeProfileMemory.STYLE)) },
+                reader = {
+                    ConfigValue.Str(
+                        com.aharou.core.memory.NativeProfileMemory.read(
+                            memoryStore.dir,
+                            com.aharou.core.memory.NativeProfileMemory.STYLE
+                        )
+                    )
+                },
                 writer = { v ->
                     val style = (v as? ConfigValue.Str)?.value
                         ?: throw ConfigError.TypeMismatch("string")

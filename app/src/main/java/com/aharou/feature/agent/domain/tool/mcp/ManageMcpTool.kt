@@ -35,7 +35,8 @@ class ManageMcpTool @Inject constructor(
     }
 
     override val name = "manageMcp"
-    override val description = "管理 Model Context Protocol (MCP) 服务器。支持添加、删除与列表查询。添加/删除会修改 Agent 配置，不会自动安装 Node/Python 等运行时。"
+    override val description =
+        "管理 Model Context Protocol (MCP) 服务器。支持添加、删除与列表查询。添加/删除会修改 Agent 配置，不会自动安装 Node/Python 等运行时。"
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.MODIFY_AGENT_CONFIG)
 
@@ -174,7 +175,8 @@ class ManageMcpTool @Inject constructor(
                     ToolResult.Success(JsonPrimitive(text))
                 }
                 "remove" -> {
-                    val name = args["server_name"]?.jsonPrimitive?.contentOrNull ?: return ToolResult.Error("remove 缺少 server_name")
+                    val name = args["server_name"]?.jsonPrimitive?.contentOrNull ?:
+                        return ToolResult.Error("remove 缺少 server_name")
                     val outcome = updateServers { servers ->
                         if (servers.none { it.name == name }) null else servers.filterNot { it.name == name }
                     }
@@ -182,10 +184,14 @@ class ManageMcpTool @Inject constructor(
                     ToolResult.Success(JsonPrimitive("已成功移除 $scopeLabel MCP server: $name"))
                 }
                 "add_stdio" -> {
-                    val name = args["server_name"]?.jsonPrimitive?.contentOrNull ?: return ToolResult.Error("add_stdio 缺少 server_name")
+                    val name = args["server_name"]?.jsonPrimitive?.contentOrNull ?:
+                        return ToolResult.Error("add_stdio 缺少 server_name")
                     if (!McpServerConfig.isValidName(name)) return ToolResult.Error(invalidNameMessage(name))
-                    val command = args["command"]?.jsonPrimitive?.contentOrNull ?: return ToolResult.Error("add_stdio 缺少 command")
-                    val commandArgs = args["args"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+                    val command = args["command"]?.jsonPrimitive?.contentOrNull ?:
+                        return ToolResult.Error("add_stdio 缺少 command")
+                    val commandArgs = args["args"]?.jsonArray?.mapNotNull {
+                        it.jsonPrimitive.contentOrNull
+                    } ?: emptyList()
                     
                     val outcome = updateServers { servers ->
                         // 同名覆盖时继承旧 server 的凭据类字段：env / headers / oauth 里都可能放着密钥，
@@ -200,16 +206,22 @@ class ManageMcpTool @Inject constructor(
                             enabled = existing?.enabled ?: true,
                             disabledTools = existing?.disabledTools ?: emptySet(),
                             oauth = existing?.oauth,
-                            keepAlive = args["keep_alive"]?.jsonPrimitive?.booleanOrNull ?: existing?.keepAlive ?: false,
+                            keepAlive = args["keep_alive"]?.jsonPrimitive?.booleanOrNull ?: existing?.keepAlive ?:
+                                false,
                         )
                         servers.filterNot { it.name == name } + newServer
                     }
                     if (outcome != McpUpdateOutcome.OK) return outcomeFailure(outcome)
 
-                    ToolResult.Success(JsonPrimitive("成功添加 $scopeLabel 本地 MCP server: $name。配置将在下一次会话生效。若命令依赖 Node/Python 等运行时，请通过命令工具在用户确认后安装。"))
+                    ToolResult.Success(
+                        JsonPrimitive(
+                            "成功添加 $scopeLabel 本地 MCP server: $name。配置将在下一次会话生效。若命令依赖 Node/Python 等运行时，请通过命令工具在用户确认后安装。"
+                        )
+                    )
                 }
                 "add_http" -> {
-                    val name = args["server_name"]?.jsonPrimitive?.contentOrNull ?: return ToolResult.Error("add_http 缺少 server_name")
+                    val name = args["server_name"]?.jsonPrimitive?.contentOrNull ?:
+                        return ToolResult.Error("add_http 缺少 server_name")
                     if (!McpServerConfig.isValidName(name)) return ToolResult.Error(invalidNameMessage(name))
                     val url = args["url"]?.jsonPrimitive?.contentOrNull ?: return ToolResult.Error("add_http 缺少 url")
                     
@@ -223,7 +235,8 @@ class ManageMcpTool @Inject constructor(
                             enabled = existing?.enabled ?: true,
                             disabledTools = existing?.disabledTools ?: emptySet(),
                             oauth = existing?.oauth,
-                            keepAlive = args["keep_alive"]?.jsonPrimitive?.booleanOrNull ?: existing?.keepAlive ?: false,
+                            keepAlive = args["keep_alive"]?.jsonPrimitive?.booleanOrNull ?: existing?.keepAlive ?:
+                                false,
                         )
                         servers.filterNot { it.name == name } + newServer
                     }

@@ -1,11 +1,19 @@
 package com.aharou.feature.agent.domain.memory
 
-import com.aharou.feature.agent.domain.context.*
+import com.aharou.feature.agent.domain.context.ContextCategory
+import com.aharou.feature.agent.domain.context.ContextKind
+import com.aharou.feature.agent.domain.context.ContextLoad
+import com.aharou.feature.agent.domain.context.WorldbookRules
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.domain.common.Frontmatter
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+
+private const val LAST_HOUR = 23
+private const val LAST_MINUTE = 59
+private const val LAST_SECOND = 59
+private const val MAX_KEYWORD_CHARS = 24
 
 object MemoryParser {
     private const val TAG = "MemoryParser"
@@ -41,7 +49,8 @@ object MemoryParser {
         // 这样不需要对已有记忆做任何迁移。
         val type = MemoryType.from(frontmatter["type"]?.toString()) ?: inferType(name)
         val declared = parseKeywords(frontmatter["keywords"])
-        val keywords = if (frontmatter.containsKey("keywords")) declared else extractKeywords(name, description, content)
+        val keywords = if (frontmatter.containsKey("keywords")) declared else extractKeywords(name, description,
+            content)
 
         return Memory(
             name = name,
@@ -57,7 +66,8 @@ object MemoryParser {
             version = MemoryFileStorage.versionOf(text),
             contextKind = enumValue<ContextKind>(frontmatter["context_kind"]) ?: ContextKind.REFERENCE,
             contextLoad = loadValue(frontmatter["context_load"]) ?: ContextLoad.INDEX,
-            contextCategory = ContextCategory.from(frontmatter["context_category"]?.toString()) ?: ContextCategory.LONG_TERM,
+            contextCategory = ContextCategory.from(frontmatter["context_category"]?.toString()) ?:
+                ContextCategory.LONG_TERM,
             contextFolder = frontmatter["context_folder"]?.toString().orEmpty(),
             contextSessionId = frontmatter["context_session_id"]?.toString()?.takeIf { it.isNotBlank() },
             contextRequest = frontmatter["context_request"]?.toString()?.takeIf { it.isNotBlank() },
@@ -106,13 +116,18 @@ object MemoryParser {
         keywords?.let { head.append("keywords: [${it.joinToString(", ") { word -> yamlScalar(word) }}]\n") }
         expiresAt?.takeIf { it > 0L }?.let { head.append("expires_at: $it\n") }
         if (pending) head.append("pending: true\n")
-        head.append("context_kind: ${contextKind.name}\ncontext_load: ${yamlScalar(contextLoad.name)}\ncontext_category: ${contextCategory.name}\n")
+        head.append(
+            "context_kind: ${contextKind.name}\ncontext_load: ${yamlScalar(
+                contextLoad.name
+            )}\ncontext_category: ${contextCategory.name}\n"
+        )
         if (contextFolder.isNotBlank()) head.append("context_folder: ${yamlScalar(contextFolder)}\n")
         contextSessionId?.let { head.append("context_session_id: ${yamlScalar(it)}\n") }
         contextRequest?.let { head.append("context_request: ${yamlScalar(it)}\n") }
         if (worldbook != WorldbookRules()) head.append("worldbook: ${yamlScalar(worldbook.toJson())}\n")
         graphId?.let { head.append("metadata_graph_id: ${yamlScalar(it)}\n") }
-        if (graphAliases.isNotEmpty()) head.append("metadata_graph_aliases: [${graphAliases.joinToString(", ") { yamlScalar(it) }}]\n")
+        if (graphAliases.isNotEmpty()) head
+            .append("metadata_graph_aliases: [${graphAliases.joinToString(", ") { yamlScalar(it) }}]\n")
         head.append("---\n")
         return head.toString() + content
     }
@@ -134,7 +149,7 @@ object MemoryParser {
         }?.takeIf { it.isNotEmpty() } ?: return null
         text.toLongOrNull()?.let { return it.takeIf { v -> v > 0L } }
         return runCatching {
-            LocalDate.parse(text).atTime(23, 59, 59)
+            LocalDate.parse(text).atTime(LAST_HOUR, LAST_MINUTE, LAST_SECOND)
                 .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         }.getOrNull()
     }
@@ -177,7 +192,7 @@ object MemoryParser {
         name.split('-', '_', ' ').forEach { if (it.length >= 2) out += it }   // 文件名本身就是高信号
         SPLIT.split(description).forEach { raw ->
             val w = raw.trim().trimStart('\'', '"', '（', '(').trimEnd('\'', '"', '）', ')', '。', '，')
-            if (w.length in 2..24 && w.lowercase() !in STOP_WORDS) out += w
+            if (w.length in 2..MAX_KEYWORD_CHARS && w.lowercase() !in STOP_WORDS) out += w
         }
         return out.take(MAX_KEYWORDS)
     }

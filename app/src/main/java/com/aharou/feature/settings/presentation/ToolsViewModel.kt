@@ -51,7 +51,8 @@ data class ToolUiEntry(
     val command: String = "",
     val parametersJson: String = "",
     val timeoutSeconds: Int = CustomToolDefinition.DEFAULT_TIMEOUT_SECONDS,
-    val permission: com.aharou.feature.agent.domain.tool.ToolPermissionPolicy = com.aharou.feature.agent.domain.tool.ToolPermissionPolicy.ASK,
+    val permission: com.aharou.feature.agent.domain.tool.ToolPermissionPolicy =
+        com.aharou.feature.agent.domain.tool.ToolPermissionPolicy.ASK,
     val deferred: Boolean = false,
     val category: ToolCategory = ToolCategory.OTHER,
     val originalSchemaJson: String = schemaJson,
@@ -201,7 +202,13 @@ class ToolsViewModel @Inject constructor(
         updateSettings(name, description = description)
 
     /** 编辑器保存：一次写回描述、注入方式、关键词与兼容的 schema 元数据。 */
-    fun saveToolSettings(name: String, description: String?, mode: ToolInjectionMode, keywords: List<String>, schemaJson: String?) =
+    fun saveToolSettings(
+        name: String,
+        description: String?,
+        mode: ToolInjectionMode,
+        keywords: List<String>,
+        schemaJson: String?
+    ) =
         updateSettings(name, mode = mode, keywords = keywords, description = description,
             schemaJson = schemaJson, replaceEditorFields = true)
 
@@ -238,7 +245,8 @@ class ToolsViewModel @Inject constructor(
             failure = ToolsMessage.SAVE_FAILED,
             write = {
                 val original = registry.getTool(name)?.toJsonSchema() ?: return@mutate false
-                if (merged.schemaJson != null && !ToolSchemaOverride.isCompatible(original, merged.schemaJson)) return@mutate false
+                if (merged.schemaJson != null && !ToolSchemaOverride.isCompatible(original,
+                    merged.schemaJson)) return@mutate false
                 if (isDefault || merged.isEmpty) store.clearOverride(name) else store.saveOverride(name, merged)
             }
         )
@@ -247,7 +255,11 @@ class ToolsViewModel @Inject constructor(
     // ---- 内部 ----
 
     /** 写操作统一包装：IO 调度、成功才重建列表、失败给一条明确的界面反馈。 */
-    private fun mutate(failure: ToolsMessage, failureMessage: () -> ToolsMessage = { failure }, write: suspend () -> Boolean) {
+    private fun mutate(
+        failure: ToolsMessage,
+        failureMessage: () -> ToolsMessage = { failure },
+        write: suspend () -> Boolean
+    ) {
         if (_state.value.saving) return
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
@@ -258,7 +270,10 @@ class ToolsViewModel @Inject constructor(
                 _state.update { it.copy(saving = false, message = failureMessage()) }
                 return@launch
             }
-            val entries = withContext(Dispatchers.IO) { runCatching { buildEntries() }.onFailure { if (it is CancellationException) throw it }.getOrNull() }
+            val entries =
+                withContext(Dispatchers.IO) {
+                    runCatching { buildEntries() }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+                }
             _state.update {
                 it.copy(
                     saving = false,

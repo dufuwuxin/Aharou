@@ -13,6 +13,10 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
+private const val NETWORK_TIMEOUT_SECONDS = 120L
+private const val PING_INTERVAL_SECONDS = 30L
+private const val FIRST_BYTE_TIMEOUT_MS = 300_000L
+
 /**
  * 桌面端的手工装配。手机端这套走 Hilt，桌面没有 Android 组件，直接在这里 new。
  *
@@ -22,10 +26,10 @@ import java.util.concurrent.TimeUnit
 object DesktopContainer {
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(120, TimeUnit.SECONDS)
+        .connectTimeout(NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
-        .writeTimeout(120, TimeUnit.SECONDS)
-        .pingInterval(30, TimeUnit.SECONDS)
+        .writeTimeout(NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .pingInterval(PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
         .build()
 
     private fun retrofit(baseUrl: String): Retrofit = Retrofit.Builder()
@@ -55,7 +59,7 @@ object DesktopContainer {
             keySwitcher = null
             maxOutputTokens = null
             temperature = null
-            firstByteTimeoutMs = 300_000
+            firstByteTimeoutMs = FIRST_BYTE_TIMEOUT_MS
             streamIdleTimeoutMs = 0
             maxNetworkRetries = 2
         }

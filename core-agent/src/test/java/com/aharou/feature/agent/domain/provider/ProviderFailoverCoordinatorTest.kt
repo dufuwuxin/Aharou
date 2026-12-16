@@ -61,7 +61,13 @@ class ProviderFailoverCoordinatorTest {
 
     @Test
     fun fallbackUsesBoundLogicalModelDespiteProviderDefaultsOrWireModelMapping() = runTest {
-        val default = provider("a", model = "M0", models = listOf("M0", "M1"), chain = listOf(FallbackTarget("b", "backup")))
+        val default =
+            provider(
+                "a",
+                model = "M0",
+                models = listOf("M0", "M1"),
+                chain = listOf(FallbackTarget("b", "backup"))
+            )
         val selected = default.copy(selectedModel = "M1")
         val coordinator = ProviderFailoverCoordinator(FakeRepository(listOf(default, provider("b"))))
         val adapter = io.mockk.mockk<AIProvider>()

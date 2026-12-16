@@ -79,7 +79,10 @@ class DiagnosticsRunnerTest {
     fun pythonSorryIndentationError_readsLineFromTrailingParens() = runTest {
         engineReturning(
             CommandResult(
-                "Sorry: IndentationError: expected an indented block after function definition on line 1 (a2.py, line 2)",
+                (
+                    "Sorry: IndentationError: expected an indented block after " +
+                    "function definition on line 1 (a2.py, line 2)"
+                ),
                 exitCode = 1,
             )
         )

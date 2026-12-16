@@ -138,10 +138,10 @@ internal object WriteLease {
     }
 
     /** 两段写范围相交的那部分；取更具体的那个路径（`docs` 与 `docs/a.md` 相交于后者）。 */
-    fun overlapDetail(a: Set<String>, b: Set<String>): List<String> {
-        if (a.isEmpty() || b.isEmpty()) return emptyList()
-        if (WILDCARD in a || WILDCARD in b) return listOf(WILDCARD)
-        return a.flatMap { x ->
+    fun overlapDetail(a: Set<String>, b: Set<String>): List<String> = when {
+        a.isEmpty() || b.isEmpty() -> emptyList()
+        WILDCARD in a || WILDCARD in b -> listOf(WILDCARD)
+        else -> a.flatMap { x ->
             b.mapNotNull { y ->
                 when {
                     covers(x, y) -> y
@@ -155,9 +155,11 @@ internal object WriteLease {
     /** 写范围的可读文本：排序、相对工作区；null 表示未声明（不限制），空集表示只读。 */
     fun pathsText(paths: Set<String>?, workspaceRoot: String? = null): String {
         val set = paths ?: return "未声明（等于不限制）"
-        if (set.isEmpty()) return "空集（只读）"
-        if (WILDCARD in set) return "*（全部路径）"
-        return set.map { relativeForm(it, workspaceRoot) }.sorted().joinToString("、")
+        return when {
+            set.isEmpty() -> "空集（只读）"
+            WILDCARD in set -> "*（全部路径）"
+            else -> set.map { relativeForm(it, workspaceRoot) }.sorted().joinToString("、")
+        }
     }
 
     /** 相对工作区的写法（更好读）；不在工作区之下或拿不到工作区时原样返回。 */
@@ -175,10 +177,10 @@ internal object WriteLease {
     }
 
     /** 两个租约是否可能写到同一处；只读租约（空集）不冲突。 */
-    internal fun overlaps(a: Set<String>, b: Set<String>): Boolean {
-        if (a.isEmpty() || b.isEmpty()) return false
-        if (WILDCARD in a || WILDCARD in b) return true
-        return a.any { x -> b.any { y -> covers(x, y) || covers(y, x) } }
+    internal fun overlaps(a: Set<String>, b: Set<String>): Boolean = when {
+        a.isEmpty() || b.isEmpty() -> false
+        WILDCARD in a || WILDCARD in b -> true
+        else -> a.any { x -> b.any { y -> covers(x, y) || covers(y, x) } }
     }
 
     /** 允许项与实际路径都归一化后比较：完全相等，或实际路径位于该目录之下。 */

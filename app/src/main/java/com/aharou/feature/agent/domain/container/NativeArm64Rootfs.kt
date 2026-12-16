@@ -36,7 +36,7 @@ internal object NativeArm64Rootfs {
 
     private fun requireElf(shell: File) {
         if (!shell.isFile) throw IOException("Missing native shell: ${shell.name}; import a native ARM64 image")
-        val header = ByteArray(20)
+        val header = ByteArray(size = 20)
         var count = 0
         shell.inputStream().use { input ->
             while (count < header.size) {
@@ -49,7 +49,9 @@ internal object NativeArm64Rootfs {
             header[1] == 'E'.code.toByte() && header[2] == 'L'.code.toByte() && header[3] == 'F'.code.toByte()
         val machine = (header[18].toInt() and 0xff) or ((header[19].toInt() and 0xff) shl 8)
         if (!magic || header[4].toInt() != 2 || header[5].toInt() != 1 || header[6].toInt() != 1 || machine != 183) {
-            throw IOException("Local shell must be ELF64 AArch64 (e_machine=183); x86/ARM32 and ISA translation are not supported")
+            throw IOException(
+                "Local shell must be ELF64 AArch64 (e_machine=183); x86/ARM32 and ISA translation are not supported"
+            )
         }
     }
 

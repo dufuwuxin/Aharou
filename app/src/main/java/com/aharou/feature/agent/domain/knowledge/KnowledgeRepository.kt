@@ -17,6 +17,10 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+private const val CONNECT_SECONDS = 8L
+private const val READ_SECONDS = 20L
+private const val WRITE_SECONDS = 10L
+
 /**
  * 共享知识库的本地副本：把源仓库里的 Markdown 拉到应用私有目录，供 [KnowledgeSearchTool] 检索。
  *
@@ -33,9 +37,9 @@ class KnowledgeRepository @Inject constructor(
     // 与 RepoDataFetcher / SkillMarketRepository 保持一致的代理与超时配置：
     // 用户配了上游代理时，裸 client 会连不通（缺 proxyAuthenticator）。
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(WRITE_SECONDS, TimeUnit.SECONDS)
         .proxyAuthenticator(AppProxy.okHttpAuthenticator)
         .build()
 
@@ -309,8 +313,7 @@ class KnowledgeRepository @Inject constructor(
         val front = Regex("(?m)^title\\s*:\\s*(.+)$").find(text)?.groupValues?.get(1)?.trim()
         if (!front.isNullOrEmpty()) return front.trim('"', '\'')
         val heading = Regex("(?m)^#\\s+(.+)$").find(text)?.groupValues?.get(1)?.trim()
-        if (!heading.isNullOrEmpty()) return heading
-        return fallback
+        return if (!heading.isNullOrEmpty()) heading else fallback
     }
 
     /** 依次尝试候选节点，返回第一个成功的结果；全失败返回 null。 */

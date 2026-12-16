@@ -14,7 +14,11 @@ import com.aharou.feature.workspace.domain.FileAccessProvider
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentRoleTagsTest {
@@ -208,7 +212,14 @@ class AgentRoleTagsTest {
         com.aharou.feature.agent.data.ConfigSubAgentFields(mockk(relaxed = true), repository).registerInto(registry)
         val path = "subagent.roles.stable%2Emember.tags"
         val field = requireNotNull(registry.resolveField(path))
-        assertEquals(com.aharou.core.config.ConfigValue.Arr(member.tags.map { com.aharou.core.config.ConfigValue.Str(it) }), field.read())
+        assertEquals(
+            com.aharou.core.config.ConfigValue.Arr(
+                member.tags.map {
+                    com.aharou.core.config.ConfigValue.Str(it)
+                }
+            ),
+            field.read()
+        )
         field.write(com.aharou.core.config.ConfigValue.Arr(listOf(com.aharou.core.config.ConfigValue.Str("new"))))
         assertEquals(original.copy(tags = listOf("new")), parse(written))
         assertFalse(requireNotNull(registry.collection("subagent.roles")).addable)

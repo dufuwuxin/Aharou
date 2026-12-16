@@ -1,7 +1,19 @@
 package com.aharou.feature.settings.presentation
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
 import com.aharou.core.theme.AIEditorTheme
@@ -25,7 +37,8 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -40,7 +53,16 @@ import org.robolectric.annotation.Config
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.LEGACY)
 class NextSettingsPagesTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private val provider = AIProviderConfig("p", "OpenAI", ProviderType.OPENAI, "fixture", baseUrl = "https://example.invalid", defaultModel = "first", models = listOf("first", "second"))
+    private val provider =
+        AIProviderConfig(
+            "p",
+            "OpenAI",
+            ProviderType.OPENAI,
+            "fixture",
+            baseUrl = "https://example.invalid",
+            defaultModel = "first",
+            models = listOf("first", "second")
+        )
 
     @Before fun isolateTranslationEntryPoint() {
         val translation = mockk<OfflineTranslation>(relaxed = true)
@@ -93,7 +115,13 @@ class NextSettingsPagesTest {
     @Test fun editingRepeatedRouteMembersKeepsDistinctSlotsAndRemovesOnlyOne() {
         val first = ModelRouteMember("p", "first", 2)
         val second = ModelRouteMember("p", "second", 1)
-        val group = ModelRouteGroup("repeated", "weighted", listOf(first, second, first.copy(weight = 3)), strategy = ModelRouteStrategy.WEIGHTED)
+        val group =
+            ModelRouteGroup(
+                "repeated",
+                "weighted",
+                listOf(first, second, first.copy(weight = 3)),
+                strategy = ModelRouteStrategy.WEIGHTED
+            )
         val groups = MutableStateFlow(listOf(group))
         val model = mockk<ModelRouteGroupViewModel>()
         every { model.groups } returns groups

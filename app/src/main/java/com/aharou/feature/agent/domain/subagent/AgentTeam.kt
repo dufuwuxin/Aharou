@@ -281,7 +281,13 @@ fun AgentTeam.toForm(scope: AgentDefinitionScope): AgentTeamForm = AgentTeamForm
 fun AgentTeamStageForm.withFlowTasks(): AgentTeamStageForm {
     if (prompt.isBlank()) return this
     val named = members.distinct().map { member ->
-        tasks.firstOrNull { it.agent == member }?.copy(prompt = prompt) ?: AgentTeamTaskForm(agent = member, prompt = prompt)
+        tasks.firstOrNull {
+            it.agent == member
+        }?.copy(prompt = prompt) ?: AgentTeamTaskForm(agent = member, prompt = prompt)
     }
-    return copy(tasks = named + tasks.filter { it.agent.isBlank() && (it.department.isNotBlank() || it.agentQuery.isNotBlank()) })
+    return copy(
+        tasks = named + tasks.filter {
+            it.agent.isBlank() && (it.department.isNotBlank() || it.agentQuery.isNotBlank())
+        }
+    )
 }

@@ -26,7 +26,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,7 +51,6 @@ import com.aharou.core.theme.Spacing
 import com.aharou.core.theme.TokenStatsPalette
 import com.aharou.core.theme.semanticColors
 import com.aharou.core.util.formatCostUsd
-import com.aharou.feature.agent.data.local.dao.CallSummary
 import com.aharou.feature.agent.data.local.dao.DayCallStats
 import com.aharou.feature.agent.data.local.dao.ModelCallStats
 import com.aharou.feature.agent.data.local.dao.ProviderCallStats
@@ -92,6 +90,15 @@ private val CANCELLED_COLOR = TokenStatsPalette.Cancelled
 private const val STATS_PAGE_SIZE = 5
 private const val CALLS_PAGE_SIZE = 10
 
+private const val TOKEN_STATS_CORNER_PERCENT = 50
+private const val HOURS_PER_DAY = 24
+private const val MILLIS_PER_DAY = 86_400_000L
+private const val MAX_LABELS = 10
+private const val FLOAT_PERCENT_SCALE = 100f
+private const val PERCENT_SCALE = 100.0
+private const val SUCCESS_RATE_THRESHOLD = 0.95f
+private const val MILLISECONDS_PER_SECOND = 1_000.0
+
 /** Token 统计页：周期与维度筛选 + 概览 + 趋势图 + 渠道/模型排行 + 调用明细。使用 LazyColumn 实现虚拟化渲染，消除首帧卡顿。 */
 @Composable
 internal fun TokenStatsSection(
@@ -104,7 +111,6 @@ internal fun TokenStatsSection(
     onSelectFilterModel: (String?) -> Unit = {},
     onClearFilters: () -> Unit = {}
 ) {
-    val context = LocalContext.current
     val lazyListState = rememberLazyListState()
 
     LazyColumn(
@@ -126,7 +132,7 @@ internal fun TokenStatsSection(
                         selected = state.period == period,
                         onClick = { onSelectPeriod(period) },
                         label = { Text(stringResource(period.labelRes), fontSize = 13.sp) },
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(TOKEN_STATS_CORNER_PERCENT),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primary,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -474,42 +480,6 @@ private fun TokenStatsFilterBar(
 }
 
 @Composable
-private fun SummaryCard(label: String, value: String, sub: String? = null, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.semanticColors.cardSurface
-    ) {
-        Column(modifier = Modifier.padding(horizontal = Spacing.md, vertical = 12.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (sub != null) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = sub,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            } else {
-                // 无副文本时占位，保持四张卡片等高
-                Spacer(Modifier.height(2.dp + 16.dp))
-            }
-        }
-    }
-}
-
-@Composable
 private fun TokenTrendChart(trend: List<DayCallStats>, isHourly: Boolean) {
     val modelProducer = remember { CartesianChartModelProducer() }
     val axisLabel = rememberTextComponent(
@@ -524,15 +494,15 @@ private fun TokenTrendChart(trend: List<DayCallStats>, isHourly: Boolean) {
     val xAxisFormatter = remember(trend, isHourly, hourSuffix) {
         CartesianValueFormatter { _, value, _ ->
             if (isHourly) {
-                "${value.toLong() % 24}$hourSuffix"
+                "${value.toLong() % HOURS_PER_DAY}$hourSuffix"
             } else {
                 SimpleDateFormat("M/d", Locale.getDefault())
-                    .format(Date(value.toLong() * 86_400_000L + tzOffsetNow()))
+                    .format(Date(value.toLong() * MILLIS_PER_DAY + tzOffsetNow()))
             }
         }
     }
     val itemPlacer = remember(trend.size) {
-        if (trend.size <= 10) HorizontalAxis.ItemPlacer.aligned() else HorizontalAxis.ItemPlacer.segmented()
+        if (trend.size <= MAX_LABELS) HorizontalAxis.ItemPlacer.aligned() else HorizontalAxis.ItemPlacer.segmented()
     }
     LaunchedEffect(trend) {
         modelProducer.runTransaction {
@@ -627,8 +597,8 @@ private fun ProviderStatsRow(
     onClick: () -> Unit
 ) {
     val successRateFloat = if (p.calls > 0) (p.calls - p.errors).toFloat() / p.calls else 0f
-    val successRatePercent = String.format(Locale.getDefault(), "%.1f%%", successRateFloat * 100f)
-    val successColor = if (successRateFloat >= 0.95f) MaterialTheme.semanticColors.success
+    val successRatePercent = String.format(Locale.getDefault(), "%.1f%%", successRateFloat * FLOAT_PERCENT_SCALE)
+    val successColor = if (successRateFloat >= SUCCESS_RATE_THRESHOLD) MaterialTheme.semanticColors.success
     else MaterialTheme.semanticColors.warning
 
     val backgroundColor = if (isSelected) {
@@ -736,7 +706,7 @@ private fun ModelStatsRow(
     onClick: () -> Unit
 ) {
     val successRate = if (m.calls > 0) {
-        String.format(Locale.getDefault(), "%.1f%%", (m.calls - m.errors) * 100.0 / m.calls)
+        String.format(Locale.getDefault(), "%.1f%%", (m.calls - m.errors) * PERCENT_SCALE / m.calls)
     } else {
         "-"
     }
@@ -859,19 +829,32 @@ private fun CallRecordsTable(
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Column {
                 Row(modifier = Modifier.padding(horizontal = Spacing.md, vertical = 8.dp)) {
-                    TableCell(stringResource(R.string.settings_token_stats_col_time), mutedColor, COL_TIME_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_provider), mutedColor, COL_PROVIDER_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_model), mutedColor, COL_MODEL_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_reasoning_effort), mutedColor, COL_EFFORT_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_status), mutedColor, COL_STATUS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_input), mutedColor, COL_TOKENS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_output), mutedColor, COL_TOKENS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_cached_read), mutedColor, COL_TOKENS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_cached_write), mutedColor, COL_TOKENS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_cache_hit_rate), mutedColor, COL_TOKENS_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_ttfb), mutedColor, COL_DURATION_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_duration), mutedColor, COL_DURATION_W, FontWeight.Medium)
-                    TableCell(stringResource(R.string.settings_token_stats_col_cost), mutedColor, COL_COST_W, FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_time), mutedColor, COL_TIME_W,
+                        FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_provider), mutedColor, COL_PROVIDER_W,
+                        FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_model), mutedColor, COL_MODEL_W,
+                        FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_reasoning_effort), mutedColor,
+                        COL_EFFORT_W, FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_status), mutedColor, COL_STATUS_W,
+                        FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_input), mutedColor, COL_TOKENS_W,
+                        FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_output), mutedColor, COL_TOKENS_W,
+                        FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_cached_read), mutedColor, COL_TOKENS_W,
+                        FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_cached_write), mutedColor, COL_TOKENS_W,
+                        FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_cache_hit_rate), mutedColor,
+                        COL_TOKENS_W, FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_ttfb), mutedColor, COL_DURATION_W,
+                        FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_duration), mutedColor, COL_DURATION_W,
+                        FontWeight.Medium)
+                    TableCell(stringResource(R.string.settings_token_stats_col_cost), mutedColor, COL_COST_W,
+                        FontWeight.Medium)
                 }
                 calls.forEach { call ->
                     CallRecordRow(call, costs[call.record.id], textColor, mutedColor)
@@ -896,7 +879,8 @@ private fun CallRecordRow(call: RecentCallRecord, cost: Double?, textColor: Colo
     }
     Row(modifier = Modifier.padding(horizontal = Spacing.md, vertical = 6.dp)) {
         TableCell(formatCallTime(call.record.createdAt), mutedColor, COL_TIME_W)
-        TableCell(call.providerName ?: call.record.providerId ?: stringResource(R.string.settings_token_stats_unknown), textColor, COL_PROVIDER_W)
+        TableCell(call.providerName ?: call.record.providerId ?: stringResource(R.string.settings_token_stats_unknown),
+            textColor, COL_PROVIDER_W)
         TableCell(call.record.model ?: stringResource(R.string.settings_token_stats_unknown), textColor, COL_MODEL_W)
         TableCell(call.record.reasoningEffort ?: "-", mutedColor, COL_EFFORT_W)
         TableCell(call.record.status, statusColor, COL_STATUS_W, FontWeight.Medium)
@@ -924,37 +908,18 @@ private fun TableCell(text: String, color: Color, width: Dp, fontWeight: FontWei
     )
 }
 
-/** 与对话页头部一致的 token 缩写格式（见 MarkdownContent.formatTokenCount）：1234 -> 1.2k。 */
-private fun formatCache(context: android.content.Context, cachedRead: Long, cachedWrite: Long): String =
-    if (cachedRead > 0 || cachedWrite > 0) {
-        context.getString(
-            R.string.settings_token_stats_cache_read_write,
-            formatTokenCount(cachedRead),
-            formatTokenCount(cachedWrite)
-        )
-    } else {
-        ""
-    }
-
 private fun formatCallTime(epochMillis: Long): String =
     SimpleDateFormat("yyyy/M/d HH:mm", Locale.getDefault()).format(Date(epochMillis))
 
 /** 单次调用缓存命中率：缓存输入 / 总输入（inputTokens 含缓存命中部分，各 provider 适配器已统一该口径）。 */
 private fun formatRecordCacheHitRate(call: LlmCallRecordEntity): String {
     if (call.inputTokens <= 0 || call.cachedInputTokens < 0) return "—"
-    val rate = min(call.cachedInputTokens * 100.0 / call.inputTokens, 100.0)
-    return String.format(Locale.getDefault(), "%.1f%%", rate)
-}
-
-/** 概览缓存命中率：缓存输入 / 总输入（与单次调用同口径）；clamp 到 100% 兜住个别服务端上报的异常值。 */
-private fun formatCacheHitRate(s: CallSummary): String {
-    if (s.cacheReportedInputTokens <= 0) return "—"
-    val rate = min(s.cachedInputTokens * 100.0 / s.cacheReportedInputTokens, 100.0)
+    val rate = min(call.cachedInputTokens * PERCENT_SCALE / call.inputTokens, PERCENT_SCALE)
     return String.format(Locale.getDefault(), "%.1f%%", rate)
 }
 
 private fun formatDuration(ms: Double?): String {
     if (ms == null) return "-"
-    return if (ms >= 1000) String.format(Locale.getDefault(), "%.1fs", ms / 1000)
+    return if (ms >= MILLISECONDS_PER_SECOND) String.format(Locale.getDefault(), "%.1fs", ms / MILLISECONDS_PER_SECOND)
     else "${ms.toInt()}ms"
 }

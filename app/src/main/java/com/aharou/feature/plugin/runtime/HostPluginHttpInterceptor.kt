@@ -2,7 +2,9 @@ package com.aharou.feature.plugin.runtime
 
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import okhttp3.Interceptor
 import okhttp3.Response
 import okhttp3.ResponseBody
@@ -36,7 +38,8 @@ class HostPluginHttpInterceptor(
             val obj = Json.parseToJsonElement(encoded).jsonObject
             (obj.containsKey("model") && listOf("messages", "input", "system", "contents").any { it in obj }) ||
                 ("contents" in obj && original.url.encodedPath.contains("/models/") &&
-                    (original.url.encodedPath.endsWith(":generateContent") || original.url.encodedPath.endsWith(":streamGenerateContent")))
+                    (original.url.encodedPath.endsWith(":generateContent") ||
+                        original.url.encodedPath.endsWith(":streamGenerateContent")))
         } catch (_: Exception) { false }
         if (!modelRequest) return chain.proceed(original)
         val changed = applyHook(encoded, requestHook)
@@ -79,8 +82,7 @@ class HostPluginHttpInterceptor(
             require(byteCount >= 0)
             if (byteCount == 0L) return 0
             if (pending.size == 0L && !exhausted) fillFrame()
-            if (pending.size == 0L) return -1
-            return pending.read(sink, minOf(byteCount, pending.size))
+            return if (pending.size == 0L) -1 else pending.read(sink, minOf(byteCount, pending.size))
         }
         private fun fillFrame() {
             val lines = mutableListOf<String>()
@@ -92,13 +94,14 @@ class HostPluginHttpInterceptor(
                 lines.add(line)
             }
             if (lines.isEmpty() && !terminated) return
-            val data = lines.filter { it.startsWith("data:") }.map { it.substring(5).removePrefix(" ") }
+            val data = lines.filter { it.startsWith("data:") }.map { it.substring(startIndex = 5).removePrefix(" ") }
             val payload = data.joinToString("\n")
             val replacement = if (data.isNotEmpty() && payload.trim() != "[DONE]") applyHook(payload, hook) else payload
             var emitted = false
             lines.forEach { line ->
                 if (line.startsWith("data:") && replacement != payload) {
-                    if (!emitted) { pending.writeUtf8("data: ${Json.parseToJsonElement(replacement)}\n"); emitted = true }
+                    if (!emitted) { pending.writeUtf8("data: ${Json.parseToJsonElement(replacement)}\n"); emitted =
+                        true }
                 } else pending.writeUtf8(line + "\n")
             }
             if (terminated) pending.writeUtf8("\n")

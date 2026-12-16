@@ -16,8 +16,11 @@ class IntegrationContracts(unittest.TestCase):
 
     def test_project_delete_is_explicit_and_keeps_files(self):
         ui = self.read("feature/agent/presentation/component/ProjectListScreen.kt")
-        self.assertIn('testTag("delete_project_${project.id}")', ui)
-        self.assertIn("viewModel.deleteProject(project.id)", ui)
+        self.assertIn('private fun projectKey(workspace: String, id: String) = "${workspace.length}:$workspace$id"', ui)
+        self.assertIn('val key = projectKey(project.workspace, project.id)', ui)
+        self.assertIn('testTag("delete_project_$key")', ui)
+        self.assertIn("viewModel.deleteProject(project)", ui)
+        self.assertNotIn("viewModel.deleteProject(project.id)", ui)
         self.assertIn("project_delete_description", ui)
         repo = self.read("feature/agent/data/task/ProjectTaskRepository.kt")
         delete = repo[repo.index("private fun deleteProjectLocked"):repo.index("suspend fun save(")]
@@ -30,7 +33,7 @@ class IntegrationContracts(unittest.TestCase):
         repo = self.read("feature/agent/data/task/ProjectTaskRepository.kt")
         self.assertIn("enabled = viewModel.canDeleteProject(project)", ui)
         self.assertIn("if (!canDeleteProject(project))", vm)
-        self.assertIn("project.id !in mutable.value.planningProjectIds", vm)
+        self.assertIn("(project.workspace to project.id) !in mutable.value.planningProjectIds", vm)
         self.assertIn("flows.withProjectStopped(projectId, project.workspace)", vm)
         eligibility = vm[vm.index("fun canDeleteProject("):vm.index("fun deleteProject(")]
         self.assertNotIn("projectIsIdle", eligibility)
@@ -46,7 +49,9 @@ class IntegrationContracts(unittest.TestCase):
         self.assertLess(delete.index("jobs.forEach { it.cancel() }"), delete.index("flows.withProjectStopped("))
         self.assertLess(delete.index("jobs.joinAll()"), delete.index("repository.deleteProject("))
         self.assertNotIn("sessions.delete", delete)
-        self.assertIn("it.first == project.workspace && it.second in taskIds", delete)
+        jobs = delete.split("val jobs =", 1)[1].split("jobs.forEach", 1)[0]
+        self.assertEqual("executionJobs.filterKeys { it.first == project.workspace && it.second in taskIds }.values.toList()",
+                         " ".join(jobs.split()))
         self.assertIn("state.workspace == project.workspace", delete)
         controller = self.read("feature/agent/domain/task/ProjectFlowController.kt")
         stopped = controller[controller.index("suspend fun withProjectStopped("):controller.index("fun runProjectTask(")]
@@ -72,7 +77,9 @@ class IntegrationContracts(unittest.TestCase):
         enum = installer[installer.index("enum class LanguageExtension"):installer.index("sealed interface ExtensionStatus")]
         self.assertIn('CLANGD(ServerSpec("clangd", "clangd", "C / C++ (clangd)", InstallKind.SYSTEM', enum)
         bundle = self.read("feature/editor/lsp/VendoredLanguageServers.kt")
-        self.assertIn("LanguageExtension.entries.filterNot { it == LanguageExtension.CLANGD }", bundle)
+        expected = bundle.split("val expected =", 1)[1].split("require(", 1)[0]
+        self.assertEqual("LanguageExtension.entries.filterNot { it == LanguageExtension.CLANGD }.associate { it.id to it.command }",
+                         " ".join(expected.split()))
         self.assertIn("installClangd = extension == LanguageExtension.CLANGD", bundle)
         bootstrap = self.read("feature/editor/lsp/ExtensionRuntimeBootstrap.kt")
         self.assertIn("CLANGD_SCRIPT", bootstrap)

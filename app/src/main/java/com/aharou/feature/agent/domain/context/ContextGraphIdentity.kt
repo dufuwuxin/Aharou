@@ -30,7 +30,8 @@ internal object ContextGraphIdentity {
         }.groupBy({ it.first }, { it.second })
 
         fun matches(target: String): List<ContextEntry> {
-            if (target.startsWith("graph:")) return if (reference.matches(target)) graphIds[target].orEmpty() else emptyList()
+            if (target.startsWith("graph:")) return if (reference.matches(target)) graphIds[target]
+                .orEmpty() else emptyList()
             val exact = publicIds[target].orEmpty()
             val historical = aliases[target].orEmpty()
             if (target.startsWith("MEMORY:")) return historical.ifEmpty { exact }

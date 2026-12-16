@@ -48,7 +48,11 @@ class PersonalContextAccess @Inject constructor(
     fun snapshot(capability: PersonalCapability): PersonalAccessSnapshot =
         try {
             when (capability) {
-                PersonalCapability.ALARMS -> granted(capability, reason = PersonalAccessReason.NO_PERMISSION_REQUIRED, scope = listOf("system_clock"))
+                PersonalCapability.ALARMS -> granted(
+                    capability,
+                    reason = PersonalAccessReason.NO_PERMISSION_REQUIRED,
+                    scope = listOf("system_clock")
+                )
                 PersonalCapability.CALENDAR_READ -> permissionState(
                     capability,
                     listOf(Manifest.permission.READ_CALENDAR),

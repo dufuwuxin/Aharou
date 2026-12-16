@@ -64,6 +64,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private const val ANSI_BLUE = 4
+private const val ANSI_YELLOW = 3
+
 /**
  * 终端设置底部抽屉面板：配色主题、字号大小、字体与光标样式，提供即时预览。
  */
@@ -335,8 +338,8 @@ private fun TerminalPreviewCard(settings: TerminalSettings) {
     val fgColor = Color(theme.foreground)
     val cursorColor = Color(theme.cursor)
     val greenColor = Color(theme.ansiColors.getOrElse(2) { theme.foreground })
-    val blueColor = Color(theme.ansiColors.getOrElse(4) { theme.foreground })
-    val yellowColor = Color(theme.ansiColors.getOrElse(3) { theme.foreground })
+    val blueColor = Color(theme.ansiColors.getOrElse(ANSI_BLUE) { theme.foreground })
+    val yellowColor = Color(theme.ansiColors.getOrElse(ANSI_YELLOW) { theme.foreground })
     val fontFamily = rememberPreviewFontFamily(settings.fontPath)
 
     Surface(

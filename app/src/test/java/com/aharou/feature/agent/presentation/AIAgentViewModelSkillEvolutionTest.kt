@@ -10,11 +10,46 @@ import org.junit.Test
 class AIAgentViewModelSkillEvolutionTest {
     @Test
     fun suggestionRequiresOptInSuccessfulToolTurnAndManualTrigger() {
-        assertFalse(SkillEvolutionSuggestion.maySuggest(enabled = false, successful = true, toolCalls = 1, autoTriggered = false))
-        assertFalse(SkillEvolutionSuggestion.maySuggest(enabled = true, successful = false, toolCalls = 1, autoTriggered = false))
-        assertFalse(SkillEvolutionSuggestion.maySuggest(enabled = true, successful = true, toolCalls = 0, autoTriggered = false))
-        assertFalse(SkillEvolutionSuggestion.maySuggest(enabled = true, successful = true, toolCalls = 1, autoTriggered = true))
-        assertTrue(SkillEvolutionSuggestion.maySuggest(enabled = true, successful = true, toolCalls = 1, autoTriggered = false))
+        assertFalse(
+            SkillEvolutionSuggestion.maySuggest(
+                enabled = false,
+                successful = true,
+                toolCalls = 1,
+                autoTriggered = false
+            )
+        )
+        assertFalse(
+            SkillEvolutionSuggestion.maySuggest(
+                enabled = true,
+                successful = false,
+                toolCalls = 1,
+                autoTriggered = false
+            )
+        )
+        assertFalse(
+            SkillEvolutionSuggestion.maySuggest(
+                enabled = true,
+                successful = true,
+                toolCalls = 0,
+                autoTriggered = false
+            )
+        )
+        assertFalse(
+            SkillEvolutionSuggestion.maySuggest(
+                enabled = true,
+                successful = true,
+                toolCalls = 1,
+                autoTriggered = true
+            )
+        )
+        assertTrue(
+            SkillEvolutionSuggestion.maySuggest(
+                enabled = true,
+                successful = true,
+                toolCalls = 1,
+                autoTriggered = false
+            )
+        )
     }
 
     @Test
@@ -31,9 +66,13 @@ class AIAgentViewModelSkillEvolutionTest {
 
     @Test
     fun replacementDraftGetsANewIdentityButEditedCopyKeepsItsIdentity() {
-        val first = SkillEvolutionSuggestion.parse("""{"name":"Reusable","description":"desc","instructions":"body"}""")!!
+        val first = SkillEvolutionSuggestion.parse(
+            """{"name":"Reusable","description":"desc","instructions":"body"}"""
+        )!!
         val edited = first.copy(name = "Reusable edited")
-        val replacement = SkillEvolutionSuggestion.parse("""{"name":"Reusable","description":"desc","instructions":"body"}""")!!
+        val replacement = SkillEvolutionSuggestion.parse(
+            """{"name":"Reusable","description":"desc","instructions":"body"}"""
+        )!!
 
         assertTrue(first.draftId == edited.draftId)
         assertFalse(first.draftId == replacement.draftId)
@@ -43,6 +82,8 @@ class AIAgentViewModelSkillEvolutionTest {
     fun malformedDraftAndEmptyFieldsAreRejected() {
         assertTrue(SkillEvolutionSuggestion.parse("not json") == null)
         assertTrue(SkillEvolutionSuggestion.parse("""{"name":"","description":"desc","instructions":"body"}""") == null)
-        assertTrue(SkillEvolutionSuggestion.parse("""{"name":"Reusable","description":"desc","instructions":"body"}""") != null)
+        assertTrue(
+            SkillEvolutionSuggestion.parse("""{"name":"Reusable","description":"desc","instructions":"body"}""") != null
+        )
     }
 }

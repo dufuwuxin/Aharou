@@ -2,7 +2,23 @@ package com.aharou.feature.settings.presentation
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.viewModelScope
 import com.aharou.R
@@ -34,7 +50,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.*
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ProjectTaskConversationTestApplication::class, sdk = [35], qualifiers = "w411dp-h891dp")
@@ -45,12 +64,24 @@ class LibraryPagesNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun teamSearchAndScopeSurviveWorkflowNavigationAndKeepActionsReachable() {
-        val global = AgentTeamEntry(AgentTeam("Global builder", "API migration", emptyList(), ""), AgentDefinitionScope.GLOBAL)
-        val project = AgentTeamEntry(AgentTeam("Project builder", "UI cleanup", emptyList(), ""), AgentDefinitionScope.PROJECT)
+        val global =
+            AgentTeamEntry(
+                AgentTeam("Global builder", "API migration", emptyList(), ""),
+                AgentDefinitionScope.GLOBAL
+            )
+        val project =
+            AgentTeamEntry(
+                AgentTeam("Project builder", "UI cleanup", emptyList(), ""),
+                AgentDefinitionScope.PROJECT
+            )
         var created = 0
         var roles = 0
         val opened = mutableListOf<AgentTeamEntry>()
-        val workflow = TeamWorkflowEntry(TeamWorkflow("Release workflow", "", emptyList(), ""), AgentDefinitionScope.GLOBAL)
+        val workflow =
+            TeamWorkflowEntry(
+                TeamWorkflow("Release workflow", "", emptyList(), ""),
+                AgentDefinitionScope.GLOBAL
+            )
         val repository = mockk<TeamWorkflowRepository>()
         every { repository.listAll() } returns listOf(workflow)
         val teams = mockk<AgentTeamRepository>()
@@ -71,7 +102,9 @@ class LibraryPagesNavigationTest {
         compose.onNodeWithTag("team_library_search").performTextInput("migration")
         compose.onNodeWithText("Global builder").assertExists()
         compose.onNodeWithText("Project builder").assertDoesNotExist()
-        compose.onNode(hasText(compose.activity.getString(R.string.team_scope_project)) and hasClickAction()).performClick()
+        compose.onNode(
+            hasText(compose.activity.getString(R.string.team_scope_project)) and hasClickAction()
+        ).performClick()
         compose.onNodeWithTag("team_library_empty").assertExists()
         compose.onNodeWithText(compose.activity.getString(R.string.team_library_workflows)).performClick()
         compose.onNodeWithText("Release workflow").performScrollTo().performClick()
@@ -105,7 +138,9 @@ class LibraryPagesNavigationTest {
         compose.onNode(hasClickAction() and hasText("Delete target"))
             .performTouchInput { swipeLeft() }
         compose.onNodeWithText(compose.activity.getString(R.string.common_delete)).performClick()
-        compose.onNode(hasText(compose.activity.getString(R.string.common_delete)) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(
+            hasText(compose.activity.getString(R.string.common_delete)) and hasAnyAncestor(isDialog())
+        ).performClick()
         verify(exactly = 1) { vm.delete(entry) }
     }
 
@@ -156,8 +191,14 @@ class LibraryPagesNavigationTest {
         every { vm.state } returns MutableStateFlow(ContextLibraryState(loading = false))
         compose.setContent { MaterialTheme { ContextLibrarySection(vm) } }
         compose.onNodeWithTag("context_library_search").performTextInput("Target memory")
-        listOf(R.string.context_tab_preview, R.string.context_graph_title, R.string.context_resource_tree).forEach { tab ->
-            compose.onNode(hasText(compose.activity.getString(tab)) and hasClickAction()).performClick().assertIsSelected()
+        listOf(
+            R.string.context_tab_preview,
+            R.string.context_graph_title,
+            R.string.context_resource_tree
+        ).forEach { tab ->
+            compose.onNode(
+                hasText(compose.activity.getString(tab)) and hasClickAction()
+            ).performClick().assertIsSelected()
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithText(compose.activity.getString(R.string.context_tab_library)).assertIsSelected()
             compose.onNodeWithTag("context_library_content").performScrollToNode(hasTestTag("context_library_search"))

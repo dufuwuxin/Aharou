@@ -34,15 +34,21 @@ internal fun PluginPromptEditor(draft: PluginPromptDraft, onDismiss: () -> Unit,
                 Text(stringResource(R.string.plugin_injection_help))
                 AppTextField(content, { content = it }, label = stringResource(R.string.plugin_injection_edit),
                     enabled = !draft.saving, singleLine = false, minLines = 5, colors = dialogTextFieldColors())
-                if (draft.failed) Text(stringResource(R.string.plugin_injection_failed), color = MaterialTheme.colorScheme.error)
+                if (draft.failed) Text(stringResource(R.string.plugin_injection_failed),
+                    color = MaterialTheme.colorScheme.error)
                 TextButton(enabled = !draft.saving, onClick = { onSave(null) }) {
                     Text(stringResource(R.string.plugin_injection_reset))
                 }
             }
         },
-        confirmButton = { TextButton(enabled = !draft.saving && content.length <= 40000, onClick = { onSave(content) }) {
+        confirmButton = {
+            TextButton(
+                enabled = !draft.saving && content.length <= 40000,
+                onClick = { onSave(content) }
+            ) {
             Text(stringResource(R.string.common_save))
         } },
-        dismissButton = { TextButton(enabled = !draft.saving, onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+        dismissButton = { TextButton(enabled = !draft.saving,
+            onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }

@@ -27,7 +27,7 @@ internal class BoundedLineReader(
     private val reader: Reader,
     private val maxChars: Int = MAX_STREAM_LINE_CHARS
 ) : Closeable {
-    private val buf = CharArray(8192)
+    private val buf = CharArray(size = 8192)
     private var pos = 0
     private var len = 0
     private var skipLf = false
@@ -94,7 +94,7 @@ internal fun boundedLines(open: () -> Reader): Sequence<String> =
 internal fun readFileHead(file: File, maxBytes: Int): ByteArray {
     val out = ByteArrayOutputStream(maxBytes + 1)
     FileInputStream(file).use { input ->
-        val buf = ByteArray(64 * 1024)
+        val buf = ByteArray(size = 64 * 1024)
         var remaining = maxBytes + 1
         while (remaining > 0) {
             val read = input.read(buf, 0, minOf(buf.size, remaining))

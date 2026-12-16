@@ -15,9 +15,14 @@ import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
 import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
-import io.mockk.*
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,25 +44,43 @@ class RouteSessionValidationTest {
         }
     }
     private val providers = mockk<AIProviderRepository>()
-    private val defaults = DefaultModelSettingsRepository(ApplicationProvider.getApplicationContext<Context>(), groups, RouteGroupAllocation(null))
+    private val defaults =
+        DefaultModelSettingsRepository(
+            ApplicationProvider.getApplicationContext<Context>(),
+            groups,
+            RouteGroupAllocation(null)
+        )
     private val child = ChatSessionEntity("child", "member", 1, 1, providerId = "b", model = "B", parentId = "parent")
-    private val provider = AIProviderConfig("b", "B", ProviderType.OPENAI, "fixture", baseUrl = "https://example.invalid", defaultModel = "B", models = listOf("B"))
+    private val provider =
+        AIProviderConfig(
+            "b",
+            "B",
+            ProviderType.OPENAI,
+            "fixture",
+            baseUrl = "https://example.invalid",
+            defaultModel = "B",
+            models = listOf("B")
+        )
 
     @Test fun routePreviewHidesRetainedMembersOnReadErrorAndRecovers() {
         val group = ModelRouteGroup("g", "Group", listOf(ModelRouteMember("b", "B")))
         val retainedGroups = listOf(group)
         val enabledProviders = listOf(provider)
 
-        assertEquals("B", resolveChatRoutePreview(group.selectionId, retainedGroups, enabledProviders, false)?.effectiveModel)
+        assertEquals("B", resolveChatRoutePreview(group.selectionId, retainedGroups, enabledProviders,
+            false)?.effectiveModel)
         assertNull(resolveChatRoutePreview(group.selectionId, retainedGroups, enabledProviders, true))
-        assertEquals("B", resolveChatRoutePreview(group.selectionId, retainedGroups, enabledProviders, false)?.effectiveModel)
+        assertEquals("B", resolveChatRoutePreview(group.selectionId, retainedGroups, enabledProviders,
+            false)?.effectiveModel)
     }
 
     @Test fun routeSkipsDisabledOrMissingFirstProvider() = runTest {
         val group = ModelRouteGroup("g", "Group", listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")))
         val main = child.copy(id = "main", parentId = null, providerId = group.selectionId, model = "g")
         coEvery { groups.get(group.id) } returns group
-        coEvery { providers.getProviderById("a") } returns provider.copy(id = "a", models = listOf("A"), isEnabled = false)
+        coEvery {
+            providers.getProviderById("a")
+        } returns provider.copy(id = "a", models = listOf("A"), isEnabled = false)
         coEvery { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) } coAnswers {
             thirdArg<List<ModelRouteMember>>().first()
         }
@@ -143,7 +166,8 @@ class RouteSessionValidationTest {
         coEvery { settings.get(any()) } returns listOf(FallbackTarget("b", "B"))
         every { settings.revision(any()) } returns 1L
         coEvery { providers.getProviderById("b") } returns provider
-        val chain = WorkspaceModelChain(settings, providers).apply { defaultModels = selections; this.sessions = sessions }
+        val chain = WorkspaceModelChain(settings,
+            providers).apply { defaultModels = selections; this.sessions = sessions }
         assertEquals("B", chain.begin("/project", "main", true)?.effectiveModel)
         assertEquals("B", chain.begin("/other", "other", true)?.effectiveModel)
 

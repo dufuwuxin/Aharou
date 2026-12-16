@@ -33,16 +33,16 @@ internal class DelegationSelector(args: Map<String, JsonElement>) {
     private val query = args.selector("agentQuery")
     val isSpecified = agent != null || department != null || query != null
 
-    fun resolve(enabled: List<AgentDefinition>, onMissing: (String) -> Unit = {}): AgentDefinition? {
-        if (agent != null) {
-            return enabled.firstOrNull { it.name.equals(agent, ignoreCase = true) } ?: run {
+    fun resolve(enabled: List<AgentDefinition>, onMissing: (String) -> Unit = {}): AgentDefinition? = when {
+        agent != null -> {
+            enabled.firstOrNull { it.name.equals(agent, ignoreCase = true) } ?: run {
                 onMissing("成员定义不存在: $agent。可用部门：${SubAgentProfileMatcher.departmentHint(enabled)}；" +
                     "也可改用 department + agentQuery 让系统选角。")
                 null
             }
         }
-        if (!isSpecified) return null
-        return when (val outcome = SubAgentProfileMatcher.match(enabled, department, query)) {
+        !isSpecified -> null
+        else -> when (val outcome = SubAgentProfileMatcher.match(enabled, department, query)) {
             is SubAgentProfileMatcher.MatchOutcome.Matched -> outcome.definition
             is SubAgentProfileMatcher.MatchOutcome.Unmatched -> { onMissing(outcome.reason); null }
         }
@@ -61,7 +61,7 @@ class TeamTasks @Inject constructor(
     private val agentDefinitionRepository: AgentDefinitionRepository,
     private val maxRunningSource: MaxRunningSource,
     private val stageExecutor: TeamStageExecutor,
-    @ApplicationContext private val appContext: Context
+    @param:ApplicationContext private val appContext: Context
 ) {
 
     fun list(args: Map<String, JsonElement>, context: AgentContext, mainSession: Boolean = false): ToolResult {
@@ -148,7 +148,17 @@ class TeamTasks @Inject constructor(
         if (expectedSignature != null && expectedSignature != signature(team, enabled, projectFiles))
             return ToolResult.Error("团队配置已变化，请重新执行", "TEAM_CONFIG_CHANGED")
         val capacity = maxRunningSource.maxRunning()
-        return when (val plan = TeamRunner.build(team, intakeGoal, enabled, capacity, projectFiles, briefs, sharedGoal)) {
+        return when (
+            val plan = TeamRunner.build(
+                team,
+                intakeGoal,
+                enabled,
+                capacity,
+                projectFiles,
+                briefs,
+                sharedGoal
+            )
+        ) {
             is TeamRunner.Plan.Rejected -> ToolResult.Error(plan.message, plan.code)
             is TeamRunner.Plan.Ready -> {
                 if (callerRole != null && callerRole.allowedAgents.isNotEmpty()) {
@@ -176,12 +186,14 @@ class TeamTasks @Inject constructor(
                     TAG,
                     "团队「${team.name}」开始执行：${team.stages.size} 阶段 → ${plan.layers} 层 / ${plan.taskCount} 任务"
                 )
-                stageExecutor.run(team, intakeGoal, enabled, capacity, parentSessionId, projectFiles, briefs, sharedGoal, exec)
+                stageExecutor.run(team, intakeGoal, enabled, capacity, parentSessionId, projectFiles, briefs,
+                    sharedGoal, exec)
             }
         }
     }
 
-    private fun copiedInputFields(source: String, goal: String, sharedGoal: String, briefs: Collection<String>): List<String> {
+    private fun copiedInputFields(source: String, goal: String, sharedGoal: String,
+        briefs: Collection<String>): List<String> {
         val original = source.replace(INPUT_WHITESPACE, " ").trim()
         if (original.isEmpty()) return emptyList()
         // Treat only an observed whole-input match as a copy; length and similar wording prove nothing.
@@ -231,12 +243,19 @@ class TeamTasks @Inject constructor(
         val requested = teamName?.trim().orEmpty().takeUnless { it.equals("auto", true) }.orEmpty()
         val candidates = if (requested.isBlank()) entries.sortedBy { it.team.name } else
             entries.filter { it.team.name.equals(requested, true) }
-        val projectFiles = if (candidates.any { entry -> entry.team.stages.any { it.condition !in setOf("always", "never") } })
+        val projectFiles = if (candidates.any { entry ->
+                entry.team.stages.any {
+                    it.condition !in setOf("always", "never")
+                }
+            }
+        )
             teamRepository.forWorkspace(workspace).projectFiles() else emptySet()
         val selected = candidates.firstOrNull {
             com.aharou.feature.agent.domain.subagent.TeamFlowGraph.validate(it.team) == null &&
-                (TeamRunner.build(it.team, goal, enabled, maxRunningSource.maxRunning(), projectFiles) as? TeamRunner.Plan.Ready)?.taskCount?.let { count -> count > 0 } == true
-        } ?: return ToolResult.Error(if (requested.isBlank()) "没有可运行团队，请先配置团队" else "指定团队不存在或不可运行：$requested", "PROJECT_TEAM_UNAVAILABLE")
+                (TeamRunner.build(it.team, goal, enabled, maxRunningSource.maxRunning(),
+                    projectFiles) as? TeamRunner.Plan.Ready)?.taskCount?.let { count -> count > 0 } == true
+        } ?: return ToolResult.Error(if (requested.isBlank()) "没有可运行团队，请先配置团队" else "指定团队不存在或不可运行：$requested",
+            "PROJECT_TEAM_UNAVAILABLE")
         return ToolResult.Success(buildJsonObject {
             put("team", selected.team.name)
             put("signature", signature(selected.team, enabled, projectFiles))
@@ -244,8 +263,17 @@ class TeamTasks @Inject constructor(
         })
     }
 
-    private fun signature(team: com.aharou.feature.agent.domain.subagent.AgentTeam, enabled: List<AgentDefinition>, projectFiles: Set<String>?): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest((team.toString() + enabled.toString() + maxRunningSource.maxRunning() + team.stages.map { TeamStageCondition.evaluate(it.condition, projectFiles) }).toByteArray())
+    private fun signature(team: com.aharou.feature.agent.domain.subagent.AgentTeam, enabled: List<AgentDefinition>,
+        projectFiles: Set<String>?): String =
+        java.security.MessageDigest.getInstance(
+            "SHA-256"
+        ).digest(
+            (
+                team.toString() + enabled.toString() + maxRunningSource.maxRunning() + team.stages.map {
+                    TeamStageCondition.evaluate(it.condition, projectFiles)
+                }
+                ).toByteArray()
+        )
             .joinToString("") { "%02x".format(it) }
 
     private fun loadEntries(workspace: String): List<AgentTeamEntry>? = try {

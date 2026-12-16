@@ -220,8 +220,18 @@ class ContainerInstaller @Inject constructor(
          */
         fun extractEnvTool(context: Context) {
             runCatching {
-                extractDirOverwrite(context, "aharou/bin", File(ContainerInstaller.migrateLegacyDir(context), "bin"), executable = true)
-                extractDirOverwrite(context, "aharou/lib", File(ContainerInstaller.migrateLegacyDir(context), "lib"), executable = false)
+                extractDirOverwrite(
+                    context,
+                    "aharou/bin",
+                    File(ContainerInstaller.migrateLegacyDir(context), "bin"),
+                    executable = true
+                )
+                extractDirOverwrite(
+                    context,
+                    "aharou/lib",
+                    File(ContainerInstaller.migrateLegacyDir(context), "lib"),
+                    executable = false
+                )
             }.onFailure {
                 FileLogger.w(TAG, "提取环境工具失败: ${it.message}", it)
             }
@@ -317,15 +327,6 @@ class ContainerInstaller @Inject constructor(
         get() = nativeLibDir
 
     /**
-     * 内置容器的 PRoot 临时目录（Android 没有 /tmp）。**私有**：容器启动一律走 [prootTmpDirFor]，
-     * 免得又把别的容器指到内置 rootfs 里来。
-     * 放在 rootfs 的 /tmp（宿主 filesDir/rootfs/tmp）：cache 目录会被系统清理（清缓存后 proot
-     * 找不到临时目录报 can't canonicalize），files 目录稳定。
-     */
-    private val prootTmpDir: File
-        get() = File(rootfsDir, "tmp")
-
-    /**
      * [profile] 自己 rootfs 里的 /tmp，即该容器的 `PROOT_TMP_DIR`。
      *
      * 必须按 profile 取：这是宿主路径，各容器 rootfs 目录相互隔离，共用内置容器的 tmp 会在内置 rootfs
@@ -396,7 +397,13 @@ class ContainerInstaller @Inject constructor(
             migration.commit(INSTALL_VERSION) { NativeArm64Rootfs.requireUbuntu2404(it) }
             FileLogger.i(TAG, "Ubuntu rootfs installed: $entries entries, ${System.currentTimeMillis() - startedAt}ms")
         } catch (e: Exception) {
-            FileLogger.e(TAG, "Ubuntu installation failed; existing homes retained (free=${usableSpaceMb(rootfsDir.parentFile)}MB)", e)
+            FileLogger.e(
+                TAG,
+                "Ubuntu installation failed; existing homes retained (free=${usableSpaceMb(
+                    rootfsDir.parentFile
+                )}MB)",
+                e
+            )
             throw e
         }
     }
@@ -609,7 +616,7 @@ class ContainerInstaller @Inject constructor(
             }
             if (process.exitValue() != 0) {
                 val detail = output.reader().use { reader ->
-                    val chars = CharArray(1000)
+                    val chars = CharArray(size = 1000)
                     val count = reader.read(chars)
                     if (count > 0) String(chars, 0, count) else "exit=${process.exitValue()}"
                 }
@@ -756,7 +763,8 @@ class ContainerInstaller @Inject constructor(
             return
         }
         if (!dir.exists()) return
-        if (marker.exists() && !marker.delete()) throw java.io.IOException("Cannot remove container installation marker")
+        if (marker.exists() &&
+            !marker.delete()) throw java.io.IOException("Cannot remove container installation marker")
         val count = deleteTree(dir, 0, onProgress)
         if (dir.exists()) throw java.io.IOException("Container directory still exists after reset")
         FileLogger.i(TAG, "已删除 rootfs ${dir.name}，共 $count 项")
@@ -779,10 +787,12 @@ class ContainerInstaller @Inject constructor(
             val entry = pending.removeLast()
             if (isRealDirectory(entry)) {
                 dirs.addLast(entry)
-                val children = entry.listFiles() ?: throw java.io.IOException("Cannot enumerate container directory: ${entry.name}")
+                val children = entry.listFiles() ?:
+                    throw java.io.IOException("Cannot enumerate container directory: ${entry.name}")
                 children.forEach { pending.addLast(it) }
             } else {
-                if (!entry.delete() && entry.exists()) throw java.io.IOException("Cannot remove container entry: ${entry.name}")
+                if (!entry.delete() &&
+                    entry.exists()) throw java.io.IOException("Cannot remove container entry: ${entry.name}")
                 count++
                 if (count % DELETE_PROGRESS_STEP == 0) onProgress(count)
             }
@@ -790,7 +800,8 @@ class ContainerInstaller @Inject constructor(
         // 目录得等自己空了才删得掉：dirs 按自浅入深的发现顺序入队，从队尾往回删即先深后浅。
         while (dirs.isNotEmpty()) {
             val directory = dirs.removeLast()
-            if (!directory.delete() && directory.exists()) throw java.io.IOException("Cannot remove container directory: ${directory.name}")
+            if (!directory.delete() &&
+                directory.exists()) throw java.io.IOException("Cannot remove container directory: ${directory.name}")
             count++
         }
         onProgress(count)
@@ -887,18 +898,7 @@ class ContainerInstaller @Inject constructor(
                     .onFailure { FileLogger.w(TAG, "symlink 失败 ${entry.name} -> ${entry.linkName}: ${it.message}") }
             }
 
-            entry.isLink -> {
-                // 硬链接：linkName 指向 tar 内已解压的另一文件
-                outFile.parentFile?.mkdirs()
-                val target = File(destDir, entry.linkName)
-                if (outFile.exists()) outFile.delete()
-                runCatching { Os.link(target.absolutePath, outFile.absolutePath) }
-                    .onFailure {
-                        // 退化为复制，保证文件存在
-                        FileLogger.w(TAG, "hardlink 失败 ${entry.name} -> ${entry.linkName}，改为复制: ${it.message}")
-                        runCatching { target.copyTo(outFile, overwrite = true) }
-                    }
-            }
+            entry.isLink -> extractHardLink(destDir, outFile, entry, canonicalRoot, TAG)
 
             entry.isFile -> {
                 outFile.parentFile?.mkdirs()
@@ -931,7 +931,8 @@ class ContainerInstaller @Inject constructor(
         if (conf.isFile) {
             runCatching {
                 val text = conf.readText()
-                if (text.contains("nameserver") && !text.contains("127.0.0.53") && !text.contains("nameserver 127.0.0.1")) {
+                if (text.contains("nameserver") && !text.contains("127.0.0.53") &&
+                    !text.contains("nameserver 127.0.0.1")) {
                     FileLogger.d(TAG, "resolv.conf 已有有效配置，保持不动：${conf.absolutePath}")
                     return
                 }
@@ -940,5 +941,47 @@ class ContainerInstaller @Inject constructor(
         conf.delete()
         conf.writeText("nameserver 223.5.5.5\nnameserver 223.6.6.6\n")
         FileLogger.i(TAG, "已写入容器 DNS 配置：${conf.absolutePath}")
+    }
+}
+
+private fun extractHardLink(
+    destDir: File,
+    outFile: File,
+    entry: TarArchiveEntry,
+    canonicalRoot: String,
+    tag: String
+) {
+    val target = File(destDir, entry.linkName)
+    val canonicalTarget = target.canonicalFile
+    val rootPrefix = canonicalRoot + File.separator
+    val targetIsSymlink = Files.isSymbolicLink(target.toPath())
+    val targetIsInsideRoot = canonicalTarget.path.startsWith(rootPrefix) ||
+        targetIsSymlink && canonicalTarget.path == canonicalRoot
+    if (!targetIsInsideRoot) {
+        FileLogger.w(tag, "跳过越界硬链接: ${entry.linkName}")
+        return
+    }
+    if (!targetIsSymlink && canonicalTarget.isDirectory) {
+        FileLogger.w(tag, "跳过目录硬链接: ${entry.linkName}")
+        return
+    }
+    val symlinkTarget = if (targetIsSymlink) {
+        // 重建到 canonical target，避免相对 symlink 随硬链接位置变化而越界。
+        val outputParent = (outFile.absoluteFile.parentFile ?: destDir).canonicalFile.toPath()
+        outputParent.relativize(canonicalTarget.toPath()).toString().ifEmpty { "." }
+    } else {
+        null
+    }
+    outFile.parentFile?.mkdirs()
+    if (outFile.exists()) outFile.delete()
+    runCatching {
+        if (symlinkTarget == null) {
+            Os.link(canonicalTarget.absolutePath, outFile.absolutePath)
+        } else {
+            Os.symlink(symlinkTarget, outFile.absolutePath)
+        }
+    }.onFailure {
+        FileLogger.w(tag, "链接失败 ${entry.name} -> ${entry.linkName}: ${it.message}")
+        if (symlinkTarget == null) canonicalTarget.copyTo(outFile, overwrite = true) else throw it
     }
 }

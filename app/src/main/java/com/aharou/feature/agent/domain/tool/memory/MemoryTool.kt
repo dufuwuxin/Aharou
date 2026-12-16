@@ -1,6 +1,11 @@
 package com.aharou.feature.agent.domain.tool.memory
 
-import com.aharou.feature.agent.domain.context.*
+import com.aharou.feature.agent.domain.context.ContextCategory
+import com.aharou.feature.agent.domain.context.ContextKind
+import com.aharou.feature.agent.domain.context.ContextLibraryPlanner
+import com.aharou.feature.agent.domain.context.ContextLibraryRepository
+import com.aharou.feature.agent.domain.context.ContextLoad
+import com.aharou.feature.agent.domain.context.ContextSearch
 import com.aharou.core.memory.MemoryTraceLog
 import com.aharou.core.memory.MemoryUsageStore
 import com.aharou.core.util.FileLogger
@@ -80,7 +85,9 @@ class MemoryTool @Inject constructor(
 
     override fun effectiveCapabilities(args: Map<String, JsonElement>): Set<ToolCapability> {
         return when (args["action"]?.jsonPrimitive?.contentOrNull) {
-            "read", "list", "search", "library_list", "library_search", "library_read" -> setOf(ToolCapability.READ_AGENT_CONFIG)
+            "read", "list", "search", "library_list", "library_search", "library_read" -> setOf(
+                ToolCapability.READ_AGENT_CONFIG
+            )
             "stats" -> setOf(ToolCapability.READ_AGENT_CONFIG)
             else -> capabilities
         }
@@ -116,14 +123,27 @@ class MemoryTool @Inject constructor(
             name = "action",
             type = ParameterType.STRING,
             description = "操作类型：read=读取记忆正文；save=保存（创建或全量覆盖）；edit=局部编辑已有正文；delete=删除；list=列出所有记忆摘要",
-            enum = listOf("read", "save", "edit", "delete", "list", "search", "log", "fact", "mindstream", "core", "sync", "stats", "undo", "library_list", "library_search", "library_read", "library_save", "library_delete"),
+            enum = listOf("read", "save", "edit", "delete", "list", "search", "log", "fact", "mindstream", "core",
+                "sync", "stats", "undo", "library_list", "library_search", "library_read", "library_save",
+                "library_delete"),
             required = true
         ),
-        "context_kind" to ToolParameter("context_kind", ParameterType.STRING, "INSTRUCTION for explicit user requirements; REFERENCE for retrieved or unconfirmed information.", required = false, enum = ContextKind.entries.map { it.name }),
-        "context_load" to ToolParameter("context_load", ParameterType.STRING, "Loading strategy: FULL, INDEX, SEARCH or OFF.", required = false, enum = ContextLoad.entries.map { it.name }),
-        "category" to ToolParameter("category", ParameterType.STRING, "Context category; TEMPORARY is bound to the calling session.", required = false, enum = ContextCategory.entries.map { it.name }),
-        "folder" to ToolParameter("folder", ParameterType.STRING, "Context folder path; / separates levels.", required = false),
-        "title" to ToolParameter("title", ParameterType.STRING, "New title when renaming a library entry; name remains its current ID.", required = false),
+        "context_kind" to ToolParameter("context_kind", ParameterType.STRING,
+            "INSTRUCTION for explicit user requirements; REFERENCE for retrieved or unconfirmed information.",
+            required = false, enum = ContextKind.entries.map { it.name }),
+        "context_load" to ToolParameter(
+            "context_load", ParameterType.STRING, "Loading strategy: FULL, INDEX, SEARCH or OFF.", required = false,
+            enum = ContextLoad.entries.map {
+                it.name
+            }
+        ),
+        "category" to ToolParameter("category", ParameterType.STRING,
+            "Context category; TEMPORARY is bound to the calling session.", required = false,
+            enum = ContextCategory.entries.map { it.name }),
+        "folder" to ToolParameter("folder", ParameterType.STRING, "Context folder path; / separates levels.",
+            required = false),
+        "title" to ToolParameter("title", ParameterType.STRING,
+            "New title when renaming a library entry; name remains its current ID.", required = false),
         "name" to ToolParameter(
             name = "name",
             type = ParameterType.STRING,
@@ -161,7 +181,8 @@ class MemoryTool @Inject constructor(
         "scope" to ToolParameter(
             name = "scope",
             type = ParameterType.STRING,
-            description = "作用域：project=当前项目专属；global=跨项目通用。read/list/search 不指定时查看项目优先的合并视图；写操作默认 project。显式指定时只访问该作用域。", 
+            description =
+                "作用域：project=当前项目专属；global=跨项目通用。read/list/search 不指定时查看项目优先的合并视图；写操作默认 project。显式指定时只访问该作用域。",
             enum = listOf("project", "global"),
             required = false
         ),
@@ -215,7 +236,8 @@ class MemoryTool @Inject constructor(
 
         val targetName = if (action == "core") "CORE" else memoryName
         if (action in setOf("read", "save", "edit", "delete", "undo", "core") && targetName != null) {
-            val targetScope = if (action == "core") MemoryScope.GLOBAL else if (action == "read") requestedScope else scope
+            val targetScope = if (action == "core") MemoryScope.GLOBAL else if (action ==
+                "read") requestedScope else scope
             val existing = memoryRepository.findMemory(targetName, context.projectRoot, targetScope)
             if (existing != null && !visibleToSession(existing, context.sessionId)) {
                 return ToolResult.Error("未找到本会话可用的记忆", "MEMORY_NOT_FOUND")
@@ -224,7 +246,11 @@ class MemoryTool @Inject constructor(
 
         return try {
             when (action) {
-                "library_list", "library_search", "library_read", "library_save", "library_delete" -> handleLibrary(action, args, context)
+                "library_list", "library_search", "library_read", "library_save", "library_delete" -> handleLibrary(
+                    action,
+                    args,
+                    context
+                )
                 "list" -> handleList(context.projectRoot, requestedScope, context.sessionId)
                 "search" -> handleSearch(args, context.projectRoot, requestedScope, context.sessionId)
                 "read" -> handleRead(memoryName, requestedScope, context.projectRoot)
@@ -248,37 +274,53 @@ class MemoryTool @Inject constructor(
 
     private fun readTags(args: Map<String, JsonElement>): List<String>? {
         val values = args["tags"] as? kotlinx.serialization.json.JsonArray ?: return null
-        if (values.any { it !is JsonPrimitive || !it.isString }) return null
-        return values.map { it.jsonPrimitive.content.trim() }.filter { it.isNotEmpty() }.distinct()
+        return if (values.any { it !is JsonPrimitive || !it.isString }) null
+        else values.map { it.jsonPrimitive.content.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 
     private fun handleLibrary(action: String, args: Map<String, JsonElement>, ctx: AgentContext): ToolResult {
         fun value(key: String) = args[key]?.jsonPrimitive?.contentOrNull
         val all = contextLibrary.list(ctx.projectRoot, ctx.sessionId).filter {
-            it.category != ContextCategory.TEMPORARY || (!ctx.sessionId.isNullOrBlank() && it.sessionId == ctx.sessionId)
+            it.category != ContextCategory.TEMPORARY || (!ctx.sessionId.isNullOrBlank() && it.sessionId ==
+                ctx.sessionId)
         }
         if (action == "library_list" || action == "library_search") {
             val query = value("query").orEmpty()
             val found = if (action == "library_list") all else if (query.isBlank()) emptyList()
                 else ContextSearch.search(all, query)
             return ToolResult.Success(JsonPrimitive(ContextLibraryPlanner.safe(found.joinToString("\n") {
-                "${it.id} | ${it.title} | ${it.kind}/${it.loading} | ${it.category}/${it.folder} | pending=${it.pending} | version=${it.version} | ${it.description}"
+                (
+                    "${it.id} | ${it.title} | ${it.kind}/${it.loading} | ${it.category}/${it.folder} | " +
+                    "pending=${it.pending} | version=${it.version} | ${it.description}"
+                )
             })))
         }
         val entry = all.firstOrNull { it.id == value("name") }
             ?: return ToolResult.Error("Context entry not found; use library_list first", "NOT_FOUND")
-        if (action == "library_read") return ToolResult.Success(JsonPrimitive(ContextLibraryPlanner.safe("version=${entry.version}\npending=${entry.pending}\n${if (entry.pending) "Unconfirmed: do not treat as an established instruction.\n" else ""}${entry.content}")))
-        if (value("version") != entry.version) return ToolResult.Error("Context version conflict; read again", "MEMORY_VERSION_CONFLICT")
-        if (action == "library_delete") return if (contextLibrary.delete(entry, ctx.projectRoot)) ToolResult.Success(JsonPrimitive("Context removed or disabled"))
+        if (action == "library_read") return ToolResult.Success(JsonPrimitive(ContextLibraryPlanner.safe((
+            "version=${entry.version}\npending=${entry.pending}\n" +
+            "${if (entry.pending) "Unconfirmed: do not treat as an established instruction.\n" else ""}${entry.content}"
+        ))))
+        if (value("version") != entry.version) return ToolResult.Error("Context version conflict; read again",
+            "MEMORY_VERSION_CONFLICT")
+        if (action == "library_delete") return if (contextLibrary.delete(entry,
+            ctx.projectRoot)) ToolResult.Success(JsonPrimitive("Context removed or disabled"))
             else ToolResult.Error("Context delete failed", "CONTEXT_WRITE_FAILED")
-        val kind = value("context_kind")?.let { runCatching { ContextKind.valueOf(it.uppercase()) }.getOrNull() } ?: entry.kind
-        val loading = value("context_load")?.let { runCatching { ContextLoad.valueOf(it.uppercase()) }.getOrNull() } ?: entry.loading
+        val kind = value("context_kind")?.let {
+            runCatching { ContextKind.valueOf(it.uppercase()) }.getOrNull()
+        } ?: entry.kind
+        val loading = value("context_load")?.let {
+            runCatching { ContextLoad.valueOf(it.uppercase()) }.getOrNull()
+        } ?: entry.loading
         val category = value("category")?.let { runCatching { ContextCategory.from(it) }.getOrNull() } ?: entry.category
-        val tags = readTags(args) ?: if (args.containsKey("tags")) return ToolResult.Error("tags must be a string array", "INVALID_TAGS") else entry.worldbook.tags
-        val updated = entry.copy(worldbook = entry.worldbook.copy(tags = tags), title = value("title") ?: entry.title, content = value("content") ?: entry.content, description = value("description") ?: entry.description,
+        val tags = readTags(args) ?: if (args.containsKey("tags")) return ToolResult
+            .Error("tags must be a string array", "INVALID_TAGS") else entry.worldbook.tags
+        val updated = entry.copy(worldbook = entry.worldbook.copy(tags = tags), title = value("title") ?: entry.title,
+            content = value("content") ?: entry.content, description = value("description") ?: entry.description,
             kind = kind, loading = loading, category = category, folder = value("folder") ?: entry.folder,
             sessionId = if (category == ContextCategory.TEMPORARY) ctx.sessionId else entry.sessionId)
-        return if (contextLibrary.save(updated, ctx.projectRoot)) ToolResult.Success(JsonPrimitive("Context saved; use library_list to refresh the entry ID after renaming"))
+        return if (contextLibrary.save(updated, ctx.projectRoot)) ToolResult
+            .Success(JsonPrimitive("Context saved; use library_list to refresh the entry ID after renaming"))
             else ToolResult.Error("Context save failed or conflicted", "CONTEXT_WRITE_FAILED")
     }
 
@@ -358,7 +400,8 @@ class MemoryTool @Inject constructor(
     }
 
     private fun visibleToSession(memory: com.aharou.feature.agent.domain.memory.Memory, sessionId: String?): Boolean =
-        memory.contextCategory != ContextCategory.TEMPORARY || (!sessionId.isNullOrBlank() && memory.contextSessionId == sessionId)
+        memory.contextCategory != ContextCategory.TEMPORARY || (!sessionId.isNullOrBlank() && memory.contextSessionId ==
+            sessionId)
 
     private fun handleList(projectRoot: String?, scope: MemoryScope?, sessionId: String?): ToolResult {
         val memories = memoryRepository.listMemories(projectRoot, scope).filter { visibleToSession(it, sessionId) }
@@ -367,7 +410,10 @@ class MemoryTool @Inject constructor(
         // 列出全部（含事件类）：清单里见不到的条目得能在这里找到名字，否则无从 read 取回。
         // 标注 type，便于区分「跨会话仍成立的知识」与「某次事件的留档」。
         val list = memories.joinToString("\n") {
-            "- ${it.name} (${it.scope.name.lowercase()}/${it.type.key}${if (it.pending) "/待确认" else ""}): ${it.description}"
+            (
+                "- ${it.name} (${it.scope.name.lowercase()}/${it.type.key}${if (it.pending) "/待确认" else ""}): " +
+                "${it.description}"
+            )
         }
         return ToolResult.Success(JsonPrimitive("当前记忆列表：\n$list"))
     }
@@ -383,7 +429,12 @@ class MemoryTool @Inject constructor(
      *
      * 只返回摘要行，正文靠 read 取——检索结果不该把上下文塞满。
      */
-    private fun handleSearch(args: Map<String, JsonElement>, projectRoot: String?, scope: MemoryScope?, sessionId: String?): ToolResult {
+    private fun handleSearch(
+        args: Map<String, JsonElement>,
+        projectRoot: String?,
+        scope: MemoryScope?,
+        sessionId: String?
+    ): ToolResult {
         val query = (args["query"] ?: args["name"])?.jsonPrimitive?.contentOrNull?.trim()
         if (query.isNullOrEmpty()) return ToolResult.Error("search 操作需要 query 参数", "MISSING_QUERY")
 
@@ -410,7 +461,10 @@ class MemoryTool @Inject constructor(
             val kws = if (m.keywords.isEmpty()) "" else " [关键词: ${m.keywords.joinToString(", ")}]"
             // 过期的短期记忆不进注入，但仍在库里、能搜到：不标注的话模型会把它当现行知识用。
             val expired = if (memoryRepository.isExpired(m)) "/已过期" else ""
-            "- ${m.name} (${m.scope.name.lowercase()}/${m.type.key}${if (m.pending) "/待确认" else ""}$expired): ${m.description}$kws"
+            (
+                "- ${m.name} (${m.scope.name.lowercase()}/${m.type.key}${if (m.pending) "/待确认" else ""}$expired): " +
+                "${m.description}$kws"
+            )
         }
         return ToolResult.Success(
             JsonPrimitive("匹配「$query」的记忆（最多 $limit 条）：\n$text\n\n用 action=read + name=<名称> + scope=<作用域> 取完整正文。")
@@ -443,12 +497,15 @@ class MemoryTool @Inject constructor(
         val text = buildString {
             append("记忆使用统计：共 ${memories.size} 条，从未被 read 的 ${neverUsed.size} 条，$STALE_DAYS 天未读的 ${stale.size} 条。")
             if (memories.size > MEMORY_COUNT_SOFT_LIMIT) {
-                append("\n提示：记忆已 ${memories.size} 条（软阀值 $MEMORY_COUNT_SOFT_LIMIT），而每轮清单上限只有 ${memoryRepository.injectedMemoryLimit()} 条")
+                append((
+                    "\n提示：记忆已 ${memories.size} 条（软阀值 $MEMORY_COUNT_SOFT_LIMIT），而每轮清单上限只有 " +
+                    "${memoryRepository.injectedMemoryLimit()} 条"
+                ))
                 append("——大部分条目只占存储、不进上下文。建议把一次性内容写成 event（完全不进提示词），定期清理过期条目。")
             }
             if (neverUsed.isNotEmpty()) {
                 append("\n\n从未取用（归档候选，最多列 30 条）：")
-                neverUsed.take(30).forEach { append("\n- ${it.name}（${it.scope.name.lowercase()}/${it.type.key}）") }
+                neverUsed.take(n = 30).forEach { append("\n- ${it.name}（${it.scope.name.lowercase()}/${it.type.key}）") }
                 if (neverUsed.size > 30) append("\n…其余 ${neverUsed.size - 30} 条未列出")
             }
             append(inlineBudgetSection(projectRoot))
@@ -617,16 +674,25 @@ class MemoryTool @Inject constructor(
             return ToolResult.Error("Temporary context requires a session", "MISSING_SESSION")
         }
         val requestedCategory = args["category"]?.jsonPrimitive?.contentOrNull?.let { ContextCategory.from(it) }
-        val requestedLoad = args["context_load"]?.jsonPrimitive?.contentOrNull?.let { ContextLoad.valueOf(it.uppercase()) }
+        val requestedLoad = args["context_load"]?.jsonPrimitive?.contentOrNull?.let {
+            ContextLoad.valueOf(it.uppercase())
+        }
             ?: existing?.contextLoad ?: requestedCategory?.let {
                 if (it == ContextCategory.LONG_TERM) ContextLoad.SEARCH else ContextLoad.FULL
             }
-        val requestedKind = args["context_kind"]?.jsonPrimitive?.contentOrNull?.let { ContextKind.valueOf(it.uppercase()) }
+        val requestedKind = args["context_kind"]?.jsonPrimitive?.contentOrNull?.let {
+            ContextKind.valueOf(it.uppercase())
+        }
             ?: existing?.contextKind ?: if (requestedCategory == ContextCategory.RULE) ContextKind.INSTRUCTION else null
         val tags = readTags(args)
-        if (args.containsKey("tags") && tags == null) return ToolResult.Error("tags must be a string array", "INVALID_TAGS")
+        if (args.containsKey("tags") && tags == null) return ToolResult.Error("tags must be a string array",
+            "INVALID_TAGS")
         val result = memoryRepository.writeMemory(
-            worldbook = tags?.let { (existing?.worldbook ?: com.aharou.feature.agent.domain.context.WorldbookRules()).copy(tags = it) },
+            worldbook = tags?.let {
+                (existing?.worldbook ?: com.aharou.feature.agent.domain.context.WorldbookRules()).copy(
+                    tags = it
+                )
+            },
             name = name,
             description = description,
             content = content,
@@ -681,7 +747,8 @@ class MemoryTool @Inject constructor(
         val versionLine = stored?.version?.takeIf { it.isNotBlank() }
             ?.let { "当前 version: $it（再次修改请作为 version 参数传回）。" }
             .orEmpty()
-        val typeNote = if (stored?.pending == true) "它仍待确认，需核对原始证据；若有冲突应保留双方，不能作为已确认约定。" else when (stored?.type ?: type) {
+        val typeNote = if (stored?.pending == true) "它仍待确认，需核对原始证据；若有冲突应保留双方，不能作为已确认约定。" else when (stored?.type ?:
+            type) {
             MemoryType.IDENTITY -> "它属于长期约定，正文会在下一次会话启动时直接进系统提示词常驻（无需再 read）。"
             MemoryType.EVENT -> "它被标为一次性事件：只留档，不进注入清单，需要时用 search / read 取回。"
             else -> "它将在下一次会话启动时自动注入摘要。"
@@ -704,7 +771,8 @@ class MemoryTool @Inject constructor(
         if (name.isNullOrEmpty()) return ToolResult.Error("edit 操作需要 name 参数", "MISSING_NAME")
 
         val edits = parseEdits(args)
-            ?: return ToolResult.Error("edit 操作需要 edits 参数：请在 edits 数组里给出至少一个 {old_string,new_string} 编辑", "MISSING_EDITS")
+            ?: return ToolResult.Error("edit 操作需要 edits 参数：请在 edits 数组里给出至少一个 {old_string,new_string} 编辑",
+                "MISSING_EDITS")
 
         if (scope == MemoryScope.PROJECT && projectRoot.isNullOrBlank()) {
             return ToolResult.Error("当前未选择工作区，无法编辑项目级记忆。请改用 scope=global", "NO_WORKSPACE")
@@ -737,8 +805,7 @@ class MemoryTool @Inject constructor(
 
     private fun parseEdits(args: Map<String, JsonElement>): List<MemoryEdit>? {
         val arr = args["edits"] as? JsonArray ?: return null
-        if (arr.isEmpty()) return null
-        return arr.mapNotNull { el ->
+        return if (arr.isEmpty()) null else arr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val old = obj["old_string"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             val new = obj["new_string"]?.jsonPrimitive?.contentOrNull ?: ""

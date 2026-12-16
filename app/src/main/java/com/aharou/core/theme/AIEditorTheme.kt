@@ -2,7 +2,6 @@ package com.aharou.core.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -13,6 +12,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+private const val RADIUS_XS = 4f
+private const val RADIUS_SM = 8f
+private const val RADIUS_MD = 10f
+private const val RADIUS_MD_LARGE = 12f
+private const val RADIUS_LG = 14f
+private const val RADIUS_XL = 16f
 
 object Spacing {
     val xs = 4.dp
@@ -33,7 +39,7 @@ data class AppRadiusSet(
     val xl: Dp
 ) {
     companion object {
-        /** 规范青蓝基准（8 / 12 / 16）折算到本项目既有档位后的取值。 */
+        /** 规范工作台基准（8 / 12 / 16）折算到本项目既有档位后的取值。 */
         val Base = AppRadiusSet(
             xs = 4.dp,
             sm = 8.dp,
@@ -47,12 +53,12 @@ data class AppRadiusSet(
             if (scale == 1f) return Base
             fun step(value: Float) = (value * scale).dp
             return AppRadiusSet(
-                xs = step(4f),
-                sm = step(8f),
-                md = step(10f),
-                mdLarge = step(12f),
-                lg = step(14f),
-                xl = step(16f)
+                xs = step(RADIUS_XS),
+                sm = step(RADIUS_SM),
+                md = step(RADIUS_MD),
+                mdLarge = step(RADIUS_MD_LARGE),
+                lg = step(RADIUS_LG),
+                xl = step(RADIUS_XL)
             )
         }
     }
@@ -78,10 +84,10 @@ object Radius {
 }
 
 object Brand {
-    val Blue = Color(0xFF2563EB)
-    val Sky = Color(0xFF38BDF8)
-    val IconGray = Color(0xFF64748B)
-    val Orange = Color(0xFFF57C00)
+    val Blue = Color(color = 0xFF245B49)
+    val Sky = Color(color = 0xFF56756A)
+    val IconGray = Color(color = 0xFF647067)
+    val Orange = Color(color = 0xFFD17624)
 }
 
 /** 全局统一语义色彩，解决业务代码私自 hardcode 颜色问题。 */
@@ -112,29 +118,29 @@ data class AppSemanticColors(
 )
 
 val LightSemanticColors = AppSemanticColors(
-    success = Color(0xFF22C55E),
-    onSuccess = Color(0xFFFFFFFF),
-    successContainer = Color(0xFFDCFCE7),
-    onSuccessContainer = Color(0xFF15803D),
-    warning = Color(0xFFF59E0B),
-    onWarning = Color(0xFFFFFFFF),
-    warningContainer = Color(0xFFFEF3C7),
-    onWarningContainer = Color(0xFF92400E),
-    info = Color(0xFF0284C7),
-    onInfo = Color(0xFFFFFFFF),
-    infoContainer = Color(0xFFE0F2FE),
-    onInfoContainer = Color(0xFF075985),
-    diffAdd = Color(0xFF22C55E),
-    diffAddBg = Color(0x2622C55E),
-    diffRemove = Color(0xFFEF4444),
-    diffRemoveBg = Color(0x26EF4444),
-    subtleText = Color(0xFF8E8E93),
-    subtleBorder = Color(0xFFE5E5EA),
-    cardSurface = Color(0xFFFFFFFF),
-    pageBackground = Color(0xFFF8F8F8),
-    mutedSurface = Color(0xFFF2F2F7),
-    capsuleSurface = Color(0xFFE9E9EB),
-    buttonMutedBg = Color(0xFFF0F2F5)
+    success = Color(color = 0xFF286A4C),
+    onSuccess = Color(color = 0xFFFFFFFF),
+    successContainer = Color(color = 0xFFE2F1E8),
+    onSuccessContainer = Color(color = 0xFF1D533A),
+    warning = Color(color = 0xFF925C0A),
+    onWarning = Color(color = 0xFFFFFFFF),
+    warningContainer = Color(color = 0xFFFFF3D8),
+    onWarningContainer = Color(color = 0xFF734600),
+    info = Color(color = 0xFF245B49),
+    onInfo = Color(color = 0xFFFFFFFF),
+    infoContainer = Color(color = 0xFFE8F1EB),
+    onInfoContainer = Color(color = 0xFF1B4B3D),
+    diffAdd = Color(color = 0xFF286A4C),
+    diffAddBg = Color(color = 0x26286A4C),
+    diffRemove = Color(color = 0xFFB3261E),
+    diffRemoveBg = Color(color = 0x26B3261E),
+    subtleText = Color(color = 0xFF526057),
+    subtleBorder = Color(color = 0xFFD7E0D9),
+    cardSurface = Color(color = 0xFFFFFFFF),
+    pageBackground = Color(color = 0xFFF6F8F5),
+    mutedSurface = Color(color = 0xFFEEF2EF),
+    capsuleSurface = Color(color = 0xFFE8F1EB),
+    buttonMutedBg = Color(color = 0xFFEEF2EF)
 )
 
 val LocalAppSemanticColors = staticCompositionLocalOf { LightSemanticColors }
@@ -155,63 +161,63 @@ val MaterialTheme.appSkin: AppSkinTokens
 /** Git 模块统一 8 色泳道调色板 */
 object GitLanePalette {
     val colors = listOf(
-        Color(0xFF2563EB), // 1. 经典蓝
-        Color(0xFF16A34A), // 2. 翠绿
-        Color(0xFFF59E0B), // 3. 琥珀
-        Color(0xFF8B5CF6), // 4. 优雅紫
-        Color(0xFF06B6D4), // 5. 青蓝
-        Color(0xFFEF4444), // 6. 珊瑚红
-        Color(0xFFEC4899), // 7. 亮粉
-        Color(0xFFEAB308)  // 8. 柠檬金
+        Color(color = 0xFF245B49),
+        Color(color = 0xFF477763),
+        Color(color = 0xFF718D7C),
+        Color(color = 0xFF9B6F3D),
+        Color(color = 0xFFAE5346),
+        Color(color = 0xFF5B7282),
+        Color(color = 0xFF9B836A),
+        Color(color = 0xFF6A786F)
     )
 }
 
 /** Git 状态徽章统一色彩映射 */
 object GitStatusColors {
-    val Added = Color(0xFF16A34A)
-    val Modified = Color(0xFFD97706)
-    val Deleted = Color(0xFFDC2626)
-    val Renamed = Color(0xFF2563EB)
-    val Untracked = Color(0xFF94A3B8)
-    val Conflict = Color(0xFF9333EA)
-    val TypeChanged = Color(0xFF0891B2)
-    val Default = Color(0xFF64748B)
+    val Added = Color(color = 0xFF286A4C)
+    val Modified = Color(color = 0xFF925C0A)
+    val Deleted = Color(color = 0xFFB3261E)
+    val Renamed = Color(color = 0xFF477763)
+    val Untracked = Color(color = 0xFF808C83)
+    val Conflict = Color(color = 0xFF8D3E35)
+    val TypeChanged = Color(color = 0xFF56756A)
+    val Default = Color(color = 0xFF647067)
 }
 
 /** 日志级别统一色彩映射 */
 object LogLevelColors {
-    val Verbose = Color(0xFF94A3B8)
-    val Debug = Color(0xFF3B82F6)
-    val Info = Color(0xFF22C55E)
-    val Warn = Color(0xFFF59E0B)
-    val Error = Color(0xFFEF4444)
-    val None = Color(0xFF64748B)
+    val Verbose = Color(color = 0xFF94A3B8)
+    val Debug = Color(color = 0xFF3B82F6)
+    val Info = Color(color = 0xFF22C55E)
+    val Warn = Color(color = 0xFFF59E0B)
+    val Error = Color(color = 0xFFEF4444)
+    val None = Color(color = 0xFF64748B)
 }
 
 /** Token / 统计图表统一调色板 */
 object TokenStatsPalette {
-    val Input = Color(0xFF3B82F6)
-    val Output = Color(0xFFF59E0B)
-    val Cache = Color(0xFF8B5CF6)
-    val Error = Color(0xFFEF4444)
-    val Cancelled = Color(0xFF94A3B8)
-    val Progress = Color(0xFF22C55E)
+    val Input = Color(color = 0xFF3B82F6)
+    val Output = Color(color = 0xFFF59E0B)
+    val Cache = Color(color = 0xFF8B5CF6)
+    val Error = Color(color = 0xFFEF4444)
+    val Cancelled = Color(color = 0xFF94A3B8)
+    val Progress = Color(color = 0xFF22C55E)
 }
 
 /** 存储空间页各占用分类的色标（堆叠条与行前色点共用）。 */
 object StorageUsagePalette {
-    val Chat = Color(0xFF3B82F6)
-    val Container = Color(0xFF8B5CF6)
-    val ContainerImages = Color(0xFFA78BFA)
-    val Workspaces = Color(0xFF22C55E)
-    val AiConfig = Color(0xFF14B8A6)
-    val OcrTessdata = Color(0xFF0EA5E9)
-    val PetAssets = Color(0xFFF43F5E)
-    val Checkpoints = Color(0xFFF59E0B)
-    val Logs = Color(0xFFF97316)
-    val Caches = Color(0xFF94A3B8)
-    val OtherData = Color(0xFFCBD5E1)
-    val Apk = Color(0xFF64748B)
+    val Chat = Color(color = 0xFF3B82F6)
+    val Container = Color(color = 0xFF8B5CF6)
+    val ContainerImages = Color(color = 0xFFA78BFA)
+    val Workspaces = Color(color = 0xFF22C55E)
+    val AiConfig = Color(color = 0xFF14B8A6)
+    val OcrTessdata = Color(color = 0xFF0EA5E9)
+    val PetAssets = Color(color = 0xFFF43F5E)
+    val Checkpoints = Color(color = 0xFFF59E0B)
+    val Logs = Color(color = 0xFFF97316)
+    val Caches = Color(color = 0xFF94A3B8)
+    val OtherData = Color(color = 0xFFCBD5E1)
+    val Apk = Color(color = 0xFF64748B)
 }
 
 private val AppTypography = Typography().run {
@@ -229,12 +235,11 @@ private val AppTypography = Typography().run {
  */
 @Composable
 fun AIEditorTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
     val preset = AppThemePreset.DEFAULT
-    val themeColors = if (darkTheme) preset.dark else preset.light
-    val skin = if (darkTheme) preset.darkSkin else preset.lightSkin
+    val themeColors = preset.light
+    val skin = preset.lightSkin
     val radius = remember(skin) { AppRadiusSet.scaled(skin.radiusScale) }
     val motion = rememberAppMotion()
 

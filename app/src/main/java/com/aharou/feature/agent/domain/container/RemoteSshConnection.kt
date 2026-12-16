@@ -156,7 +156,9 @@ class RemoteSshConnection internal constructor(
     /** Return the identity while still holding the lock used by connect/disconnect. */
     suspend fun connectTarget(config: RemoteConnectionConfig): BootstrapTarget = mutex.withLock {
         connectLocked(config)
-        requireNotNull(bootstrap).also { check(it.config == config && isCurrentBootstrap(it)) { "SSH_CONNECTION_CHANGED" } }
+        requireNotNull(bootstrap).also {
+            check(it.config == config && isCurrentBootstrap(it)) { "SSH_CONNECTION_CHANGED" }
+        }
     }
 
     private suspend fun connectLocked(config: RemoteConnectionConfig) {
@@ -165,10 +167,10 @@ class RemoteSshConnection internal constructor(
         // 而且会白跑一轮认证（服务器侧可能计入防爆破失败次数）。
         when (val auth = config.auth) {
             is RemoteAuth.Password -> if (auth.password.isBlank()) {
-                throw IllegalStateException("SSH 连接失败：未填写密码（凭据为空，不是密码错）")
+                error("SSH 连接失败：未填写密码（凭据为空，不是密码错）")
             }
             is RemoteAuth.PrivateKey -> if (auth.privateKeyPath.isBlank()) {
-                throw IllegalStateException("SSH 连接失败：未填写私钥路径（凭据为空）")
+                error("SSH 连接失败：未填写私钥路径（凭据为空）")
             }
         }
         // 配置没变时，冷却期内不发起真实连接。所有入口最终都走这里，退避才真的拦得住。
@@ -225,7 +227,7 @@ class RemoteSshConnection internal constructor(
     fun savedHostKeys(): Map<String, String> = hostKeyStore.entries()
     /** 无参 connect：用上次保存的 config 重连。 */
     suspend fun connect() {
-        val cfg = config ?: throw IllegalStateException("未配置 SSH 连接")
+        val cfg = config ?: error("未配置 SSH 连接")
         connect(cfg)
     }
 
@@ -305,7 +307,7 @@ class RemoteSshConnection internal constructor(
 
     /** 开一个 exec session 执行命令。调用方负责关闭返回的 Command。 */
     fun startExecSession(command: String): Session.Command {
-        val client = sshClient ?: throw IllegalStateException("SSH 未连接")
+        val client = sshClient ?: error("SSH 未连接")
         val session = client.startSession()
         val cmd = session.exec(command)
         // 立即给远端进程的 stdin 送 EOF：所有调用方只读输出。不关的话，远端按「stdin 是否可读」
@@ -332,7 +334,7 @@ class RemoteSshConnection internal constructor(
      * 调用方负责写入并关闭 [Session.Command.outputStream]、读取输出、关闭 session。
      */
     fun startExecSessionWithStdin(command: String): Session.Command {
-        val client = sshClient ?: throw IllegalStateException("SSH 未连接")
+        val client = sshClient ?: error("SSH 未连接")
         return client.startSession().exec(command)
     }
 
@@ -343,10 +345,10 @@ class RemoteSshConnection internal constructor(
      * [Process]，让上层现成的 [StdioTransport] 不用为远程单写一套。
      */
     fun startProcess(commandLine: String): SshCommandProcess {
-        val client = sshClient ?: throw IllegalStateException("SSH 未连接")
+        val client = sshClient ?: error("SSH 未连接")
         val session = client.startSession()
         val command = session.exec(commandLine)
-        return SshCommandProcess(session, command, commandLine.take(80))
+        return SshCommandProcess(session, command, commandLine.take(n = 80))
     }
 
     /** Pin the exec channel to the verified host, even if another workspace reconnects concurrently. */
@@ -376,7 +378,7 @@ class RemoteSshConnection internal constructor(
     }
 
     /** 开一个新的 Session，供调用方分配 PTY 并启动 shell。调用方负责关闭 Session。 */    fun startShellSession(): Session {
-        val client = sshClient ?: throw IllegalStateException("SSH 未连接")
+        val client = sshClient ?: error("SSH 未连接")
         return client.startSession()
     }
 
@@ -432,7 +434,7 @@ class RemoteSshConnection internal constructor(
                         // RemoteFile 不是 InputStream，读法只能是 read(offset, buf, off, len)，
                         // 而这里只回拉 <=1MB 的小文件，直接整块读完再写盘。
                         val bytes = sftp.open(remoteRoot + "/" + rel).use { rf ->
-                            val buf = ByteArray(64 * 1024)
+                            val buf = ByteArray(size = 64 * 1024)
                             val out = java.io.ByteArrayOutputStream()
                             var offset = 0L
                             while (true) {
@@ -461,7 +463,7 @@ class RemoteSshConnection internal constructor(
     }
 
     suspend fun sftp(): SFTPClient = sftpLock.withLock {
-        val cfg = config ?: throw IllegalStateException("SSH 未配置")
+        val cfg = config ?: error("SSH 未配置")
         sftpClient
             ?.takeIf { sftpSshClient?.isConnected == true && sftpSshClient?.isAuthenticated == true }
             ?.let { return@withLock it }
@@ -845,7 +847,9 @@ class RemoteSshConnection internal constructor(
                         // AICODE_DIR 必须显式给出：helper 默认读 $HOME/.aicode/git-credentials，
                         // 那是本地容器 /root/.aicode 与 /root/.aharou 同源绑定下的旧路径；
                         // 真机远程没有这层绑定，不指定就会去读一个不存在的文件，凭据永远取不到。
-                        val helper = "!AICODE_CRED_NO_PROMPT=1 AICODE_DIR=${shellQuote(aharouDir)} ${shellQuote("$aharouDir/git-credential-aicode")}"
+                        val helper = "!AICODE_CRED_NO_PROMPT=1 AICODE_DIR=${shellQuote(
+                            aharouDir
+                        )} ${shellQuote("$aharouDir/git-credential-aicode")}"
                         append("    helper = \"${gitConfigValue(helper)}\"\n")
                     }
                     writeRemoteFile(client, "$aharouDir/gitconfig.credential", credentialConfig)
@@ -886,7 +890,9 @@ class RemoteSshConnection internal constructor(
         FileLogger.i(TAG, "已撤销远程 git 凭据注入")
     }
 
-    private suspend fun bootstrapExec(target: BootstrapTarget, command: String) = kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
+    private suspend fun bootstrapExec(target: BootstrapTarget, command: String) = kotlinx.coroutines.runInterruptible(
+        Dispatchers.IO
+    ) {
         check(isCurrentBootstrap(target)) { "SSH_CONNECTION_CHANGED" }
         target.client.startSession().use { session ->
             val result = session.exec(command)

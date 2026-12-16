@@ -5,8 +5,19 @@ import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.random.Random
-import kotlinx.serialization.json.*
-import org.junit.Assert.*
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class SomcpAnalyzerTest {
@@ -34,7 +45,8 @@ class SomcpAnalyzerTest {
         assertTrue(SomcpAnalyzer().analyze(bytes, "exports")["items"]!!.jsonArray.isEmpty())
     }
     @Test fun paginationCoversAllSectionsAndFiltersWithoutLeakingWholeFileBytes() {
-        val analyzer = SomcpAnalyzer(); val bytes = ElfFixture.create(); val all = mutableListOf<String>(); var offset = 0
+        val analyzer = SomcpAnalyzer(); val bytes = ElfFixture.create(); val all = mutableListOf<String>(); var offset =
+            0
         do {
             val report = analyzer.analyze(bytes, "sections", offset, 2)
             all += report["items"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content }
@@ -53,7 +65,11 @@ class SomcpAnalyzerTest {
     @Test fun invalidMagicTruncationOffsetsStridesAndCountsAreRejected() {
         rejects(ByteArray(64))
         rejects(ElfFixture.create().copyOf(63))
-        rejects(ElfFixture.create().also { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putLong(40, Long.MAX_VALUE) })
+        rejects(
+            ElfFixture.create().also {
+                ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putLong(40, Long.MAX_VALUE)
+            }
+        )
         rejects(ElfFixture.create().also { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putShort(60, 4097) })
         rejects(ElfFixture.create().also { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putShort(58, 8) })
         rejects(ElfFixture.create().also { it[4] = 3 })

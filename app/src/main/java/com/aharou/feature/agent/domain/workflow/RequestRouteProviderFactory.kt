@@ -16,12 +16,27 @@ internal suspend fun routeRequestsPerRecipient(
     defaults: DefaultModelSettingsRepository,
     sessionUseCase: SessionUseCase,
     routeSelectionOverride: String? = null,
+    initialSelectionPrepared: Boolean = false,
     resolveProvider: suspend () -> AIProvider,
 ): AIProvider {
     if (routeSelectionOverride == null && !defaults.isRouteSelection(session)) return provider
+    var useInitialProvider = initialSelectionPrepared
     return RequestRoutingAIProvider(provider) {
-        RequestRoute(resolveProvider()) { winner ->
-            defaults.commitRoute(session?.let { sessionUseCase.getSessionById(it.id) }, winner.providerId, winner.model, routeSelectionOverride)
+        val selected = if (useInitialProvider) {
+            useInitialProvider = false
+            provider
+        } else {
+            resolveProvider()
+        }
+        RequestRoute(selected) { winner ->
+            defaults.commitRoute(
+                session?.let {
+                    sessionUseCase.getSessionById(it.id)
+                },
+                winner.providerId,
+                winner.model,
+                routeSelectionOverride
+            )
         }
     }
 }
@@ -37,8 +52,11 @@ internal suspend fun routeConfiguredProvider(
     createProvider: suspend (AIProviderConfig) -> AIProvider,
     selectionOverride: String? = null,
 ): AIProvider {
-    val selection = selectionOverride ?: session?.providerId?.takeIf(String::isNotBlank) ?: defaults.getDefaultProviderId()
-    val routeId = sessionId?.let { defaults.routeForSession(it) } ?: ModelRouteGroup.idFromSelection(selection) ?: return primary
+    val selection = selectionOverride ?: session?.providerId?.takeIf(String::isNotBlank) ?:
+        defaults.getDefaultProviderId()
+    val routeId = sessionId?.let {
+        defaults.routeForSession(it)
+    } ?: ModelRouteGroup.idFromSelection(selection) ?: return primary
     val group = defaults.getRouteGroup(routeId) ?: return primary
     val candidates = group.models.mapNotNull { member ->
         val config = providers.getProviderById(member.providerId) ?: return@mapNotNull null
@@ -52,16 +70,14 @@ internal suspend fun routeConfiguredProvider(
             else RouteMemberProvider(primary, member.id, member.effectiveModel) { createProvider(member) }
         member to provider
     }
-    val primaryIndex = routed.indexOfFirst { it.first.id == selected.id && it.first.effectiveModel == selected.effectiveModel }
+    val primaryIndex = routed.indexOfFirst {
+        it.first.id == selected.id && it.first.effectiveModel == selected.effectiveModel
+    }
     val routePrimary = routed.getOrNull(primaryIndex) ?: (selected to primary)
     return com.aharou.feature.agent.domain.provider.RouteAIProvider(
         routePrimary.second,
         routed.filterIndexed { index, _ -> index != primaryIndex }.map { it.second },
         raceAll = race,
         retryAlternativesOnRetry = group.retryOtherOnFailure,
-        onSuccess = { winner ->
-            val member = routed.firstOrNull { it.second === winner }?.first
-            if (member != null && sessionId != null) defaults.commitRoute(session, member.id, member.effectiveModel, selectionOverride)
-        },
     )
 }

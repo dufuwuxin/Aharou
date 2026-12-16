@@ -9,9 +9,24 @@ import com.aharou.feature.plugin.domain.model.PluginManifest
 import com.aharou.feature.plugin.domain.model.PluginSettingsPage
 import com.aharou.feature.agent.domain.tool.ToolRegistry
 import dagger.Lazy
-import io.mockk.*
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import java.io.File
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -21,7 +36,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -41,9 +60,13 @@ class HostPluginRuntimeTest {
         every { loader.load(any(), any()) } returns object : AharouPlugin {
             override fun onContext(contextJson: String): String {
                 calls++
-                val input = kotlinx.serialization.json.Json.parseToJsonElement(contextJson) as kotlinx.serialization.json.JsonObject
-                return kotlinx.serialization.json.JsonObject(input + ("systemPrompt" to kotlinx.serialization.json.JsonPrimitive(
-                    (input.getValue("systemPrompt") as kotlinx.serialization.json.JsonPrimitive).content + "_native_hook"))).toString()
+                val input = kotlinx.serialization.json.Json
+                    .parseToJsonElement(contextJson) as kotlinx.serialization.json.JsonObject
+                return kotlinx.serialization.json.JsonObject(
+                    input + (
+                        "systemPrompt" to kotlinx.serialization.json.JsonPrimitive(
+                    (input.getValue("systemPrompt") as kotlinx.serialization.json.JsonPrimitive).content +
+                        "_native_hook"))).toString()
             }
         }
         runtime.load(manifest(), temp.root)
@@ -71,7 +94,17 @@ class HostPluginRuntimeTest {
 
     @Test fun retiredHostHandlesAreReleasedWhileAnotherInstanceRemainsUsable() = runBlocking {
         val hosts = mutableListOf<com.aharou.plugin.api.PluginHost>()
-        val realBridge = HostPluginBridge(mockk(), Lazy { registry }, mockk(), com.aharou.feature.agent.domain.tool.ToolPermissionManager(), mockk(), mockk())
+        val realBridge =
+            HostPluginBridge(
+                mockk(),
+                Lazy {
+                    registry
+                },
+                mockk(),
+                com.aharou.feature.agent.domain.tool.ToolPermissionManager(),
+                mockk(),
+                mockk()
+            )
         val consumer = HostPluginRuntime(loader, Lazy { realBridge }, Lazy { registry })
         every { loader.load(any(), any()) } answers { object : AharouPlugin {
             override fun onLoad(host: com.aharou.plugin.api.PluginHost) { hosts.add(host) }
@@ -113,7 +146,8 @@ class HostPluginRuntimeTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         try {
             every { loader.load(any(), any()) } returns object : AharouPlugin {
-            override fun settingsPagesJson() = """[{"id":"account","title":"Account","description":"Profile settings"}]"""
+            override fun settingsPagesJson() =
+                """[{"id":"account","title":"Account","description":"Profile settings"}]"""
             override fun createSettingsPageView(pageId: String, androidContext: Any): Any? {
                 assertEquals("account", pageId)
                 return null
@@ -146,7 +180,8 @@ class HostPluginRuntimeTest {
 
     @Test fun declaredPluginCommandsAreInvocableAndRevokedWhenPluginUnloads() = runBlocking {
         every { loader.load(any(), any()) } returns object : AharouPlugin {
-            override fun commandsJson() = """[{"id":"summarize","name":"summarize","description":"Summarize selected text"}]"""
+            override fun commandsJson() =
+                """[{"id":"summarize","name":"summarize","description":"Summarize selected text"}]"""
             override fun executeCommand(commandId: String, arguments: String) = "$commandId:$arguments"
         }
         val scoped = manifest().copy(permissions = listOf("COMMANDS"),
@@ -161,7 +196,8 @@ class HostPluginRuntimeTest {
 
     @Test fun scopedPluginWithoutCapabilitiesPublishesNoToolsCommandsOrViews() = runBlocking {
         every { loader.load(any(), any()) } returns object : AharouPlugin {
-            override fun toolsJson() = """[{"name":"probe","description":"Probe","inputSchema":{"type":"object","properties":{}}}]"""
+            override fun toolsJson() =
+                """[{"name":"probe","description":"Probe","inputSchema":{"type":"object","properties":{}}}]"""
             override fun commandsJson() = """[{"id":"probe","name":"probe","description":"Probe"}]"""
             override fun settingsPagesJson() = """[{"id":"screen","title":"Screen"}]"""
             override fun createSettingsPageView(pageId: String, androidContext: Any): Any? = null
@@ -171,8 +207,20 @@ class HostPluginRuntimeTest {
         assertTrue(runtime.commands.value.isEmpty())
         assertTrue(runtime.settingsPages("fixture").isEmpty())
         assertTrue(registry.getToolNames().isEmpty())
-        assertTrue(runCatching { runBlocking { runtime.createView("fixture", "default", mockk<android.content.Context>()) } }.isFailure)
-        assertTrue(runCatching { runBlocking { runtime.createView("fixture", "screen", mockk<android.content.Context>()) } }.isFailure)
+        assertTrue(
+            runCatching {
+                runBlocking {
+                    runtime.createView("fixture", "default", mockk<android.content.Context>())
+                }
+            }.isFailure
+        )
+        assertTrue(
+            runCatching {
+                runBlocking {
+                    runtime.createView("fixture", "screen", mockk<android.content.Context>())
+                }
+            }.isFailure
+        )
         runtime.unload("fixture")
     }
 
@@ -209,12 +257,20 @@ class HostPluginRuntimeTest {
         assertTrue(result.single().contains("reply from provider"))
         runtime.unload("fixture")
         assertTrue(runtime.providers.value.isEmpty())
-        assertTrue(runCatching { runBlocking { runtime.streamProvider("fixture", "chat", "{}", "{}").toList() } }.isFailure)
+        assertTrue(
+            runCatching {
+                runBlocking { runtime.streamProvider("fixture", "chat", "{}", "{}").toList() }
+            }.isFailure
+        )
     }
 
     @Test fun scopedSessionComponentsAreBoundToDeclaredSlotAndActions() = runBlocking {
         every { loader.load(any(), any()) } returns object : AharouPlugin {
-            override fun sessionComponentsJson(contextJson: String) = """[{"id":"status","slot":"chat_header","text":"Connected","actions":[{"id":"refresh","label":"Refresh"}]}]"""
+            override fun sessionComponentsJson(contextJson: String) =
+                (
+                """[{"id":"status","slot":"chat_header","text":"Connected",""" +
+                """"actions":[{"id":"refresh","label":"Refresh"}]}]"""
+            )
             override fun executeSessionComponentAction(componentId: String, actionId: String, contextJson: String) =
                 """[{"id":"status","slot":"chat_header","text":"Updated","actions":[]}]"""
         }
@@ -228,7 +284,18 @@ class HostPluginRuntimeTest {
         val updated = runtime.executeSessionComponentAction("fixture", "status", "refresh", contextJson)
         assertEquals("Updated", updated.single().text)
         runtime.unload("fixture")
-        assertTrue(runCatching { runBlocking { runtime.executeSessionComponentAction("fixture", "status", "refresh", contextJson) } }.isFailure)
+        assertTrue(
+            runCatching {
+                runBlocking {
+                    runtime.executeSessionComponentAction(
+                        "fixture",
+                        "status",
+                        "refresh",
+                        contextJson
+                    )
+                }
+            }.isFailure
+        )
     }
 
     @Test fun sessionComponentActionHoldsGenerationGateAcrossValidationAndExecution() = runBlocking {
@@ -243,10 +310,17 @@ class HostPluginRuntimeTest {
                 try {
                     validationEntered.countDown()
                     allowValidationToFinish.await(2, TimeUnit.SECONDS)
-                    return """[{"id":"status","slot":"chat_header","text":"Ready","actions":[{"id":"refresh","label":"Refresh"}]}]"""
+                    return (
+                        """[{"id":"status","slot":"chat_header","text":"Ready",""" +
+                        """"actions":[{"id":"refresh","label":"Refresh"}]}]"""
+                    )
                 } finally { activeCallbacks.decrementAndGet() }
             }
-            override fun executeSessionComponentAction(componentId: String, actionId: String, contextJson: String): String {
+            override fun executeSessionComponentAction(
+                componentId: String,
+                actionId: String,
+                contextJson: String
+            ): String {
                 activeCallbacks.incrementAndGet()
                 try { return """[{"id":"status","slot":"chat_header","text":"Updated","actions":[]}]""" }
                 finally { activeCallbacks.decrementAndGet() }
@@ -347,7 +421,9 @@ class HostPluginRuntimeTest {
                     var released = false
                     while (!released) {
                         try { released = continueProducing.await(2, TimeUnit.SECONDS) }
-                        catch (_: InterruptedException) { /* Keep the synchronous publisher alive until the receiver cancels. */ }
+                        catch (
+                            _: InterruptedException
+                        ) { /* Keep the synchronous publisher alive until the receiver cancels. */ }
                     }
                     repeat(100) {
                         emitter.emit("""{"type":"text","text":"later"}""")
@@ -380,7 +456,8 @@ class HostPluginRuntimeTest {
 
     @Test fun duplicatePluginProviderIdsRejectTheCandidateGeneration() = runBlocking {
         every { loader.load(any(), any()) } returns object : AharouPlugin {
-            override fun providersJson() = """[{"id":"chat","name":"One","models":["a"]},{"id":"CHAT","name":"Two","models":["b"]}]"""
+            override fun providersJson() =
+                """[{"id":"chat","name":"One","models":["a"]},{"id":"CHAT","name":"Two","models":["b"]}]"""
         }
         val scoped = manifest().copy(permissions = listOf("PROVIDER"),
             hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED"))
@@ -391,7 +468,8 @@ class HostPluginRuntimeTest {
 
     @Test fun duplicatePluginCommandNamesRejectTheCandidateGeneration() = runBlocking {
         every { loader.load(any(), any()) } returns object : AharouPlugin {
-            override fun commandsJson() = """[{"id":"one","name":"go","description":"One"},{"id":"two","name":"GO","description":"Two"}]"""
+            override fun commandsJson() =
+                """[{"id":"one","name":"go","description":"One"},{"id":"two","name":"GO","description":"Two"}]"""
         }
         val scoped = manifest().copy(permissions = listOf("COMMANDS"),
             hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED"))
@@ -402,7 +480,12 @@ class HostPluginRuntimeTest {
 
     @Test fun toolConsumerUsesMetadataAndUnloadRevokesOnlyOwnedTools() = runBlocking {
         every { loader.load(any(), any()) } returns object : AharouPlugin {
-            override fun toolsJson() = """[{"name":"echo","description":"Echo fixture","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]"""
+            override fun toolsJson() =
+                (
+                """[{"name":"echo","description":"Echo fixture",""" +
+                """"inputSchema":{"type":"object",""" +
+                """"properties":{"text":{"type":"string"}},"required":["text"]}}]"""
+            )
             override fun executeTool(name: String, argumentsJson: String, contextJson: String) = argumentsJson
         }
         runtime.load(manifest(), temp.root)
@@ -410,7 +493,12 @@ class HostPluginRuntimeTest {
         assertNotNull(registry.getAvailableTools().firstOrNull { it.name == name })
         assertTrue(registry.getTool(name)!!.toJsonSchema().toString().contains("text"))
         val context = com.aharou.feature.agent.domain.model.AgentContext(null, null, temp.root.path, null)
-        val result = registry.getTool(name)!!.executeWithContext(mapOf("text" to kotlinx.serialization.json.JsonPrimitive("real consumer")), context)
+        val result = registry.getTool(
+            name
+        )!!.executeWithContext(
+            mapOf("text" to kotlinx.serialization.json.JsonPrimitive("real consumer")),
+            context
+        )
         assertTrue(result is com.aharou.feature.agent.domain.tool.ToolResult.Success)
         runtime.unload("fixture")
         assertFalse(registry.hasTool(name))
@@ -435,7 +523,8 @@ class HostPluginRuntimeTest {
         every { host.call("log", any()) } returns "null"
         val reflection = com.aharou.feature.plugin.runtime.HostPluginReflection { Any() }
         every { host.call(match { it.startsWith("reflect.") }, any()) } answers {
-            reflection.call(firstArg(), kotlinx.serialization.json.Json.parseToJsonElement(secondArg<String>()) as kotlinx.serialization.json.JsonObject)
+            reflection.call(firstArg(), kotlinx.serialization.json.Json
+                .parseToJsonElement(secondArg<String>()) as kotlinx.serialization.json.JsonObject)
         }
         val plugin = com.aharou.feature.plugin.runtime.JavascriptHostPlugin("""
             var plugin = {
@@ -461,8 +550,38 @@ class HostPluginRuntimeTest {
         } finally { plugin.onUnload() }
     }
 
+    @Test fun sdkJavaScriptExampleRunsInNativeHost() {
+        val host = mockk<com.aharou.plugin.api.PluginHost>()
+        every { host.apiVersion() } returns 1
+        every { host.pluginDirectory() } returns temp.root.path
+        every { host.dataDirectory() } returns File(temp.root, "data").path
+        every { host.call("log", any()) } returns "null"
+        val source = sequenceOf(
+            File("app/src/main/assets/plugin-sdk/examples/js/plugin.js"),
+            File("src/main/assets/plugin-sdk/examples/js/plugin.js"),
+        ).first { it.isFile }.readText()
+        val plugin = com.aharou.feature.plugin.runtime.JavascriptHostPlugin(source)
+        try {
+            plugin.onLoad(host)
+            assertTrue(plugin.toolsJson().contains("\"name\":\"hello\""))
+            assertEquals(
+                "{\"message\":\"Hello from a JavaScript host plugin\"}",
+                plugin.executeTool("hello", "{}", "{}"),
+            )
+            assertTrue(plugin.onContext("{\"systemPrompt\":\"native\"}").contains("[Example trusted plugin context]"))
+            assertEquals("{}", plugin.onModelEvent("{}"))
+            assertEquals("{}", plugin.onModelRequest("{}"))
+            verify(exactly = 1) { host.call("log", any()) }
+        } finally { plugin.onUnload() }
+    }
+
     @Test fun viewWaitSuspendsMainAndRevocationRejectsQueuedViewBeforeCleanup() = runBlocking {
-        val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "plugin-test-main") }.asCoroutineDispatcher()
+        val dispatcher = Executors.newSingleThreadExecutor { r ->
+            Thread(
+                r,
+                "plugin-test-main"
+            )
+        }.asCoroutineDispatcher()
         Dispatchers.setMain(dispatcher)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -518,7 +637,14 @@ class HostPluginRuntimeTest {
     @Test fun selfReloadPublishesNewGenerationBeforeOldCallbackExits() = runBlocking {
         val cleaned = CompletableDeferred<Unit>()
         val calls = AtomicInteger()
-        val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "self-reload-fixture").apply { isDaemon = true } }
+        val executor = Executors.newSingleThreadExecutor { r ->
+            Thread(
+                r,
+                "self-reload-fixture"
+            ).apply {
+                isDaemon = true
+            }
+        }
         lateinit var initialTool: com.aharou.feature.agent.domain.tool.AgentTool
         every { loader.load(any(), any()) } answers {
             val initial = calls.incrementAndGet() == 1

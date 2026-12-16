@@ -5,7 +5,9 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -31,7 +33,8 @@ class LocalModelFilesTest {
     @Test fun invalidAndOversizedImportsNeverReplaceOldModel() {
         val target = File(temp.root, "model.gguf").apply { writeBytes(bytes) }
         for (candidate in listOf("BAD!controlled model bytes".toByteArray(), bytes.copyOf(7), bytes + byteArrayOf(1))) {
-            try { LocalModelFiles.import(ByteArrayInputStream(candidate), target, spec()); fail("invalid import accepted") }
+            try { LocalModelFiles.import(ByteArrayInputStream(candidate), target,
+                spec()); fail("invalid import accepted") }
             catch (expected: IOException) { assertArrayEquals(bytes, target.readBytes()) }
         }
         assertEquals(listOf("model.gguf"), temp.root.listFiles()!!.map { it.name })
@@ -40,7 +43,9 @@ class LocalModelFilesTest {
     @Test fun cancellationRemovesOnlyItsStagingAndPreservesOldModel() {
         val target = File(temp.root, "model.gguf").apply { writeBytes(bytes) }
         try {
-            LocalModelFiles.import(ByteArrayInputStream(bytes), target, spec()) { throw CancellationException("cancel") }
+            LocalModelFiles.import(ByteArrayInputStream(bytes), target, spec()) {
+                throw CancellationException("cancel")
+            }
             fail("cancellation swallowed")
         } catch (expected: CancellationException) {
             assertArrayEquals(bytes, target.readBytes())

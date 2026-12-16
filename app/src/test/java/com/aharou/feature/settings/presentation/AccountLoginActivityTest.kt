@@ -127,7 +127,8 @@ class AccountLoginActivityTest {
         withDoubaoLogin { activity, browser, complete, status, events ->
             browser.loadUrl(DoubaoAccountProtocol.LOGIN)
             browser.webViewClient.onPageFinished(browser, browser.url)
-            CookieManager.getInstance().setCookie(DoubaoAccountProtocol.LOGIN, "sessionid=fixture-session; Path=/chat; Secure")
+            CookieManager.getInstance().setCookie(DoubaoAccountProtocol.LOGIN,
+                "sessionid=fixture-session; Path=/chat; Secure")
             complete.performClick()
             activity.receiveOwnerResult(AccountLoginActivity.RESULT_PENDING, Bundle.EMPTY)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9))
@@ -142,7 +143,8 @@ class AccountLoginActivityTest {
             complete.performClick()
             assertEquals(2, events.size)
             activity.receiveOwnerResult(AccountLoginActivity.RESULT_PENDING, Bundle.EMPTY)
-            activity.receiveOwnerResult(AccountLoginActivity.RESULT_ACK, Bundle().apply { putBoolean(AccountLoginActivity.ACCEPTED, true) })
+            activity.receiveOwnerResult(AccountLoginActivity.RESULT_ACK,
+                Bundle().apply { putBoolean(AccountLoginActivity.ACCEPTED, true) })
             assertTrue(activity.isFinishing)
         }
     }
@@ -151,34 +153,49 @@ class AccountLoginActivityTest {
         withDoubaoLogin { activity, browser, complete, status, events ->
             browser.loadUrl(DoubaoAccountProtocol.LOGIN)
             browser.webViewClient.onPageFinished(browser, browser.url)
-            CookieManager.getInstance().setCookie(DoubaoAccountProtocol.LOGIN, "sessionid=fixture-session; Path=/chat; Secure")
+            CookieManager.getInstance().setCookie(DoubaoAccountProtocol.LOGIN,
+                "sessionid=fixture-session; Path=/chat; Secure")
             val failures = listOf(
-                Triple("doubao_cookie_invalid", R.string.account_login_stage_cookie, R.string.account_login_stage_invalid),
-                Triple("doubao_identity_invalid", R.string.account_login_stage_identity, R.string.account_login_stage_invalid),
-                Triple("doubao_identity_http_401", R.string.account_login_stage_identity, R.string.account_login_http_401),
-                Triple("doubao_identity_http_403", R.string.account_login_stage_identity, R.string.account_login_http_403),
-                Triple("doubao_catalog_http_401", R.string.account_login_stage_catalog, R.string.account_login_http_401),
-                Triple("doubao_catalog_http_403", R.string.account_login_stage_catalog, R.string.account_login_http_403),
-                Triple("doubao_catalog_empty", R.string.account_login_stage_catalog, R.string.account_login_catalog_empty),
-                Triple("doubao_catalog_empty_shape_1_0_0_0_0", R.string.account_login_stage_catalog, R.string.account_login_catalog_empty),
-                Triple("doubao_catalog_network", R.string.account_login_stage_catalog, R.string.account_login_network_failed),
-                Triple("doubao_catalog_web_identity", R.string.account_login_stage_catalog, R.string.account_login_stage_invalid),
-                Triple("doubao_catalog_web_http_403", R.string.account_login_stage_catalog, R.string.account_login_http_403),
+                Triple("doubao_cookie_invalid", R.string.account_login_stage_cookie,
+                    R.string.account_login_stage_invalid),
+                Triple("doubao_identity_invalid", R.string.account_login_stage_identity,
+                    R.string.account_login_stage_invalid),
+                Triple("doubao_identity_http_401", R.string.account_login_stage_identity,
+                    R.string.account_login_http_401),
+                Triple("doubao_identity_http_403", R.string.account_login_stage_identity,
+                    R.string.account_login_http_403),
+                Triple("doubao_catalog_http_401", R.string.account_login_stage_catalog,
+                    R.string.account_login_http_401),
+                Triple("doubao_catalog_http_403", R.string.account_login_stage_catalog,
+                    R.string.account_login_http_403),
+                Triple("doubao_catalog_empty", R.string.account_login_stage_catalog,
+                    R.string.account_login_catalog_empty),
+                Triple("doubao_catalog_empty_shape_1_0_0_0_0", R.string.account_login_stage_catalog,
+                    R.string.account_login_catalog_empty),
+                Triple("doubao_catalog_network", R.string.account_login_stage_catalog,
+                    R.string.account_login_network_failed),
+                Triple("doubao_catalog_web_identity", R.string.account_login_stage_catalog,
+                    R.string.account_login_stage_invalid),
+                Triple("doubao_catalog_web_http_403", R.string.account_login_stage_catalog,
+                    R.string.account_login_http_403),
             )
             for ((index, failure) in failures.withIndex()) {
                 assertTrue(complete.performClick())
                 assertEquals(index + 1, events.size)
                 activity.receiveOwnerResult(AccountLoginActivity.RESULT_PENDING, Bundle.EMPTY)
                 val response = AccountLoginActivity.validationAck(failure.first)
-                assertEquals(setOf(AccountLoginActivity.ACCEPTED, AccountLoginActivity.RETRY_ALLOWED, AccountLoginActivity.ERROR_CODE), response.keySet())
+                assertEquals(setOf(AccountLoginActivity.ACCEPTED, AccountLoginActivity.RETRY_ALLOWED,
+                    AccountLoginActivity.ERROR_CODE), response.keySet())
                 val parcel = android.os.Parcel.obtain()
                 try {
                     response.writeToParcel(parcel, 0)
                     parcel.setDataPosition(0)
-                    activity.receiveOwnerResult(AccountLoginActivity.RESULT_ACK, Bundle.CREATOR.createFromParcel(parcel))
+                    activity.receiveOwnerResult(AccountLoginActivity.RESULT_ACK,
+                        Bundle.CREATOR.createFromParcel(parcel))
                 } finally { parcel.recycle() }
                 assertEquals(activity.getString(R.string.account_login_stage_failure,
-                    activity.getString(failure.second), activity.getString(failure.third), failure.first), status.text.toString())
+                    activity.getString(failure.second), activity.getString(failure.third), failure.first),
+                        status.text.toString())
                 assertFalse(activity.isFinishing)
             }
             assertTrue(complete.performClick())
@@ -190,7 +207,8 @@ class AccountLoginActivityTest {
 
     @Test fun loginFailureIpcDropsUnknownOrCredentialBearingValuesAndUiRechecksWhitelist() {
         withDoubaoLogin { activity, _, _, status, _ ->
-            for (untrusted in listOf("sessionid=private-marker", "doubao_identity_http_403\\nprivate-marker", "network_error")) {
+            for (untrusted in listOf("sessionid=private-marker", "doubao_identity_http_403\\nprivate-marker",
+                "network_error")) {
                 val response = AccountLoginActivity.validationAck(untrusted)
                 assertFalse(response.getBoolean(AccountLoginActivity.ACCEPTED))
                 assertTrue(response.getBoolean(AccountLoginActivity.RETRY_ALLOWED))
@@ -201,10 +219,12 @@ class AccountLoginActivityTest {
                 assertFalse(status.text.toString().contains("private-marker"))
                 assertFalse(activity.isFinishing)
             }
-            activity.receiveOwnerResult(AccountLoginActivity.RESULT_ACK, AccountLoginActivity.validationAck("doubao_identity_http_503"))
+            activity.receiveOwnerResult(AccountLoginActivity.RESULT_ACK,
+                AccountLoginActivity.validationAck("doubao_identity_http_503"))
             assertEquals(activity.getString(R.string.account_login_stage_failure,
                 activity.getString(R.string.account_login_stage_identity),
-                activity.getString(R.string.account_login_http_failed, "503"), "doubao_identity_http_503"), status.text.toString())
+                activity.getString(R.string.account_login_http_failed, "503"), "doubao_identity_http_503"),
+                    status.text.toString())
         }
     }
 
@@ -279,7 +299,8 @@ class AccountLoginActivityTest {
             assertEquals("synthetic-website-token-only", data.getString(AccountLoginActivity.WEB_COOKIE))
             assertEquals(activity.getString(R.string.account_login_validating), status.text.toString())
             assertFalse(activity.isFinishing)
-            activity.receiveOwnerResult(AccountLoginActivity.RESULT_ACK, Bundle().apply { putBoolean(AccountLoginActivity.ACCEPTED, true) })
+            activity.receiveOwnerResult(AccountLoginActivity.RESULT_ACK,
+                Bundle().apply { putBoolean(AccountLoginActivity.ACCEPTED, true) })
             assertTrue(activity.isFinishing)
         }
     }

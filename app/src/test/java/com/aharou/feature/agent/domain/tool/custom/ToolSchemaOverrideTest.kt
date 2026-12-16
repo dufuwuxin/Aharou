@@ -9,13 +9,15 @@ import org.junit.Test
 class ToolSchemaOverrideTest {
     private val original: Map<String, Any> = mapOf(
         "type" to "object",
-        "properties" to mapOf("description" to mapOf("type" to "string", "enum" to listOf("one"), "description" to "old")),
+        "properties" to mapOf("description" to mapOf("type" to "string", "enum" to listOf("one"),
+            "description" to "old")),
         "required" to listOf("description")
     )
     private val json = Gson().toJson(original)
 
     @Test fun metadataChangesKeepStructure() {
-        val edited = json.replace("old", "new").dropLast(1) + ",\"title\":\"Input\",\"examples\":[{}],\"\$comment\":\"Note\"}"
+        val edited = json.replace("old",
+            "new").dropLast(1) + ",\"title\":\"Input\",\"examples\":[{}],\"\$comment\":\"Note\"}"
         assertTrue(ToolSchemaOverride.isCompatible(original, edited))
         assertEquals("Input", ToolSchemaOverride.apply(original, edited)["title"])
     }

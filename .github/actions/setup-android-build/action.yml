@@ -16,8 +16,8 @@ runs:
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: '3.15.3'
-    - name: Set up latest Android command-line tools, Platform API 37.2 and Build Tools 37.0.0
+    - name: Set up latest Android command-line tools, Platform API 36 and Build Tools 36.0.0
       uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       with:
         cmdline-tools-version: '17093898'
-        packages: 'platform-tools platforms;android-37.2 build-tools;37.0.0'
+        packages: 'platform-tools platforms;android-36 build-tools;36.0.0'

@@ -26,7 +26,12 @@ import java.nio.charset.Charset
  */
 class CheckpointManagerSessionIsolationTest {
 
-    private val root: File = File(System.getProperty("java.io.tmpdir"), "cp-test-${System.nanoTime()}").apply { mkdirs() }
+    private val root: File = File(
+        System.getProperty("java.io.tmpdir"),
+        "cp-test-${System.nanoTime()}"
+    ).apply {
+        mkdirs()
+    }
     private val filesDir = File(root, "files").apply { mkdirs() }
     private val workspace = File(root, "workspace").apply { mkdirs() }
 
@@ -225,7 +230,11 @@ class CheckpointManagerSessionIsolationTest {
             File(path).parentFile?.mkdirs()
             File(path).writeBytes(bytes)
         }
-        override fun writeStream(path: String, input: InputStream, overwrite: Boolean): Long = throw UnsupportedOperationException()
+        override fun writeStream(
+            path: String,
+            input: InputStream,
+            overwrite: Boolean
+        ): Long = throw UnsupportedOperationException()
         override fun listFilesRecursive(path: String, maxDepth: Int): List<String> = emptyList()
         override fun copyToLocal(path: String): File = throw UnsupportedOperationException()
         override fun deleteRecursively(path: String) = throw UnsupportedOperationException()

@@ -57,5 +57,6 @@ data class ProjectTask(
     val isRequirementBranch: Boolean = false
 )
 
-/** One staged write in a repository transaction; [force] bumps the requirements version (rerun) even without a field change. */
+/** One staged write in a repository transaction; [force] bumps the requirements version (rerun) even without a
+ * field change. */
 data class ProjectTaskChange(val task: ProjectTask, val force: Boolean = false)

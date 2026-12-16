@@ -1,8 +1,16 @@
 package com.aharou.feature.plugin
 
 import com.aharou.feature.plugin.runtime.HostPluginReflection
-import kotlinx.serialization.json.*
-import org.junit.Assert.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HostPluginReflectionTest {
@@ -29,14 +37,21 @@ class HostPluginReflectionTest {
         val type = call("class", "name" to JsonPrimitive("java.lang.StringBuilder"))
         val instance = call("new", "target" to type)
         call("invoke", "target" to instance, "name" to JsonPrimitive("append"),
-            "parameterTypes" to JsonArray(listOf(JsonPrimitive("int"))), "arguments" to JsonArray(listOf(JsonPrimitive(42))))
+            "parameterTypes" to JsonArray(listOf(JsonPrimitive("int"))),
+            "arguments" to JsonArray(listOf(JsonPrimitive(42)))
+        )
         assertEquals(JsonPrimitive("42"), call("invoke", "target" to instance, "name" to JsonPrimitive("toString")))
     }
 
     @Test fun invalidPrimitiveTypesNullAndArityDoNotPoisonHandles() {
         val type = call("class", "name" to JsonPrimitive("java.lang.StringBuilder"))
         val target = call("new", "target" to type)
-        for (values in listOf(listOf(JsonPrimitive("not_int")), listOf(JsonPrimitive("2147483648")), listOf(JsonNull), emptyList())) {
+        for (values in listOf(
+            listOf(JsonPrimitive("not_int")),
+            listOf(JsonPrimitive("2147483648")),
+            listOf(JsonNull),
+            emptyList()
+        )) {
             assertTrue(runCatching {
                 call("invoke", "target" to target, "name" to JsonPrimitive("append"),
                     "parameterTypes" to JsonArray(listOf(JsonPrimitive("int"))), "arguments" to JsonArray(values))
@@ -44,14 +59,17 @@ class HostPluginReflectionTest {
             assertEquals(JsonPrimitive(""), call("invoke", "target" to target, "name" to JsonPrimitive("toString")))
         }
         call("invoke", "target" to target, "name" to JsonPrimitive("append"),
-            "parameterTypes" to JsonArray(listOf(JsonPrimitive("int"))), "arguments" to JsonArray(listOf(JsonPrimitive(7))))
+            "parameterTypes" to JsonArray(listOf(JsonPrimitive("int"))),
+            "arguments" to JsonArray(listOf(JsonPrimitive(7)))
+        )
         assertEquals(JsonPrimitive("7"), call("invoke", "target" to target, "name" to JsonPrimitive("toString")))
     }
 
     class BlockingFixture {
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
-        fun block(): String { entered.countDown(); check(release.await(5, java.util.concurrent.TimeUnit.SECONDS)); return "late" }
+        fun block(): String { entered.countDown(); check(release.await(5,
+            java.util.concurrent.TimeUnit.SECONDS)); return "late" }
     }
 
     @Test fun closingWhileAnInvocationIsBlockedDoesNotWaitOrPublishItsResult() {
@@ -61,7 +79,8 @@ class HostPluginReflectionTest {
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
         try {
             val invoke = pool.submit<Boolean> {
-                runCatching { bridge.call("reflect.invoke", buildJsonObject { put("target", handle); put("name", "block") }) }.isFailure
+                runCatching { bridge.call("reflect.invoke", buildJsonObject { put("target", handle); put("name",
+                    "block") }) }.isFailure
             }
             assertTrue(fixture.entered.await(2, java.util.concurrent.TimeUnit.SECONDS))
             pool.submit<Unit> { bridge.close() }.get(1, java.util.concurrent.TimeUnit.SECONDS)

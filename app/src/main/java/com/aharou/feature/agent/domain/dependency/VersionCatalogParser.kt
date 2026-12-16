@@ -1,5 +1,7 @@
 package com.aharou.feature.agent.domain.dependency
 
+private const val MIN_COORDINATE_PARTS = 3
+
 /**
  * `gradle/libs.versions.toml`（Gradle 版本目录）的手写行级解析器。
  *
@@ -134,7 +136,7 @@ class VersionCatalogParser {
         }
         val coordinate = extractStringLiteral(value) ?: return null
         val parts = coordinate.split(':')
-        if (parts.size < 3) return null
+        if (parts.size < MIN_COORDINATE_PARTS) return null
         return CatalogLibrary(
             alias = alias,
             group = parts[0].takeIf { it.isNotBlank() },
@@ -217,8 +219,7 @@ class VersionCatalogParser {
         val v = value.trim()
         if (v.length < 2) return null
         val quote = v.first()
-        if ((quote != '"' && quote != '\'') || v.last() != quote) return null
-        return v.substring(1, v.length - 1)
+        return if ((quote != '"' && quote != '\'') || v.last() != quote) null else v.substring(1, v.length - 1)
     }
 
     /** 在引号外找到第一个 `=`，切成 key/value。 */

@@ -14,7 +14,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class CodeStructureToolTest {
@@ -29,7 +32,15 @@ class CodeStructureToolTest {
         assertEquals(setOf(ToolCapability.READ_WORKSPACE), tool.capabilities)
         assertTrue(tool.deferredLoading)
         assertFalse(tool.parameters.getValue("path").required)
-        coVerify { engine.runCommandSyncIfReady(match { it.contains("python3 -I") && it.endsWith("--limit 80") }, "/workspace", 15_000L) }
+        coVerify {
+            engine.runCommandSyncIfReady(
+                match {
+                    it.contains("python3 -I") && it.endsWith("--limit 80")
+                },
+                "/workspace",
+                15_000L
+            )
+        }
     }
 
     @Test fun checkReturnsDiagnosticJsonWithoutPretendingToCompile() = runTest {
@@ -38,7 +49,15 @@ class CodeStructureToolTest {
         val result = tool.executeWithContext(mapOf("action" to JsonPrimitive("check")), context)
         assertTrue(result is ToolResult.Success)
         assertTrue((result as ToolResult.Success).data.toString().contains("lexical-not-compiler"))
-        coVerify { engine.runCommandSyncIfReady(match { it.contains("query.py\" check --path") }, "/workspace", 15_000L) }
+        coVerify {
+            engine.runCommandSyncIfReady(
+                match {
+                    it.contains("query.py\" check --path")
+                },
+                "/workspace",
+                15_000L
+            )
+        }
     }
 
     @Test fun invalidActionsAndMissingNamesNeverExecute() = runTest {
@@ -49,8 +68,22 @@ class CodeStructureToolTest {
 
     @Test fun shellPayloadIsOnlyQuotedData() = runTest {
         coEvery { engine.runCommandSyncIfReady(any(), any(), any()) } returns CommandResult("{}", 0)
-        tool.executeWithContext(mapOf("action" to JsonPrimitive("symbols"), "path" to JsonPrimitive("a'; echo attack; #")), context)
-        coVerify { engine.runCommandSyncIfReady(match { it.contains("--path 'a'\"'\"'; echo attack; #'") }, any(), any()) }
+        tool.executeWithContext(
+            mapOf(
+                "action" to JsonPrimitive("symbols"),
+                "path" to JsonPrimitive("a'; echo attack; #")
+            ),
+            context
+        )
+        coVerify {
+            engine.runCommandSyncIfReady(
+                match {
+                    it.contains("--path 'a'\"'\"'; echo attack; #'")
+                },
+                any(),
+                any()
+            )
+        }
     }
 
     @Test fun unavailableOrTruncatedResultsCannotPretendSuccess() = runTest {

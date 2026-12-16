@@ -47,6 +47,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val SECOND_THRESHOLD_MS = 1000
+private const val MILLIS_PER_SECOND = 1000.0
+
 /** 每条回执的时间戳格式：只到秒，分钟级看不出一轮任务里的先后顺序。 */
 private const val RECEIPT_TIME_PATTERN = "HH:mm:ss"
 
@@ -223,4 +226,4 @@ private fun formatTime(millis: Long): String =
     SimpleDateFormat(RECEIPT_TIME_PATTERN, Locale.US).format(Date(millis))
 
 private fun formatDuration(millis: Long): String =
-    if (millis < 1000) "${millis}ms" else String.format(Locale.US, "%.1fs", millis / 1000.0)
+    if (millis < SECOND_THRESHOLD_MS) "${millis}ms" else String.format(Locale.US, "%.1fs", millis / MILLIS_PER_SECOND)

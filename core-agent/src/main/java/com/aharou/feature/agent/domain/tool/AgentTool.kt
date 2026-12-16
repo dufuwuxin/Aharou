@@ -239,7 +239,8 @@ abstract class AgentTool {
         return ToolResult.Error("工具 $name 需要执行上下文", "CONTEXT_REQUIRED")
     }
 
-    open suspend fun executeWithContext(args: Map<String, JsonElement>, context: com.aharou.feature.agent.domain.model.AgentContext): ToolResult {
+    open suspend fun executeWithContext(args: Map<String, JsonElement>,
+        context: com.aharou.feature.agent.domain.model.AgentContext): ToolResult {
         return execute(args)
     }
     open fun buildPermissionRequest(
@@ -329,7 +330,10 @@ data class ToolCall(
  * 实现类应同时实现 [AgentTool.execute] 作为非流式兜底；工作流优先走 [executeStream]。
  */
 interface StreamingAgentTool {
-    fun executeStream(args: Map<String, JsonElement>, context: com.aharou.feature.agent.domain.model.AgentContext): Flow<ToolStreamEvent>
+    fun executeStream(
+        args: Map<String, JsonElement>,
+        context: com.aharou.feature.agent.domain.model.AgentContext
+    ): Flow<ToolStreamEvent>
 }
 
 /** 流式工具执行过程中产生的事件。 */

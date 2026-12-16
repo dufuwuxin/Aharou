@@ -1,11 +1,8 @@
 package com.aharou.feature.agent.domain.container
 
-import com.aharou.core.security.KeystoreCipher
 import com.aharou.feature.settings.data.repository.ContainerSettingsRepository
-import com.aharou.feature.settings.data.repository.normalizeRemoteWorkspacePath
 import com.aharou.feature.workspace.data.local.dao.RemoteConnectionDao
 import com.aharou.feature.workspace.data.local.entity.RemoteConnectionEntity
-import com.aharou.feature.workspace.domain.remote.RemoteAuth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -25,7 +22,8 @@ class ActiveRemoteConnectionResolver @Inject constructor(
     private val containerSettingsRepository: ContainerSettingsRepository,
     private val dao: RemoteConnectionDao
 ) {
-    /** 激活 profile 解析出的连接配置；本地 profile、通道缺失或连接被删时为 null。 */    val activeConfigFlow: Flow<RemoteConnectionConfig?> = combine(
+    /** 激活 profile 解析出的连接配置；本地 profile、通道缺失或连接被删时为 null。 */
+    val activeConfigFlow: Flow<RemoteConnectionConfig?> = combine(
         containerSettingsRepository.activeProfileIdFlow,
         containerSettingsRepository.customProfilesFlow,
         dao.getAllConnections()
@@ -50,20 +48,10 @@ class ActiveRemoteConnectionResolver @Inject constructor(
         activeId: String,
         profiles: List<ContainerProfile>,
         connections: List<RemoteConnectionEntity>
-    ): RemoteConnectionConfig? {        val profile = profiles.firstOrNull { it.id == activeId }
+    ): RemoteConnectionConfig? {
+        val profile = profiles.firstOrNull { it.id == activeId }
             ?: ContainerProfile.BUILTIN_UBUNTU.takeIf { it.id == activeId }
             ?: return null
         return null
     }
-
-    /**
-     * authData 的语义随 authType 变：密码连接存密文，密钥连接存明文私钥路径，故只对密码解密。
-     * 这里读的是连接表原始值，取值已在迁移 58 归一成 "password"/"key"。
-     */
-    private fun RemoteConnectionEntity.toRemoteAuth(): RemoteAuth =
-        if (authType == "key") {
-            RemoteAuth.PrivateKey(authData, passphrase?.let { KeystoreCipher.decryptString(it) })
-        } else {
-            RemoteAuth.Password(KeystoreCipher.decryptString(authData))
-        }
 }

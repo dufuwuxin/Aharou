@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
+private const val MAX_DISPLAY_LENGTH = 80
+
 /**
  * JSON-serializable union covering every value type a [ConfigField] can
  * hold. Mirrors iOS `ConfigValue` (Shared/Config/ConfigField.swift).
@@ -32,8 +34,8 @@ sealed class ConfigValue {
             is Int -> value.toString()
             is Double -> value.toString()
             is Str -> {
-                if (value.length > 80) {
-                    "\"${value.take(60)}…${value.takeLast(15)}\""
+                if (value.length > MAX_DISPLAY_LENGTH) {
+                    "\"${value.take(n = 60)}…${value.takeLast(n = 15)}\""
                 } else {
                     "\"$value\""
                 }

@@ -44,14 +44,19 @@ class AccountLoginActivity : Activity() {
         val uri = android.net.Uri.parse(url)
         if (uri.scheme != "https" || uri.host.isNullOrBlank()) { finish(); return }
         webCookieLogin = intent.getBooleanExtra(WEB_COOKIE_LOGIN, false)
-        webKind = com.aharou.feature.settings.data.account.AccountProviderKind.fromWireId(intent.getStringExtra(LOGIN_KIND).orEmpty())
+        webKind = com.aharou.feature.settings.data.account.AccountProviderKind.fromWireId(intent
+            .getStringExtra(LOGIN_KIND).orEmpty())
             ?: if (webCookieLogin) com.aharou.feature.settings.data.account.AccountProviderKind.DUMATE else null
         if (webCookieLogin) {
             val expected = when (webKind) {
-                com.aharou.feature.settings.data.account.AccountProviderKind.DEEPSEEK -> com.aharou.feature.settings.data.account.DeepSeekAccountProtocol.LOGIN
-                com.aharou.feature.settings.data.account.AccountProviderKind.DUMATE -> com.aharou.feature.settings.data.account.DumateAccountProtocol.LOGIN
-                com.aharou.feature.settings.data.account.AccountProviderKind.DOUBAO -> com.aharou.feature.settings.data.account.DoubaoAccountProtocol.LOGIN
-                com.aharou.feature.settings.data.account.AccountProviderKind.CODEARTS -> com.aharou.feature.settings.data.account.CodeArtsAccountProtocol.LOGIN
+                com.aharou.feature.settings.data.account.AccountProviderKind.DEEPSEEK -> com.aharou.feature.settings
+                    .data.account.DeepSeekAccountProtocol.LOGIN
+                com.aharou.feature.settings.data.account.AccountProviderKind.DUMATE -> com.aharou.feature.settings.data
+                    .account.DumateAccountProtocol.LOGIN
+                com.aharou.feature.settings.data.account.AccountProviderKind.DOUBAO -> com.aharou.feature.settings.data
+                    .account.DoubaoAccountProtocol.LOGIN
+                com.aharou.feature.settings.data.account.AccountProviderKind.CODEARTS -> com.aharou.feature.settings
+                    .data.account.CodeArtsAccountProtocol.LOGIN
                 else -> null
             }
             if (expected == null || url != expected) { finish(); return }
@@ -96,7 +101,8 @@ class AccountLoginActivity : Activity() {
             if (resultData?.getBoolean(ACCEPTED) == true) { callbackSent = true; finish() }
             else if (resultData?.getBoolean(RETRY_ALLOWED) == true) {
                 val failure = DoubaoAccountProtocol.loginFailureCode(resultData.getString(ERROR_CODE))
-                if (webKind == com.aharou.feature.settings.data.account.AccountProviderKind.DOUBAO && failure != null) validationFeedback(failure)
+                if (webKind == com.aharou.feature.settings.data.account.AccountProviderKind.DOUBAO && failure !=
+                    null) validationFeedback(failure)
                 else feedback(R.string.account_login_retry_validation)
             } else feedback(R.string.account_login_rejected)
         } else { closingFromOwner = true; finish() }
@@ -115,7 +121,9 @@ class AccountLoginActivity : Activity() {
             code.endsWith("_http_403") -> getString(R.string.account_login_http_403)
             code.contains("_http_") -> getString(R.string.account_login_http_failed, code.substringAfterLast('_'))
             code.endsWith("_network") -> getString(R.string.account_login_network_failed)
-            (code.endsWith("_empty") || code.startsWith("doubao_catalog_empty_shape_")) -> getString(R.string.account_login_catalog_empty)
+            (code.endsWith("_empty") || code.startsWith("doubao_catalog_empty_shape_")) -> getString(
+                R.string.account_login_catalog_empty
+            )
             else -> getString(R.string.account_login_stage_invalid)
         }
         status?.text = getString(R.string.account_login_stage_failure, getString(stage), reason, code)
@@ -133,7 +141,8 @@ class AccountLoginActivity : Activity() {
             feedback(R.string.account_login_rejected)
         }
         Handler(Looper.getMainLooper()).postDelayed({
-            if (awaitingReply && !receiptConfirmed && submission == attempt && windows.isCurrent(windowToken) && !isFinishing && !isDestroyed) {
+            if (awaitingReply && !receiptConfirmed && submission == attempt && windows.isCurrent(windowToken) &&
+                !isFinishing && !isDestroyed) {
                 awaitingReply = false
                 feedback(R.string.account_login_rejected)
             }
@@ -178,8 +187,10 @@ class AccountLoginActivity : Activity() {
                 val origin = if (doubao) com.aharou.feature.settings.data.account.DoubaoAccountProtocol.WEB
                     else if (codearts) com.aharou.feature.settings.data.account.CodeArtsAccountProtocol.WEB
                     else com.aharou.feature.settings.data.account.DumateAccountProtocol.WEB
-                val valid = if (doubao) com.aharou.feature.settings.data.account.DoubaoAccountProtocol.isWebOrigin(current)
-                    else if (codearts) com.aharou.feature.settings.data.account.CodeArtsAccountProtocol.isWebOrigin(current)
+                val valid =
+                    if (doubao) com.aharou.feature.settings.data.account.DoubaoAccountProtocol.isWebOrigin(current)
+                    else if (codearts) com.aharou.feature.settings.data.account.CodeArtsAccountProtocol
+                        .isWebOrigin(current)
                     else com.aharou.feature.settings.data.account.DumateAccountProtocol.isWebOrigin(current)
                 if (!valid) { feedback(R.string.account_login_wrong_page); return@setOnClickListener }
                 val cookieUrl = if (doubao) com.aharou.feature.settings.data.account.DoubaoAccountProtocol.LOGIN
@@ -188,14 +199,16 @@ class AccountLoginActivity : Activity() {
                 val cookie = CookieManager.getInstance().getCookie(cookieUrl).orEmpty()
                 try {
                     if (doubao) com.aharou.feature.settings.data.account.DoubaoAccountProtocol.requireCookie(cookie)
-                    else if (codearts) com.aharou.feature.settings.data.account.CodeArtsAccountProtocol.requireCookie(cookie)
+                    else if (codearts) com.aharou.feature.settings.data.account.CodeArtsAccountProtocol
+                        .requireCookie(cookie)
                     else com.aharou.feature.settings.data.account.DumateAccountProtocol.requireCookie(cookie)
                 } catch (_: com.aharou.feature.settings.data.account.AccountProviderException) {
                     feedback(R.string.account_login_missing_cookie); return@setOnClickListener
                 }
                 val loginId = intent.getStringExtra(LOGIN_ID)
                 val state = intent.getStringExtra(LOGIN_STATE)
-                if (loginId == null || state == null) { feedback(R.string.account_login_rejected); return@setOnClickListener }
+                if (loginId == null || state ==
+                    null) { feedback(R.string.account_login_rejected); return@setOnClickListener }
                 submit(WEB_SESSION, Bundle().apply {
                     putString(ORIGIN, origin)
                     putString(LOGIN_KIND, webKind?.wireId)
@@ -212,7 +225,8 @@ class AccountLoginActivity : Activity() {
             AccountLoginWebPolicy.configure(this, ::navigate, { active ->
                 loading = active
                 if (active) documentVersion++
-                if (!awaitingReply) feedback(if (active) R.string.account_login_loading else R.string.account_login_ready)
+                if (!awaitingReply) feedback(if (active) R.string.account_login_loading else R.string
+                    .account_login_ready)
             }, { feedback(R.string.account_login_page_failed) })
             loadUrl(url)
         }
@@ -233,7 +247,8 @@ class AccountLoginActivity : Activity() {
         feedback(R.string.account_login_validating)
         view.evaluateJavascript(DEEPSEEK_TOKEN_SCRIPT) { raw -> receiveDeepSeekToken(raw, page, version, attempt) }
         Handler(Looper.getMainLooper()).postDelayed({
-            if (submission == attempt && awaitingReply && windows.isCurrent(windowToken) && !isFinishing && !isDestroyed) {
+            if (submission == attempt && awaitingReply && windows.isCurrent(windowToken) && !isFinishing &&
+                !isDestroyed) {
                 awaitingReply = false
                 feedback(R.string.account_login_missing_web_token)
             }

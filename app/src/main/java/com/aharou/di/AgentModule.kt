@@ -144,6 +144,11 @@ import com.aharou.feature.workspace.data.local.dao.RemoteConnectionDao
 import com.aharou.feature.workspace.data.repository.WorkspaceRepository
 import com.aharou.feature.vault.VaultRepository
 
+private const val CONNECT_SECONDS = 120L
+private const val WRITE_SECONDS = 120L
+private const val PING_SECONDS = 30L
+private const val CALL_SECONDS = 600L
+
 @Module
 @InstallIn(SingletonComponent::class)
 object AgentModule {
@@ -231,10 +236,10 @@ object AgentModule {
                 { hostPlugins.get().onModelRequest(it) }, { hostPlugins.get().onModelEvent(it) },
             ))
             .addInterceptor(accounts.interceptor())
-            .connectTimeout(120, TimeUnit.SECONDS)
+            .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.SECONDS)
-            .writeTimeout(120, TimeUnit.SECONDS)
-            .pingInterval(30, TimeUnit.SECONDS)
+            .writeTimeout(WRITE_SECONDS, TimeUnit.SECONDS)
+            .pingInterval(PING_SECONDS, TimeUnit.SECONDS)
             .eventListenerFactory(EventListener.Factory { call ->
                 object : EventListener() {
                     private val callId = Integer.toHexString(System.identityHashCode(call))
@@ -352,7 +357,7 @@ object AgentModule {
     @Named("Mcp")
     fun provideMcpOkHttpClient(client: OkHttpClient): OkHttpClient {
         return client.newBuilder()
-            .callTimeout(600, TimeUnit.SECONDS)
+            .callTimeout(CALL_SECONDS, TimeUnit.SECONDS)
             .build()
     }
 

@@ -24,7 +24,10 @@ class PromptEditTool @Inject constructor(
     private val plugins: PluginRecordStore,
 ) : AgentTool() {
     override val name = "prompt_edit"
-    override val description = "提前查看或修改工具、插件的模型可见注入文案，不修改执行权限或参数结构。action=list/get/set/reset；target=tool/plugin；id 为工具名或插件id；get返回version，set/reset必须带同一version。插件文案追加到该插件工具说明。配置保存后下一轮请求生效。"
+    override val description = (
+        "提前查看或修改工具、插件的模型可见注入文案，不修改执行权限或参数结构。action=list/get/set/reset；target=tool/plugin；id 为工具名或插件id；get返回version，" +
+        "set/reset必须带同一version。插件文案追加到该插件工具说明。配置保存后下一轮请求生效。"
+    )
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.READ_WORKSPACE, ToolCapability.WRITE_WORKSPACE)
     override val parameters = mapOf(
@@ -49,7 +52,9 @@ class PromptEditTool @Inject constructor(
         val allowed = allowedTools.keys
         val ids = when (target) {
             "tool" -> allowed.sorted()
-            "plugin" -> plugins.all().keys.filter { allowed.any { name -> name.startsWith(ToolPromptMetadata.pluginKey(it)) } }.sorted()
+            "plugin" -> plugins.all().keys.filter {
+                allowed.any { name -> name.startsWith(ToolPromptMetadata.pluginKey(it)) }
+            }.sorted()
             else -> return ToolResult.Error("target must be tool or plugin", "INVALID_TARGET")
         }
         val action = value("action")
@@ -67,10 +72,12 @@ class PromptEditTool @Inject constructor(
         }
         val baseline = original()
         if (action != "get") {
-            val version = value("version") ?: return ToolResult.Error("Read the current version first", "MISSING_VERSION")
+            val version = value("version") ?: return ToolResult.Error("Read the current version first",
+                "MISSING_VERSION")
             val content = if (action == "reset") null else (value("content")
                 ?: return ToolResult.Error("content is required", "MISSING_CONTENT"))
-            if (content != null && content.length > 40000) return ToolResult.Error("Content exceeds 40000 characters", "CONTENT_TOO_LONG")
+            if (content != null && content.length > 40000) return ToolResult.Error("Content exceeds 40000 characters",
+                "CONTENT_TOO_LONG")
             val error = store.editPrompt(key, content, version, context.projectRoot, original)
             if (error != null) return ToolResult.Error("Prompt edit rejected; read again", error)
         }

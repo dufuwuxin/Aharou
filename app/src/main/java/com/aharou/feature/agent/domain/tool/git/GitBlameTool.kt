@@ -163,7 +163,7 @@ class GitBlameTool @Inject constructor(
                 BlameEntry(
                     line = lineNo,
                     hash = current,
-                    shortHash = current.take(7),
+                    shortHash = current.take(n = 7),
                     author = author,
                     authorTimeLabel = formatTime(authorTime),
                     summary = summary,

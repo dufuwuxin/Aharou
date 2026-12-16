@@ -63,7 +63,7 @@ class RouteProviderRaceTest {
             active++
             maxActive = maxOf(maxActive, active)
             try {
-                if (++calls == 1) throw IllegalStateException("request failed")
+                if (++calls == 1) error("request failed")
                 delay(10)
                 emit(AIStreamChunk.Final(AIResponse("ok")))
             } finally {
@@ -95,7 +95,7 @@ class RouteProviderRaceTest {
         val backup = provider("backup", flow {})
         every { backup.completeStream(any(), any(), any(), any()) } answers {
             backupStarted = true
-            throw IllegalStateException("backup unavailable")
+            error("backup unavailable")
         }
         val primary = provider("primary", flow {
             emit(AIStreamChunk.Retrying(1, 2, RetryErrorInfo(RetryErrorKind.NETWORK)))
@@ -117,7 +117,7 @@ class RouteProviderRaceTest {
     @Test fun `route race failure after winner output does not commit recipient binding`() = runTest {
         val winner = provider("winner", flow {
             emit(AIStreamChunk.TextDelta("partial"))
-            throw IllegalStateException("stream failed after first output")
+            error("stream failed after first output")
         })
         val alternative = provider("alternative", flow {
             emit(AIStreamChunk.TextDelta("other"))
@@ -338,7 +338,7 @@ class RouteProviderRaceTest {
         val backup = provider("backup", flow {})
         every { backup.completeStream(any(), any(), any(), any()) } answers {
             initialized = true
-            throw IllegalStateException("all backup keys cooling down")
+            error("all backup keys cooling down")
         }
         val primary = provider("primary", flow { emit(AIStreamChunk.Final(AIResponse("healthy"))) })
         val routed = RouteAIProvider(primary, listOf(backup), false, true)
@@ -351,7 +351,7 @@ class RouteProviderRaceTest {
         val backup = provider("backup", flow {})
         every { backup.completeStream(any(), any(), any(), any()) } answers {
             initialized = true
-            throw IllegalStateException("all backup keys cooling down")
+            error("all backup keys cooling down")
         }
         val primary = provider("primary", flow { delay(10); emit(AIStreamChunk.Final(AIResponse("healthy"))) })
         val routed = RouteAIProvider(primary, listOf(backup), true, false)
@@ -365,7 +365,7 @@ class RouteProviderRaceTest {
         val backup = provider("backup", flow {})
         every { backup.completeStream(any(), any(), any(), any()) } answers {
             initialized = true
-            throw IllegalStateException("all backup keys cooling down")
+            error("all backup keys cooling down")
         }
         val primary = provider("primary", flow {
             assertFalse(initialized)
@@ -456,7 +456,14 @@ class RouteProviderRaceTest {
     }
 
     private suspend fun assertControlFinal(reason: String) {
-        val response = AIResponse("", stopReason = reason, stopDetail = "upstream detail", inputTokens = 7, outputTokens = 1)
+        val response =
+            AIResponse(
+                "",
+                stopReason = reason,
+                stopDetail = "upstream detail",
+                inputTokens = 7,
+                outputTokens = 1
+            )
         val primary = provider("failed", flow { throw IllegalStateException("upstream failure") })
         val control = provider("control", flow { emit(AIStreamChunk.Final(response)) })
         val winners = mutableListOf<String>()

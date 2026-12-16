@@ -63,5 +63,5 @@ internal fun extractHttpErrorDetail(raw: String?): String {
             ?: obj.get("message")?.asString
             ?: raw
     }.getOrNull().orEmpty()
-    return if (body.isBlank()) raw.trim().take(500) else body
+    return if (body.isBlank()) raw.trim().take(n = 500) else body
 }

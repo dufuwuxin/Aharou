@@ -147,7 +147,7 @@ internal fun TodoItemRow(item: ParsedTodoItem) {
                     initialValue = 1f,
                     targetValue = 0.3f,
                     animationSpec = infiniteRepeatable(
-                        animation = tween(650),
+                        animation = tween(durationMillis = 650),
                         repeatMode = RepeatMode.Reverse
                     ),
                     label = "todo-progress-dot-alpha"

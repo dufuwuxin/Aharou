@@ -3,6 +3,12 @@
 // Aharou (2026-11-19): added provenance header; model definitions unchanged.
 package com.soreverse.mcp.engine
 
+private const val EM_ARM = 40
+private const val EM_AARCH64 = 183
+private const val EM_386 = 3
+private const val EM_X86_64 = 62
+private const val EM_MIPS = 8
+
 data class SectionInfo(
     val name: String,
     val type: Long,
@@ -30,7 +36,8 @@ data class SymbolInfo(
 
 data class RelocInfo(val section: String, val offset: Long, val type: Long, val symbol: String, val addend: Long)
 
-data class StringInfo(val offset: Long, val value: String, val length: Int, val section: String, val encoding: String = "UTF-8", val confidence: Double = 1.0)
+data class StringInfo(val offset: Long, val value: String, val length: Int, val section: String,
+    val encoding: String = "UTF-8", val confidence: Double = 1.0)
 
 data class ProgramHeaderInfo(
     val type: Long,
@@ -61,21 +68,21 @@ data class ElfFile(
     val dynamicEntries: List<DynamicEntryInfo> = emptyList()
 ) {
     val architecture: String = when (machine) {
-        40 -> "arm32"
-        183 -> "arm64"
-        3 -> "x86"
-        62 -> "x86_64"
-        8 -> "mips"
+        EM_ARM -> "arm32"
+        EM_AARCH64 -> "arm64"
+        EM_386 -> "x86"
+        EM_X86_64 -> "x86_64"
+        EM_MIPS -> "mips"
         else -> "unknown"
     }
 
     val endian: String = if (littleEndian) "little" else "big"
     val machineName: String = when (machine) {
-        40 -> "EM_ARM"
-        183 -> "EM_AARCH64"
-        3 -> "EM_386"
-        62 -> "EM_X86_64"
-        8 -> "EM_MIPS"
+        EM_ARM -> "EM_ARM"
+        EM_AARCH64 -> "EM_AARCH64"
+        EM_386 -> "EM_386"
+        EM_X86_64 -> "EM_X86_64"
+        EM_MIPS -> "EM_MIPS"
         else -> "EM_$machine"
     }
 }

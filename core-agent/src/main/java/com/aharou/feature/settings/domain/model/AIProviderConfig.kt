@@ -2,6 +2,13 @@ package com.aharou.feature.settings.domain.model
 
 import kotlinx.serialization.Serializable
 
+private const val HTTP_MIN = 100
+private const val HTTP_MAX = 599
+private const val HTTP_UNAUTHORIZED = 401
+private const val HTTP_PAYMENT_REQUIRED = 402
+private const val HTTP_FORBIDDEN = 403
+private const val HTTP_TOO_MANY_REQUESTS = 429
+
 const val PROVIDER_MAX_CONCURRENT_REQUESTS = 32
 
 data class AIProviderConfig(
@@ -125,11 +132,12 @@ data class AIProviderConfig(
      * 这类供应商（本地网关、部分公益站等）本就不需要 Key，请求会不带鉴权头发出去。
      */
     val hasUsableApiKey: Boolean
-        get() = pluginProviderRef != null || type == ProviderType.LOCAL || effectiveApiKeys.isNotEmpty() || baseUrl.isNotBlank()
+        get() = pluginProviderRef != null || type == ProviderType.LOCAL || effectiveApiKeys.isNotEmpty() ||
+            baseUrl.isNotBlank()
 
     /** 实际生效的切换状态码：留空回退默认集合。 */
     val effectiveKeySwitchStatusCodes: Set<Int>
-        get() = keySwitchStatusCodes.filter { it in 100..599 }.toSet()
+        get() = keySwitchStatusCodes.filter { it in HTTP_MIN..HTTP_MAX }.toSet()
             .ifEmpty { DEFAULT_KEY_SWITCH_STATUS_CODES }
 
     /** 拉取模型列表 / 连通性测试等无会话上下文的请求用第一个可用 Key。 */
@@ -193,7 +201,7 @@ fun AIProviderConfig.sanitized(): AIProviderConfig = copy(
         .map { it.copy(value = it.value.stripAllWhitespace(), weight = it.weight.coerceIn(0, MAX_KEY_WEIGHT)) }
         .filter { it.value.isNotEmpty() }
         .distinctBy { it.value },
-    keySwitchStatusCodes = keySwitchStatusCodes.filter { it in 100..599 }.distinct(),
+    keySwitchStatusCodes = keySwitchStatusCodes.filter { it in HTTP_MIN..HTTP_MAX }.distinct(),
     maxConcurrentRequests = maxConcurrentRequests.takeIf { it in 0..PROVIDER_MAX_CONCURRENT_REQUESTS } ?: 0,
     baseUrl = baseUrl.stripAllWhitespace(),
     defaultModel = defaultModel.stripLineBreaks(),
@@ -234,7 +242,8 @@ enum class ProviderType {
 }
 
 /** 默认触发多 Key 自动切换的 HTTP 状态码：鉴权（401）、计费/额度（402）、权限（403）、限流（429）。 */
-val DEFAULT_KEY_SWITCH_STATUS_CODES: Set<Int> = setOf(401, 402, 403, 429)
+val DEFAULT_KEY_SWITCH_STATUS_CODES: Set<Int> = setOf(HTTP_UNAUTHORIZED, HTTP_PAYMENT_REQUIRED, HTTP_FORBIDDEN,
+    HTTP_TOO_MANY_REQUESTS)
 
 enum class KeyRotationStrategy {
     /** 顺序：始终用第一个未冷却的 Key，只有连续失败达阈值才前移。 */

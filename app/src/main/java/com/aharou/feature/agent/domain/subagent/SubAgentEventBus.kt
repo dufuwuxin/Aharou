@@ -205,7 +205,10 @@ class SubAgentEventBus @Inject constructor(
     // 与「父 → 子」「子 → 父」两条旧通道并存，行为不变：这里只新增一条兄弟可见的通道。
 
     /** 与 [subSessionId] 同父的其它子代理 id（本进程登记过的），供「团队名单」与兄弟路由使用。 */
-    fun siblingsOf(subSessionId: String): List<String> {        val parent = parentOfSub[subSessionId] ?: return emptyList()
+    fun siblingsOf(
+        subSessionId: String
+    ): List<String> {
+        val parent = parentOfSub[subSessionId] ?: return emptyList()
         return parentOfSub.entries.filter { it.value == parent && it.key != subSessionId }.map { it.key }
     }
 
@@ -270,7 +273,8 @@ class SubAgentEventBus @Inject constructor(
             val sent = outgoing.getOrPut(toSessionId) { mutableSetOf() }
             if (text in sent) return@synchronized SiblingSendResult.DUPLICATE
             if (sent.size >= SIBLING_PAIR_MAX) return@synchronized SiblingSendResult.PAIR_LIMIT
-            if (outgoing.values.sumOf { it.size } >= SIBLING_TOTAL_MAX) return@synchronized SiblingSendResult.TOTAL_LIMIT
+            if (outgoing.values.sumOf { it.size } >=
+                SIBLING_TOTAL_MAX) return@synchronized SiblingSendResult.TOTAL_LIMIT
             if (!_events.tryEmit(SubAgentEvent(
                     subSessionId = fromSessionId,
                     parentSessionId = toSessionId,

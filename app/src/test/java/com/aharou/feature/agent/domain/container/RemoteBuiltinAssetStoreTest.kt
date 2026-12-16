@@ -1,6 +1,9 @@
 package com.aharou.feature.agent.domain.container
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class RemoteBuiltinAssetStoreTest {
@@ -10,7 +13,9 @@ class RemoteBuiltinAssetStoreTest {
         var fail = false
         var corruptResourceRead = false
         override fun namespaceExists(path: String) = files.keys.any { it.startsWith("$path/") }
-        override fun read(path: String): ByteArray? = if (corruptResourceRead && path.startsWith("builtin-skills/") && path in files)
+        override fun read(
+            path: String
+        ): ByteArray? = if (corruptResourceRead && path.startsWith("builtin-skills/") && path in files)
             "corrupted read".toByteArray() else files[path]
         override fun write(path: String, bytes: ByteArray) {
             if (fail) error("fixture write failure")

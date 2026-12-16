@@ -2,7 +2,15 @@ package com.aharou.feature.agent.presentation.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,13 +46,20 @@ private const val LINE_DOT = 6
  */
 @Composable
 internal fun ProjectTaskOutlineView(lines: List<ProjectTaskOutline.Line>, openGroups: Set<ProjectTaskOutline.Kind>,
-    fullLines: Set<Int>, hitLines: Set<Int>, onToggleGroup: (ProjectTaskOutline.Kind) -> Unit, onToggleLine: (Int) -> Unit,
+    fullLines: Set<Int>,
+    hitLines: Set<Int>,
+    onToggleGroup: (ProjectTaskOutline.Kind) -> Unit,
+    onToggleLine: (Int) -> Unit,
     onJump: (String) -> Unit, onOpenProcess: () -> Unit, modifier: Modifier = Modifier) {
     val weak = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
     Column(modifier.padding(start = Spacing.xxl, end = Spacing.sm, bottom = Spacing.sm)) {
         if (lines.isEmpty()) Box(Modifier.heightIn(min = LINE_ROW.dp), contentAlignment = Alignment.CenterStart) {
-            Text(stringResource(R.string.project_outline_empty), style = MaterialTheme.typography.bodySmall, color = weak)
+            Text(
+                stringResource(R.string.project_outline_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = weak
+            )
         }
         lines.withIndex().groupBy { it.value.kind }.forEach { (kind, group) ->
             Box(Modifier.heightIn(min = LABEL_ROW.dp), contentAlignment = Alignment.BottomStart) {
@@ -62,18 +77,25 @@ internal fun ProjectTaskOutlineView(lines: List<ProjectTaskOutline.Line>, openGr
                     Spacer(Modifier.width(Spacing.sm))
                     Text(line.text, maxLines = if (full) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (hit) accent else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                    if (target != null) Icon(FeatherIcons.ChevronRight, null, tint = weak, modifier = Modifier.size(Spacing.md))
+                        color = if (hit) accent else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (target != null) Icon(FeatherIcons.ChevronRight, null, tint = weak,
+                        modifier = Modifier.size(Spacing.md))
                 }
             }
-            if (group.size > OUTLINE_FOLD) Box(Modifier.fillMaxWidth().heightIn(min = LINE_ROW.dp).clickable { onToggleGroup(kind) }
+            if (group.size > OUTLINE_FOLD) Box(Modifier.fillMaxWidth().heightIn(min =
+                LINE_ROW.dp).clickable { onToggleGroup(kind) }
                 .padding(start = Spacing.md), contentAlignment = Alignment.CenterStart) {
                 Text(if (open) stringResource(R.string.project_outline_fold)
                     else stringResource(R.string.project_outline_more, group.size - OUTLINE_FOLD),
                     style = MaterialTheme.typography.labelSmall, color = weak)
             }
         }
-        Row(Modifier.fillMaxWidth().heightIn(min = ACTION_ROW.dp).clickable(onClick = onOpenProcess).testTag("outline_process"),
+        Row(
+            Modifier.fillMaxWidth().heightIn(
+                min = ACTION_ROW.dp
+            ).clickable(onClick = onOpenProcess).testTag("outline_process"),
             verticalAlignment = Alignment.CenterVertically) {
             Icon(FeatherIcons.Activity, null, tint = weak, modifier = Modifier.size(Spacing.md))
             Spacer(Modifier.width(Spacing.sm))
@@ -83,7 +105,10 @@ internal fun ProjectTaskOutlineView(lines: List<ProjectTaskOutline.Line>, openGr
 }
 
 /** Height of the unfolded node (header + outline) at default font scale; must mirror the rows above. */
-internal fun estimateOutlineHeight(lines: List<ProjectTaskOutline.Line>, openGroups: Set<ProjectTaskOutline.Kind>): Float {
+internal fun estimateOutlineHeight(
+    lines: List<ProjectTaskOutline.Line>,
+    openGroups: Set<ProjectTaskOutline.Kind>
+): Float {
     var h = ProjectTaskMapLayout.NODE_HEIGHT + ACTION_ROW + Spacing.sm.value
     if (lines.isEmpty()) h += LINE_ROW
     lines.groupingBy { it.kind }.eachCount().forEach { (kind, count) ->

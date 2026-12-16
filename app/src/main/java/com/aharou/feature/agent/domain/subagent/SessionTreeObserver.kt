@@ -11,6 +11,8 @@ import kotlinx.serialization.json.contentOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MAX_PREVIEW_CHARS = 30
+
 /** 观察方向：向上看祖先链（父、祖父…），或向下看自己派生的子树。 */
 enum class ObserveDirection { UP, DOWN }
 
@@ -178,7 +180,7 @@ class SessionTreeObserver @Inject constructor(
         val hits = all.distinctBy { it.id }
             .filter { it.id != currentId && it.title.contains(key, ignoreCase = true) }
         return when (hits.size) {
-            0 -> TargetResolution.NotFound(all.filter { it.id != currentId }.map { it.title }.take(10))
+            0 -> TargetResolution.NotFound(all.filter { it.id != currentId }.map { it.title }.take(n = 10))
             1 -> TargetResolution.Found(hits.first())
             else -> TargetResolution.Ambiguous(hits)
         }
@@ -275,7 +277,7 @@ class SessionTreeObserver @Inject constructor(
             when {
                 !value.isString -> text
                 text.length <= ARG_MAX -> "\"" + oneLine(text, ARG_MAX) + "\""
-                else -> "\"" + oneLine(text, 30) + "…（共 " + text.length + " 字）\""
+                else -> "\"" + oneLine(text, MAX_PREVIEW_CHARS) + "…（共 " + text.length + " 字）\""
             }
         }
 
@@ -289,7 +291,7 @@ class SessionTreeObserver @Inject constructor(
         return if (flat.length <= max) flat else flat.take(max) + "…"
     }
 
-    private fun shortId(id: String): String = id.take(8)
+    private fun shortId(id: String): String = id.take(n = 8)
 }
 
 /** [SessionTreeObserver.resolveTarget] 的结果。 */

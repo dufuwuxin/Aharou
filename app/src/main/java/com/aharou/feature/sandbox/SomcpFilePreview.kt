@@ -2,14 +2,35 @@
 package com.aharou.feature.sandbox
 
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -21,7 +42,15 @@ import com.aharou.R
 import com.aharou.feature.agent.domain.binary.SomcpAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+private const val MAX_QUERY_LENGTH = 256
+private const val PAGE_SIZE = 50
 
 @Composable
 internal fun SomcpFilePreview(item: FileItem, viewModel: SomcpPreviewViewModel = hiltViewModel()) {
@@ -35,15 +64,22 @@ internal fun SomcpFilePreview(item: FileItem, viewModel: SomcpPreviewViewModel =
 internal fun SomcpPreviewContent(state: SomcpPreviewState, onLoad: (String, Int, String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var license by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(12.dp).testTag("somcp_preview"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        Modifier.fillMaxSize().padding(12.dp).testTag("somcp_preview"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Text(stringResource(R.string.somcp_title), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.somcp_read_only), style = MaterialTheme.typography.bodySmall)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             SomcpAnalyzer.ACTIONS.forEach { action -> FilterChip(selected = state.action == action,
                 onClick = { onLoad(action, 0, query) }, label = { Text(actionLabel(action)) }) }
         }
         if (state.action != "overview") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(query, { query = it.take(256) }, modifier = Modifier.weight(1f), singleLine = true,
+            OutlinedTextField(query, { query = it.take(MAX_QUERY_LENGTH) }, modifier = Modifier.weight(1f),
+                singleLine = true,
                 label = { Text(stringResource(R.string.somcp_filter)) })
             TextButton(onClick = { onLoad(state.action, 0, query) }) { Text(stringResource(R.string.somcp_search)) }
         }
@@ -54,7 +90,9 @@ internal fun SomcpPreviewContent(state: SomcpPreviewState, onLoad: (String, Int,
                 "NOT_ELF" in error -> stringResource(R.string.somcp_not_elf)
                 else -> stringResource(R.string.somcp_failure, error)
             }, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = { onLoad(state.action, state.offset, state.query) }) { Text(stringResource(R.string.somcp_retry)) }
+            TextButton(onClick = {
+                onLoad(state.action, state.offset, state.query)
+            }) { Text(stringResource(R.string.somcp_retry)) }
         }
         val report = state.report
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -70,17 +108,23 @@ internal fun SomcpPreviewContent(state: SomcpPreviewState, onLoad: (String, Int,
                 items(rows) { row ->
                     SelectionContainer {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            (row as? JsonObject)?.forEach { (key, value) -> Text(fieldLabel(key) + ": " + display(value),
+                            (row as? JsonObject)?.forEach { (key, value) ->
+                                Text(
+                                    fieldLabel(key) + ": " + display(value),
                                 style = MaterialTheme.typography.bodySmall) }
                             HorizontalDivider()
                         }
                     }
                 }
-                if (state.action == "strings") item { Text(stringResource(R.string.somcp_strings_bounded), style = MaterialTheme.typography.bodySmall) }
+                if (state.action == "strings") item { Text(stringResource(R.string.somcp_strings_bounded),
+                    style = MaterialTheme.typography.bodySmall) }
             }
         }
-        if (report != null && state.action != "overview") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(enabled = state.offset > 0, onClick = { onLoad(state.action, maxOf(0, state.offset - 50), state.query) }) {
+        if (report != null && state.action != "overview") Row(Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(enabled = state.offset > 0, onClick = {
+                onLoad(state.action, maxOf(0, state.offset - PAGE_SIZE), state.query)
+            }) {
                 Text(stringResource(R.string.somcp_previous))
             }
             Text(stringResource(R.string.somcp_page, state.offset, report["total"]?.jsonPrimitive?.intOrNull ?: 0),

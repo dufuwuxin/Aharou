@@ -200,7 +200,13 @@ class TeamRunnerWorkflowTest {
             configured.copy(stages = listOf(stage.copy(tasks = listOf(task, task)))) to TeamFlowNode(stage.id, task.id)
         )
         cases.forEach { (candidate, node) ->
-            val result = TeamRunner.build(candidate, "shared", enabled, 2, taskBriefs = mapOf(node to "specific")) as TeamRunner.Plan.Rejected
+            val result = TeamRunner.build(
+                candidate,
+                "shared",
+                enabled,
+                2,
+                taskBriefs = mapOf(node to "specific")
+            ) as TeamRunner.Plan.Rejected
             assertEquals("INVALID_TEAM_BRIEFS", result.code)
         }
     }

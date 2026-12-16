@@ -13,6 +13,93 @@
 MIRRORS="mirrors.huaweicloud.com mirrors.tuna.tsinghua.edu.cn mirrors.ustc.edu.cn mirrors.cloud.tencent.com mirrors.aliyun.com"
 # Void 仓库只有部分站点提供（其余候选对 /voidlinux 返回 404 或极慢），单独列候选。
 VOID_MIRRORS="mirrors.tuna.tsinghua.edu.cn mirrors.bfsu.edu.cn mirror.nju.edu.cn"
+RELEASE_HOSTS="github.com v6.gh-proxy.org release-assets.githubusercontent.com"
+url_allowed() {
+    case "$1" in
+        http://*) url_authority=${1#http://} ;;
+        https://*) url_authority=${1#https://} ;;
+        *) return 1 ;;
+    esac
+    url_authority=${url_authority%%[/?#]*}
+    case "$url_authority" in
+        ""|*[!a-zA-Z0-9.-]*) return 1 ;;
+    esac
+    for allowed_host in $MIRRORS $VOID_MIRRORS $RELEASE_HOSTS; do
+        [ "$url_authority" = "$allowed_host" ] && return 0
+    done
+    return 1
+}
+
+download_https() (
+    download_url=$1
+    download_target=$2
+    download_headers=$(mktemp "${TMPDIR:-/tmp}/aharou-lsp-headers.XXXXXX") || return 1
+    trap 'rm -f -- "$download_headers"' 0
+    download_redirects=0
+    while :; do
+        case "$download_url" in *[[:space:]]*|*\\*) return 1 ;; esac
+        case "$download_url" in https://*) ;; *) return 1 ;; esac
+        url_allowed "$download_url" || return 1
+        # Ignore curlrc so it cannot enable automatic redirects past the allowlist.
+        download_status=$(curl -q --proto '=https' -sS --max-redirs 0 \
+            -D "$download_headers" -o "$download_target" -w '%{http_code}' \
+            -- "$download_url" 2>/dev/null) || return 1
+        case "$download_status" in
+            200) return 0 ;;
+            301|302|303|307|308) [ "$download_redirects" -lt 5 ] || return 1 ;;
+            *) return 1 ;;
+        esac
+        download_location=
+        while IFS= read -r download_header || [ -n "$download_header" ]; do
+            download_header=${download_header%"$(printf '\r')"}
+            case "$download_header" in
+                HTTP/*) download_location= ;;
+                [Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:*)
+                    download_location=${download_header#*:}
+                    download_location=${download_location#"${download_location%%[![:space:]]*}"}
+                    download_location=${download_location%"${download_location##*[![:space:]]}"}
+                    ;;
+            esac
+        done < "$download_headers"
+        case "$download_location" in
+            https://*) download_url=$download_location ;;
+            //*) return 1 ;;
+            /*)
+                download_authority=${download_url#https://}
+                download_url="https://${download_authority%%[/?#]*}${download_location}"
+                ;;
+            *) return 1 ;;
+        esac
+        download_redirects=$((download_redirects + 1))
+    done
+)
+
+safe_path_under() {
+    safe_base=$1
+    safe_target=$2
+    case "$safe_base" in /*) ;; *) return 1 ;; esac
+    [ "$safe_target" != "$safe_base/" ] || return 1
+    case "$safe_target" in "$safe_base"/*) ;; *) return 1 ;; esac
+    [ "$safe_base" != "/" ] || return 1
+    case "$safe_base" in *//*|*/./*|*/../*|*/.|*/..) return 1 ;; esac
+    case "$safe_target" in *//*|*/./*|*/../*|*/.|*/..) return 1 ;; esac
+    safe_ancestor=$safe_base
+    while [ "$safe_ancestor" != "/" ]; do
+        [ ! -L "$safe_ancestor" ] || return 1
+        safe_ancestor=${safe_ancestor%/*}
+        [ -n "$safe_ancestor" ] || safe_ancestor=/
+    done
+    safe_parent=${safe_target%/*}
+    while [ "$safe_parent" != "$safe_base" ]; do
+        [ ! -L "$safe_parent" ] || return 1
+        safe_parent=${safe_parent%/*}
+    done
+}
+
+safe_rm_tree_under() {
+    safe_path_under "$1" "$2" || return 1
+    rm -rf -- "$2"
+}
 mirror_candidates() {
     if [ "$PMGR" = xbps ]; then echo "$VOID_MIRRORS"; else echo "$MIRRORS"; fi
 }
@@ -591,36 +678,93 @@ install_lua_ls_release() {
     asset="lua-language-server-${LUA_LS_VERSION}-${asset_arch}.tar.gz"
     origin="https://github.com/LuaLS/lua-language-server/releases/download/${LUA_LS_VERSION}/${asset}"
     echo "  正在下载 Lua 语言服务器（${asset}）..."
-    if curl -fsSL -o /tmp/aharou-lsp.tgz "${LUA_LS_MIRROR}${origin}" 2>/dev/null \
-        || curl -fsSL -o /tmp/aharou-lsp.tgz "${origin}" 2>/dev/null; then
-        mkdir -p "$HOME/.aharou/lsp/lua-language-server"
-        rm -rf "$HOME/.aharou/lsp/lua-language-server"/*
-        tar -xzf /tmp/aharou-lsp.tgz -C "$HOME/.aharou/lsp/lua-language-server" 2>/dev/null
-        mkdir -p "$HOME/.aharou/bin"
-        printf '#!/bin/sh\nexec %s/.aharou/lsp/lua-language-server/bin/lua-language-server "$@"\n' "$HOME" > "$HOME/.aharou/bin/lua-language-server"
-        chmod +x "$HOME/.aharou/bin/lua-language-server"
-        rm -f /tmp/aharou-lsp.tgz
+    mirror_url="${LUA_LS_MIRROR}${origin}"
+    lsp_archive=$(mktemp "${TMPDIR:-/tmp}/aharou-lsp.XXXXXX") || return 1
+    downloaded=0
+    if download_https "$mirror_url" "$lsp_archive"; then
+        downloaded=1
+    elif download_https "$origin" "$lsp_archive"; then
+        downloaded=1
+    fi
+    if [ "$downloaded" -eq 1 ]; then
+        lsp_home=$HOME
+        while [ "$lsp_home" != "/" ] && [ "${lsp_home%/}" != "$lsp_home" ]; do
+            lsp_home=${lsp_home%/}
+        done
+        newline='
+'
+        case "$lsp_home" in
+            /*) ;;
+            *)
+                rm -f -- "$lsp_archive"
+                echo "  ${C_YELLOW}Lua 语言服务器 HOME 路径无效，跳过安装${C_RESET}"
+                return 0
+                ;;
+        esac
+        case "$lsp_home" in
+            *"$newline"*)
+                rm -f -- "$lsp_archive"
+                echo "  ${C_YELLOW}Lua 语言服务器 HOME 路径含换行，跳过安装${C_RESET}"
+                return 0
+                ;;
+        esac
+        lsp_dir="$lsp_home/.aharou/lsp/lua-language-server"
+        lsp_bin_dir="$lsp_home/.aharou/bin"
+        lsp_wrapper="$lsp_bin_dir/lua-language-server"
+        lsp_launcher="$lsp_dir/bin/lua-language-server"
+        if ! safe_path_under "$lsp_home" "$lsp_dir" ||
+            ! safe_path_under "$lsp_home" "$lsp_wrapper" ||
+            [ -L "$lsp_wrapper" ] ||
+            ! mkdir -p "$lsp_home/.aharou/lsp" ||
+            ! safe_rm_tree_under "$lsp_home" "$lsp_dir" ||
+            ! mkdir -p "$lsp_dir"; then
+            rm -f -- "$lsp_archive"
+            echo "  ${C_YELLOW}Lua 语言服务器安装路径不安全或不可写，跳过安装${C_RESET}"
+            return 0
+        fi
+        if ! tar -xzf "$lsp_archive" -C "$lsp_dir" 2>/dev/null ||
+            [ ! -x "$lsp_launcher" ]; then
+            safe_rm_tree_under "$lsp_home" "$lsp_dir" || :
+            rm -f -- "$lsp_archive"
+            echo "  ${C_YELLOW}Lua 语言服务器包解压失败或缺少可执行文件，跳过安装${C_RESET}"
+            return 0
+        fi
+        if ! safe_path_under "$lsp_home" "$lsp_wrapper" ||
+            [ -L "$lsp_bin_dir" ] || ! mkdir -p "$lsp_bin_dir"; then
+            safe_rm_tree_under "$lsp_home" "$lsp_dir" || :
+            rm -f -- "$lsp_archive"
+            echo "  ${C_YELLOW}Lua 语言服务器启动目录不安全或不可写，跳过安装${C_RESET}"
+            return 0
+        fi
+        launcher_escaped=$(printf '%s' "$lsp_launcher" | sed "s/'/'\\\\''/g") || {
+            safe_rm_tree_under "$lsp_home" "$lsp_dir" || :
+            rm -f -- "$lsp_archive"
+            echo "  ${C_YELLOW}Lua 语言服务器启动路径编码失败，跳过安装${C_RESET}"
+            return 0
+        }
+        if ! printf '#!/bin/sh\nexec '\''%s'\'' "$@"\n' "$launcher_escaped" > "$lsp_wrapper"; then
+            rm -f -- "$lsp_wrapper" "$lsp_archive"
+            safe_rm_tree_under "$lsp_home" "$lsp_dir" || :
+            echo "  ${C_YELLOW}Lua 语言服务器启动脚本写入失败，跳过安装${C_RESET}"
+            return 0
+        fi
+        if ! chmod +x "$lsp_wrapper"; then
+            rm -f -- "$lsp_wrapper" "$lsp_archive"
+            safe_rm_tree_under "$lsp_home" "$lsp_dir" || :
+            echo "  ${C_YELLOW}Lua 语言服务器启动脚本权限设置失败，跳过安装${C_RESET}"
+            return 0
+        fi
+        rm -f -- "$lsp_archive"
         echo "  已安装 Lua 语言服务器 ${LUA_LS_VERSION}"
     else
+        rm -f -- "$lsp_archive"
         echo "  ${C_YELLOW}Lua 语言服务器没装上；可在编辑器设置 → 语言扩展里重试${C_RESET}"
     fi
 }
 
 # ── 探测单个 URL 的 http 状态码（curl 优先，wget 兑底，无法探测返回 000）──
 http_code() {
-    case "$1" in
-        http://*|https://*) http_host=${1#*://} ;;
-        *) echo "000"; return 0 ;;
-    esac
-    http_host=${http_host%%/*}
-    http_host_allowed=0
-    for http_mirror in $MIRRORS $VOID_MIRRORS; do
-        if [ "$http_host" = "$http_mirror" ]; then
-            http_host_allowed=1
-            break
-        fi
-    done
-    if [ "$http_host_allowed" -ne 1 ]; then
+    if ! url_allowed "$1"; then
         echo "000"
         return 0
     fi

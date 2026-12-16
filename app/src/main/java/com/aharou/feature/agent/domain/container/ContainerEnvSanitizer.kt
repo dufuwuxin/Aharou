@@ -39,8 +39,7 @@ object ContainerEnvSanitizer {
 
     /** 该变量名是否应被清洗掉。 */
     fun isCredential(name: String): Boolean {
-        if (name in ALWAYS_DROP) return true
-        if (CREDENTIAL_NAME_REGEX.containsMatchIn(name)) return true
+        if ((name in ALWAYS_DROP) || CREDENTIAL_NAME_REGEX.containsMatchIn(name)) return true
         val upper = name.uppercase(Locale.ROOT)
         return CREDENTIAL_NAME_PREFIXES.any { upper.startsWith(it) }
     }

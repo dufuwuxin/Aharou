@@ -34,7 +34,8 @@ internal class BuiltinContainerMigration(private val filesDir: File) {
         managedHomes.clear()
         for (old in listOf(legacy, previous, destination)) {
             if (!exists(old)) continue
-            if (Files.isSymbolicLink(old.toPath())) throw IOException("Old rootfs directory is a symlink; data retained")
+            if (Files.isSymbolicLink(old
+                .toPath())) throw IOException("Old rootfs directory is a symlink; data retained")
             for (name in listOf("root", "home")) {
                 val source = File(old, name)
                 if (exists(source)) copyHome(source.toPath(), File(stage, name).toPath(), name == "root")
@@ -52,7 +53,8 @@ internal class BuiltinContainerMigration(private val filesDir: File) {
         validate(stage)
         File(stage, ".installed").writeText(version)
         // Do not replace a recovery backup when both trees exist after an interrupted cleanup.
-        if (exists(previous) && exists(destination)) throw IOException("Ubuntu recovery backup needs recovery; all trees retained")
+        if (exists(previous) &&
+            exists(destination)) throw IOException("Ubuntu recovery backup needs recovery; all trees retained")
         if (exists(destination)) move(destination, previous)
         try {
             move(stage, destination)
@@ -77,7 +79,8 @@ internal class BuiltinContainerMigration(private val filesDir: File) {
             removeTree(target.toFile())
             Files.createSymbolicLink(target, Files.readSymbolicLink(source))
         } else if (Files.isDirectory(source, NOFOLLOW_LINKS)) {
-            if (Files.exists(target, NOFOLLOW_LINKS) && !Files.isDirectory(target, NOFOLLOW_LINKS)) removeTree(target.toFile())
+            if (Files.exists(target, NOFOLLOW_LINKS) && !Files.isDirectory(target,
+                NOFOLLOW_LINKS)) removeTree(target.toFile())
             Files.createDirectories(target)
             val sourcePermissions = Files.getPosixFilePermissions(source, NOFOLLOW_LINKS)
             val readPermissions = setOf(OWNER_READ, OWNER_EXECUTE)
@@ -100,19 +103,22 @@ internal class BuiltinContainerMigration(private val filesDir: File) {
         } else if (Files.isRegularFile(source, NOFOLLOW_LINKS)) {
             if (Files.isDirectory(target, NOFOLLOW_LINKS) || Files.isSymbolicLink(target)) removeTree(target.toFile())
             Files.copy(source, target, REPLACE_EXISTING, COPY_ATTRIBUTES, NOFOLLOW_LINKS)
-            if (Files.size(source) != Files.size(target)) throw IOException("Home copy incomplete; original data retained")
+            if (Files.size(source) !=
+                Files.size(target)) throw IOException("Home copy incomplete; original data retained")
         } else throw IOException("Unsupported home entry: $source; original data retained")
     }
 
     private fun safeDirectories(directory: Path) {
         val root = stage.toPath().toAbsolutePath().normalize()
         val target = directory.toAbsolutePath().normalize()
-        if (!target.startsWith(root) || Files.isSymbolicLink(root)) throw IOException("Migration target escapes staging directory")
+        if (!target.startsWith(root) ||
+            Files.isSymbolicLink(root)) throw IOException("Migration target escapes staging directory")
         var current = root
         for (part in root.relativize(target)) {
             current = current.resolve(part)
             if (Files.exists(current, NOFOLLOW_LINKS)) {
-                if (!Files.isDirectory(current, NOFOLLOW_LINKS)) throw IOException("Migration ancestor is not a real directory; originals retained")
+                if (!Files.isDirectory(current,
+                    NOFOLLOW_LINKS)) throw IOException("Migration ancestor is not a real directory; originals retained")
             } else Files.createDirectory(current)
         }
     }

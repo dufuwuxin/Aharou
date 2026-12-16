@@ -34,6 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aharou.core.theme.semanticColors
 
+private const val LIGHT_BACKGROUND = 0.5f
+private const val DISABLED_ALPHA = 0.55f
+
 /**
  * iOS 风分段控件：中性灰轨道 + 白色（深色下为抬起灰）滑块，选中时滑块弹性滑到对应一段。
  *
@@ -51,7 +54,7 @@ fun SegmentedTabs(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dark = MaterialTheme.colorScheme.background.luminance() < LIGHT_BACKGROUND
     val trackColor = MaterialTheme.semanticColors.mutedSurface
     val thumbColor = if (dark) MaterialTheme.semanticColors.capsuleSurface else MaterialTheme.semanticColors.cardSurface
 
@@ -62,7 +65,7 @@ fun SegmentedTabs(
             .clip(RoundedCornerShape(12.dp))
             .background(trackColor)
             .padding(3.dp)
-            .alpha(if (enabled) 1f else 0.55f)
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
     ) {
         val thumbWidth = maxWidth / labels.size
         // 选中滑块位移：临界阻尼弹簧（不过冲），切换时滑块顺滑到位，不是硬切。

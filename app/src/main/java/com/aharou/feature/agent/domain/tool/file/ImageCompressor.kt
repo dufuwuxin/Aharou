@@ -66,7 +66,8 @@ object ImageCompressor {
                             encodedBytes = bytes.size.toLong()
                         )
                     }
-                    val reduction = (kotlin.math.sqrt(targetBytes.toDouble() / bytes.size) * 0.9).coerceAtMost(0.9)
+                    val reduction = (kotlin.math.sqrt(targetBytes.toDouble() / bytes.size) *
+                        0.9).coerceAtMost(maximumValue = 0.9)
                     val nextWidth = (scaled.width * reduction).toInt().coerceAtLeast(1)
                     val nextHeight = (scaled.height * reduction).toInt().coerceAtLeast(1)
                     val resized = if (nextWidth == scaled.width && nextHeight == scaled.height) {

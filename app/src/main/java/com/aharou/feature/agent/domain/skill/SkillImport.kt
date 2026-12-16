@@ -134,7 +134,11 @@ internal object SkillImporter {
         }
 
         skills.forEach { skill ->
-            skill.files.keys.forEach { relative -> authorizeWrite("${rootFor(skillsRoot, skill.name.trim())}/$relative") }
+            skill.files.keys.forEach { relative ->
+                authorizeWrite(
+                    "${rootFor(skillsRoot, skill.name.trim())}/$relative"
+                )
+            }
         }
         val imported = mutableListOf<String>()
         val failures = mutableListOf<SkillImportFailure>()
@@ -154,7 +158,8 @@ internal object SkillImporter {
                 !SkillRepository.isValidName(name) -> SkillImportError.INVALID_NAME
                 name.lowercase() in used -> SkillImportError.NAME_CONFLICT
                 !overwrite && name.lowercase() in existingNames -> SkillImportError.NAME_CONFLICT
-                !overwrite && skill.files.keys.any { relative -> provider.exists("${rootFor(skillsRoot, name)}/$relative") } -> SkillImportError.FILE_CONFLICT
+                !overwrite && skill.files.keys.any { relative -> provider
+                    .exists("${rootFor(skillsRoot, name)}/$relative") } -> SkillImportError.FILE_CONFLICT
                 skill.files.isEmpty() -> SkillImportError.EMPTY_CONTENT
                 else -> null
             }
@@ -166,7 +171,8 @@ internal object SkillImporter {
             try {
                 skill.files.keys.forEach { relative ->
                     val path = "${rootFor(skillsRoot, name)}/$relative"
-                    if (!previous.containsKey(path)) previous[path] = if (provider.exists(path)) provider.readBytes(path) else null
+                    if (!previous.containsKey(path)) previous[path] =
+                        if (provider.exists(path)) provider.readBytes(path) else null
                 }
                 skill.files.forEach { (relative, bytes) ->
                     val path = "${rootFor(skillsRoot, name)}/$relative"
@@ -216,7 +222,9 @@ internal object SkillImporter {
                                 check(!provider.exists(path)) { "Imported file cleanup failed" }
                             } else {
                                 provider.writeBytes(path, original, overwrite = true)
-                                check(provider.readBytes(path).contentEquals(original)) { "Imported file restore failed" }
+                                check(
+                                    provider.readBytes(path).contentEquals(original)
+                                ) { "Imported file restore failed" }
                             }
                         }
                     } catch (restore: Exception) { e.addSuppressed(restore); rollbackFailed = true }
@@ -231,7 +239,8 @@ internal object SkillImporter {
                     continue
                 }
                 FileLogger.e(TAG, "导入技能失败: $name", e)
-                val error = if (!overwrite && (e is FileAlreadyExistsException || e is java.nio.file.FileAlreadyExistsException)) {
+                val error = if (!overwrite && (e is FileAlreadyExistsException ||
+                    e is java.nio.file.FileAlreadyExistsException)) {
                     SkillImportError.FILE_CONFLICT
                 } else {
                     SkillImportError.IO_FAILED
@@ -242,7 +251,8 @@ internal object SkillImporter {
         return SkillImportReport(imported = imported, failures = failures)
     }
 
-    private fun validate(name: String, existingNames: Set<String>, overwrite: Boolean = false): SkillImportError? = when {
+    private fun validate(name: String, existingNames: Set<String>,
+        overwrite: Boolean = false): SkillImportError? = when {
         !SkillRepository.isValidName(name) -> SkillImportError.INVALID_NAME
         !overwrite && name.lowercase() in existingNames -> SkillImportError.NAME_CONFLICT
         else -> null

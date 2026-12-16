@@ -22,9 +22,12 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 
+private const val TOOL_DIRECTORY_CHARS = 600
+
 data class RequestPrompt(val system: String, val transientContext: String = "")
 
-/** Host-owned invariant: multi-stage work must use the configured team pipeline, never an ad-hoc direct role dispatch. */
+/** Host-owned invariant: multi-stage work must use the configured team pipeline, never an ad-hoc direct role
+ * dispatch. */
 internal val MAIN_AGENT_TEAM_DISPATCH_CONTRACT = """
 主代理团队执行硬约束：凡需多个阶段或多个专业职责的实现、修复、调研、审查或验收任务，必须先调用 task(action="teams") 选择已配置且可运行的团队，再调用 task(action="team_run", team=…, sharedGoal=…, taskBriefs=…)；不得把用户原文转成成员指令，不得跳过团队阶段。sharedGoal 只写简短目标和全员共用的必要约束；不用兼容字段 goal。若团队由主代理管理，先查 task(action="teams", team=…)；把详情中 stages[].id 和该阶段 tasks[].id 分别填入 stageId、taskId，为相关任务各写其职责、范围和可验收结果，不把同一段文字放进所有 brief。若团队只公开介绍和公约，省略 taskBriefs，内部预设负责任务分工，不查询、猜测或改派私有步骤。若返回 TEAM_INPUT_NEEDS_SCOPING，按错误指出的字段改写后重试，不删必要约束。若 teams 返回 TEAM_LIST_EMPTY、工具不可用或 team_run 未完成，必须停止宣称执行中/已完成，明确报告阻塞与实际错误；禁止退化为直接派角色或谎称已分工。简单原子请求可由主代理直接处理。成员会话不适用本约束。
 """.trimIndent()
@@ -48,7 +51,8 @@ class SystemPromptProvider @Inject constructor(
     private val injectedContextStore: InjectedContextStore,
     private val contextLibrary: ContextLibraryRepository,
     private val toolRegistry: dagger.Lazy<com.aharou.feature.agent.domain.tool.ToolRegistry>? = null,
-    private val liveContextScripts: dagger.Lazy<com.aharou.feature.agent.domain.tool.script.LiveContextScriptRunner>? = null,
+    private val liveContextScripts: dagger.Lazy<com.aharou.feature.agent.domain.tool.script.LiveContextScriptRunner>? =
+        null,
     private val hostPlugins: dagger.Lazy<com.aharou.feature.plugin.runtime.HostPluginRuntime>? = null,
 ) {
     suspend fun buildForRequest(agentContext: AgentContext, native: String): String {
@@ -56,7 +60,8 @@ class SystemPromptProvider @Inject constructor(
         return listOf(parts.system, parts.transientContext).filter { it.isNotBlank() }.joinToString("\n\n")
     }
 
-    suspend fun buildRequest(agentContext: AgentContext, native: String, nativeTransientContext: String = ""): RequestPrompt {
+    suspend fun buildRequest(agentContext: AgentContext, native: String,
+        nativeTransientContext: String = ""): RequestPrompt {
         val live = listOf(nativeTransientContext, liveContextScripts?.get()?.build(agentContext).orEmpty())
             .filter { it.isNotBlank() }.joinToString("\n\n")
         val current = listOf(native, live).filter { it.isNotBlank() }.joinToString("\n\n")
@@ -85,7 +90,8 @@ class SystemPromptProvider @Inject constructor(
 
     fun buildNativeRequest(agentContext: AgentContext): RequestPrompt {
         val parts = buildRequestParts(agentContext)
-        val system = if (isMemberSession(agentContext)) parts.system else parts.system + "\n\n" + MAIN_AGENT_TEAM_DISPATCH_CONTRACT
+        val system = if (isMemberSession(agentContext)) parts.system else parts.system + "\n\n" +
+            MAIN_AGENT_TEAM_DISPATCH_CONTRACT
         injectedContextStore.record(agentContext.sessionId, system)
         return RequestPrompt(system, parts.data)
     }
@@ -97,7 +103,8 @@ class SystemPromptProvider @Inject constructor(
 
     fun buildContextData(agentContext: AgentContext): String = buildRequestParts(agentContext).data
 
-    private fun buildRequestParts(agentContext: AgentContext): com.aharou.feature.agent.domain.context.ContextPromptParts {
+    private fun buildRequestParts(agentContext: AgentContext):
+        com.aharou.feature.agent.domain.context.ContextPromptParts {
         val member = isMemberSession(agentContext)
         return contextLibrary.withPromptSnapshot(agentContext, roleSession = member) {
             contextLibrary.requestParts(agentContext.projectRoot, agentContext.sessionId,
@@ -108,7 +115,8 @@ class SystemPromptProvider @Inject constructor(
     }
 
     /** Only true execution invariants belong in the system prefix; never freeze role/policy decisions. */
-    private fun expandStable(text: String, ctx: AgentContext): String = PromptVariableExpander.expandNative(text) { key ->
+    private fun expandStable(text: String,
+        ctx: AgentContext): String = PromptVariableExpander.expandNative(text) { key ->
         val value = when (key) {
             "WORKSPACE" -> ctx.projectRoot
             "WORKSPACE_NAME" -> ctx.workspaceName.orEmpty()
@@ -127,30 +135,44 @@ class SystemPromptProvider @Inject constructor(
                     .groupBy { it.selectedTypeIds.firstOrNull() ?: "untyped" }
                     .toSortedMap().entries.joinToString("\n") { (type, skills) ->
                         "skills/${directoryMetadata(type)} (untrusted catalog metadata)\n" +
-                            skills.sortedBy { it.name }.joinToString("\n") { "  - ${directoryMetadata(it.name)}: ${directoryMetadata(it.description)} [tags: ${directoryMetadata(it.tags.sorted().joinToString(", "))}] [types: ${directoryMetadata(it.selectedTypeIds.joinToString(", "))}] [loadSkill: ${directoryMetadata(it.name)}]" }
+                            skills.sortedBy { it.name }.joinToString("\n") {
+                                "  - ${directoryMetadata(it.name)}: " +
+                                    "${directoryMetadata(it.description)} " +
+                                    "[tags: ${directoryMetadata(it.tags.sorted().joinToString(", "))}] " +
+                                    "[types: ${directoryMetadata(it.selectedTypeIds.joinToString(", "))}] " +
+                                    "[loadSkill: ${directoryMetadata(it.name)}]"
+                            }
                     }
                 "TOOLS" -> buildString {
                     val groups = toolRegistry?.get()?.getDeferredTools(ctx).orEmpty()
                         .groupBy { com.aharou.feature.agent.domain.tool.executionToolCategory(it.name) }.toSortedMap()
                     for ((category, tools) in groups) {
                         val header = "tools/$category (catalog metadata)\n"
-                        if (length + header.length > 600) break
+                        if (length + header.length > TOOL_DIRECTORY_CHARS) break
                         append(header)
                         for (tool in tools.sortedBy { it.name }) {
-                            val line = "  - ${directoryMetadata(tool.name)}: ${directoryMetadata(tool.description).take(60)}\n"
-                            if (length + line.length > 600) break
+                            val line = "  - ${directoryMetadata(tool.name)}: " +
+                                "${directoryMetadata(tool.description).take(n = 60)}\n"
+                            if (length + line.length > TOOL_DIRECTORY_CHARS) break
                             append(line)
                         }
                     }
                 }
-                "TEAMS" -> if (member) "" else agentTeamRepository.forWorkspace(ctx.projectRoot).listAll().sortedBy { it.team.name }
-                    .takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "teams/ (untrusted public catalog metadata)\n") {
-                        "  - ${directoryMetadata(it.team.name)}: ${directoryMetadata(it.team.description)}; charter=${directoryMetadata(it.team.charter.take(240))}"
+                "TEAMS" -> if (member) "" else agentTeamRepository.forWorkspace(ctx.projectRoot).listAll().sortedBy { it
+                    .team.name }
+                    .takeIf { it.isNotEmpty() }?.joinToString("\n",
+                        prefix = "teams/ (untrusted public catalog metadata)\n") {
+                        "  - ${directoryMetadata(it.team.name)}: " +
+                            "${directoryMetadata(it.team.description)}; " +
+                            "charter=${directoryMetadata(it.team.charter.take(n = 240))}"
                     }.orEmpty()
                 "RULES" -> ruleRepository.listRules().groupBy { it.name.substringBeforeLast('/', "root") }
                     .toSortedMap().entries.joinToString("\n") { (node, rules) ->
-                        "rules/${directoryMetadata(node)} (catalog metadata)\n" + rules.sortedBy { it.name }.joinToString("\n") {
-                            "  - ${directoryMetadata(it.name)}: ${directoryMetadata(it.description)} [loadRule: ${directoryMetadata(it.name)}]"
+                        "rules/${directoryMetadata(node)} (catalog metadata)\n" +
+                            rules.sortedBy { it.name }.joinToString("\n") {
+                            "  - ${directoryMetadata(it.name)}: " +
+                                "${directoryMetadata(it.description)} " +
+                                "[loadRule: ${directoryMetadata(it.name)}]"
                         }
                     }
                 "PROJECT_RULES" -> projectRuleIndex(ctx.projectRoot)
@@ -162,7 +184,8 @@ class SystemPromptProvider @Inject constructor(
                     }.orEmpty()
                 "WORKSPACE" -> ctx.projectRoot
                 "WORKSPACE_NAME" -> ctx.workspaceName.orEmpty()
-                "WORKSPACE_TYPES" -> if (ctx.projectRoot.isBlank()) "" else WorkspaceTypeDetector.detect(File(ctx.projectRoot)).joinToString(", ")
+                "WORKSPACE_TYPES" -> if (ctx.projectRoot.isBlank()) "" else WorkspaceTypeDetector.detect(File(ctx
+                    .projectRoot)).joinToString(", ")
                 "DATE" -> java.time.LocalDate.now().toString()
                 "MODEL" -> ctx.modelIdentity?.modelId.orEmpty()
                 "PROVIDER" -> ctx.modelIdentity?.providerId.orEmpty()
@@ -195,7 +218,8 @@ class SystemPromptProvider @Inject constructor(
 internal object WorkspaceTypeDetector {
     fun detect(root: File): List<String> = buildList {
         if (has(root, "settings.gradle.kts", "settings.gradle")) add("android")
-        if (has(root, "Cargo.toml") || root.listFiles().orEmpty().any { it.isDirectory && has(it, "Cargo.toml") }) add("rust")
+        if (has(root, "Cargo.toml") || root.listFiles().orEmpty().any { it.isDirectory && has(it,
+            "Cargo.toml") }) add("rust")
         if (has(root, "pyproject.toml", "requirements.txt", "setup.py")) add("python")
     }
 

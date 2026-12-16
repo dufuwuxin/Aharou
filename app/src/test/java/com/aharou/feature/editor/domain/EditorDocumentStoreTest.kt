@@ -4,17 +4,29 @@ import com.aharou.feature.agent.domain.tool.FileVersionRegistry
 import com.aharou.feature.agent.domain.tool.WorkspaceFileLock
 import com.aharou.feature.workspace.domain.FileAccessProvider
 import com.aharou.feature.workspace.domain.sha256Fingerprint
-import io.mockk.*
+import io.mockk.every
+import io.mockk.mockk
 import java.nio.charset.Charset
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class EditorDocumentStoreTest {
-    private fun access(disk: MutableMap<String, String>): FileAccessProvider = mockk<FileAccessProvider>().also { access ->
+    private fun access(
+        disk: MutableMap<String, String>
+    ): FileAccessProvider = mockk<FileAccessProvider>().also { access ->
         every { access.toDisplayPath(any()) } answers { firstArg() }
-        every { access.fingerprint(any()) } answers { disk[firstArg<String>()]?.let { sha256Fingerprint(it.toByteArray()) } }
+        every {
+            access.fingerprint(any())
+        } answers { disk[firstArg<String>()]?.let { sha256Fingerprint(it.toByteArray()) } }
         every { access.readFile(any()) } answers { disk.getValue(firstArg()) }
         every { access.writeFile(any(), any(), any(), any<Charset>()) } answers {
             disk[firstArg()] = secondArg(); Unit
@@ -74,10 +86,21 @@ class EditorDocumentStoreTest {
     }
 
     @Test fun staleWorkspaceOverrideUsesTheActualDefaultSshProfile() {
-        val ssh = com.aharou.feature.agent.domain.container.ContainerProfile.BUILTIN_UBUNTU.copy(id = "ssh", mode = com.aharou.feature.settings.data.repository.ExecutionMode.REMOTE_SSH)
-        val selected = EditorWorkspaceIdentity.resolve("ssh", listOf(ssh), mapOf("/workspace" to "deleted-profile"), "/workspace")
+        val ssh = com.aharou.feature.agent.domain.container.ContainerProfile.BUILTIN_UBUNTU.copy(
+            id = "ssh",
+            mode = com.aharou.feature.settings.data.repository.ExecutionMode.REMOTE_SSH
+        )
+        val selected = EditorWorkspaceIdentity.resolve(
+            "ssh",
+            listOf(ssh),
+            mapOf("/workspace" to "deleted-profile"),
+            "/workspace"
+        )
         assertEquals(ssh, selected)
-        assertNotEquals(EditorWorkspaceIdentity.key("/workspace", selected.id, "host-a"), EditorWorkspaceIdentity.key("/workspace", selected.id, "host-b"))
+        assertNotEquals(
+            EditorWorkspaceIdentity.key("/workspace", selected.id, "host-a"),
+            EditorWorkspaceIdentity.key("/workspace", selected.id, "host-b")
+        )
     }
 
     @Test fun samePathOnDifferentEndpointsHasIndependentSameContentDrafts() {

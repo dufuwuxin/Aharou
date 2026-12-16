@@ -119,7 +119,8 @@ class ToolCallGuard @Inject constructor(
         }
     }
 
-    private fun recordResult(toolName: String, args: Map<String, JsonElement>, context: AgentContext?, result: ToolResult) {
+    private fun recordResult(toolName: String, args: Map<String, JsonElement>, context: AgentContext?,
+        result: ToolResult) {
         // Capacity rejection never started a member; its receipt is kept without counting as a failed invocation.
         if (toolName == "task" && args["action"] == kotlinx.serialization.json.JsonPrimitive("create") &&
             result is ToolResult.Error && result.code == "MAX_SUBAGENTS_REACHED") return

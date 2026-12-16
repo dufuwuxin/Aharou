@@ -18,6 +18,9 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronDown
 import compose.icons.feathericons.ChevronRight
 
+private const val UP_DOWN_EXPANDED_ROTATION = 180f
+private const val RIGHT_DOWN_EXPANDED_ROTATION = 90f
+
 /**
  * 折叠箭头的旋转语义风格：
  * - [UP_DOWN]: 基准朝下 (ChevronDown)，收起为 0°，展开翻转 180° 朝上；用于卡片内部折叠、思考面板、顶栏看板等；
@@ -43,8 +46,8 @@ fun ExpandableChevronIcon(
     contentDescription: String? = null
 ) {
     val targetRotation = when (style) {
-        ChevronRotationStyle.UP_DOWN -> if (expanded) 180f else 0f
-        ChevronRotationStyle.RIGHT_DOWN -> if (expanded) 90f else 0f
+        ChevronRotationStyle.UP_DOWN -> if (expanded) UP_DOWN_EXPANDED_ROTATION else 0f
+        ChevronRotationStyle.RIGHT_DOWN -> if (expanded) RIGHT_DOWN_EXPANDED_ROTATION else 0f
     }
     val rotation by animateFloatAsState(
         targetValue = targetRotation,

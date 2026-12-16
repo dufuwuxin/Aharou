@@ -42,27 +42,26 @@ val gitCommitOutput = providers.exec {
     isIgnoreExitValue = true
 }.standardOutput.asText
 
-fun gitVersionName(): String = try {
-    val raw = gitDescribeOutput.get().trim()
-    if (raw.startsWith("v")) {
+fun Provider<String>.gitText(): String = try {
+    get().trim()
+} catch (failure: GradleException) {
+    logger.info("Git metadata unavailable", failure)
+    ""
+}
+
+fun gitVersionName(): String {
+    val raw = gitDescribeOutput.gitText()
+    return if (raw.startsWith("v")) {
         val version = raw.substring(1) // 去掉开头的 'v'
         // 如 "1.7.0"、"1.7.0-rc1" 或 "1.7.0-2-g04bc2fa"
         // 将 git describe 格式 "1.7.0-2-g04bc2fa" 转为规范语义化版本 "1.7.0-dev.2+g04bc2fa"
         val devRegex = Regex("""^(\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+)?)-(\d+)-g([0-9a-f]+)(.*)$""")
-        val match = devRegex.matchEntire(version)
-        if (match != null) {
-            val (base, count, hash, dirty) = match.destructured
-            "$base-dev.$count+$hash$dirty"
-        } else {
-            version
-        }
+        devRegex.replace(version, "\$1-dev.\$2+\$3\$4")
     } else if (raw.isNotEmpty()) {
         "1.7.0-dev+$raw"
     } else {
         "1.7.0-dev"
     }
-} catch (e: Exception) {
-    "1.7.0-dev"
 }
 
 // versionCode 从 git 提交数自动生成：随每次提交单调递增，无需手动维护，
@@ -75,11 +74,7 @@ val gitCommitCountOutput = providers.exec {
     isIgnoreExitValue = true
 }.standardOutput.asText
 
-fun gitCommitCount(): Int = try {
-    gitCommitCountOutput.get().trim().toIntOrNull() ?: 1
-} catch (e: Exception) {
-    1
-}
+fun gitCommitCount(): Int = gitCommitCountOutput.gitText().toIntOrNull() ?: 1
 
 // AI 内置文档（~/.aicode/docs）的源在仓库根的 docs-site/docs：同一份 Markdown 既构建 VitePress
 // 文档站，也在这里复制进 assets/docs 打进 APK，保证「站上看到的」与「AI 读到的」永远一致。
@@ -98,12 +93,8 @@ val syncAiDocs = tasks.register<Sync>("syncAiDocs") {
 
 android {
     namespace = "com.aharou"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
-        }
-    }
-    buildToolsVersion = "37.0.0"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     signingConfigs {
         create("release") {
@@ -129,7 +120,7 @@ android {
         targetSdk = 35
         versionCode = gitCommitCount()
         versionName = gitVersionName()
-        buildConfigField("String", "GIT_COMMIT", "\"${gitCommitOutput.get().trim()}\"")
+        buildConfigField("String", "GIT_COMMIT", "\"${gitCommitOutput.gitText()}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -152,8 +143,8 @@ android {
     // 客户机二进制不由内核 execve，而是 proot 的 loader 用 mmap(PROT_EXEC) 映射进内存，
     // 不受 W^X 约束。故命名必须是 lib*.so（libproot-loader32.so 实为 32 位 ELF，同样有效）。
     sourceSets {
-        getByName("armsolo") { assets.srcDir("src/_armAssets") }
-        getByName("armsolo") { jniLibs.srcDir("src/_armJniLibs") }
+        getByName("armsolo") { assets.directories.add("src/_armAssets") }
+        getByName("armsolo") { jniLibs.directories.add("src/_armJniLibs") }
     }
 
     buildTypes {
@@ -297,7 +288,7 @@ android {
     // 合并进 Robolectric 的 assets（test_config.properties 指向 mergeArmsoloDebugAssets），
     // 故挂在 debug 变体上：迁移测试只跑 armsoloDebug，release 包不会带上 schema。
     sourceSets {
-        getByName("debug").assets.srcDir("$projectDir/schemas")
+        getByName("debug").assets.directories.add("$projectDir/schemas")
     }
 }
 

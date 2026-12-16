@@ -48,7 +48,15 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -70,7 +78,8 @@ class RevericMarketRepositoryTest {
         "sha256":"$hash","releaseUrl":"${version.releaseUrl}","sourceCommit":"fixture-commit"}]}]}"""
 
     private fun expect(reason: RevericFailure, action: () -> Unit) {
-        try { action(); fail("Expected $reason") } catch (failure: RevericMarketException) { assertEquals(reason, failure.reason) }
+        try { action(); fail("Expected $reason") } catch (failure: RevericMarketException) { assertEquals(reason,
+            failure.reason) }
     }
 
     @Test fun parsesEveryPluginEntryBeyondFourWithoutApplyingAnImplicitPageLimit() {
@@ -94,8 +103,12 @@ class RevericMarketRepositoryTest {
     }
 
     @Test fun rejectsUnknownSchemaAndNonNumericSchema() {
-        expect(RevericFailure.UNKNOWN_SCHEMA) { RevericCatalog.parse(fixture.replace("\"schemaVersion\":1", "\"schemaVersion\":2")) }
-        expect(RevericFailure.UNKNOWN_SCHEMA) { RevericCatalog.parse(fixture.replace("\"schemaVersion\":1", "\"schemaVersion\":\"1\"")) }
+        expect(RevericFailure.UNKNOWN_SCHEMA) {
+            RevericCatalog.parse(fixture.replace("\"schemaVersion\":1", "\"schemaVersion\":2"))
+        }
+        expect(RevericFailure.UNKNOWN_SCHEMA) {
+            RevericCatalog.parse(fixture.replace("\"schemaVersion\":1", "\"schemaVersion\":\"1\""))
+        }
     }
 
     @Test fun rejectsMalformedAndMissingOrWrongTypeFields() {
@@ -125,7 +138,9 @@ class RevericMarketRepositoryTest {
             "https://downloads.reveric.app/plugins/fixture.zip?token=fixture").forEach { url ->
             assertFalse(url, RevericCatalog.canDownload(version.copy(url = url)))
         }
-        expect(RevericFailure.TOO_LARGE) { RevericCatalog.checkDownload(version.copy(size = RevericCatalog.MAX_DOWNLOAD + 1)) }
+        expect(RevericFailure.TOO_LARGE) {
+            RevericCatalog.checkDownload(version.copy(size = RevericCatalog.MAX_DOWNLOAD + 1))
+        }
         assertTrue(RevericCatalog.canDownload(version))
     }
 
@@ -134,10 +149,18 @@ class RevericMarketRepositoryTest {
         RevericCatalog.copyVerified(ByteArrayInputStream(bytes), output, version)
         assertArrayEquals(bytes, output.toByteArray())
         expect(RevericFailure.HASH_MISMATCH) { runBlocking {
-            RevericCatalog.copyVerified(ByteArrayInputStream(bytes), ByteArrayOutputStream(), version.copy(sha256 = "0".repeat(64)))
+            RevericCatalog.copyVerified(
+                ByteArrayInputStream(bytes),
+                ByteArrayOutputStream(),
+                version.copy(sha256 = "0".repeat(64))
+            )
         } }
         expect(RevericFailure.SIZE_MISMATCH) { runBlocking {
-            RevericCatalog.copyVerified(ByteArrayInputStream(bytes.copyOf(bytes.size - 1)), ByteArrayOutputStream(), version)
+            RevericCatalog.copyVerified(
+                ByteArrayInputStream(bytes.copyOf(bytes.size - 1)),
+                ByteArrayOutputStream(),
+                version
+            )
         } }
         val excessOutput = ByteArrayOutputStream()
         expect(RevericFailure.TOO_LARGE) { runBlocking {
@@ -291,7 +314,8 @@ class RevericSavedDownloadTest {
     }
 
     private fun snapshot(handle: SavedStateHandle): SavedStateHandle = SavedStateHandle(mapOf(
-        RevericMarketViewModel.PENDING_KEY to ArrayList(handle.get<ArrayList<String>>(RevericMarketViewModel.PENDING_KEY)!!)))
+        RevericMarketViewModel.PENDING_KEY to
+            ArrayList(handle.get<ArrayList<String>>(RevericMarketViewModel.PENDING_KEY)!!)))
 
     @Test fun recreatedSelectionReloadsCurrentMetadataAndSavesOnce() = runTest(dispatcher) {
         val handle = SavedStateHandle()
@@ -424,7 +448,13 @@ class RevericSavedDownloadTest {
     @Test fun restoredMissingEntryVersionOrChangedDownloadFieldsNeverSave() = runTest(dispatcher) {
         val changedCatalogs = listOf(emptyList(), listOf(entry.copy(id = "other-plugin")),
             listOf(entry.copy(versions = listOf(version.copy(version = "2.0")))),
-            listOf(entry.copy(versions = listOf(version.copy(url = "https://downloads.reveric.app/plugins/changed.zip")))),
+            listOf(
+                entry.copy(
+                    versions = listOf(
+                        version.copy(url = "https://downloads.reveric.app/plugins/changed.zip")
+                    )
+                )
+            ),
             listOf(entry.copy(versions = listOf(version.copy(size = version.size + 1)))),
             listOf(entry.copy(versions = listOf(version.copy(sha256 = "b".repeat(64))))))
         for (catalog in changedCatalogs) {

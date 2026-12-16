@@ -36,7 +36,7 @@ internal fun projectConversationMap(
 
     fun finishTurn() {
         val user = currentUser ?: return
-        val summary = user.content.take(CONVERSATION_MAP_SUMMARY_LIMIT * 3)
+        val summary = user.content.take(n = CONVERSATION_MAP_SUMMARY_LIMIT * 3)
             .replace(Regex("\\s+"), " ").trim().take(CONVERSATION_MAP_SUMMARY_LIMIT)
         nodes.add(ConversationMapNode(
             id = user.id,

@@ -15,7 +15,10 @@ class ContainerEnvValueRedactorTest {
     }
 
     @Test fun masksLongLinesFromMultilineValuesWhenOutputIsStreamedByLine() {
-        val result = ContainerEnvValueRedactor.redact("first line secret", mapOf("TOKEN" to "first line secret\nsecond line"))
+        val result = ContainerEnvValueRedactor.redact(
+            "first line secret",
+            mapOf("TOKEN" to "first line secret\nsecond line")
+        )
         assertEquals("[已隐藏]", result.text)
     }
 

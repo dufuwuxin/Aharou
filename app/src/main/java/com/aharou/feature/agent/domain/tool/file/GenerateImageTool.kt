@@ -96,7 +96,8 @@ class GenerateImageTool @Inject constructor(
         "quality" to ToolParameter(
             name = "quality",
             type = ParameterType.STRING,
-            description = "画质：GPT Image 系列支持 low / medium / high / auto（默认 auto）；dall-e-3 支持 standard / hd（默认 standard）。",
+            description =
+                "画质：GPT Image 系列支持 low / medium / high / auto（默认 auto）；dall-e-3 支持 standard / hd（默认 standard）。",
             required = false,
             enum = listOf("low", "medium", "high", "auto", "standard", "hd")
         ),
@@ -193,7 +194,15 @@ class GenerateImageTool @Inject constructor(
             // /v1/images/generations 端点打不通；设了 Gemini 生图模型时切独立通道，
             // OpenAI 特有的参数（size/quality/background 等）在 Gemini 分支里忽略。
             if (provider.type == ProviderType.GEMINI) {
-                return@withContext generateViaGemini(access, provider, activeApiKey, prompt, n, outputPath, context.sessionId)
+                return@withContext generateViaGemini(
+                    access,
+                    provider,
+                    activeApiKey,
+                    prompt,
+                    n,
+                    outputPath,
+                    context.sessionId
+                )
             }
             val isGptImage = model.startsWith("gpt-image", ignoreCase = true)
             val isDalle2 = model.equals("dall-e-2", ignoreCase = true)
@@ -216,7 +225,8 @@ class GenerateImageTool @Inject constructor(
 
             val url = if (provider.useFullUrl) provider.baseUrl else joinUrl(provider.baseUrl, "v1/images/generations")
             // 兼容性规则：
-            // 1. 只有真正的官方 GPT Image 系列模型（如 gpt-image-1 / gpt-image-1.5）才支持 output_format，且其默认就返回 base64、不支持 response_format；
+            // 1. 只有真正的官方 GPT Image 系列模型（如 gpt-image-1 / gpt-image-1.5）才支持 output_format，且其默认就返回 base64、不支持
+            // response_format；
             // 2. 其它模型（DALL-E、各类聚合网关如 agnes/OneAPI/NewAPI/Flux/SD 等）必须传 response_format=b64_json 才会返回 base64，
             //    且绝对不能传 output_format（带上会直接被网关报 HTTP 400：output_format is not supported）。
             val request = ImageGenerationRequest(
@@ -225,8 +235,8 @@ class GenerateImageTool @Inject constructor(
                 n = n,
                 size = size,
                 quality = if (officialParams) quality else null,
-                response_format = if (!isGptImage) "b64_json" else null,
-                output_format = if (isGptImage) outputFormat else null,
+                responseFormat = if (!isGptImage) "b64_json" else null,
+                outputFormat = if (isGptImage) outputFormat else null,
                 background = if (isGptImage) background else null,
                 moderation = if (isGptImage) moderation else null,
                 style = if (isDalle3) style else null
@@ -266,7 +276,12 @@ class GenerateImageTool @Inject constructor(
         } catch (e: Exception) {
             val enriched = e.enrichWithHttpErrorBody()
             if (activeApiKey.isNotEmpty() && enriched.isKeySwitchFailure()) {
-                keyRotator.reportFailure(lastProviderId, context.sessionId, activeApiKey, quotaExhausted = enriched.isQuotaExhausted())
+                keyRotator.reportFailure(
+                    lastProviderId,
+                    context.sessionId,
+                    activeApiKey,
+                    quotaExhausted = enriched.isQuotaExhausted()
+                )
             }
             FileLogger.e(TAG, "generateImage 失败", enriched)
             AILogger.logError(context.sessionId, lastProviderId, enriched, seq)
@@ -278,12 +293,12 @@ class GenerateImageTool @Inject constructor(
         val providerId = imageGenModelSettingsRepository.getImageGenProviderId().trim()
         val model = imageGenModelSettingsRepository.getImageGenModel().trim()
         if (providerId.isEmpty() || model.isEmpty()) {
-            throw IllegalStateException("未配置生图模型：请到「设置 → 默认模型 → 生图模型」中选择支持图像输出的模型（如 gpt-image-1 / dall-e-3）。")
+            error("未配置生图模型：请到「设置 → 默认模型 → 生图模型」中选择支持图像输出的模型（如 gpt-image-1 / dall-e-3）。")
         }
         val config = aiProviderRepository.getProviderById(providerId)
-            ?: throw IllegalStateException("生图模型配置的供应商不存在或已被删除，请到「设置 → 默认模型 → 生图模型」重新选择。")
-        if (!config.isEnabled) throw IllegalStateException("生图模型配置的供应商「${config.name}」未启用。")
-        if (!config.hasUsableApiKey) throw IllegalStateException("生图模型配置的供应商「${config.name}」未填写 API Key。")
+            ?: error("生图模型配置的供应商不存在或已被删除，请到「设置 → 默认模型 → 生图模型」重新选择。")
+        if (!config.isEnabled) error("生图模型配置的供应商「${config.name}」未启用。")
+        if (!config.hasUsableApiKey) error("生图模型配置的供应商「${config.name}」未填写 API Key。")
         return config.copy(selectedModel = model)
     }
 
@@ -310,7 +325,7 @@ class GenerateImageTool @Inject constructor(
                 val bytes: ByteArray
                 val base64: String
                 // 跨模块时 public val 无法 smart cast，先取到局部变量
-                val b64 = item.b64_json
+                val b64 = item.b64Json
                 val url = item.url
                 when {
                     !b64.isNullOrBlank() -> {
@@ -334,10 +349,9 @@ class GenerateImageTool @Inject constructor(
             }
         }
 
-        if (agentImages.isEmpty()) {
-            return ToolResult.Error("未能获取到生成的图片内容（图片无效、过大或下载失败）", "EMPTY_RESULT")
-        }
-        return buildImageResult(
+        return if (agentImages.isEmpty()) {
+            ToolResult.Error("未能获取到生成的图片内容（图片无效、过大或下载失败）", "EMPTY_RESULT")
+        } else buildImageResult(
             agentImages, savedDisplayPaths, filesList, model, requestedN,
             outputPath, failedCount, usage = response.usage
         )
@@ -410,7 +424,16 @@ class GenerateImageTool @Inject constructor(
                     return if (agentImages.isEmpty()) {
                         ToolResult.Error(reason, "IMAGE_GEN_FAILED")
                     } else {
-                        buildGeminiResult(agentImages, savedDisplayPaths, filesList, model, n, outputPath, failedCount, reason)
+                        buildGeminiResult(
+                            agentImages,
+                            savedDisplayPaths,
+                            filesList,
+                            model,
+                            n,
+                            outputPath,
+                            failedCount,
+                            reason
+                        )
                     }
                 }
                 val beforeCount = agentImages.size
@@ -460,7 +483,8 @@ class GenerateImageTool @Inject constructor(
         outputPath: String?,
         sessionId: String?
     ): ToolResult {
-        val url = if (provider.useFullUrl) provider.baseUrl else joinUrl(provider.baseUrl, "v1beta/models/$model:generateContent")
+        val url = if (provider.useFullUrl) provider.baseUrl else joinUrl(provider.baseUrl,
+            "v1beta/models/$model:generateContent")
         val effectiveBasePath = outputPath ?: createDefaultBasePath()
         val overwrite = outputPath != null
 
@@ -640,9 +664,9 @@ class GenerateImageTool @Inject constructor(
         data["usage"] = usage?.let { value ->
             JsonObject(
                 mapOf(
-                    "input_tokens" to JsonPrimitive(value.input_tokens),
-                    "output_tokens" to JsonPrimitive(value.output_tokens),
-                    "total_tokens" to JsonPrimitive(value.total_tokens)
+                    "input_tokens" to JsonPrimitive(value.inputTokens),
+                    "output_tokens" to JsonPrimitive(value.outputTokens),
+                    "total_tokens" to JsonPrimitive(value.totalTokens)
                 )
             )
         } ?: JsonNull
@@ -656,7 +680,7 @@ class GenerateImageTool @Inject constructor(
             val body = resp.body ?: throw IOException("图片响应体为空: $url")
             val contentLength = body.contentLength()
             if (contentLength > MAX_IMAGE_BYTES) {
-                throw IOException("图片超过 ${MAX_IMAGE_BYTES / 1024 / 1024}MB 限制")
+                throw IOException("图片超过 ${MAX_IMAGE_BYTES / BYTES_PER_MB}MB 限制")
             }
             val initialSize = contentLength.takeIf { it in 1..MAX_IMAGE_BYTES }?.toInt() ?: DEFAULT_BUFFER_SIZE
             val output = ByteArrayOutputStream(initialSize)
@@ -668,7 +692,7 @@ class GenerateImageTool @Inject constructor(
                     if (read < 0) break
                     total += read
                     if (total > MAX_IMAGE_BYTES) {
-                        throw IOException("图片超过 ${MAX_IMAGE_BYTES / 1024 / 1024}MB 限制")
+                        throw IOException("图片超过 ${MAX_IMAGE_BYTES / BYTES_PER_MB}MB 限制")
                     }
                     output.write(buffer, 0, read)
                 }
@@ -679,11 +703,11 @@ class GenerateImageTool @Inject constructor(
 
     private fun decodeImageBase64(base64: String): ByteArray {
         if (estimatedDecodedBytes(base64.length) > MAX_IMAGE_BYTES) {
-            throw IOException("图片超过 ${MAX_IMAGE_BYTES / 1024 / 1024}MB 限制")
+            throw IOException("图片超过 ${MAX_IMAGE_BYTES / BYTES_PER_MB}MB 限制")
         }
         val bytes = Base64.decode(base64, Base64.DEFAULT)
         if (bytes.size > MAX_IMAGE_BYTES) {
-            throw IOException("图片超过 ${MAX_IMAGE_BYTES / 1024 / 1024}MB 限制")
+            throw IOException("图片超过 ${MAX_IMAGE_BYTES / BYTES_PER_MB}MB 限制")
         }
         return bytes
     }
@@ -691,13 +715,13 @@ class GenerateImageTool @Inject constructor(
     private fun checkedTotalBytes(current: Long, additional: Int): Long {
         val total = current + additional
         if (total > MAX_TOTAL_IMAGE_BYTES) {
-            throw IOException("本次图片总大小超过 ${MAX_TOTAL_IMAGE_BYTES / 1024 / 1024}MB 限制")
+            throw IOException("本次图片总大小超过 ${MAX_TOTAL_IMAGE_BYTES / BYTES_PER_MB}MB 限制")
         }
         return total
     }
 
     private fun createDefaultBasePath(): String =
-        "$DEFAULT_OUTPUT_DIR/gen_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+        "$DEFAULT_OUTPUT_DIR/gen_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(n = 8)}"
 
     /** 输出路径派生：去掉调用方后缀、按真实格式落盘，多张在文件名后加 _1/_2 序号。
      * 扩展名点只在最后一个路径分隔符之后找：`~/.aharou/...` 这类路径自身的点不能当扩展名分隔符。 */
@@ -710,22 +734,24 @@ class GenerateImageTool @Inject constructor(
     }
 
     /** 从字节流 magic number 判定真实图片格式（网关可能忽略 output_format，直接看内容最可靠）。 */
-    private fun detectImageFormat(bytes: ByteArray): String {
-        if (bytes.size >= 8 &&
+    private fun detectImageFormat(bytes: ByteArray): String = if (bytes.size >= PNG_MINIMUM_DETECTION_BYTES &&
             bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() &&
-            bytes[2] == 'N'.code.toByte() && bytes[3] == 'G'.code.toByte()
-        ) return FORMAT_PNG
-        if (bytes.size >= 3 &&
+            bytes[2] == 'N'.code.toByte() && bytes[SIGNATURE_FOURTH_BYTE_INDEX] == 'G'.code.toByte()
+        ) FORMAT_PNG
+        else if (bytes.size >= JPEG_MINIMUM_DETECTION_BYTES &&
             bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
-        ) return FORMAT_JPEG
-        if (bytes.size >= 12 &&
-            bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
-            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
-            bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
-            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
-        ) return FORMAT_WEBP
-        return FORMAT_PNG
-    }
+        ) FORMAT_JPEG
+        else if (bytes.size >= WEBP_MINIMUM_DETECTION_BYTES &&
+            bytes[0] == 'R'.code.toByte() &&
+            bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() &&
+            bytes[SIGNATURE_FOURTH_BYTE_INDEX] == 'F'.code.toByte() &&
+            bytes[WEBP_FORMAT_TAG_FIRST_BYTE_INDEX] == 'W'.code.toByte() &&
+            bytes[WEBP_FORMAT_TAG_SECOND_BYTE_INDEX] == 'E'.code.toByte() &&
+            bytes[WEBP_FORMAT_TAG_THIRD_BYTE_INDEX] == 'B'.code.toByte() &&
+            bytes[WEBP_FORMAT_TAG_FOURTH_BYTE_INDEX] == 'P'.code.toByte()
+        ) FORMAT_WEBP
+        else FORMAT_PNG
 
     private fun mimeForFormat(format: String): String = when (format) {
         FORMAT_JPEG -> "image/jpeg"
@@ -740,6 +766,17 @@ class GenerateImageTool @Inject constructor(
         const val DEFAULT_OUTPUT_DIR = "~/.aharou/generated-images"
         const val DEFAULT_SIZE = "1024x1024"
         const val MAX_IMAGES = 4
+        private const val BYTES_PER_MB = 1024 * 1024
+        private const val PNG_MINIMUM_DETECTION_BYTES = 8
+        private const val JPEG_MINIMUM_DETECTION_BYTES = 3
+        private const val WEBP_MINIMUM_DETECTION_BYTES = 12
+        private const val SIGNATURE_FOURTH_BYTE_INDEX = 3
+        private const val WEBP_FORMAT_TAG_FIRST_BYTE_INDEX = 8
+        private const val WEBP_FORMAT_TAG_SECOND_BYTE_INDEX = 9
+        private const val WEBP_FORMAT_TAG_THIRD_BYTE_INDEX = 10
+        private const val WEBP_FORMAT_TAG_FOURTH_BYTE_INDEX = 11
+        private const val BASE64_BYTES_PER_CHUNK = 3
+        private const val BASE64_CHARS_PER_CHUNK = 4
         const val MAX_IMAGE_BYTES = 20L * 1024 * 1024
         const val MAX_TOTAL_IMAGE_BYTES = 48L * 1024 * 1024
         const val FORMAT_PNG = "png"
@@ -765,10 +802,13 @@ class GenerateImageTool @Inject constructor(
             style: String?,
             outputFormat: String?
         ): String? {
-            if (background != null && background !in BACKGROUNDS) return "background 取值 $background 不支持，可选：${BACKGROUNDS.joinToString(" / ")}。"
-            if (moderation != null && moderation !in MODERATIONS) return "moderation 取值 $moderation 不支持，可选：${MODERATIONS.joinToString(" / ")}。"
+            if (background != null && background !in
+                BACKGROUNDS) return "background 取值 $background 不支持，可选：${BACKGROUNDS.joinToString(" / ")}。"
+            if (moderation != null && moderation !in
+                MODERATIONS) return "moderation 取值 $moderation 不支持，可选：${MODERATIONS.joinToString(" / ")}。"
             if (style != null && style !in STYLES) return "style 取值 $style 不支持，可选：${STYLES.joinToString(" / ")}。"
-            if (outputFormat != null && outputFormat !in OUTPUT_FORMATS) return "output_format 取值 $outputFormat 不支持，可选：${OUTPUT_FORMATS.joinToString(" / ")}。"
+            if (outputFormat != null && outputFormat !in
+                OUTPUT_FORMATS) return "output_format 取值 $outputFormat 不支持，可选：${OUTPUT_FORMATS.joinToString(" / ")}。"
             if (!isGptImage && background != null) return "background 参数仅 GPT Image 系列模型支持，当前模型 $model 不支持。"
             if (!isGptImage && moderation != null) return "moderation 参数仅 GPT Image 系列模型支持，当前模型 $model 不支持。"
             if (!isGptImage && outputFormat != null) return "output_format 参数仅 GPT Image 系列模型支持，当前模型 $model 不支持。"
@@ -786,6 +826,7 @@ class GenerateImageTool @Inject constructor(
             return null
         }
 
-        internal fun estimatedDecodedBytes(base64Length: Int): Long = base64Length.toLong() * 3 / 4
+        internal fun estimatedDecodedBytes(base64Length: Int): Long =
+            base64Length.toLong() * BASE64_BYTES_PER_CHUNK / BASE64_CHARS_PER_CHUNK
     }
 }

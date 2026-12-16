@@ -31,7 +31,6 @@ import com.aharou.feature.agent.domain.skill.SkillMoveResult
 import com.aharou.feature.agent.domain.skill.market.SkillTranslation
 import com.aharou.feature.plugin.presentation.PluginViewModel
 import com.aharou.feature.settings.data.local.ProviderLibraryPreferences
-import com.aharou.feature.settings.data.repository.AppThemeMode
 import com.aharou.feature.settings.data.repository.ProxyConfig
 import com.aharou.feature.settings.data.repository.StartupSessionMode
 import com.aharou.feature.settings.data.account.AccountProviderManager
@@ -145,7 +144,10 @@ class ProviderEditorRecoveryTest {
         every { plugins.providers } returns MutableStateFlow(emptyList())
         return object : ViewModelStoreOwner {
             override val viewModelStore = ViewModelStore().apply {
-                put("androidx.lifecycle.ViewModelProvider.DefaultKey:${PluginViewModel::class.java.canonicalName}", plugins)
+                put(
+                    "androidx.lifecycle.ViewModelProvider.DefaultKey:${PluginViewModel::class.java.canonicalName}",
+                    plugins
+                )
             }
         }
     }
@@ -203,7 +205,6 @@ class ProviderEditorRecoveryTest {
         every { settings.enterToSend } returns MutableStateFlow(false)
         every { settings.sendFileMaxSizeMb } returns MutableStateFlow(10)
         every { settings.deleteExternalWorkspaceSessions } returns MutableStateFlow(false)
-        every { settings.themeMode } returns MutableStateFlow(AppThemeMode.LIGHT)
         every { settings.backgroundImagePath } returns MutableStateFlow(null)
         every { settings.backgroundAlpha } returns MutableStateFlow(1f)
         every { settings.languageTag } returns MutableStateFlow("zh")
@@ -248,7 +249,10 @@ class ProviderEditorRecoveryTest {
         models = listOf("test-model-a", "test-model-b"),
         selectedModel = "test-model-b",
         customHeaders = mapOf("X-Fixture" to "recovery"),
-        fallbackChain = listOf(FallbackTarget("test-backup-a", "test-model-c"), FallbackTarget("test-backup-b", "test-model-d")),
+        fallbackChain = listOf(
+            FallbackTarget("test-backup-a", "test-model-c"),
+            FallbackTarget("test-backup-b", "test-model-d")
+        ),
         fallbackProviderId = "test-backup-a",
         fallbackModel = "test-model-c",
     )

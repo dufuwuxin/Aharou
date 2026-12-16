@@ -38,15 +38,14 @@ object SandboxPathResolver {
         val canonical = toCanonical(linuxPath) ?: return null
         // /root/workspace 及其子路径 → session-scoped workspace 目录
         val workspaceRelative = stripPrefix(canonical, "/root/workspace")
-        if (workspaceRelative != null) {
+        return if (workspaceRelative != null) {
             val sessionWorkspace = File(
                 File(File(context.filesDir, "aharou-sessions"), sessionId),
                 "workspace"
             )
-            return if (workspaceRelative.isEmpty()) sessionWorkspace
+            if (workspaceRelative.isEmpty()) sessionWorkspace
             else File(sessionWorkspace, workspaceRelative)
-        }
-        return resolveGlobalHostPath(canonical, context)
+        } else resolveGlobalHostPath(canonical, context)
     }
 
     /**

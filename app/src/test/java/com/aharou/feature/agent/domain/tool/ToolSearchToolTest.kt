@@ -9,7 +9,9 @@ import io.mockk.unmockkObject
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -114,7 +116,15 @@ class ToolSearchToolTest {
         assertTrue(next.data.toString().contains("tool-11"))
         assertFalse(next.data.toString().contains("tool-0:"))
         assertTrue(allowed.none { registry.isActivated(it.name, context) })
-        assertEquals("INVALID_ARGS", (tool.executeWithContext(mapOf("offset" to JsonPrimitive(-1)), context) as ToolResult.Error).code)
+        assertEquals(
+            "INVALID_ARGS",
+            (
+                tool.executeWithContext(
+                    mapOf("offset" to JsonPrimitive(-1)),
+                    context
+                ) as ToolResult.Error
+                ).code
+        )
     }
 
 }

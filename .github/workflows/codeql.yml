@@ -48,7 +48,7 @@ jobs:
         - language: actions
           build-mode: none
         - language: java-kotlin
-          build-mode: autobuild
+          build-mode: manual
         - language: javascript-typescript
           build-mode: none
         - language: python
@@ -71,8 +71,8 @@ jobs:
     # - name: Setup runtime (example)
     #   uses: actions/setup-example@v1
 
-    # CodeQL's Gradle autobuild invokes this project's guarded wrapper.
-    - name: Set up JDK 27.0.1.1+4 and Android SDK 37.2 toolchain
+    # Use the same Android SDK and JDK as the app build.
+    - name: Set up JDK 27.0.1.1+4 and Android SDK 36 toolchain
       if: matrix.language == 'java-kotlin'
       uses: ./.github/actions/setup-android-build
 
@@ -95,16 +95,12 @@ jobs:
     # to build your code.
     # ℹ️ Command-line programs to run using the OS shell.
     # 📚 See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idstepsrun
-    - name: Run manual build steps
+    - name: Build Android, desktop and benchmark sources
       if: matrix.build-mode == 'manual'
       shell: bash
       run: |
-        echo 'If you are using a "manual" build mode for one or more of the' \
-          'languages you are analyzing, replace this with the commands to build' \
-          'your code, for example:'
-        echo '  make bootstrap'
-        echo '  make release'
-        exit 1
+        ./gradlew :app:assembleArmsoloDebug :desktop:classes :benchmark:assembleBenchmark \
+          --no-build-cache --no-daemon --stacktrace --console=plain
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6

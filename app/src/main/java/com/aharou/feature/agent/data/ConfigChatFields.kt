@@ -18,6 +18,13 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MAX_BLUR_DP = 25
+private const val ARGB_MASK = 0xFFFFFFFFL
+private const val RGB_DIGITS = 6
+private const val HEX_RADIX = 16
+private const val OPAQUE_ALPHA = 0xFF000000L
+private const val ARGB_DIGITS = 8
+
 /**
  * 聊天气泡外观 → 配置通道。
  *
@@ -139,7 +146,11 @@ class ConfigChatFields @Inject constructor(
                     "直接填文件名不会把图拷进去。",
                 valueSchema = ConfigSchema.Str(maxLength = 120),
                 revertable = true,
-                reader = { ConfigValue.Str(runBlocking { repository.settingsFlow.first() }.backgroundImagePath.orEmpty()) },
+                reader = {
+                    ConfigValue.Str(
+                        runBlocking { repository.settingsFlow.first() }.backgroundImagePath.orEmpty()
+                    )
+                },
                 writer = { v ->
                     val s = (v as? ConfigValue.Str)?.value ?: throw ConfigError.TypeMismatch("string")
                     runBlocking { repository.update { it.copy(backgroundImagePath = s.takeIf(String::isNotBlank)) } }
@@ -151,12 +162,12 @@ class ConfigChatFields @Inject constructor(
                 path = "chat.background_blur_dp",
                 displayName = "背景模糊半径",
                 description = "单位 dp，0 表示不模糊（0..25）。Android 12 以下不支持模糊，会忽略此值。",
-                valueSchema = ConfigSchema.Int(0, 25),
+                valueSchema = ConfigSchema.Int(0, MAX_BLUR_DP),
                 revertable = true,
                 reader = { ConfigValue.Int(runBlocking { repository.settingsFlow.first() }.backgroundBlurDp) },
                 writer = { v ->
                     val n = (v as? ConfigValue.Int)?.value ?: throw ConfigError.TypeMismatch("int")
-                    runBlocking { repository.update { it.copy(backgroundBlurDp = n.coerceIn(0, 25)) } }
+                    runBlocking { repository.update { it.copy(backgroundBlurDp = n.coerceIn(0, maximumValue = 25)) } }
                 },
             ),
         )
@@ -167,7 +178,11 @@ class ConfigChatFields @Inject constructor(
                 description = "0..1 的小数；背景图偏亮时靠它把正文衬出来，0 表示不压暗。",
                 valueSchema = ConfigSchema.Double(0.0, 1.0),
                 revertable = true,
-                reader = { ConfigValue.Double(runBlocking { repository.settingsFlow.first() }.backgroundDim.toDouble()) },
+                reader = {
+                    ConfigValue.Double(
+                        runBlocking { repository.settingsFlow.first() }.backgroundDim.toDouble()
+                    )
+                },
                 writer = { v ->
                     val d = (v as? ConfigValue.Double)?.value ?: throw ConfigError.TypeMismatch("double")
                     runBlocking { repository.update { it.copy(backgroundDim = d.coerceIn(0.0, 1.0).toFloat()) } }
@@ -189,7 +204,13 @@ class ConfigChatFields @Inject constructor(
         description = desc,
         valueSchema = ConfigSchema.Str(),
         revertable = true,
-        reader = { ConfigValue.Str(runBlocking { repository.settingsFlow.first() }.let(read)?.let(::colorToHex).orEmpty()) },
+        reader = {
+            ConfigValue.Str(
+                runBlocking {
+                    repository.settingsFlow.first()
+                }.let(read)?.let(::colorToHex).orEmpty()
+            )
+        },
         writer = { v ->
             val s = (v as? ConfigValue.Str)?.value ?: throw ConfigError.TypeMismatch("string")
             val color = parseColor(s)
@@ -197,17 +218,17 @@ class ConfigChatFields @Inject constructor(
         },
     )
 
-    private fun colorToHex(color: Long): String = String.format(Locale.US, "#%08X", color and 0xFFFFFFFFL)
+    private fun colorToHex(color: Long): String = String.format(Locale.US, "#%08X", color and ARGB_MASK)
 
     /** 空串 = 跟随皮肤（null）；否则按 6 位（补不透明 FF）或 8 位十六进制解析。 */
     private fun parseColor(raw: String): Long? {
         val hex = raw.trim().removePrefix("#")
         if (hex.isEmpty()) return null
         val value = when (hex.length) {
-            6 -> hex.toLongOrNull(16)?.let { 0xFF000000L or it }
-            8 -> hex.toLongOrNull(16)
+            RGB_DIGITS -> hex.toLongOrNull(HEX_RADIX)?.let { OPAQUE_ALPHA or it }
+            ARGB_DIGITS -> hex.toLongOrNull(HEX_RADIX)
             else -> null
         } ?: throw ConfigError.InvalidValue("颜色需为 #RRGGBB 或 #AARRGGBB 十六进制：$raw")
-        return value and 0xFFFFFFFFL
+        return value and ARGB_MASK
     }
 }

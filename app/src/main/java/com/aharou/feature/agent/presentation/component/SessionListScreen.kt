@@ -152,7 +152,10 @@ fun SessionListScreen(
                     workspacePaths.forEach { group ->
                         val collapsed = group in collapsedWorkspaces
                         item(key = "workspace:$group") {
-                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     text = group.ifBlank { stringResource(R.string.common_workspace) },
                                     style = MaterialTheme.typography.labelLarge,
@@ -161,12 +164,14 @@ fun SessionListScreen(
                                         .testTag("workspace_group_title:$group")
                                 )
                                 IconButton(
-                                    onClick = { collapsedWorkspaces = if (collapsed) collapsedWorkspaces - group else collapsedWorkspaces + group },
+                                    onClick = { collapsedWorkspaces = if (collapsed) collapsedWorkspaces -
+                                        group else collapsedWorkspaces + group },
                                     modifier = Modifier.size(48.dp).testTag("workspace_group_toggle:$group")
                                 ) {
                                     Icon(if (collapsed) FeatherIcons.ChevronRight else FeatherIcons.ChevronDown,
                                         contentDescription = stringResource(
-                                            if (collapsed) R.string.session_group_expand else R.string.session_group_collapse,
+                                            if (collapsed) R.string.session_group_expand else R.string
+                                                .session_group_collapse,
                                             group.ifBlank { stringResource(R.string.common_workspace) }
                                         ))
                                 }
@@ -182,7 +187,8 @@ fun SessionListScreen(
                             items(groups[group].orEmpty(), key = { "session:${it.id}" }) { session ->
                                 SessionCard(session, currentSessionId, activeSessionIds, awaitingPermissionSessionIds,
                                     onSelect, { pendingDelete = session }, { pendingMove = session },
-                                    sessionsById[session.forkParentSessionId]?.let { stringResource(R.string.chat_fork_origin, it.title) })
+                                    sessionsById[session.forkParentSessionId]?.let { stringResource(R.string
+                                        .chat_fork_origin, it.title) })
                             }
                         }
                     }
@@ -190,7 +196,8 @@ fun SessionListScreen(
                     items(sessions, key = { it.id }) { session ->
                         SessionCard(session, currentSessionId, activeSessionIds, awaitingPermissionSessionIds,
                             onSelect, { pendingDelete = session }, { pendingMove = session },
-                            sessionsById[session.forkParentSessionId]?.let { stringResource(R.string.chat_fork_origin, it.title) })
+                            sessionsById[session.forkParentSessionId]?.let { stringResource(R.string.chat_fork_origin,
+                                it.title) })
                     }
                 }
             }
@@ -218,7 +225,9 @@ fun SessionListScreen(
             title = { Text(stringResource(R.string.session_workspace_move_title)) },
             text = {
                 Column {
-                    availableWorkspaces.filter { it.available && it.path != pending.workspacePath }.forEach { workspace ->
+                    availableWorkspaces.filter {
+                        it.available && it.path != pending.workspacePath
+                    }.forEach { workspace ->
                         TextButton(onClick = {
                             onMove(pending, workspace.path)
                             pendingMove = null

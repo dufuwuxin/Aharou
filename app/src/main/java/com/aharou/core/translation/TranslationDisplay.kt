@@ -44,7 +44,7 @@ internal fun rememberTranslatedText(text: String, enabled: Boolean = true): Stri
     var displayed by remember(text, enabled, automatic, modelState) { mutableStateOf(text) }
     LaunchedEffect(text, enabled, automatic, modelState) {
         if (enabled && automatic) {
-            delay(450)
+            delay(timeMillis = 450)
             displayed = withContext(Dispatchers.Default) { translation.translate(text) }
         }
     }
@@ -60,7 +60,8 @@ internal fun TranslationPreview(text: String) {
     TextButton(onClick = {
         requested = true
         if (state != TranslationModelState.READY) translation.prepareModel(retry = true)
-    }, enabled = enabled && text.isNotBlank() && state != TranslationModelState.DOWNLOADING && state != TranslationModelState.CHECKING) {
+    }, enabled = enabled && text.isNotBlank() && state != TranslationModelState.DOWNLOADING && state !=
+        TranslationModelState.CHECKING) {
         Text(stringResource(R.string.translation_action))
     }
     if (requested && enabled && state == TranslationModelState.READY) {

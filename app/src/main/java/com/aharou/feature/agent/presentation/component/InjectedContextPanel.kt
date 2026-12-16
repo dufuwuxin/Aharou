@@ -85,8 +85,11 @@ internal fun InjectedContextSheet(text: String, onDismiss: () -> Unit, embedded:
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             val metadata = remember(text) {
-                if (text.startsWith(com.aharou.feature.agent.domain.workflow.RequestContextComposition.PREFIX)) runCatching {
-                    kotlinx.serialization.json.Json.parseToJsonElement(text.lineSequence().first().substringAfter(':')) as kotlinx.serialization.json.JsonObject
+                if (text.startsWith(com.aharou.feature.agent.domain.workflow.RequestContextComposition
+                    .PREFIX)) runCatching {
+                    kotlinx.serialization.json.Json.parseToJsonElement(
+                        text.lineSequence().first().substringAfter(':')
+                    ) as kotlinx.serialization.json.JsonObject
                 }.getOrNull() else null
             }
             val body = if (metadata == null) text else text.substringAfter('\n')

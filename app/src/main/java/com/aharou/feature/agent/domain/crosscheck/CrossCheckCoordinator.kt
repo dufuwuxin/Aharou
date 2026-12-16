@@ -71,7 +71,9 @@ class CrossCheckCoordinator @Inject constructor(
             return CrossCheckOutcome.Failed("session unavailable")
         }
         val isMember = session?.parentId != null
-        val role = session?.takeIf { isMember }?.subagentType?.let { agentDefinitionRepository.findIncludingDisabled(it) }
+        val role = session?.takeIf {
+            isMember
+        }?.subagentType?.let { agentDefinitionRepository.findIncludingDisabled(it) }
         val audience = if (isMember) ContextCategory.ROLE_INJECTED else ContextCategory.MAIN_INJECTED
         val systemPrompt = contextLibrary.resolvePromptForContext(SYSTEM_PROMPT_KEY,
             session?.workspacePath, sessionId, body, audience, role?.name,
@@ -129,8 +131,8 @@ class CrossCheckCoordinator @Inject constructor(
         }
         val providerId = defaultModelSettingsRepository.getDefaultProviderId()
         val model = defaultModelSettingsRepository.getDefaultModel()
-        if (providerId.isBlank() || model.isBlank()) return null
-        return aiProviderRepository.getProviderById(providerId)?.copy(selectedModel = model)
+        return if (providerId.isBlank() || model.isBlank()) null
+        else aiProviderRepository.getProviderById(providerId)?.copy(selectedModel = model)
     }
 
     // 独立实例：复审与主对话并发跑，共用 provider 单例会互相改写 apiKey/model。
@@ -138,7 +140,7 @@ class CrossCheckCoordinator @Inject constructor(
         val target = config.copy(selectedModel = model)
         val provider: AIProvider = when (target.type) {
             // 交叉复审要跑完整工具循环，端侧模型没有 function-calling，直接说清楚而不是去请求一个空 URL。
-            ProviderType.LOCAL -> throw IllegalStateException("端侧模型不支持交叉复审，请换用云端供应商")
+            ProviderType.LOCAL -> error("端侧模型不支持交叉复审，请换用云端供应商")
             ProviderType.ANTHROPIC -> AnthropicAdapter(anthropicApi).also {
                 it.cacheBreakpointsEnabled = target.anthropicCacheBreakpoints
             }

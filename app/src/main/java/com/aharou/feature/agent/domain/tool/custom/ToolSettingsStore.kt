@@ -80,7 +80,8 @@ class ToolSettingsStore @Inject constructor(
     fun matchesCurrentProject(projectRoot: String): Boolean =
         locator.projectToolsDir(projectRoot)?.canonicalPath == locator.projectToolsDir()?.canonicalPath
 
-    suspend fun updateOverrideForProject(name: String, projectRoot: String?, update: (ToolOverride) -> ToolOverride): Boolean {
+    suspend fun updateOverrideForProject(name: String, projectRoot: String?,
+        update: (ToolOverride) -> ToolOverride): Boolean {
         val projectDir = if (projectRoot == null) locator.projectToolsDir() else locator.projectToolsDir(projectRoot)
         return mutex.withLock {
             withContext(Dispatchers.IO) {
@@ -101,12 +102,18 @@ class ToolSettingsStore @Inject constructor(
         withContext(Dispatchers.IO) {
             val projectDir = locator.projectToolsDir(projectRoot)
             val current = loadSnapshot(projectDir)
-            if (ToolPromptMetadata.version(current, key, original()) != version) return@withContext "PROMPT_VERSION_CONFLICT"
+            if (ToolPromptMetadata.version(current, key,
+                original()) != version) return@withContext "PROMPT_VERSION_CONFLICT"
             val file = File(projectDir ?: globalToolsDir(), OVERRIDES_FILE)
             val local = if (file.exists()) readOverridesFile(file)
                 ?: return@withContext "PROMPT_READ_FAILED" else emptyMap()
             // A reset masks an inherited global description only in this workspace.
-            val replacement = (current.overrides[key] ?: ToolOverride()).copy(description = content?.trim()?.takeIf { it.isNotEmpty() }, promptReset = content.isNullOrBlank())
+            val replacement = (current.overrides[key] ?: ToolOverride()).copy(
+                description = content?.trim()?.takeIf {
+                    it.isNotEmpty()
+                },
+                promptReset = content.isNullOrBlank()
+            )
             if (!writeOverridesFile(file, local + (key to replacement))) return@withContext "PROMPT_WRITE_FAILED"
             snapshot = loadSnapshot()
             null
@@ -156,8 +163,7 @@ class ToolSettingsStore @Inject constructor(
     suspend fun saveOverride(name: String, override: ToolOverride): Boolean {
         if (name.isBlank()) return false
         val normalized = override.normalized()
-        if (normalized.isEmpty) return clearOverride(name)
-        return mutate { writeOverride(name, normalized) }
+        return if (normalized.isEmpty) clearOverride(name) else mutate { writeOverride(name, normalized) }
     }
 
     suspend fun clearOverride(name: String): Boolean = mutate {

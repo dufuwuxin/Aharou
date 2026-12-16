@@ -9,13 +9,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.Modifier
 import com.aharou.feature.agent.data.local.entity.ToolCallReceiptEntity
 import com.aharou.feature.agent.data.local.entity.AgentMessageEntity
-import com.aharou.feature.agent.presentation.observe.*
+import com.aharou.feature.agent.presentation.observe.ObserveFileChange
+import com.aharou.feature.agent.presentation.observe.ObserveMemberItem
+import com.aharou.feature.agent.presentation.observe.ObservePanelUiState
+import com.aharou.feature.agent.presentation.observe.ObserveRunState
+import com.aharou.feature.agent.presentation.observe.ObserveScreen
+import com.aharou.feature.agent.presentation.observe.ObserveTaskLink
+import com.aharou.feature.agent.presentation.observe.observeFileChanges
+import com.aharou.feature.agent.presentation.observe.observeTaskLinks
+import com.aharou.feature.agent.presentation.observe.observeTaskLinksBySession
 import com.aharou.feature.agent.domain.task.ProjectTask
 import com.aharou.feature.agent.domain.task.ProjectTaskMemberRun
 import com.aharou.feature.agent.domain.prompt.InjectedContextStore
@@ -24,7 +32,9 @@ import com.aharou.feature.agent.domain.workflow.RequestContextComposition
 import com.aharou.feature.agent.presentation.component.SessionDiagnosticsSheet
 import com.aharou.feature.agent.presentation.component.sessionContextMetrics
 import com.aharou.feature.agent.presentation.component.diagnosticSessionId
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,18 +74,31 @@ class SessionDiagnosticsTest {
 
     @Test fun fileChangesRequireSuccessfulPairedWritesAndExactMemberScope() {
         val rows = listOf(
-            AgentMessageEntity("calls", "member", "ASSISTANT", "", 1, toolCallsJson = """[{"id":"ok","name":"editFile","arguments":{"path":"/work/a.kt"}},{"id":"bad","name":"writeFile","arguments":{"path":"/work/b.kt"}},{"id":"pending","name":"writeFile","arguments":{"path":"/work/pending.kt"}},{"id":"unknown","name":"writeFile","arguments":{"path":"/work/unknown.kt"}}]"""),
-            AgentMessageEntity("success", "member", "TOOL", """{"status":"success"}""", 2, toolCallId = "ok", toolName = "editFile"),
-            AgentMessageEntity("failed", "member", "TOOL", """{"status":"success"}""", 3, toolCallId = "bad", toolName = "writeFile", isError = true),
-            AgentMessageEntity("unknown", "member", "TOOL", "no structured status", 4, toolCallId = "unknown", toolName = "writeFile"),
-            AgentMessageEntity("orphan", "member", "TOOL", """{"status":"success"}""", 5, toolCallId = "orphan", toolName = "writeFile"),
-            AgentMessageEntity("other", "elsewhere", "TOOL", """{"status":"success"}""", 6, toolCallId = "pending", toolName = "writeFile"))
+            AgentMessageEntity("calls", "member", "ASSISTANT", "", 1, toolCallsJson =
+                (
+                """[{"id":"ok","name":"editFile","arguments":{"path":"/work/""" +
+                """a.kt"}},{"id":"bad","name":"writeFile","arguments":{"path":"/""" +
+                """work/b.kt"}},{"id":"pending","name":"writeFile",""" +
+                """"arguments":{"path":"/work/pending.kt"}},{"id":"unknown",""" +
+                """"name":"writeFile","arguments":{"path":"/work/unknown.kt"}}]"""
+            )),
+            AgentMessageEntity("success", "member", "TOOL", """{"status":"success"}""", 2, toolCallId = "ok",
+                toolName = "editFile"),
+            AgentMessageEntity("failed", "member", "TOOL", """{"status":"success"}""", 3, toolCallId = "bad",
+                toolName = "writeFile", isError = true),
+            AgentMessageEntity("unknown", "member", "TOOL", "no structured status", 4, toolCallId = "unknown",
+                toolName = "writeFile"),
+            AgentMessageEntity("orphan", "member", "TOOL", """{"status":"success"}""", 5, toolCallId = "orphan",
+                toolName = "writeFile"),
+            AgentMessageEntity("other", "elsewhere", "TOOL", """{"status":"success"}""", 6, toolCallId = "pending",
+                toolName = "writeFile"))
         val changes = observeFileChanges("member", rows)
         assertEquals(listOf("/work/a.kt"), changes.map { it.path })
         assertEquals("success", changes.single().toolMessageId)
         assertTrue(observeFileChanges("elsewhere", rows).isEmpty())
         val task = ProjectTask(id = "t", workspace = "w", title = "Linked task", requirement = "Build",
-            processSessionIds = listOf("member"), processMembers = mapOf("member" to ProjectTaskMemberRun("writer", 1, 1, "DONE")))
+            processSessionIds = listOf("member"), processMembers = mapOf("member" to ProjectTaskMemberRun("writer", 1,
+                1, "DONE")))
         assertEquals("writer", observeTaskLinks("member", listOf(task)).single().role)
         assertTrue(observeTaskLinks("elsewhere", listOf(task)).isEmpty())
     }
@@ -88,8 +111,10 @@ class SessionDiagnosticsTest {
             val worker = selected.value == "worker"
             ObserveScreen(ObservePanelUiState(sessionId = "main", members = members, observingSelf = !worker,
                 observedTitle = if (worker) "Worker" else "Main", observedMemberId = selected.value,
-                fileChanges = if (worker) listOf(ObserveFileChange("/work/actual.kt", "editFile", "receipt", 1L)) else emptyList(),
-                taskLinks = if (worker) listOf(ObserveTaskLink("task", "Actual task", "writer", "DONE")) else emptyList()),
+                fileChanges = if (worker) listOf(ObserveFileChange("/work/actual.kt", "editFile", "receipt",
+                    1L)) else emptyList(),
+                taskLinks = if (worker) listOf(ObserveTaskLink("task", "Actual task", "writer",
+                    "DONE")) else emptyList()),
                 {}, {}, { selected.value = it }, {})
         } }
         compose.onNodeWithTag("observe_member_worker").performClick().assertIsSelected()
@@ -174,7 +199,8 @@ class SessionDiagnosticsTest {
     @Test fun actualRequestSnapshotAndExpandedSectionsResetWhenSessionChanges() {
         val store = InjectedContextStore()
         val version = store.beginRequest("first")
-        store.recordRequest("first", RequestContextComposition.capture(version, "fixture actual injection", emptyList(), emptyList()))
+        store.recordRequest("first", RequestContextComposition.capture(version, "fixture actual injection", emptyList(),
+            emptyList()))
         val selected = mutableStateOf("first")
         compose.setContent {
             MaterialTheme {
@@ -191,7 +217,8 @@ class SessionDiagnosticsTest {
         compose.onNodeWithTag("diagnostics_content_CONTEXT").assertExists()
         compose.onNodeWithTag("diagnostics_content_ACTIVITY").assertDoesNotExist()
         compose.onNodeWithText("fixture actual injection", substring = true).assertDoesNotExist()
-        compose.onNodeWithText(compose.activity.getString(com.aharou.R.string.session_context_no_snapshot)).assertExists()
+        compose.onNodeWithText(compose.activity.getString(com.aharou.R.string.session_context_no_snapshot))
+            .assertExists()
     }
 
     @Test fun projectMapRemainsReadOnlyWithinUnifiedDiagnostics() {
@@ -203,7 +230,8 @@ class SessionDiagnosticsTest {
             }
         }
         compose.onNodeWithTag("diagnostics_section_CONVERSATION").performScrollTo().performClick()
-        compose.onNodeWithText(compose.activity.getString(com.aharou.R.string.conversation_map_project_readonly)).assertExists()
+        compose.onNodeWithText(compose.activity.getString(com.aharou.R.string.conversation_map_project_readonly))
+            .assertExists()
         compose.onNodeWithTag("diagnostics_section_CONVERSATION").performScrollTo().performClick()
         compose.onNodeWithTag("conversation_map_sheet").assertDoesNotExist()
     }

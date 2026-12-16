@@ -261,7 +261,8 @@ private fun TargetField(
         label = label,
         placeholder = placeholder,
         singleLine = true,
-        visualTransformation = if (secret && !secretVisible) PasswordVisualTransformation() else VisualTransformation.None,
+        visualTransformation = if (secret &&
+            !secretVisible) PasswordVisualTransformation() else VisualTransformation.None,
         trailingIcon = revealIcon,
         modifier = Modifier.fillMaxWidth()
     )

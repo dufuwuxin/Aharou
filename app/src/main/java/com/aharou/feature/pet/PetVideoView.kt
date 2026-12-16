@@ -12,7 +12,6 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.Looper
 import android.util.AttributeSet
 import android.view.Surface
 import android.view.TextureView
@@ -20,6 +19,10 @@ import com.aharou.core.util.FileLogger
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+
+private const val CHANNEL_BITS = 8
+private const val STRIDE_BYTES = 16
+private const val QUAD_VERTICES = 4
 
 /**
  * 桌宠「视频角色」的渲染层。
@@ -47,7 +50,6 @@ class PetVideoView @JvmOverloads constructor(
 
     private var player: MediaPlayer? = null
     private var render: GlRender? = null
-    private val main = Handler(Looper.getMainLooper())
 
     init {
         // 不透明的话透明区域会被涂黑，桌宠就成了方块
@@ -169,7 +171,7 @@ class PetVideoView @JvmOverloads constructor(
         @Volatile
         private var framePending = false
 
-        private val texMatrix = FloatArray(16)
+        private val texMatrix = FloatArray(size = 16)
         private val vertices = floatArrayOf(
             -1f, -1f, 0f, 0f,
             1f, -1f, 1f, 0f,
@@ -177,7 +179,7 @@ class PetVideoView @JvmOverloads constructor(
             1f, 1f, 1f, 1f,
         )
         private val quad: FloatBuffer = ByteBuffer
-            .allocateDirect(vertices.size * 4)
+            .allocateDirect(vertices.size * Float.SIZE_BYTES)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
             .apply { put(vertices); position(0) }
@@ -246,10 +248,10 @@ class PetVideoView @JvmOverloads constructor(
 
             // 输出到 TextureView：必须带 alpha 位，否则合成出来的透明区域会丢
             val attrs = intArrayOf(
-                EGL14.EGL_RED_SIZE, 8,
-                EGL14.EGL_GREEN_SIZE, 8,
-                EGL14.EGL_BLUE_SIZE, 8,
-                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RED_SIZE, CHANNEL_BITS,
+                EGL14.EGL_GREEN_SIZE, CHANNEL_BITS,
+                EGL14.EGL_BLUE_SIZE, CHANNEL_BITS,
+                EGL14.EGL_ALPHA_SIZE, CHANNEL_BITS,
                 EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
                 EGL14.EGL_NONE,
             )
@@ -358,11 +360,11 @@ class PetVideoView @JvmOverloads constructor(
 
                     quad.position(0)
                     GLES20.glEnableVertexAttribArray(aPosition)
-                    GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 16, quad)
+                    GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, STRIDE_BYTES, quad)
                     quad.position(2)
                     GLES20.glEnableVertexAttribArray(aTexCoord)
-                    GLES20.glVertexAttribPointer(aTexCoord, 2, GLES20.GL_FLOAT, false, 16, quad)
-                    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+                    GLES20.glVertexAttribPointer(aTexCoord, 2, GLES20.GL_FLOAT, false, STRIDE_BYTES, quad)
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, QUAD_VERTICES)
                     GLES20.glDisableVertexAttribArray(aPosition)
                     GLES20.glDisableVertexAttribArray(aTexCoord)
                 }.onFailure { e ->

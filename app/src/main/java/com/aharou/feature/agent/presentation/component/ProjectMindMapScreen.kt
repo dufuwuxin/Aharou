@@ -4,7 +4,24 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -12,8 +29,27 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -38,21 +74,36 @@ import com.aharou.R
 import com.aharou.core.theme.Radius
 import com.aharou.core.theme.Spacing
 import com.aharou.core.theme.semanticColors
-import com.aharou.feature.agent.domain.task.*
+import com.aharou.feature.agent.domain.task.ProjectPlan
+import com.aharou.feature.agent.domain.task.ProjectTask
+import com.aharou.feature.agent.domain.task.ProjectTaskGraph
+import com.aharou.feature.agent.domain.task.ProjectTaskStatus
+import com.aharou.feature.agent.domain.task.ProjectWorkflowPlan
 import com.aharou.feature.agent.presentation.ProjectTaskViewModel
 import kotlinx.coroutines.launch
+
+private const val RECEIPT_HEADER_ITEMS = 4
+private const val MAP_WEIGHT = 1.55f
+private const val MIN_COLUMN_DP = 120
+private const val QUARTERS = 4
+private const val RIGHT_BRANCH_QUARTER = 3
+private const val GROUP_TONE = 3
 
 /** Independent read-only project route. Opening this screen never binds or creates a conversation. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProjectMindMapScreen(projectId: String, viewModel: ProjectTaskViewModel, onBack: () -> Unit) {
+fun ProjectMindMapScreen(projectId: String, viewModel: ProjectTaskViewModel, onBack: () -> Unit,
+    projectWorkspace: String? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val project = state.projects.singleOrNull { it.id == projectId }
-    LaunchedEffect(projectId, project?.workspace) {
-        if (project != null && state.workspace != project.workspace) viewModel.openProject(projectId) {}
+    val project = state.projects.singleOrNull { it.id == projectId &&
+        (projectWorkspace == null || it.workspace == projectWorkspace) }
+    LaunchedEffect(projectId, projectWorkspace, project?.workspace) {
+        if (project != null && state.workspace != project.workspace)
+            viewModel.openProject(projectId, project.workspace) {}
     }
     Scaffold(containerColor = MaterialTheme.semanticColors.pageBackground,
-        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)) { insets ->
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal +
+            WindowInsetsSides.Bottom)) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).testTag("project_mind_map")) {
             if (project == null || state.workspace != project.workspace || state.loading && state.tasks.isEmpty()) {
                 TopAppBar(title = { Text(stringResource(R.string.pmap_title)) }, navigationIcon = {
@@ -61,12 +112,16 @@ fun ProjectMindMapScreen(projectId: String, viewModel: ProjectTaskViewModel, onB
                     }
                 })
                 Box(Modifier.fillMaxSize().padding(Spacing.lg), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         when {
                             state.error != null -> {
                                 Text(stringResource(R.string.pmap_project_error, state.error.orEmpty()))
-                                if (project != null) OutlinedButton(onClick = { viewModel.openProject(projectId) {} },
-                                    modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.pmap_reload)) }
+                                if (project != null) OutlinedButton(onClick = {
+                                    viewModel.openProject(projectId, project.workspace) {}
+                                },
+                                    modifier = Modifier.heightIn(min =
+                                        48.dp)) { Text(stringResource(R.string.pmap_reload)) }
                             }
                             state.loading || project != null -> {
                                 CircularProgressIndicator()
@@ -97,7 +152,8 @@ private fun ProjectMapContent(project: ProjectPlan, tasks: List<ProjectTask>, ac
     val roles = remember(tasks) { ProjectMindMapModels.roles(tasks) }
     val projectState by viewModel.state.collectAsStateWithLifecycle()
     val active = project.id in projectState.activeProjectIds
-    val busy = projectState.busy || projectState.loading || project.id in projectState.planningProjectIds
+    val busy = projectState.busy || projectState.loading ||
+        (project.workspace to project.id) in projectState.planningProjectIds
     var adding by rememberSaveable { mutableStateOf(false) }
     var requirement by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf<String?>(null) }
@@ -151,8 +207,10 @@ private fun ProjectMapContent(project: ProjectPlan, tasks: List<ProjectTask>, ac
         TextButton(enabled = !busy && !active, onClick = { adding = true }, modifier = Modifier.testTag("pmap_add")) {
             Text(stringResource(R.string.pmap_add_requirements))
         }
-        TextButton(enabled = active || !busy && (tasks.any { !it.isRequirementBranch && !ProjectWorkflowPlan.delivered(it) } ||
-            tasks.isEmpty() && (project.requirements.isNotBlank() || project.purpose.isNotBlank() || project.overallGoal.isNotBlank())),
+        TextButton(enabled = active || !busy && (tasks.any { !it.isRequirementBranch &&
+            !ProjectWorkflowPlan.delivered(it) } ||
+            tasks.isEmpty() && (project.requirements.isNotBlank() || project.purpose.isNotBlank() ||
+                project.overallGoal.isNotBlank())),
             onClick = { if (active) viewModel.stopProject(project.id) else viewModel.startProject(project.id) },
             modifier = Modifier.testTag("pmap_start_stop")) {
             Text(stringResource(when {
@@ -174,7 +232,7 @@ private fun ProjectMapContent(project: ProjectPlan, tasks: List<ProjectTask>, ac
         val map: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 if (error != null) Text(projectTaskExecutionReasonLabel(error), color = MaterialTheme.colorScheme.error)
-                if (project.id in projectState.ruleFallbackProjectIds)
+                if ((project.workspace to project.id) in projectState.ruleFallbackProjectIds)
                     Text(stringResource(R.string.pmap_plan_fallback), color = MaterialTheme.colorScheme.error)
                 ProjectMapCanvas(project, tasks, roles, if (selection == "map") anchor else selection,
                     overviewCount, total, nodes, navigate)
@@ -210,7 +268,7 @@ private fun ProjectMapContent(project: ProjectPlan, tasks: List<ProjectTask>, ac
                     val detailState = taskDetail ?: return@LaunchedEffect
                     val target = detailState.jumpId ?: return@LaunchedEffect
                     val index = detailState.receipts.indexOfFirst { it.id == target }
-                    if (index >= 0) listState.scrollToItem((if (wide) 1 else 2) + 4 + index)
+                    if (index >= 0) listState.scrollToItem((if (wide) 1 else 2) + RECEIPT_HEADER_ITEMS + index)
                     detailState.jumpId = null
                 }
                 val headingModifier = Modifier.fillMaxWidth().bringIntoViewRequester(headingBring)
@@ -221,8 +279,10 @@ private fun ProjectMapContent(project: ProjectPlan, tasks: List<ProjectTask>, ac
                     contentPadding = PaddingValues(bottom = Spacing.xl)) {
                     if (!wide) item("map_canvas") { map() }
                     item("detail_heading") {
-                        Surface(shape = RoundedCornerShape(Radius.lg), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                            Column(Modifier.fillMaxWidth().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        Surface(shape = RoundedCornerShape(Radius.lg), border = BorderStroke(1.dp,
+                            MaterialTheme.colorScheme.outlineVariant)) {
+                            Column(Modifier.fillMaxWidth().padding(Spacing.lg),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                                 if (removed) Text(stringResource(R.string.pmap_selection_removed))
                                 Text(title, headingModifier, style = MaterialTheme.typography.titleMedium)
                                 selectedTask?.let { MapTaskStatus(it, it.id in activeTaskIds) }
@@ -232,21 +292,27 @@ private fun ProjectMapContent(project: ProjectPlan, tasks: List<ProjectTask>, ac
                     if (selectedTask != null && taskDetail != null) {
                         projectTaskDetailItems(selectedTask, tasks, activeTaskIds, taskDetail, navigate)
                         item("task_actions") {
-                            if (!selectedTask.isRequirementBranch) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            if (!selectedTask.isRequirementBranch) Row(horizontalArrangement =
+                                Arrangement.spacedBy(Spacing.sm)) {
                                 TextButton(enabled = !busy && !active, onClick = { editingTaskId = selectedTask.id }) {
                                     Text(stringResource(R.string.pmap_edit_task))
                                 }
-                                if (selectedTask.status == ProjectTaskStatus.REVIEW) TextButton(enabled = !busy && !active &&
+                                if (selectedTask.status == ProjectTaskStatus.REVIEW) TextButton(enabled = !busy &&
+                                    !active &&
                                     selectedTask.acceptance.isNotBlank() && selectedTask.evidenceRefs.isNotEmpty(),
-                                    onClick = { viewModel.accept(selectedTask) }) { Text(stringResource(R.string.project_task_accept)) }
+                                    onClick = { viewModel.accept(selectedTask) }) { Text(stringResource(R.string
+                                        .project_task_accept)) }
                                 else TextButton(enabled = !busy && !active && selectedTask.id !in activeTaskIds &&
-                                    !ProjectWorkflowPlan.delivered(selectedTask) && ProjectTaskGraph.dependenciesReady(selectedTask, tasks),
-                                    onClick = { viewModel.runProjectTask(selectedTask) }) { Text(stringResource(R.string.pmap_run_task)) }
+                                    !ProjectWorkflowPlan.delivered(selectedTask) &&
+                                        ProjectTaskGraph.dependenciesReady(selectedTask, tasks),
+                                    onClick = { viewModel.runProjectTask(selectedTask) }) { Text(stringResource(R.string
+                                        .pmap_run_task)) }
                             }
                         }
                     } else item("overview") {
                         Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            if (selection == "map") TextButton(enabled = !busy && !active, onClick = { editingGoal = true }) {
+                            if (selection == "map") TextButton(enabled = !busy && !active,
+                                onClick = { editingGoal = true }) {
                                 Text(stringResource(R.string.pmap_edit_goal))
                             }
                             MapOverview(project, tasks, roles, selection, selectedRole, navigate)
@@ -265,7 +331,8 @@ private fun ProjectMapContent(project: ProjectPlan, tasks: List<ProjectTask>, ac
             }
         }
         if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-            LazyColumn(state = mapListState, modifier = Modifier.weight(1.55f), contentPadding = PaddingValues(bottom = Spacing.xl)) {
+            LazyColumn(state = mapListState, modifier = Modifier.weight(MAP_WEIGHT),
+                contentPadding = PaddingValues(bottom = Spacing.xl)) {
                 item("canvas") { map() }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) { detail() }
@@ -280,26 +347,30 @@ private fun ProjectMapCanvas(project: ProjectPlan, tasks: List<ProjectTask>, rol
     Surface(color = MaterialTheme.semanticColors.mutedSurface, shape = RoundedCornerShape(Radius.xl),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(Spacing.sm)) {
-            val stacked = (maxWidth - Spacing.sm) / 2 < (120 * LocalDensity.current.fontScale).dp
+            val stacked = (maxWidth - Spacing.sm) / 2 < (MIN_COLUMN_DP * LocalDensity.current.fontScale).dp
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(project.overallGoal.ifBlank { project.purpose }.ifBlank { project.requirements }
-                    .ifBlank { stringResource(R.string.pmap_no_description) }, style = MaterialTheme.typography.bodyMedium,
+                    .ifBlank { stringResource(R.string.pmap_no_description) },
+                        style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Box(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 320.dp)) {
                     MapNode("map", project.title, stringResource(R.string.pmap_counts, accepted, total,
-                        tasks.count { !it.isRequirementBranch && it.status == ProjectTaskStatus.BLOCKED }), selection == "map",
+                        tasks.count { !it.isRequirementBranch && it.status == ProjectTaskStatus.BLOCKED }),
+                            selection == "map",
                         false, 0, nodes, navigate)
                 }
                 val wire = MaterialTheme.colorScheme.outlineVariant
                 Canvas(Modifier.fillMaxWidth().height(Spacing.xl)) {
                     drawLine(wire, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height / 2), 1.dp.toPx())
-                    drawLine(wire, Offset(size.width / 4, size.height / 2), Offset(size.width * 3 / 4, size.height / 2), 1.dp.toPx())
-                    for (x in listOf(size.width / 4, size.width * 3 / 4))
+                    drawLine(wire, Offset(x = size.width / 4, size.height / 2), Offset(x = size.width * 3 / 4,
+                        size.height / 2), 1.dp.toPx())
+                    for (x in listOf(size.width / QUARTERS, size.width * RIGHT_BRANCH_QUARTER / QUARTERS))
                         drawLine(wire, Offset(x, size.height / 2), Offset(x, size.height), 1.dp.toPx())
                 }
                 val team: @Composable () -> Unit = {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        MapNode("team", stringResource(R.string.pmap_team), stringResource(R.string.pmap_role_count, roles.size),
+                        MapNode("team", stringResource(R.string.pmap_team), stringResource(R.string.pmap_role_count,
+                            roles.size),
                             selection == "team", false, 1, nodes, navigate)
                         if (roles.isEmpty()) Text(stringResource(R.string.pmap_no_roles), Modifier.padding(Spacing.sm))
                         roles.forEach { role ->
@@ -307,14 +378,16 @@ private fun ProjectMapCanvas(project: ProjectPlan, tasks: List<ProjectTask>, rol
                             val related = chosenTask?.let { ProjectMindMapModels.related(it, role) } == true
                             val relation = chosenTask?.let { MapRoleRelation(it, role) }
                             MapNode("role:$role", role, if (related) relation.orEmpty() else
-                                stringResource(R.string.pmap_role_tasks, tasks.count { it.owner == role }, tasks.count { role in it.members }),
-                                selection == "role:$role", related, 3, nodes, navigate)
+                                stringResource(R.string.pmap_role_tasks, tasks.count { it.owner == role },
+                                    tasks.count { role in it.members }),
+                                selection == "role:$role", related, GROUP_TONE, nodes, navigate)
                         }
                     }
                 }
                 val work: @Composable () -> Unit = {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        MapNode("work", stringResource(R.string.pmap_work), stringResource(R.string.pmap_task_count, total),
+                        MapNode("work", stringResource(R.string.pmap_work), stringResource(R.string.pmap_task_count,
+                            total),
                             selection == "work", false, 2, nodes, navigate)
                         if (tasks.isEmpty()) Text(stringResource(R.string.pmap_no_tasks), Modifier.padding(Spacing.sm))
                         tasks.forEach { task ->
@@ -324,9 +397,11 @@ private fun ProjectMapCanvas(project: ProjectPlan, tasks: List<ProjectTask>, rol
                             val sub = buildList {
                                 add(status)
                                 if (task.owner.isNotBlank()) add(task.owner)
-                                if (related) add(MapRoleRelation(task, role!!))
+                                if (related) add(MapRoleRelation(task, role))
                             }.joinToString(" · ")
-                            MapNode("task:${task.id}", task.title, sub, selection == "task:${task.id}", related, 3, nodes, navigate)
+                            MapNode("task:${task.id}", task.title, sub,
+                                selection == "task:${task.id}", related, GROUP_TONE,
+                                nodes, navigate)
                         }
                     }
                 }
@@ -355,7 +430,7 @@ private fun MapNode(id: String, title: String, subtitle: String, selected: Boole
         tone == 1 -> colors.onSecondaryContainer; tone == 2 -> colors.onPrimaryContainer; else -> colors.onSurface }
     val outline = colors.primary
     val wire = colors.outlineVariant
-    val grouping = if (tone == 3) Modifier.padding(start = Spacing.sm).drawBehind {
+    val grouping = if (tone == GROUP_TONE) Modifier.padding(start = Spacing.sm).drawBehind {
         val start = -Spacing.sm.toPx() / 2
         drawLine(wire, Offset(start, 0f), Offset(start, size.height), 1.dp.toPx())
         drawLine(wire, Offset(start, size.height / 2), Offset(0f, size.height / 2), 1.dp.toPx())
@@ -389,9 +464,11 @@ private fun MapOverview(project: ProjectPlan, tasks: List<ProjectTask>, roles: L
     role: String?, navigate: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         if (selection == "map") {
-            MapField(R.string.pmap_goal, project.overallGoal.ifBlank { project.purpose }.ifBlank { project.requirements }
+            MapField(R.string.pmap_goal,
+                project.overallGoal.ifBlank { project.purpose }.ifBlank { project.requirements }
                 .ifBlank { stringResource(R.string.pmap_no_description) })
-            MapField(R.string.pmap_acceptance, project.goalAcceptance.ifBlank { stringResource(R.string.pmap_no_acceptance) })
+            MapField(R.string.pmap_acceptance,
+                project.goalAcceptance.ifBlank { stringResource(R.string.pmap_no_acceptance) })
         }
         if (selection == "team" || role != null) {
             MapField(R.string.pmap_team, project.executionTeam?.takeIf { it.isNotBlank() && it != "auto" }
@@ -404,7 +481,8 @@ private fun MapOverview(project: ProjectPlan, tasks: List<ProjectTask>, roles: L
             val associated = if (role == null) tasks else tasks.filter { ProjectMindMapModels.related(it, role) }
             if (selection == "work") {
                 Text(stringResource(R.string.pmap_counts, tasks.count { ProjectMindMapModels.accepted(it) },
-                    tasks.count { !it.isRequirementBranch }, tasks.count { !it.isRequirementBranch && it.status == ProjectTaskStatus.BLOCKED }))
+                    tasks.count { !it.isRequirementBranch },
+                        tasks.count { !it.isRequirementBranch && it.status == ProjectTaskStatus.BLOCKED }))
                 if (tasks.none { !it.isRequirementBranch }) Text(stringResource(R.string.pmap_no_execution_tasks))
                 ProjectTaskStatus.entries.forEach { status ->
                     val matching = tasks.filter { !it.isRequirementBranch && it.status == status }
@@ -413,17 +491,23 @@ private fun MapOverview(project: ProjectPlan, tasks: List<ProjectTask>, roles: L
                 }
             }
             if (associated.isEmpty()) Text(stringResource(R.string.pmap_no_tasks))
-            associated.sortedBy { if (role != null && it.owner != role && role !in it.members) 1 else 0 }.forEach { task ->
+            associated.sortedBy { if (role != null && it.owner != role && role !in
+                it.members) 1 else 0 }.forEach { task ->
                 if (role != null) Text(stringResource(if (task.owner == role || role in task.members)
-                    R.string.pmap_current_association else R.string.pmap_history_association), style = MaterialTheme.typography.labelLarge)
+                    R.string.pmap_current_association else R.string.pmap_history_association),
+                        style = MaterialTheme.typography.labelLarge)
                 MapLink(task.title + " · " + stringResource(mapTaskStatusResource(task)) +
                     if (role != null) " · " + MapRoleRelation(task, role) else "") { navigate("task:${task.id}") }
-                if (role != null) task.processMembers.values.filter { it.role == role }.sortedBy { it.ordinal }.forEach { run ->
-                    Text(stringResource(R.string.pmap_attempt_number, run.ordinal), style = MaterialTheme.typography.labelSmall)
+                if (role != null) task.processMembers.values.filter { it.role ==
+                    role }.sortedBy { it.ordinal }.forEach { run ->
+                    Text(stringResource(R.string.pmap_attempt_number, run.ordinal),
+                        style = MaterialTheme.typography.labelSmall)
                     Text(stringResource(R.string.pmap_run_role_info, run.requirementsVersion,
-                        if (run.outcome == "UNKNOWN") stringResource(R.string.pmap_execution_unconfirmed) else run.outcome, run.reason),
+                        if (run.outcome == "UNKNOWN") stringResource(R.string.pmap_execution_unconfirmed) else run
+                            .outcome, run.reason),
                         style = MaterialTheme.typography.bodyMedium)
-                    if (run.requirementsVersion != task.requirementsVersion) Text(stringResource(R.string.pmap_historical_execution))
+                    if (run.requirementsVersion !=
+                        task.requirementsVersion) Text(stringResource(R.string.pmap_historical_execution))
                 }
             }
         }

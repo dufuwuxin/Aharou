@@ -171,7 +171,12 @@ class AgentDefinitionParserTest {
 
     @Test
     fun scan_missingRootReturnsEmpty() {
-        assertTrue(AgentDefinitionDirectoryScanner.scan(provider, File(tempFolder.root, "not-exists").absolutePath).isEmpty())
+        assertTrue(
+            AgentDefinitionDirectoryScanner.scan(
+                provider,
+                File(tempFolder.root, "not-exists").absolutePath
+            ).isEmpty()
+        )
     }
 
     /**

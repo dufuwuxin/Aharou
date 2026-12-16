@@ -88,7 +88,8 @@ internal fun CredentialEditorSheet(
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             Text(
-                text = if (initial == null) stringResource(R.string.credential_add) else stringResource(R.string.credential_edit),
+                text = if (initial ==
+                    null) stringResource(R.string.credential_add) else stringResource(R.string.credential_edit),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -115,7 +116,9 @@ internal fun CredentialEditorSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = {
                     IconButton(onClick = { tokenVisible = !tokenVisible }) {
-                        Icon(if (tokenVisible) FeatherIcons.EyeOff else FeatherIcons.Eye, contentDescription = if (tokenVisible) stringResource(R.string.common_hide) else stringResource(R.string.common_show))
+                        Icon(if (tokenVisible) FeatherIcons.EyeOff else FeatherIcons.Eye,
+                            contentDescription = if (tokenVisible) stringResource(R.string
+                            .common_hide) else stringResource(R.string.common_show))
                     }
                 }
             )

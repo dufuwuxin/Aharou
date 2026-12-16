@@ -97,7 +97,8 @@ class ConfigMemorySyncFields @Inject constructor(
             ClosureField(
                 path = "memory.sync.repo_url",
                 displayName = "记忆仓库地址",
-                description = "记忆同步到哪个 git 仓库：仓库是收集桶，全局记忆进 `global/`、各工作区的项目记忆进 `projects/<项目名-短哈希>/`（含远程工作区，前缀 `remote-`）。留空表示没配、同步功能不可用。" +
+                description = "记忆同步到哪个 git 仓库：仓库是收集桶，全局记忆进 `global/`、各工作区的项目记忆进 `projects/<项目名-短哈希>/`" +
+                    "（含远程工作区，前缀 `remote-`）。留空表示没配、同步功能不可用。" +
                     "远端仓库需自行创建，凭据走容器里已有的 git 凭据。",
                 valueSchema = ConfigSchema.Str(maxLength = 512),
                 revertable = true,

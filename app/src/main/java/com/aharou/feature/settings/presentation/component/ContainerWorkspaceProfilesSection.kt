@@ -68,7 +68,10 @@ internal fun ContainerWorkspaceProfilesSection(
                     icon = FeatherIcons.HardDrive,
                     title = row.workspaceName,
                     subtitle = if (row.profileId == null) {
-                        stringResource(R.string.settings_container_workspace_env_follow_global, state.defaultProfileName)
+                        stringResource(
+                            R.string.settings_container_workspace_env_follow_global,
+                            state.defaultProfileName
+                        )
                     } else {
                         row.profileName.orEmpty()
                     },

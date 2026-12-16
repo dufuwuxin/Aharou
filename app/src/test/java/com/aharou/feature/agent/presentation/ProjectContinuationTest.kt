@@ -1,7 +1,10 @@
 package com.aharou.feature.agent.presentation
 
 import com.aharou.feature.agent.presentation.component.projectProgressNodes
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectContinuationTest {
@@ -36,7 +39,10 @@ class ProjectGoalStoreTest {
             """{"projects":[{"id":"p","workspace":"$workspace","title":"old","requirements":"keep"}]}""")
         fun repository() = com.aharou.feature.agent.data.task.ProjectTaskRepository(context,
             javax.inject.Provider { io.mockk.mockk<com.aharou.feature.agent.domain.task.ProjectPlanner>() },
-            javax.inject.Provider { io.mockk.mockk<com.aharou.feature.workspace.data.repository.WorkspaceRepository>() })
+            javax.inject.Provider {
+                io.mockk.mockk<com.aharou.feature.workspace.data.repository.WorkspaceRepository>()
+            }
+        )
         val repo = repository()
         val old = repo.load(workspace).projects.single()
         assertTrue(repo.load(workspace).tasks.isEmpty())
@@ -62,8 +68,13 @@ class ProjectGoalStoreTest {
         catch (_: IllegalStateException) { rejected = true }
         assertTrue(rejected)
         val done = com.aharou.feature.agent.domain.task.ProjectTask(workspace = workspace, projectId = "p",
-            title = "accepted", requirement = "old goal", status = com.aharou.feature.agent.domain.task.ProjectTaskStatus.DONE,
-            acceptedRequirementsVersion = 1, brief = "old evidence", acceptance = "verified", evidenceRefs = listOf("fixture:verified"))
+            title = "accepted", requirement = "old goal",
+                status = com.aharou.feature.agent.domain.task.ProjectTaskStatus.DONE,
+            acceptedRequirementsVersion = 1, brief = "old evidence", acceptance = "verified",
+            evidenceRefs = listOf(
+                "fixture:verified"
+            )
+        )
         repo.save(done)
         val latestGoal = repo.load(workspace).projects.single()
         repo.saveProjectGoal(latestGoal, "long", "changed semantic goal", "new acceptance")

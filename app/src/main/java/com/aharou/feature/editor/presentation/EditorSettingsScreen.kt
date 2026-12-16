@@ -197,7 +197,9 @@ private fun ExtensionRow(
             stringResource(R.string.editor_extension_installed, status.version)
         }
         is ExtensionStatus.NotInstalled -> stringResource(R.string.editor_extension_not_installed)
-        is ExtensionStatus.Unavailable -> status.reason.ifBlank { stringResource(R.string.editor_extension_unavailable) }
+        is ExtensionStatus.Unavailable -> status.reason.ifBlank {
+            stringResource(R.string.editor_extension_unavailable)
+        }
         is ExtensionStatus.Unknown, null -> stringResource(R.string.editor_extension_unknown)
     }
     Row(

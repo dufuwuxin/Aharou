@@ -146,7 +146,8 @@ class SkillSettingsController @Inject constructor(
     suspend fun loadSkillTypes(skillScope: SkillScope): List<com.aharou.feature.agent.domain.skill.SkillType> =
         withContext(Dispatchers.IO) { skillRepository.skillTypes.list(skillScope) }
 
-    suspend fun saveSkillType(type: com.aharou.feature.agent.domain.skill.SkillType, skillScope: SkillScope, expectedWorkspace: String?) {
+    suspend fun saveSkillType(type: com.aharou.feature.agent.domain.skill.SkillType, skillScope: SkillScope,
+        expectedWorkspace: String?) {
         withContext(Dispatchers.IO) { skillRepository.skillTypes.save(type, skillScope, expectedWorkspace) }
         refreshSkills()
     }
@@ -161,10 +162,12 @@ class SkillSettingsController @Inject constructor(
                 skillRepository.listAllSkills().map { entry ->
                     val resourcePaths = try { skillRepository.resourcePaths(entry.skill) }
                     catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (failure: Exception) { FileLogger.w(TAG, "Resource listing unavailable", failure); emptyList() }
+                    catch (failure: Exception) { FileLogger.w(TAG, "Resource listing unavailable",
+                        failure); emptyList() }
                     val resourceTexts = try { skillRepository.resourceTexts(entry.skill, resourcePaths) }
                     catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (failure: Exception) { FileLogger.w(TAG, "Resource text unavailable: ${entry.skill.name}", failure); emptyMap() }
+                    catch (failure: Exception) { FileLogger.w(TAG, "Resource text unavailable: ${entry.skill.name}",
+                        failure); emptyMap() }
                     SkillUiEntry(
                         name = entry.skill.name,
                         description = entry.skill.description,
@@ -178,7 +181,9 @@ class SkillSettingsController @Inject constructor(
                     keywords = entry.skill.keywords,
                         tags = entry.skill.tags,
                         typeIds = entry.skill.selectedTypeIds,
-                        typeNames = entry.skill.selectedTypeIds.map { skillRepository.skillTypes.get(it, entry.scope)?.name ?: it },
+                        typeNames = entry.skill.selectedTypeIds.map {
+                            skillRepository.skillTypes.get(it, entry.scope)?.name ?: it
+                        },
                         typeId = entry.skill.typeId,
                         typeName = entry.skill.typeId?.let { skillRepository.skillTypes.get(it, entry.scope)?.name },
                         builtin = entry.scope == SkillScope.BUILTIN
@@ -190,7 +195,9 @@ class SkillSettingsController @Inject constructor(
 
     /** 切换技能的启用/禁用状态（写入对应作用域的 skills.json）。 */
     suspend fun setSkillKeywords(entry: SkillUiEntry, enabled: Boolean, words: List<String>, confirmed: Boolean) {
-        withContext(Dispatchers.IO) { skillRepository.setKeywordPolicy(entry.name, entry.scope, enabled, words, confirmed) }
+        withContext(Dispatchers.IO) {
+            skillRepository.setKeywordPolicy(entry.name, entry.scope, enabled, words, confirmed)
+        }
         refreshSkills()
     }
 
@@ -393,7 +400,8 @@ class SkillSettingsController @Inject constructor(
 
     private suspend fun finishSkillImport(report: SkillImportReport) {
         _importState.value = SkillImportState.Done(report)
-        if (report.imported.isNotEmpty() || report.failures.any { it.error == SkillImportError.PARTIAL_IMPORT }) refreshSkills()
+        if (report.imported.isNotEmpty() || report.failures.any { it.error ==
+            SkillImportError.PARTIAL_IMPORT }) refreshSkills()
     }
 
     fun clearImportState() {
@@ -511,7 +519,10 @@ class SkillSettingsController @Inject constructor(
             scope.launch {
                 _marketLoading.value = true
                 _marketAlert.value = null
-                val listing = withContext(Dispatchers.IO) { skillMarketRepository.searchSkills(_marketSourceId.value, query) }
+                val listing =
+                    withContext(
+                        Dispatchers.IO
+                    ) { skillMarketRepository.searchSkills(_marketSourceId.value, query) }
                 marketSourceSkills = listing.skills
                 _marketSearching.value = true
                 publishMarket(listing.skills)
@@ -559,7 +570,9 @@ class SkillSettingsController @Inject constructor(
                 marketAdhocRepo = listing.repo
                 _marketSourceId.value = ADHOC_MARKET_ID
                 refreshAdhocSourceEntry()
-                val hits = listing.skills.filter { it.matchesQuery(query, _marketTranslations.value[it.translationKey()]) }
+                val hits = listing.skills.filter {
+                    it.matchesQuery(query, _marketTranslations.value[it.translationKey()])
+                }
                 _marketSearching.value = true
                 publishMarket(hits)
                 // 翻整个仓库而不是只翻命中的：中文关键词可能只存在于还没翻过的条目里
@@ -725,8 +738,7 @@ class SkillSettingsController @Inject constructor(
     fun ensureMarketCategories() {
         if (marketCategoryJob?.isActive == true) return
         val skills = if (_marketSourceId.value == ADHOC_MARKET_ID) marketAdhocSkills else marketSourceSkills
-        if (skills.isEmpty()) return
-        if (skills.all { it.translationKey() in _marketCategories.value }) return
+        if (skills.isEmpty() || skills.all { it.translationKey() in _marketCategories.value }) return
         categorizeMarket(skills)
     }
 

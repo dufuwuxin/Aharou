@@ -56,6 +56,10 @@ import compose.icons.feathericons.Key
 import compose.icons.feathericons.RefreshCw
 import compose.icons.feathericons.Zap
 
+private const val MILLIS_PER_SECOND = 1000
+private const val MINUTE_ROUND_UP = 59
+private const val SECONDS_PER_MINUTE = 60
+
 /** 卡片里最多列出的失败检查项名称数量，避免长列表撑高卡片。 */
 private const val MAX_SHOWN_FAILED_CHECKS = 3
 
@@ -289,7 +293,8 @@ private fun prStateLabel(state: PrState): String = stringResource(
 private fun prErrorText(state: PullRequestUiState): String = when (state.error) {
     PrErrorKind.RATE_LIMITED -> {
         val minutes = state.rateLimitResetEpochSec
-            ?.let { ((it - System.currentTimeMillis() / 1000).coerceAtLeast(0) + 59) / 60 }
+            ?.let { ((it - System.currentTimeMillis() / MILLIS_PER_SECOND).coerceAtLeast(0) + MINUTE_ROUND_UP) /
+                SECONDS_PER_MINUTE }
             ?.toInt() ?: 0
         if (minutes > 0) stringResource(R.string.git_pr_error_rate_limited_reset, minutes)
         else stringResource(R.string.git_pr_error_rate_limited)

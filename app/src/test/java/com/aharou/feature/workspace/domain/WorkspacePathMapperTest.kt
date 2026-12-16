@@ -73,7 +73,10 @@ class WorkspacePathMapperTest {
     @Test
     fun toHostFile_workspaceChild_mapsUnderHostWorkspace() {
         assertEquals(File(wsRoot, "src/Main.kt"), newMapper().toHostFile("~/workspace/src/Main.kt"))
-        assertEquals(File(wsRoot, "app/build.gradle.kts"), newMapper().toHostFile("$home/workspace/app/build.gradle.kts"))
+        assertEquals(
+            File(wsRoot, "app/build.gradle.kts"),
+            newMapper().toHostFile("$home/workspace/app/build.gradle.kts")
+        )
     }
 
     @Test

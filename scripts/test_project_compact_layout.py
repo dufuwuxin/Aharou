@@ -8,11 +8,40 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "app/src/main/java/com/aharou/feature/agent/presentation/component"
 WORKBENCH = (COMPONENT / "ProjectTaskWorkbench.kt").read_text()
 MAP = (COMPONENT / "ProjectTaskMap.kt").read_text()
+WORKBENCH_MENU = "DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false })"
+
+
+def code_tokens(text):
+    return [token for token in re.findall(
+        r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|\w+|[^\s]', text, re.DOTALL
+    ) if not token.startswith(("//", "/*"))]
+
+
+def code(text):
+    """Ignore source whitespace/comments without changing string literals or tokens."""
+    return " ".join(code_tokens(text))
+
+
+def code_pattern(text):
+    return r"\s*".join(
+        rf"\b{token}\b" if token.isidentifier() else re.escape(token)
+        for token in code_tokens(text)
+    )
+
+
+def replace_code(text, original, replacement):
+    mutant, count = re.subn(code_pattern(original), lambda _: replacement, text, count=1)
+    if count != 1:
+        raise AssertionError("Missing mutation target: " + original)
+    return mutant
 
 
 def region(text, marker, opening="{"):
     """Extract a balanced Kotlin block/call, excluding quoted/comment delimiters."""
-    start = text.index(opening, text.index(marker) + len(marker))
+    match = re.search(code_pattern(marker), text)
+    if match is None:
+        raise AssertionError("Missing Kotlin region: " + marker)
+    start = text.index(opening, match.end())
     closing = {"{": "}", "(": ")"}[opening]
     depth = 0
     for token in re.finditer(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|[{}()]', text[start:], re.DOTALL):
@@ -25,53 +54,64 @@ def region(text, marker, opening="{"):
     raise AssertionError("Unclosed Kotlin region: " + marker)
 
 
+def map_header(task_map):
+    column = region(task_map, "Column(modifier.onSizeChanged { viewportWidth = it.width / density })")
+    return region(column, "header")
+
+
 class ProjectCompactLayoutContract(unittest.TestCase):
+    def assert_code(self, expected, actual):
+        self.assertIn(f" {code(expected)} ", f" {code(actual)} ")
+
     def assert_branch_submit(self, workbench):
         submit = region(workbench, "onSubmit =", opening="{")
-        self.assertIn("viewModel.createRequirementBranch(projectId, description, parentId = addingParentId)", submit)
-        self.assertIn("onSelectRequirementBranch(branchId)", submit)
+        self.assert_code("viewModel.createRequirementBranch(projectId, description, parentId = addingParentId)", submit)
+        self.assert_code("onSelectRequirementBranch(branchId)", submit)
         self.assertNotIn("addTaskByDescription", submit)
 
     def assert_header(self, workbench):
-        header = region(workbench, "val header:")
-        self.assertNotIn('testTag("project_compact_header")', header)
-        self.assertNotIn("IconButton(onClick = onBack", header)
-        self.assertRegex(header, r"(?m)^        Surface\(shape = RoundedCornerShape\(Radius\.mdLarge\)")
-        self.assertEqual(1, header.count('testTag("project_workbench_header")'))
-        host = region(header, '            Box ')
-        self.assertIn("IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp))", host)
-        self.assertIn("DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false })", host)
-        menu = region(host, "onDismissRequest = { menuOpen = false })")
-        self.assertIn("mapMenu { menuOpen = false }", menu)
-        self.assertIn("sessionMenu { menuOpen = false }", menu)
-        self.assertIn('onClick = { expandedId = null; viewMode = if (viewMode == "map") "tree" else "map"; menuOpen = false }', menu)
-        self.assertIn("header = header, process = process)", workbench)
-        self.assertIn("} else {\n                header {}\n                LazyColumn(", workbench)
+        header = region(workbench, "val header")
+        self.assertNotIn(code('testTag("project_compact_header")'), code(header))
+        self.assertNotIn(code("IconButton(onClick = onBack"), code(header))
+        surface = region(header, "Surface", "(")
+        self.assert_code("shape = RoundedCornerShape(Radius.mdLarge)", surface)
+        self.assert_code('modifier = Modifier.fillMaxWidth().testTag("project_workbench_header")', surface)
+        self.assertEqual(1, code(header).count(code('testTag("project_workbench_header")')))
+        host = region(header, "Box")
+        self.assert_code("IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp))", host)
+        self.assert_code(WORKBENCH_MENU, host)
+        menu = region(host, WORKBENCH_MENU)
+        self.assert_code("mapMenu { menuOpen = false }", menu)
+        self.assert_code("sessionMenu { menuOpen = false }", menu)
+        self.assert_code('onClick = { expandedId = null; viewMode = if (viewMode == "map") "tree" else "map"; menuOpen = false }', menu)
+        task_map = region(workbench, "ProjectTaskMap", "(")
+        self.assert_code("header = header, process = process", task_map)
+        self.assert_code("} else { header {} LazyColumn(", workbench)
 
     def assert_stop(self, workbench):
-        menu = region(region(workbench, "val header:"), "onDismissRequest = { menuOpen = false })")
+        menu = region(region(workbench, "val header"), WORKBENCH_MENU)
         stop = region(menu, "if (projectId in state.activeProjectIds) DropdownMenuItem", "(")
         self.assertNotRegex(stop, r"\benabled\s*=")
-        self.assertIn('modifier = Modifier.testTag("project_flow_stop")', stop)
-        self.assertIn("onClick = { menuOpen = false; viewModel.stopProject(projectId) }", stop)
+        self.assert_code('modifier = Modifier.testTag("project_flow_stop")', stop)
+        self.assert_code("onClick = { menuOpen = false; viewModel.stopProject(projectId) }", stop)
         start = region(menu, "else DropdownMenuItem", "(")
-        self.assertIn("val executableTasks = tasks.filterNot { it.isRequirementBranch }", workbench)
+        self.assert_code("val executableTasks = tasks.filterNot { it.isRequirementBranch }", workbench)
         enabled = re.search(r"enabled\s*=\s*(.*?),\s*modifier", start, re.DOTALL)
         self.assertIsNotNone(enabled)
         self.assertEqual(
-            "!state.loading && !state.busy && !planning && "
-            "(selectedBranch != null && !branchHasChildren || executableTasks.any { !ProjectWorkflowPlan.delivered(it) } || "
-            "executableTasks.isEmpty() && (!project?.requirements.isNullOrBlank() || !project?.purpose.isNullOrBlank()))",
-            re.sub(r"\s+", " ", enabled.group(1)),
+            code("!state.loading && !state.busy && !planning && "
+                 "(selectedBranch != null && !branchHasChildren || executableTasks.any { !ProjectWorkflowPlan.delivered(it) } || "
+                 "executableTasks.isEmpty() && (!project?.requirements.isNullOrBlank() || !project?.purpose.isNullOrBlank()))"),
+            code(enabled.group(1)),
         )
-        self.assertIn("if (selectedBranch != null) viewModel.startRequirementBranch(projectId, selectedBranch.id)", start)
-        self.assertIn("else viewModel.startProject(projectId)", start)
+        self.assert_code("if (selectedBranch != null) viewModel.startRequirementBranch(projectId, selectedBranch.id)", start)
+        self.assert_code("else viewModel.startProject(projectId)", start)
 
     def assert_search(self, task_map):
         self.assertIn("var showSearch by rememberSaveable(projectId) { mutableStateOf(false) }", task_map)
         back = region(task_map, "BackHandler(enabled = showSearch)")
         close = region(task_map[task_map.index('IconButton(onClick = { showSearch = false;'):], 'IconButton', "(")
-        menu = region(task_map, "        header")
+        menu = map_header(task_map)
         toggle = region(menu, "DropdownMenuItem", "(")
         for callback in (back, region(close, "onClick ="), region(toggle, "onClick =")):
             self.assertIn('query = ""', callback)
@@ -97,7 +137,7 @@ class ProjectCompactLayoutContract(unittest.TestCase):
                                       ("Modifier.size(48.dp)", "Modifier.size(24.dp)"),
                                       ('testTag("project_workbench_header")', 'testTag("project_compact_header")'),
                                       ('testTag("project_workbench_header")', 'testTag("project_workbench_header"); IconButton(onClick = onBack) {}')):
-            mutant = WORKBENCH.replace(original, replacement, 1)
+            mutant = replace_code(WORKBENCH, original, replacement)
             self.assertNotEqual(mutant, WORKBENCH)
             with self.assertRaises(AssertionError):
                 self.assert_header(mutant)
@@ -111,8 +151,8 @@ class ProjectCompactLayoutContract(unittest.TestCase):
 
     def test_stop_remains_enabled_while_busy(self):
         self.assert_stop(WORKBENCH)
-        mutant = WORKBENCH.replace("if (projectId in state.activeProjectIds) DropdownMenuItem(",
-                                   "if (projectId in state.activeProjectIds) DropdownMenuItem(enabled = !state.busy,", 1)
+        mutant = replace_code(WORKBENCH, "if (projectId in state.activeProjectIds) DropdownMenuItem(",
+                              "if (projectId in state.activeProjectIds) DropdownMenuItem(enabled = !state.busy,")
         self.assertNotEqual(mutant, WORKBENCH)
         with self.assertRaises(AssertionError):
             self.assert_stop(mutant)
@@ -133,7 +173,7 @@ class ProjectCompactLayoutContract(unittest.TestCase):
     def assert_zoom_controls(self, task_map):
         for removed in ('testTag("map_zoom_in")', 'testTag("map_zoom_out")', 'testTag("map_fit")', "fun stepZoom("):
             self.assertNotIn(removed, task_map)
-        gesture = region(task_map, "            detectProjectMapGestures")
+        gesture = region(task_map, "detectProjectMapGestures")
         for contract in ("onDrag()", "ProjectTaskMapLayout.clampZoom(zoom * scale, minimum, MAX_ZOOM)",
                          "panX = centroid.x", "panY = centroid.y", "zoom = next"):
             self.assertIn(contract, gesture)
@@ -144,14 +184,14 @@ class ProjectCompactLayoutContract(unittest.TestCase):
         for old, new in (("ProjectTaskMapLayout.clampZoom(zoom * scale, minimum, MAX_ZOOM)", "zoom * scale"),
                          ("panX = centroid.x", "panX = 0f"), ("panY = centroid.y", "panY = 0f"),
                          ("zoom = next", "zoom = 1f"), ("Modifier.graphicsLayer", "Modifier")):
-            mutant = MAP.replace(old, new, 1)
+            mutant = replace_code(MAP, old, new)
             self.assertNotEqual(mutant, MAP)
             with self.assertRaises(AssertionError):
                 self.assert_zoom_controls(mutant)
         for old, new in (("!state.busy && !planning", "!planning"),
                          ("executableTasks.isEmpty() &&", ""),
                          ("!project?.purpose.isNullOrBlank()", "true")):
-            mutant = WORKBENCH.replace(old, new, 1)
+            mutant = replace_code(WORKBENCH, old, new)
             self.assertNotEqual(mutant, WORKBENCH)
             with self.assertRaises(AssertionError):
                 self.assert_stop(mutant)
@@ -160,32 +200,34 @@ class ProjectCompactLayoutContract(unittest.TestCase):
         self.assert_zoom_controls(MAP)
         for old in ("R.string.project_task_dependency_legend", "R.string.project_map_legend", '"map_reset"', "ProjectMapIcon("):
             self.assertNotIn(old, WORKBENCH + MAP)
-        menu = region(MAP, "        header")
-        self.assertEqual(2, menu.count("DropdownMenuItem("))
-        self.assertIn("if (allOpen) { expanded = emptySet(); measured.clear() } else expanded = tasks.mapTo(HashSet()) { it.id }", menu)
-        self.assertIn("suppressed = emptySet(); dismiss()", menu)
-        gesture = region(MAP, "            detectProjectMapGestures")
+        menu = map_header(MAP)
+        self.assertEqual(2, code(menu).count(code("DropdownMenuItem(")))
+        self.assert_code("val allOpen = tasks.isNotEmpty() && tasks.all { it.id in expanded }", menu)
+        expand = region(menu, 'modifier = Modifier.testTag("map_expand_all"), onClick =')
+        self.assert_code("if (allOpen) { expanded = emptySet(); measured.clear() } else expanded = tasks.mapTo(HashSet()) { it.id }", expand)
+        self.assert_code("suppressed = emptySet(); dismiss()", expand)
+        gesture = region(MAP, "detectProjectMapGestures")
         for contract in ("onDrag()", "ProjectTaskMapLayout.clampZoom(zoom * scale, minimum, MAX_ZOOM)", "panX = centroid.x", "panY = centroid.y", "zoom = next"):
             self.assertIn(contract, gesture)
 
     def test_icon_controls_have_48dp_targets(self):
-        header = region(WORKBENCH, "val header:")
-        self.assertRegex(header, r"(?m)^        Surface\(shape = RoundedCornerShape\(Radius\.mdLarge\)")
-        self.assertEqual(1, header.count('testTag("project_workbench_header")'))
-        buttons = list(re.finditer(r"\bIconButton(?=\()", header))
+        header = region(WORKBENCH, "val header")
+        self.assert_code("shape = RoundedCornerShape(Radius.mdLarge)", region(header, "Surface", "("))
+        self.assertEqual(1, code(header).count(code('testTag("project_workbench_header")')))
+        buttons = list(re.finditer(r"\bIconButton(?=\s*\()", header))
         self.assertEqual(1, len(buttons))
         for button in buttons:
-            self.assertIn("modifier = Modifier.size(48.dp)", region(header[button.start():], "IconButton", "("))
-        menu = region(header, "onDismissRequest = { menuOpen = false })")
-        self.assertEqual(6, menu.count("DropdownMenuItem("))
+            self.assert_code("modifier = Modifier.size(48.dp)", region(header[button.start():], "IconButton", "("))
+        menu = region(header, WORKBENCH_MENU)
+        self.assertEqual(6, code(menu).count(code("DropdownMenuItem(")))
         self.assertIn('modifier = Modifier.testTag("project_session_diagnostics")', menu)
         self.assertIn("Text(stringResource(R.string.session_diagnostics_title))", menu)
         self.assertIn("enabled = diagnostics != null", menu)
         self.assertIn("onClick = { menuOpen = false; diagnostics?.invoke() }", menu)
         self.assertNotIn("R.string.project_main_conversation", menu)
         self.assertNotIn("rootReader", WORKBENCH)
-        for controls in (menu, region(MAP, "        header")):
-            self.assertNotRegex(controls, r"\b(?:TextButton|IconButton|Button)\(")
+        for controls in (menu, map_header(MAP)):
+            self.assertNotRegex(controls, r"\b(?:TextButton|IconButton|Button)\s*\(")
             self.assertNotIn(".clickable", controls)
 
     def test_empty_branch_root_and_process_contracts_remain(self):
@@ -193,11 +235,13 @@ class ProjectCompactLayoutContract(unittest.TestCase):
                          "addingParentId = row.task.id", "onAddChild = { task ->",
                          "rootConversation()", "rootConversation = rootConversation",
                          "onAccept = { viewModel.accept(task) }", "readOnly = true",
-                         "(maxHeight * 0.9f).coerceIn(240.dp, 640.dp)"):
-            self.assertIn(contract, WORKBENCH)
-        self.assertIn("onAddChild(selected)", MAP)
-        self.assertIn("rootConversation()", MAP)
-        self.assertIn("fillMaxHeight(0.9f)", MAP)
+                         "private const val PROCESS_HEIGHT_FRACTION = 0.9f",
+                         "val processHeight = (maxHeight * PROCESS_HEIGHT_FRACTION).coerceIn(240.dp, 640.dp)"):
+            self.assert_code(contract, WORKBENCH)
+        self.assert_code("onAddChild(selected)", MAP)
+        self.assert_code("rootConversation()", MAP)
+        for tag in ("map_root_conversation", "map_process_sheet"):
+            self.assert_code(f'fillMaxHeight(fraction = 0.9f).testTag("{tag}")', MAP)
         self.assert_branch_submit(WORKBENCH)
         for resource in ("project_add_task", "project_node_add_child"):
             strings = ET.parse(ROOT / "app/src/main/res/values/strings.xml").getroot()
@@ -206,29 +250,33 @@ class ProjectCompactLayoutContract(unittest.TestCase):
     def test_branch_exclusion_and_creation_mutants_are_rejected(self):
         for old, new in (("tasks.filterNot { it.isRequirementBranch }", "tasks"),
                          ("executableTasks.any { !ProjectWorkflowPlan.delivered(it) }", "tasks.any { !ProjectWorkflowPlan.delivered(it) }")):
-            mutant = WORKBENCH.replace(old, new, 1)
+            mutant = replace_code(WORKBENCH, old, new)
             self.assertNotEqual(mutant, WORKBENCH)
             with self.assertRaises(AssertionError):
                 self.assert_stop(mutant)
         for old, new in (("viewModel.createRequirementBranch(", "viewModel.addTaskByDescription("),
                          ("parentId = addingParentId", "parentId = null"),
                          ("onSelectRequirementBranch(branchId)", "onSelectRequirementBranch(null)")):
-            mutant = WORKBENCH.replace(old, new, 1)
+            mutant = replace_code(WORKBENCH, old, new)
             self.assertNotEqual(mutant, WORKBENCH)
             with self.assertRaises(AssertionError):
                 self.assert_branch_submit(mutant)
-        self.assertIn("tasks.count { !it.isRequirementBranch && ProjectWorkflowPlan.delivered(it) }", MAP)
-        self.assertIn("tasks.count { !it.isRequirementBranch }", MAP)
+        self.assert_code("tasks.count { !it.isRequirementBranch && ProjectWorkflowPlan.delivered(it) }", MAP)
+        self.assert_code("tasks.count { !it.isRequirementBranch }", MAP)
 
     def test_sidebar_session_selection_and_chat_back_return_to_project_root(self):
-        main = (ROOT / "app/src/main/java/com/aharou/MainActivity.kt").read_text()
-        select = main[main.index("onSessionSelected = {"):main.index("onCreateProject = {")]
-        self.assertIn('navController.navigate("chat") {', select)
-        self.assertIn('popUpTo("projects") { inclusive = false }', select)
-        chat = main[main.index('composable("chat")'):main.index('composable("browser")')]
-        self.assertIn('BackHandler(enabled = !appDrawerState.isOpen)', chat)
-        self.assertIn('navController.navigate("projects")', chat)
-        self.assertIn('popUpTo("projects") { inclusive = false }', chat)
+        navigation = (ROOT / "app/src/main/java/com/aharou/AppNavigation.kt").read_text()
+        select = region(navigation, "onSessionSelected =")
+        self.assert_code("agentViewModel.selectSession(id)", select)
+        selected_route = region(select, 'navController.navigate("chat")')
+        self.assert_code('popUpTo("projects") { inclusive = false }', selected_route)
+        self.assert_code("launchSingleTop = true", selected_route)
+        self.assert_code("appDrawerScope.launch { appDrawerState.close() }", select)
+        chat = region(navigation, 'composable("chat")')
+        back = region(chat, "BackHandler(enabled = !appDrawerState.isOpen)")
+        back_route = region(back, 'navController.navigate("projects")')
+        self.assert_code('popUpTo("projects") { inclusive = false }', back_route)
+        self.assert_code("launchSingleTop = true", back_route)
 
     def test_menu_semantics_use_existing_chinese_resources(self):
         strings = {item.attrib["name"]: "".join(item.itertext()) for item in ET.parse(ROOT / "app/src/main/res/values/strings.xml").getroot() if item.tag == "string"}

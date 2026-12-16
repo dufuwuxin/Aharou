@@ -37,6 +37,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 
+private const val SESSION_HASH_MASK = 0xffff
+private const val NOTIFICATION_ID_RANGE = 100000
+
 /** 用户在授权通知里「直接回复」的文本，按会话投递。 */
 data class AgentPermissionReply(val sessionId: String, val text: String)
 
@@ -294,7 +297,7 @@ class AgentPermissionNotifier @Inject constructor(
      */
     private fun openSessionIntent(sessionId: String): PendingIntent = PendingIntent.getActivity(
         context,
-        REQUEST_OPEN_SESSION + (sessionId.hashCode() and 0xffff),
+        REQUEST_OPEN_SESSION + (sessionId.hashCode() and SESSION_HASH_MASK),
         Intent(context, MainActivity::class.java).apply {
             action = WidgetActions.ACTION_OPEN_CHAT
             putExtra(WidgetActions.EXTRA_SESSION_ID, sessionId)
@@ -396,7 +399,8 @@ class AgentPermissionNotifier @Inject constructor(
         )
     )
 
-    private fun rejectAction(sessionId: String, requestId: String, isBatch: Boolean = false) = NotificationCompat.Action(
+    private fun rejectAction(sessionId: String, requestId: String,
+        isBatch: Boolean = false) = NotificationCompat.Action(
         android.R.drawable.ic_menu_close_clear_cancel,
         context.getString(R.string.agent_perm_action_reject),
         PendingIntent.getBroadcast(
@@ -473,7 +477,7 @@ class AgentPermissionNotifier @Inject constructor(
         "$action|$sessionId|$requestId".hashCode()
 
     private fun notificationId(sessionId: String, requestId: String): Int =
-        NOTIFICATION_BASE + ("$sessionId|$requestId".hashCode() and 0x7fffffff) % 100000
+        NOTIFICATION_BASE + ("$sessionId|$requestId".hashCode() and Int.MAX_VALUE) % NOTIFICATION_ID_RANGE
 
     private fun ensureChannel() {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return

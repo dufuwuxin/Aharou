@@ -11,6 +11,11 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
+private const val HIGH_BYTE_SHIFT = 24
+private const val UPPER_BYTE_SHIFT = 16
+private const val LOW_BYTE_OFFSET = 3
+private const val MAX_CHUNK_INDEX = 0xFFFFFFFFL
+
 /**
  * 备份文件的对称加密：PBKDF2WithHmacSHA256 派生密钥 + 分块 AES/GCM/NoPadding。
  *
@@ -99,13 +104,13 @@ object BackupCrypto {
 
     /** 分块 nonce：随机基值（8 字节）+ 大端块序号（4 字节），共 96 位。 */
     private fun chunkNonce(nonceBase: ByteArray, index: Long): ByteArray {
-        val nonce = ByteArray(nonceBase.size + 4)
+        val nonce = ByteArray(size = nonceBase.size + 4)
         System.arraycopy(nonceBase, 0, nonce, 0, nonceBase.size)
         val o = nonceBase.size
-        nonce[o] = (index ushr 24).toByte()
-        nonce[o + 1] = (index ushr 16).toByte()
-        nonce[o + 2] = (index ushr 8).toByte()
-        nonce[o + 3] = index.toByte()
+        nonce[o] = (index ushr HIGH_BYTE_SHIFT).toByte()
+        nonce[o + 1] = (index ushr UPPER_BYTE_SHIFT).toByte()
+        nonce[o + 2] = (index ushr Byte.SIZE_BITS).toByte()
+        nonce[o + LOW_BYTE_OFFSET] = index.toByte()
         return nonce
     }
 
@@ -152,7 +157,7 @@ object BackupCrypto {
 
             if (isLast) break
             index++
-            if (index > 0xFFFFFFFFL) {
+            if (index > MAX_CHUNK_INDEX) {
                 throw BackupCryptoException(BackupCryptoError.FILE_TOO_LARGE, "备份文件过大，超出加密格式支持范围")
             }
         }
@@ -200,7 +205,7 @@ object BackupCrypto {
             output.write(plain)
             if (flag == 1) break
             index++
-            if (index > 0xFFFFFFFFL) throw BackupCryptoException(BackupCryptoError.CORRUPTED, "加密备份文件已损坏")
+            if (index > MAX_CHUNK_INDEX) throw BackupCryptoException(BackupCryptoError.CORRUPTED, "加密备份文件已损坏")
         }
         output.flush()
     }
@@ -214,7 +219,7 @@ object BackupCrypto {
         val iv = readFully(input, IV_LEN)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, deriveKey(password, salt), GCMParameterSpec(GCM_TAG_BITS, iv))
-        val buffer = ByteArray(64 * 1024)
+        val buffer = ByteArray(size = 64 * 1024)
         while (true) {
             val n = input.read(buffer)
             if (n < 0) break
@@ -229,9 +234,9 @@ object BackupCrypto {
     }
 
     private fun writeInt(output: OutputStream, value: Int) {
-        output.write(value ushr 24)
-        output.write(value ushr 16)
-        output.write(value ushr 8)
+        output.write(value ushr HIGH_BYTE_SHIFT)
+        output.write(value ushr UPPER_BYTE_SHIFT)
+        output.write(value ushr Byte.SIZE_BITS)
         output.write(value)
     }
 
@@ -241,7 +246,7 @@ object BackupCrypto {
         val b2 = input.read()
         val b3 = input.read()
         if (b0 < 0 || b1 < 0 || b2 < 0 || b3 < 0) throw BackupCryptoException(BackupCryptoError.TRUNCATED, "加密备份文件已截断")
-        return (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3
+        return (b0 shl HIGH_BYTE_SHIFT) or (b1 shl UPPER_BYTE_SHIFT) or (b2 shl Byte.SIZE_BITS) or b3
     }
 
     /** 尽量读满 [len] 字节，只有流结束时才会少于 [len]。 */

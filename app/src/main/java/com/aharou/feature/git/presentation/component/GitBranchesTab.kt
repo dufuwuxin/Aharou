@@ -247,7 +247,8 @@ internal fun BranchesTab(
     pendingDelete?.let { (name, isRemote) ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text(if (isRemote) stringResource(R.string.git_delete_remote_branch) else stringResource(R.string.git_delete_branch)) },
+            title = { Text(if (isRemote) stringResource(R.string.git_delete_remote_branch) else stringResource(R.string
+                .git_delete_branch)) },
             text = {
                 Text(
                     if (isRemote) stringResource(R.string.git_delete_remote_branch_confirm, name)
@@ -340,7 +341,8 @@ internal fun BranchesTab(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = { showCreateTagDialog = false }) { Text(stringResource(R.string.common_cancel)) }
+                    TextButton(onClick = { showCreateTagDialog =
+                        false }) { Text(stringResource(R.string.common_cancel)) }
                     Spacer(Modifier.width(Spacing.sm))
                     Button(
                         onClick = {
@@ -581,9 +583,12 @@ private fun BranchesOverview(
             Spacer(Modifier.height(Spacing.md))
 
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                StatusMetric(stringResource(R.string.common_local), localCount, MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                StatusMetric(stringResource(R.string.git_remote), remoteCount, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
-                StatusMetric(stringResource(R.string.git_tags), tagCount, MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                StatusMetric(stringResource(R.string.common_local), localCount, MaterialTheme.colorScheme.primary,
+                    Modifier.weight(1f))
+                StatusMetric(stringResource(R.string.git_remote), remoteCount, MaterialTheme.colorScheme.secondary,
+                    Modifier.weight(1f))
+                StatusMetric(stringResource(R.string.git_tags), tagCount, MaterialTheme.colorScheme.tertiary,
+                    Modifier.weight(1f))
             }
         }
     }
@@ -608,7 +613,8 @@ private fun RefSectionHeader(
         ExpandableChevronIcon(
             expanded = isExpanded,
             style = ChevronRotationStyle.RIGHT_DOWN,
-            contentDescription = if (isExpanded) stringResource(R.string.common_collapse) else stringResource(R.string.common_expand),
+            contentDescription =
+                if (isExpanded) stringResource(R.string.common_collapse) else stringResource(R.string.common_expand),
             size = 16.dp,
             tint = MaterialTheme.semanticColors.subtleText
         )
@@ -691,7 +697,8 @@ private fun RefRow(
     actions: List<RefAction> = emptyList()
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val contentColor = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val contentColor =
+        if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
     Surface(
         color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
         modifier = Modifier
@@ -719,7 +726,8 @@ private fun RefRow(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
-                    tint = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint =
+                        if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(Modifier.width(Spacing.md))
@@ -737,7 +745,8 @@ private fun RefRow(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme
+                            .onSurfaceVariant,
                         maxLines = 1
                     )
                 }
@@ -906,7 +915,8 @@ private fun ColumnScope.renderBranchTree(
                 }
                 RefRow(
                     name = node.segment,
-                    subtitle = if (isRemote) null else branchSubtitle(b, stringResource(R.string.git_checked_out), stringResource(R.string.git_no_upstream)),
+                    subtitle = if (isRemote) null else branchSubtitle(b, stringResource(R.string.git_checked_out),
+                        stringResource(R.string.git_no_upstream)),
                     icon = if (isRemote) FeatherIcons.Cloud else FeatherIcons.GitBranch,
                     isCurrent = b.current,
                     isLoading = checkoutLoading == b.name,
@@ -916,7 +926,8 @@ private fun ColumnScope.renderBranchTree(
             }
         }
         if (isFolder && isOpen) {
-            renderBranchTree(node.children, depth + 1, expanded, isRemote, checkoutLoading, onCheckout, onMergeBranch, onRenameBranch, onDeleteBranch, onDeleteRemoteBranch)
+            renderBranchTree(node.children, depth + 1, expanded, isRemote, checkoutLoading, onCheckout, onMergeBranch,
+                onRenameBranch, onDeleteBranch, onDeleteRemoteBranch)
         }
     }
 }

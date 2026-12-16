@@ -66,7 +66,11 @@ class TeamWorkflowRepository @Inject constructor(
      * 团队引用在这里一次性校验：工作流引用了不存在或已禁用的团队，跑起来第一阶段就会
      * `TEAM_NOT_FOUND` 全链失败，放在保存时就挡住。
      */
-    fun save(form: TeamWorkflowForm, originalName: String? = null): TeamWorkflowSaveError? { return synchronized(com.aharou.feature.agent.domain.skill.SkillParser) {
+    fun save(
+        form: TeamWorkflowForm,
+        originalName: String? = null
+    ): TeamWorkflowSaveError? {
+        return synchronized(com.aharou.feature.agent.domain.skill.SkillParser) {
         val name = form.name.trim()
         if (!AgentDefinitionRepository.isValidName(name)) return TeamWorkflowSaveError.INVALID_NAME
 

@@ -68,6 +68,15 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private const val LIGHT_BACKGROUND = 0.5f
+private const val GRADIENT_STOP = 0.42f
+private const val STRETCH_FACTOR = 0.14f
+private const val MIDPOINT = 0.5f
+private const val MAX_PAGE_OFFSET = 0.5f
+private const val STRETCH_PEAK = 1.10f
+private const val DRAG_SCALE = 1.05f
+private const val IDLE_SCALE = 0.98f
+
 /** 底部悬浮 tab 栏的单个 tab 项：图标 + 文案。 */
 data class FloatingTabItem(
     val icon: ImageVector,
@@ -94,7 +103,7 @@ fun FloatingTabBar(
     var scrollJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var dragGeneration by remember { mutableStateOf(0L) }
     val dragStateChange by rememberUpdatedState(onDragStateChange)
-    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val isLight = MaterialTheme.colorScheme.background.luminance() > LIGHT_BACKGROUND
 
     val contentAlpha by animateFloatAsState(
         targetValue = if (isScrolling) 0.35f else 1f,
@@ -112,7 +121,8 @@ fun FloatingTabBar(
     val pageBackgroundColor = MaterialTheme.semanticColors.pageBackground
 
     // 材质与描边画笔
-    val glassBackgroundBrush = remember(isLight, surfaceColor, surfaceVariantColor, cardSurfaceColor, mutedSurfaceColor) {
+    val glassBackgroundBrush = remember(isLight, surfaceColor, surfaceVariantColor, cardSurfaceColor,
+        mutedSurfaceColor) {
         if (isLight) {
             Brush.verticalGradient(
                 listOf(cardSurfaceColor.copy(alpha = 0.74f), mutedSurfaceColor.copy(alpha = 0.62f))
@@ -134,7 +144,7 @@ fun FloatingTabBar(
         Brush.linearGradient(
             colorStops = arrayOf(
                 0f to Color.White.copy(alpha = if (isLight) 0.50f else 0.16f),
-                0.42f to Color.White.copy(alpha = if (isLight) 0.08f else 0.03f),
+                GRADIENT_STOP to Color.White.copy(alpha = if (isLight) 0.08f else 0.03f),
                 1f to Color.White.copy(alpha = if (isLight) 0.02f else 0.08f)
             ),
             start = Offset.Zero,
@@ -186,7 +196,7 @@ fun FloatingTabBar(
     }
 
     // 果冻拉伸：在位移时根据 offsetFraction 产生平滑微拉伸
-    val stretchScaleX = 1f + 0.14f * (1f - abs(fraction - 0.5f) * 2f)
+    val stretchScaleX = 1f + STRETCH_FACTOR * (1f - abs(fraction - MIDPOINT) * 2f)
 
     Box(
         modifier = modifier
@@ -206,8 +216,10 @@ fun FloatingTabBar(
                 .shadow(
                     elevation = 8.dp,
                     shape = RoundedCornerShape(Radius.pill),
-                    ambientColor = if (isLight) Color.Black.copy(alpha = 0.08f) else Color(0xFF040A14).copy(alpha = 0.35f),
-                    spotColor = if (isLight) Color.Black.copy(alpha = 0.14f) else Color(0xFF040A14).copy(alpha = 0.50f)
+                    ambientColor = if (isLight) Color.Black.copy(alpha = 0.08f) else Color(color =
+                        0xFF040A14).copy(alpha = 0.35f),
+                    spotColor = if (isLight) Color.Black.copy(alpha = 0.14f) else Color(color = 0xFF040A14).copy(alpha =
+                        0.50f)
                 )
                 .clip(RoundedCornerShape(Radius.pill))
                 .background(glassBackgroundBrush)
@@ -217,14 +229,14 @@ fun FloatingTabBar(
                     val stroke = 1.dp.toPx()
                     drawLine(
                         color = Color.White.copy(alpha = if (isLight) 0.55f else 0.22f),
-                        start = Offset(size.width * 0.10f, stroke / 2),
-                        end = Offset(size.width * 0.90f, stroke / 2),
+                        start = Offset(x = size.width * 0.10f, stroke / 2),
+                        end = Offset(x = size.width * 0.90f, stroke / 2),
                         strokeWidth = stroke
                     )
                     drawLine(
                         color = Color.Black.copy(alpha = if (isLight) 0.05f else 0.18f),
-                        start = Offset(size.width * 0.10f, size.height - stroke / 2),
-                        end = Offset(size.width * 0.90f, size.height - stroke / 2),
+                        start = Offset(x = size.width * 0.10f, size.height - stroke / 2),
+                        end = Offset(x = size.width * 0.90f, size.height - stroke / 2),
                         strokeWidth = stroke
                     )
                 }
@@ -244,12 +256,17 @@ fun FloatingTabBar(
                                 val totalDistance = (maxX - minX).coerceAtLeast(1f)
                                 val boundedX = (x - tabWidth / 2f).coerceIn(minX, maxX)
                                 val progress = (boundedX - minX) / totalDistance
-                                val targetPageFloat = (progress * items.lastIndex).coerceIn(0f, items.lastIndex.toFloat())
+                                val targetPageFloat = (progress * items.lastIndex).coerceIn(
+                                    0f,
+                                    items.lastIndex.toFloat()
+                                )
 
                                 scrollJob?.cancel()
-                                scrollJob = coroutineScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                scrollJob = coroutineScope.launch(start =
+                                    kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                     val page = targetPageFloat.roundToInt().coerceIn(0, items.lastIndex)
-                                    val offsetFraction = (targetPageFloat - page).coerceIn(-0.5f, 0.5f)
+                                    val offsetFraction = (targetPageFloat - page).coerceIn(-MAX_PAGE_OFFSET,
+                                        MAX_PAGE_OFFSET)
                                     pagerState.scrollToPage(page, offsetFraction)
                                 }
                             }
@@ -258,7 +275,8 @@ fun FloatingTabBar(
                             val generation = dragGeneration
                             scrollJob?.cancel()
                             scrollJob = coroutineScope.launch {
-                                val targetPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction).roundToInt()
+                                val targetPage = (pagerState.currentPage +
+                                    pagerState.currentPageOffsetFraction).roundToInt()
                                 try {
                                     pagerState.animateScrollToPage(
                                         page = targetPage.coerceIn(0, items.lastIndex),
@@ -271,7 +289,8 @@ fun FloatingTabBar(
                             val generation = dragGeneration
                             scrollJob?.cancel()
                             scrollJob = coroutineScope.launch {
-                                val targetPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction).roundToInt()
+                                val targetPage = (pagerState.currentPage +
+                                    pagerState.currentPageOffsetFraction).roundToInt()
                                 try {
                                     pagerState.animateScrollToPage(
                                         page = targetPage.coerceIn(0, items.lastIndex),
@@ -320,7 +339,7 @@ fun FloatingTabBar(
                         .offset { IntOffset(indicatorX.roundToInt(), 0) }
                         .graphicsLayer {
                             scaleX = stretchScaleX
-                            scaleY = (2f - stretchScaleX).coerceIn(0.94f, 1f)
+                            scaleY = (2f - stretchScaleX).coerceIn(minimumValue = 0.94f, 1f)
                         }
                         .width(indicatorWidthDp)
                         .height(44.dp)
@@ -441,7 +460,7 @@ fun FloatingTabBar(
         label = "tabbar-content-alpha"
     )
 
-    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val isLight = MaterialTheme.colorScheme.background.luminance() > LIGHT_BACKGROUND
     val colorScheme = MaterialTheme.colorScheme
     val surfaceColor = colorScheme.surface
     val surfaceVariantColor = colorScheme.surfaceVariant
@@ -451,7 +470,8 @@ fun FloatingTabBar(
     val mutedSurfaceColor = MaterialTheme.semanticColors.mutedSurface
     val pageBackgroundColor = MaterialTheme.semanticColors.pageBackground
 
-    val glassBackgroundBrush = remember(isLight, surfaceColor, surfaceVariantColor, cardSurfaceColor, mutedSurfaceColor) {
+    val glassBackgroundBrush = remember(isLight, surfaceColor, surfaceVariantColor, cardSurfaceColor,
+        mutedSurfaceColor) {
         if (isLight) {
             Brush.verticalGradient(
                 listOf(cardSurfaceColor.copy(alpha = 0.74f), mutedSurfaceColor.copy(alpha = 0.62f))
@@ -473,7 +493,7 @@ fun FloatingTabBar(
         Brush.linearGradient(
             colorStops = arrayOf(
                 0f to Color.White.copy(alpha = if (isLight) 0.50f else 0.16f),
-                0.42f to Color.White.copy(alpha = if (isLight) 0.08f else 0.03f),
+                GRADIENT_STOP to Color.White.copy(alpha = if (isLight) 0.08f else 0.03f),
                 1f to Color.White.copy(alpha = if (isLight) 0.02f else 0.08f)
             ),
             start = Offset.Zero,
@@ -521,7 +541,7 @@ fun FloatingTabBar(
 
     val stretchScale = remember { Animatable(1f) }
     LaunchedEffect(selected) {
-        stretchScale.snapTo(1.10f)
+        stretchScale.snapTo(STRETCH_PEAK)
         stretchScale.animateTo(
             targetValue = 1f,
             animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
@@ -546,8 +566,10 @@ fun FloatingTabBar(
                 .shadow(
                     elevation = 8.dp,
                     shape = RoundedCornerShape(Radius.pill),
-                    ambientColor = if (isLight) Color.Black.copy(alpha = 0.08f) else Color(0xFF040A14).copy(alpha = 0.35f),
-                    spotColor = if (isLight) Color.Black.copy(alpha = 0.14f) else Color(0xFF040A14).copy(alpha = 0.50f)
+                    ambientColor = if (isLight) Color.Black.copy(alpha = 0.08f) else Color(color =
+                        0xFF040A14).copy(alpha = 0.35f),
+                    spotColor = if (isLight) Color.Black.copy(alpha = 0.14f) else Color(color = 0xFF040A14).copy(alpha =
+                        0.50f)
                 )
                 .clip(RoundedCornerShape(Radius.pill))
                 .background(glassBackgroundBrush)
@@ -557,14 +579,14 @@ fun FloatingTabBar(
                     val stroke = 1.dp.toPx()
                     drawLine(
                         color = Color.White.copy(alpha = if (isLight) 0.55f else 0.22f),
-                        start = Offset(size.width * 0.10f, stroke / 2),
-                        end = Offset(size.width * 0.90f, stroke / 2),
+                        start = Offset(x = size.width * 0.10f, stroke / 2),
+                        end = Offset(x = size.width * 0.90f, stroke / 2),
                         strokeWidth = stroke
                     )
                     drawLine(
                         color = Color.Black.copy(alpha = if (isLight) 0.05f else 0.18f),
-                        start = Offset(size.width * 0.10f, size.height - stroke / 2),
-                        end = Offset(size.width * 0.90f, size.height - stroke / 2),
+                        start = Offset(x = size.width * 0.10f, size.height - stroke / 2),
+                        end = Offset(x = size.width * 0.90f, size.height - stroke / 2),
                         strokeWidth = stroke
                     )
                 }
@@ -636,8 +658,10 @@ fun FloatingTabBar(
                         .align(Alignment.CenterStart)
                         .offset { IntOffset(indicatorX.roundToInt(), 0) }
                         .graphicsLayer {
-                            scaleX = if (isDragging) 1.05f else stretchScale.value
-                            scaleY = if (isDragging) 0.98f else (2f - stretchScale.value).coerceIn(0.95f, 1f)
+                            scaleX = if (isDragging) DRAG_SCALE else stretchScale.value
+                            scaleY = if (isDragging) IDLE_SCALE else (2f - stretchScale.value).coerceIn(minimumValue =
+                                0.95f,
+                                1f)
                         }
                         .width(indicatorWidthDp)
                         .height(44.dp)

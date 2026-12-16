@@ -80,6 +80,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val HTML_PROBE_CHARS = 160
+private const val LUMINANCE_THRESHOLD = 0.5f
+
 // ==================== 产物识别 ====================
 
 /** 聊天里可渲染的产物类型（本轮只覆盖完整 HTML 文档与完整 SVG）。 */
@@ -116,12 +119,12 @@ internal fun detectCodeArtifact(language: String?, code: String): CodeArtifact? 
     val start = code.indexOfFirst { !it.isWhitespace() }
     if (start < 0 || code[start] != '<') return null
     val body = code.substring(start)
-    val head = body.substring(0, minOf(body.length, 160)).lowercase()
+    val head = body.substring(0, minOf(body.length, HTML_PROBE_CHARS)).lowercase()
     if (head.startsWith("<!doctype") || head.startsWith("<html")) {
         return if (body.contains("</html>", ignoreCase = true)) CodeArtifact(ArtifactKind.HTML, code, lang) else null
     }
     val svgBody = if (head.startsWith("<?xml")) body.substringAfter("?>", body).trimStart() else body
-    val svgHead = svgBody.take(64).lowercase()
+    val svgHead = svgBody.take(n = 64).lowercase()
     if (svgHead.startsWith("<svg") || svgHead.startsWith("<!doctype svg")) {
         return if (svgBody.contains("</svg>", ignoreCase = true)) CodeArtifact(ArtifactKind.SVG, code, lang) else null
     }
@@ -245,7 +248,11 @@ private fun ArtifactPreviewHost(artifact: CodeArtifact, onDismiss: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onDismiss) {
-                    Icon(FeatherIcons.X, contentDescription = stringResource(R.string.common_close), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(
+                        FeatherIcons.X,
+                        contentDescription = stringResource(R.string.common_close),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 Text(
                     text = stringResource(R.string.common_preview),
@@ -266,10 +273,18 @@ private fun ArtifactPreviewHost(artifact: CodeArtifact, onDismiss: () -> Unit) {
                 IconButton(onClick = {
                     scope.launch {
                         clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("artifact", artifact.code)))
-                        Toast.makeText(appContext, appContext.getString(R.string.common_copy_success), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            appContext,
+                            appContext.getString(R.string.common_copy_success),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }) {
-                    Icon(FeatherIcons.Copy, contentDescription = stringResource(R.string.common_copy), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(
+                        FeatherIcons.Copy,
+                        contentDescription = stringResource(R.string.common_copy),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 IconButton(onClick = {
                     scope.launch {
@@ -280,7 +295,11 @@ private fun ArtifactPreviewHost(artifact: CodeArtifact, onDismiss: () -> Unit) {
                         Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
                     }
                 }) {
-                    Icon(FeatherIcons.Save, contentDescription = stringResource(R.string.common_save), tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(
+                        FeatherIcons.Save,
+                        contentDescription = stringResource(R.string.common_save),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.semanticColors.subtleBorder)
@@ -298,7 +317,7 @@ private fun ArtifactPreviewHost(artifact: CodeArtifact, onDismiss: () -> Unit) {
 /** 「查看代码」视图：复用消息里同一套高亮引擎（[buildHighlightedText]）与等宽字体。 */
 @Composable
 private fun ArtifactCodeView(code: String, language: String?, modifier: Modifier = Modifier) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = MaterialTheme.colorScheme.background.luminance() < LUMINANCE_THRESHOLD
     val highlightsBuilder = remember(isDark) { Highlights.Builder().theme(SyntaxThemes.atom(darkMode = isDark)) }
     val highlighted by produceState(initialValue = AnnotatedString(code), code, language, isDark) {
         value = withContext(Dispatchers.Default) { buildHighlightedText(code, language, highlightsBuilder) }
@@ -429,7 +448,10 @@ private const val SVG_SHELL = """<!DOCTYPE html>
 private const val WORKSPACE_ROOT = "~/workspace"
 
 /** 保存到当前工作区根，沿用 AI「写文件」的 `~/workspace/…` 路径约定；重名自动加后缀。 */
-private suspend fun saveArtifact(access: FileAccessProvider, artifact: CodeArtifact): String = withContext(Dispatchers.IO) {
+private suspend fun saveArtifact(
+    access: FileAccessProvider,
+    artifact: CodeArtifact
+): String = withContext(Dispatchers.IO) {
     val ext = if (artifact.kind == ArtifactKind.SVG) "svg" else "html"
     var path = "$WORKSPACE_ROOT/artifact.$ext"
     var index = 2

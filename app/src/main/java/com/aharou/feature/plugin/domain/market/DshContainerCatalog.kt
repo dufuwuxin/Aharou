@@ -7,6 +7,17 @@ import java.nio.charset.CodingErrorAction
 import java.util.Base64
 import java.util.UUID
 
+private const val LAST_PAGE = 10000
+private const val CURL_MISSING = 127
+private const val BASE64_MISSING = 126
+private const val CURL_DNS = 6
+private const val CURL_CONNECTION = 7
+private const val CURL_TIMEOUT = 28
+private const val CURL_CERTIFICATE = 60
+private const val CURL_CA_MISSING = 77
+private const val BASE64_LINE_WIDTH = 76
+private const val BASE64_QUANTUM = 4
+
 /** Public catalog only; never bootstraps a runtime or downloads package payloads. */
 internal class DshContainerCatalog(
     private val ready: () -> Boolean,
@@ -27,7 +38,7 @@ internal class DshContainerCatalog(
         private const val MAX_ENCODED = ((MAX_BYTES + 2) / 3) * 4
 
         internal fun command(page: Int): String {
-            require(page in 1..10000)
+            require(page in 1..LAST_PAGE)
             val file = "/tmp/aharou-dsh-${UUID.randomUUID()}.html"
             // curl's config and inherited proxy settings must not change this fixed public request.
             // Fold base64 output: the catalog HTML can exceed ProcessLineReader's single-line limit.
@@ -45,23 +56,26 @@ internal class DshContainerCatalog(
             check(result.exitCode != null) { "dsh_container_no_exit" }
             check(result.exitCode == 0) {
                 when (result.exitCode) {
-                    127 -> "dsh_container_curl_missing"
-                    126 -> "dsh_container_base64_missing"
-                    6 -> "dsh_container_dns"
-                    7 -> "dsh_container_connection"
-                    28 -> "dsh_container_timeout"
-                    60 -> "dsh_container_certificate"
-                    77 -> "dsh_container_ca_missing"
+                    CURL_MISSING -> "dsh_container_curl_missing"
+                    BASE64_MISSING -> "dsh_container_base64_missing"
+                    CURL_DNS -> "dsh_container_dns"
+                    CURL_CONNECTION -> "dsh_container_connection"
+                    CURL_TIMEOUT -> "dsh_container_timeout"
+                    CURL_CERTIFICATE -> "dsh_container_certificate"
+                    CURL_CA_MISSING -> "dsh_container_ca_missing"
                     else -> "dsh_container_exit:${result.exitCode}"
                 }
             }
             check(!result.outputTruncated) { "dsh_container_truncated" }
-            check(result.output.length <= MAX_ENCODED + MAX_ENCODED / 76 + 2) { "dsh_container_too_large" }
+            check(result.output.length <= MAX_ENCODED + MAX_ENCODED / BASE64_LINE_WIDTH +
+                2) { "dsh_container_too_large" }
             val encoded = result.output.filterNot { it == '\n' || it == '\r' }
             check(encoded.length <= MAX_ENCODED) { "dsh_container_too_large" }
-            check(encoded.isNotEmpty() && encoded.length % 4 == 0) { "dsh_container_invalid_base64" }
+            check(encoded.isNotEmpty() && encoded.length % BASE64_QUANTUM == 0) { "dsh_container_invalid_base64" }
             val bytes = try { Base64.getDecoder().decode(encoded) }
-            catch (failure: IllegalArgumentException) { throw IllegalStateException("dsh_container_invalid_base64", failure) }
+            catch (
+                failure: IllegalArgumentException
+            ) { throw IllegalStateException("dsh_container_invalid_base64", failure) }
             check(bytes.isNotEmpty() && bytes.size <= MAX_BYTES) { "dsh_container_too_large" }
             return Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()

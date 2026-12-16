@@ -15,20 +15,101 @@ def source(name):
 
 class ProjectChatComposerContract(unittest.TestCase):
     def assert_branch_binding(self, screen):
-        self.assertIn("var requirementBranchId by rememberSaveable(id, workspace)", screen)
-        selected = screen.split("val selectedBranch =", 1)[1].split("val chooseBranch:", 1)[0]
-        for guard in ("it.id == requirementBranchId", "it.projectId == id", "it.workspace == workspace", "it.isRequirementBranch"):
-            self.assertIn(guard, selected)
-        effect = screen.split("LaunchedEffect(id, workspace, project != null, state.workspace, requirementBranchId)", 1)[1].split("val ready =", 1)[0]
-        for contract in ("val requestedBranch = requirementBranchId",
+        self.assertIn("var requirementBranchId by rememberSaveable(id, workspace, currentSession)", screen)
+        self.assertIn("val currentBranchId = currentSession?.let", screen)
+        self.assertIn("(session in task.sessionIds || session in task.processSessionIds)", screen)
+        self.assertIn("val projectSessionsByProject = remember(state, currentSession, projectId)", screen)
+        self.assertIn("currentSession in projectSessionsByProject[candidate.workspace to candidate.id].orEmpty()", screen)
+        availability = screen.split("fun indexReady(", 1)[1].split("val branchIndexReady =", 1)[0]
+        self.assertIn("state.workspace == workspace && !state.loading && !state.busy && state.error == null", availability)
+        self.assertIn("workspace in state.indexedSessionWorkspaces", availability)
+        self.assertIn("workspace !in state.failedSessionWorkspaces", availability)
+        self.assertIn("var branchSelectionExplicit by remember(id, workspace, currentSession)", screen)
+        self.assertIn("fun ProjectTaskUiState.findBranch(branchId: String?)", screen)
+        lookup = screen.split("fun ProjectTaskUiState.findBranch(", 1)[1].split("val selectedBranch =", 1)[0]
+        for guard in ("tasks.singleOrNull", "task.id == branchId", "task.projectId == id",
+                      "task.workspace == workspace", "task.isRequirementBranch"):
+            self.assertIn(guard, lookup)
+        self.assertIn("val selectedBranch = state.findBranch(requirementBranchId)", screen)
+        effects = screen.split("val ready =", 1)[0]
+        self.assertIn("val branchIndexReady = indexReady(state)", effects)
+        self.assertEqual(1, effects.count("LaunchedEffect("))
+        effect = effects.split("LaunchedEffect(", 1)[1]
+        keys = effect.split(") {", 1)[0]
+        for key in ("currentSession", "branchIndexReady", "requirementBranchId", "selectedBranch?.id"):
+            self.assertIn(key, keys)
+        for contract in ("if (project == null || workspace.isBlank()) return@LaunchedEffect",
+                         "if (!branchIndexReady || currentSession != agent.currentSessionId.value) return@LaunchedEffect",
+                         "val requestedBranch = if (branchSelectionExplicit) requirementBranchId else currentBranchId",
+                         "if (requirementBranchId != requestedBranch)",
+                         "if (requestedBranch == null || sessionId != currentSession) sessionId = null",
+                         "if (requestedBranch != null && selectedBranch == null)",
+                         "requirementBranchId = null",
+                         "if (sessionId != null && sessionId == currentSession &&",
+                         "try {",
                          "if (requestedBranch == null) projects.ensureProjectSession(id, workspace)",
                          "else projects.ensureBranchSession(requestedBranch, workspace)",
                          "currentCoroutineContext().ensureActive()",
-                         "projects.state.value.workspace == workspace && requirementBranchId == requestedBranch",
+                         "val latestState = projects.state.value",
+                         "val latestProject = latestState.projects.singleOrNull",
+                         "it.id == id && it.workspace == workspace",
+                         "val targetLinked = if (requestedBranch == null)",
+                         "target in latestProject?.flowSessionIds.orEmpty()",
+                         "latestState.findBranch(requestedBranch)?.let { branch ->",
+                         "target in branch.sessionIds || target in branch.processSessionIds",
+                         "val stillBound = current == currentSession && indexReady(latestState) && latestProject != null &&",
+                         "targetLinked",
+                         "val branchReady = requestedBranch == null || latestState.findBranch(requestedBranch) != null",
+                         "val selectionMatches = requirementBranchId == requestedBranch && branchReady",
+                         "if (stillBound && selectionMatches)",
                          "sessionId = target; agent.selectSession(target)"):
             self.assertIn(contract, effect)
+            effect = effect.split(contract, 1)[1]
         self.assertIn("requirementBranchId = requirementBranchId, onSelectRequirementBranch = chooseBranch", screen)
-        self.assertIn("branchSessionId = sessionId.takeIf { requirementBranchId != null }", screen)
+        self.assertIn("branchSessionId = validSessionId.takeIf { requirementBranchId != null }", screen)
+
+    def test_sidebar_filters_sessions_to_available_indexed_workspaces(self):
+        navigation = (JAVA / "AppNavigation.kt").read_text()
+        browser = source("WorkspaceSessionBrowser.kt")
+        self.assertIn(
+            "readySessionWorkspacePaths(projectTaskState.indexedSessionWorkspaces,",
+            navigation,
+        )
+        self.assertIn("projectTaskState.failedSessionWorkspaces)", navigation)
+        self.assertIn(
+            "readySessionWorkspacePaths(projectState.indexedSessionWorkspaces, usablePaths,",
+            browser,
+        )
+        self.assertIn("val readyPaths = readySessionWorkspacePaths(", browser)
+        self.assertIn("indexedPaths.intersect(usablePaths) - failedPaths", browser)
+        for name in ("projectSessions", "sidebarSessions"):
+            with self.subTest(name=name):
+                self.assertNotIn(f"val {name} = sessionsByWorkspace.values.flatten()", navigation)
+        self.assertIn("val indexedSidebarSessions = sessionsByWorkspace.values.flatten()", navigation)
+        self.assertIn("val visibleGroups = sessions.filterKeys { it in readyPaths }", browser)
+
+    def test_workspace_switch_checks_the_session_after_lookup(self):
+        view_model = (JAVA / "feature/agent/presentation/AIAgentViewModel.kt").read_text()
+        selection = view_model.split("fun selectSession(id: String)", 1)[1].split("fun deleteSessions(", 1)[0]
+        self.assertNotIn("if (_currentSessionId.value == id) return", selection)
+        self.assertEqual(1, selection.count("_sessionSwitchEvents.tryEmit(Unit)"))
+        self.assertNotIn("workspaceRepository.currentPath()", selection)
+        for part in ("sessionSelection = sessionSelection.begin()", "val epoch = sessionSelection.epoch",
+                     "if (_currentSessionId.getAndUpdate { id } != id) _sessionSwitchEvents.tryEmit(Unit)",
+                     "sessionUseCase.getSessionById(id)",
+                     "if (sessionSelection.epoch != epoch || _currentSessionId.value != id) return@launch",
+                     "val published = workspaceRepository.current.value?.path",
+                     "val path = bound ?: published ?: return@launch",
+                     "sessionSelection.expectWorkspace(epoch, path)",
+                     "if (path == published) setWorkspace(path) else workspaceRepository.selectWorkspaceByPath(path)",
+                     "sessionSelection = sessionSelection.finish(epoch)"):
+            self.assertIn(part, selection)
+            selection = selection.split(part, 1)[1]
+        gate = (JAVA / "feature/agent/presentation/SessionWorkspaceGate.kt").read_text()
+        self.assertIn("selection.targetWorkspace?.let { it == path }", gate)
+        self.assertIn("shouldApplyWorkspaceChange(path, selectedPath, this, force)", gate)
+        self.assertIn("sessionSelection.onWorkspaceChange(", view_model.split("fun setWorkspace(", 1)[1].split("val sessionWorkspaces", 1)[0])
+        self.assertIn("force = true", source("WorkspaceSessionBrowser.kt"))
 
     def test_same_chat_consumer_and_default_compatibility(self):
         panel = source("AIChatPanel.kt")
@@ -45,24 +126,66 @@ class ProjectChatComposerContract(unittest.TestCase):
         for contract in ("ensureProjectSession(", "messages.loaded", "messages.sessionId == sessionId",
                          "currentSession == sessionId", "ProjectTaskConversation(", "flowSessionIds", "task.sessionIds"):
             self.assertIn(contract, screen)
-        main = (JAVA / "MainActivity.kt").read_text()
-        self.assertIn("ProjectChatScreen(", main)
-        self.assertIn("rememberProjectChatBinding(", main)
-        self.assertIn("AIChatPanel(", main)
-        self.assertIn("bodyOverride = projectChat?.body, floatingComposer = projectChat != null, projectConversation = projectChat?.rootConversation,", main)
-        self.assertIn("if (bodyOverride == null) ChatHeader(", source("AIChatPanel.kt"))
+        navigation = (JAVA / "AppNavigation.kt").read_text()
+        self.assertIn("ProjectChatScreen(", navigation)
+        self.assertIn("rememberProjectChatBinding(", navigation)
+        self.assertIn("AIChatPanel(", navigation)
+        for contract in ("bodyOverride = projectChat?.body", "floatingComposer = projectChat != null",
+                         "projectConversation = projectChat?.rootConversation", "composerSessionId = projectChat?.sessionId"):
+            self.assertIn(contract, navigation)
         self.assertIn("if (bodyOverride == null) ChatHeader(", source("AIChatPanel.kt"))
         self.assertIn("header = header, process = process)", source("ProjectTaskWorkbench.kt"))
 
     def test_project_card_route_mounts_the_workbench_and_its_bound_composer(self):
-        main = (JAVA / "MainActivity.kt").read_text()
-        route = main.split('composable("projects/{projectId}")', 1)[1].split('composable("tasks/{taskId}")', 1)[0]
+        main = (JAVA / "AppNavigation.kt").read_text()
+        self.assertIn('PROJECT_CHAT_ROUTE = "projects/{projectId}?workspace={workspace}"', main)
+        self.assertIn('"projects/${Uri.encode(projectId)}?workspace=${Uri.encode(workspace)}"', main)
+        route = main.split('composable(PROJECT_CHAT_ROUTE,', 1)[1].split('composable("tasks/{taskId}")', 1)[0]
+        self.assertIn('projectWorkspace = entry.arguments?.getString("workspace")', route)
         self.assertIn("ProjectChatScreen(", route)
         screen = source("ProjectChatScreen.kt").split("fun ProjectChatScreen(", 1)[1]
         self.assertNotIn("ProjectMindMapScreen(", screen)
         for contract in ("rememberProjectChatBinding(", "AIChatPanel(", "bodyOverride = binding.body",
                          "floatingComposer = true", "composerSessionId = binding.sessionId"):
             self.assertIn(contract, screen)
+
+    def test_project_binding_stays_composed_during_route_loading(self):
+        screen = source("ProjectChatScreen.kt")
+        route = screen.split("fun ProjectChatScreen(", 1)[1]
+        binding = route.index("rememberProjectChatBinding(")
+        gate = route.index("if (project == null || !ready)")
+        self.assertLess(binding, gate)
+        self.assertIn("bodyOverride = binding.body", route)
+        self.assertIn("floatingComposer = true", route)
+        self.assertIn("composerSessionId = binding.sessionId", route)
+
+    def test_unready_binding_id_cannot_reach_project_body(self):
+        screen = source("ProjectChatScreen.kt")
+        self.assertIn("val validSessionId = sessionId.takeIf { ready }", screen)
+        root = screen.split("val rootConversation:", 1)[1].split("return ProjectChatBinding", 1)[0]
+        self.assertIn("val root = if (!ready) null else", root)
+        self.assertIn("validSessionId?.takeIf { requirementBranchId == null }", root)
+        self.assertIn("return ProjectChatBinding(validSessionId, rootConversation)", screen)
+        self.assertIn("branchSessionId = validSessionId.takeIf { requirementBranchId != null }", screen)
+
+    def test_sidebar_selection_and_expand_state_are_accessible(self):
+        sidebar = (ROOT / "app/src/main/java/com/aharou/core/ui/AppSidebar.kt").read_text()
+        self.assertIn("semantics { selected = session.selected }", sidebar)
+        self.assertIn("stateDescription = projectSessionsStateDescription", sidebar)
+        resources = (ROOT / "app/src/main/res/values/strings.xml").read_text()
+        self.assertIn('<string name="sidebar_project_sessions_expanded">', resources)
+        self.assertIn('<string name="sidebar_project_sessions_collapsed">', resources)
+
+    def test_fork_origin_only_uses_available_indexed_sessions(self):
+        navigation = (JAVA / "AppNavigation.kt").read_text()
+        self.assertIn("val indexedSidebarSessions = sessionsByWorkspace.values.flatten()", navigation)
+        listing = navigation.split("val indexedSidebarSessions =", 1)[1].split("val projectLinkedSessionIds", 1)[0]
+        self.assertIn("it.workspacePath in indexedSidebarPaths", listing)
+        origin = navigation.split("forkOrigin = session.forkParentSessionId?.let", 1)[1].split("deleteConfirmOpen =", 1)[0]
+        self.assertIn("indexedSidebarSessions.firstOrNull", origin)
+        self.assertIn("it.workspacePath == session.workspacePath && it.id == parent", origin)
+        self.assertIn("}?.title", origin)
+        self.assertNotRegex(navigation, r"sessionsByWorkspace\.values\.flatten\(\)\s*\.firstOrNull")
 
     def test_status_questions_do_not_force_requirement_writes(self):
         screen = source("ProjectChatScreen.kt")
@@ -117,9 +240,11 @@ class ProjectChatComposerContract(unittest.TestCase):
     def assert_root_diagnostics_binding(self, screen, workbench, main):
         for contract in ("rootConversation =", "ProjectRootConversation(records, agent, onToolDetail)",
                          "it.id in project?.flowSessionIds.orEmpty()", "it.parentId == null", "it.workspacePath == workspace",
-                         "ProjectChatBinding(sessionId.takeIf { ready }, rootConversation)"):
+                         "ProjectChatBinding(validSessionId, rootConversation)"):
             self.assertIn(contract, screen)
         self.assertIn("projectConversation = projectChat?.rootConversation", main)
+        self.assertIn("if (selectedTask.isRequirementBranch && selectedTask.id != requirementBranchId) return@LaunchedEffect", workbench)
+        self.assertIn("var appliedSelection by rememberSaveable(projectId)", workbench)
         for contract in ("if (id == rootId) onSelectRequirementBranch(null)", "rootConversation()",
                          'Modifier.testTag("project_session_diagnostics")', "enabled = diagnostics != null",
                          "onClick = { menuOpen = false; diagnostics?.invoke() }",
@@ -129,7 +254,7 @@ class ProjectChatComposerContract(unittest.TestCase):
 
     def test_root_node_opens_bound_conversation_with_live_streams(self):
         self.assert_root_diagnostics_binding(source("ProjectChatScreen.kt"), source("ProjectTaskWorkbench.kt"),
-                                             (JAVA / "MainActivity.kt").read_text())
+                                             (JAVA / "AppNavigation.kt").read_text())
         self.assertIn("projectConversation = projectConversation", source("AIChatPanel.kt"))
         self.assertIn("SessionDiagnosticTab.PLANNING -> projectConversation?.invoke()", source("SessionDiagnosticsSheet.kt"))
         self.assertIn("rootStyle, onClick = onOpenRoot)", source("ProjectTaskMap.kt"))
@@ -143,7 +268,7 @@ class ProjectChatComposerContract(unittest.TestCase):
     def test_root_diagnostics_rejects_cross_scope_or_disconnected_records(self):
         screen = source("ProjectChatScreen.kt")
         workbench = source("ProjectTaskWorkbench.kt")
-        main = (JAVA / "MainActivity.kt").read_text()
+        main = (JAVA / "AppNavigation.kt").read_text()
         for old, new in (("it.id in project?.flowSessionIds.orEmpty()", "true"),
                          ("it.parentId == null", "true"),
                          ("it.workspacePath == workspace", "true")):
@@ -171,8 +296,9 @@ class ProjectChatComposerContract(unittest.TestCase):
         process = source("ProjectTaskProcess.kt")
         self.assertNotIn("if (!readOnly && task.status", process)
         self.assertIn("if (task.status == com.aharou.feature.agent.domain.task.ProjectTaskStatus.REVIEW) TextButton(onClick = onAccept,", process)
-        for gate in ("task.acceptance.isNotBlank()", "task.evidenceRefs.isNotEmpty()", "ProjectWorkflowPlan.delivered(task)"):
+        for gate in ("task.acceptance.isNotBlank()", "task.evidenceRefs.isNotEmpty()"):
             self.assertIn(gate, process)
+        self.assertRegex(process, r"ProjectWorkflowPlan\s*\.delivered\(task\)")
         self.assertIn("if (!readOnly) TextButton(onClick = onEdit)", process)
         self.assertIn("onAccept = { viewModel.accept(task) }", source("ProjectTaskWorkbench.kt"))
 
@@ -181,12 +307,35 @@ class ProjectChatComposerContract(unittest.TestCase):
         self.assert_branch_binding(screen)
         for old, new in (("projects.ensureBranchSession(requestedBranch, workspace)", "projects.ensureProjectSession(id, workspace)"),
                          ("requirementBranchId == requestedBranch", "true"),
-                         ("it.projectId == id", "true"),
-                         ("it.workspace == workspace", "true")):
-            mutant = screen.replace(old, new, 1)
-            self.assertNotEqual(mutant, screen)
-            with self.assertRaises(AssertionError):
-                self.assert_branch_binding(mutant)
+                         ("state.error == null", "true"),
+                         ("!state.loading", "true"),
+                         ("indexReady(latestState)", "true"),
+                         ("current == currentSession", "true"),
+                         ("requestedBranch == null || sessionId != currentSession", "false"),
+                         ("latestState.findBranch(requestedBranch) != null", "true"),
+                         ("latestState.findBranch(requestedBranch)", "state.findBranch(requestedBranch)"),
+                         ("state.findBranch(requirementBranchId)", "state.findBranch(currentBranchId)"),
+                         ("it.id == id && it.workspace == workspace", "it.id == id"),
+                         ("latestProject != null", "true"),
+                         ("target in latestProject?.flowSessionIds.orEmpty()", "true"),
+                         ("target in branch.sessionIds || target in branch.processSessionIds", "true"),
+                         ("&& selectionMatches", "&& true"),
+                         ("if (requestedBranch != null && selectedBranch == null)", "if (false)"),
+                         ("!state.busy", "true"),
+                         ("currentCoroutineContext().ensureActive()", "Unit")):
+            with self.subTest(guard=old):
+                mutant = screen.replace(old, new, 1)
+                self.assertNotEqual(mutant, screen)
+                with self.assertRaises(AssertionError):
+                    self.assert_branch_binding(mutant)
+        lookup = screen.split("fun ProjectTaskUiState.findBranch(", 1)[1].split("val selectedBranch =", 1)[0]
+        for guard in ("task.id == branchId", "task.projectId == id", "task.workspace == workspace",
+                      "task.isRequirementBranch", "tasks.singleOrNull"):
+            with self.subTest(guard=guard):
+                mutant = screen.replace(lookup, lookup.replace(guard, "true", 1), 1)
+                self.assertNotEqual(mutant, screen)
+                with self.assertRaises(AssertionError):
+                    self.assert_branch_binding(mutant)
         workbench = source("ProjectTaskWorkbench.kt")
         toggle = workbench.split("val toggle:", 1)[1].split("val process:", 1)[0]
         self.assertIn("if (id == rootId) onSelectRequirementBranch(null)", toggle)
@@ -199,12 +348,14 @@ class ProjectChatComposerContract(unittest.TestCase):
     def test_branch_sessions_are_linked_only_to_the_same_branch(self):
         vm = (JAVA / "feature/agent/presentation/ProjectTaskViewModel.kt").read_text()
         branch = vm.split("suspend fun ensureBranchSession(", 1)[1].split("\n    fun createRequirementBranch(", 1)[0]
-        for contract in ("sessionMutex.withLock", "it.id == branchId && it.workspace == workspace && it.isRequirementBranch",
-                         "val key = workspace to branchId", "branch.sessionIds +", "pendingBranchSessions[key]",
-                         "it.parentId == null && it.workspacePath == workspace", "sessions.upsertSession(it)",
-                         "repository.transact(workspace)", "it.projectId == branch.projectId",
-                         "latest.copy(sessionIds = latest.sessionIds + session.id)"):
+        for contract in ("sessionMutex.withLock", "val key = workspace to branchId", "branch.sessionIds +",
+                         "pendingBranchSessions[key]", "sessions.upsertSession(it)", "repository.transact(workspace)"):
             self.assertIn(contract, branch)
+        for contract in (r"it\.id == branchId && it\.workspace == workspace &&\s*it\.isRequirementBranch",
+                         r"it\.parentId == null && it\.workspacePath ==\s*workspace",
+                         r"it\.projectId ==\s*branch\.projectId",
+                         r"latest\.copy\(sessionIds = latest\.sessionIds \+\s*session\.id\)"):
+            self.assertRegex(branch, contract)
         self.assertNotIn("flowSessionIds", branch)
         self.assertNotIn("linkProjectExecution", branch)
         create = vm.split("fun createRequirementBranch(", 1)[1].split("\n    fun selectProject(", 1)[0]
@@ -227,7 +378,9 @@ class ProjectChatComposerContract(unittest.TestCase):
         workbench = source("ProjectTaskWorkbench.kt")
         self.assertIn("if (!row.task.isRequirementBranch) Text(row.task.owner", workbench)
         vm = (JAVA / "feature/agent/presentation/ProjectTaskViewModel.kt").read_text()
-        self.assertIn(".filterNot { it.isRequirementBranch }.groupingBy", vm)
+        executable = (JAVA / "feature/agent/domain/task/ProjectGoalPlan.kt").read_text()
+        self.assertRegex(vm, r"\.filterNot \{ it\.isRequirementBranch \}\.map \{ workspace to it\.projectId\.orEmpty\(\) \} \}\s*\.groupingBy \{ it \}\.eachCount\(\)")
+        self.assertIn("val executable = tasks.filterNot { it.isRequirementBranch }", executable)
         accept = vm.split("fun accept(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("if (task.isRequirementBranch || task.status !=", accept)
 

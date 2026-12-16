@@ -139,12 +139,49 @@ object BrowserUseJS {
      */
     fun waitCondition(condition: String): String = when {
         condition.startsWith("text*=") ->
-            "return !!(document.body && document.body.innerText.includes(${jsQuote(condition.substring(6))}));"
+            (
+                "return !!(document.body && " +
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                (
+                "document.body.innerText.includes(${jsQuote(condition.substring(startIndex = 6))}));" +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            ) +
+                ""
+            )
         condition.startsWith("text=") ->
-            "var __t=${jsQuote(condition.substring(5))};var __els=document.querySelectorAll('*');" +
+            "var __t=${jsQuote(condition.substring(startIndex = 5))};var __els=document.querySelectorAll('*');" +
                 "for(var i=0;i<__els.length;i++){if(__els[i].textContent.trim()===__t)return true;}return false;"
         condition.startsWith("selector=") ->
-            "$selectorHelper\nreturn !!__resolveSelector(${jsQuote(condition.substring(9))});"
+            "$selectorHelper\nreturn !!__resolveSelector(${jsQuote(condition.substring(startIndex = 9))});"
         else -> "$selectorHelper\nreturn !!__resolveSelector(${jsQuote(condition)});"
     }
 

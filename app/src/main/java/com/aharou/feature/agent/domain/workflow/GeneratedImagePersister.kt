@@ -10,6 +10,9 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val BASE64_BLOCK_BYTES = 3
+private const val BASE64_BLOCK_CHARS = 4
+
 /**
  * 把模型直出的图片（base64）落盘到 `~/.aharou/generated-images/`，返回带容器路径的 images
  * 与一一对应的 UI 附件（附件只带路径不含 base64，落库不撑爆数据库行）。
@@ -27,11 +30,11 @@ class GeneratedImagePersister @Inject constructor(
             val attachments = mutableListOf<AgentAttachment>()
             images.forEach { image ->
                 runCatching {
-                    val estimatedBytes = image.base64Data.length.toLong() * 3 / 4
+                    val estimatedBytes = image.base64Data.length.toLong() * BASE64_BLOCK_BYTES / BASE64_BLOCK_CHARS
                     if (estimatedBytes > MAX_BYTES) return@runCatching
                     val bytes = Base64.decode(image.base64Data, Base64.DEFAULT)
                     if (bytes.isEmpty() || bytes.size > MAX_BYTES) return@runCatching
-                    val unique = "${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+                    val unique = "${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(n = 8)}"
                     val targetPath = "$DIR/gen_$unique.${extForMime(image.mimeType)}"
                     fileAccess.writeBytes(targetPath, bytes, overwrite = false)
                     val displayPath = fileAccess.toDisplayPath(targetPath)

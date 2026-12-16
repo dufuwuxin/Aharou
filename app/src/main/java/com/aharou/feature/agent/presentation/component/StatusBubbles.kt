@@ -76,6 +76,14 @@ import compose.icons.feathericons.Key
 import compose.icons.feathericons.RefreshCw
 import kotlinx.coroutines.delay
 
+private const val NANOS_PER_MILLISECOND = 1_000_000L
+private const val NANOS_PER_SECOND = 1_000_000_000f
+private const val BOUNCE_DURATION_MS = 900
+private const val BOUNCE_HEIGHT = 5f
+private const val BOUNCE_PEAK_MS = 180
+private const val BOUNCE_END_MS = 360
+private const val DOT_STAGGER_MS = 150
+
 /** 涟漪高光一个来回的周期（ms）。 */
 private const val RIPPLE_PERIOD_MS = 1600
 
@@ -316,7 +324,8 @@ private fun RetryBadge(
         )
         ExpandableChevronIcon(
             expanded = expanded,
-            contentDescription = if (expanded) stringResource(R.string.common_collapse) else stringResource(R.string.common_expand),
+            contentDescription =
+                if (expanded) stringResource(R.string.common_collapse) else stringResource(R.string.common_expand),
             tint = MaterialTheme.colorScheme.primary,
             size = 14.dp
         )
@@ -663,12 +672,12 @@ internal fun rememberTypewriterStreamingText(
         } else {
             null
         }
-        val drainDeadlineNanos = now + TYPEWRITER_DRAIN_HARD_MS * 1_000_000L
+        val drainDeadlineNanos = now + TYPEWRITER_DRAIN_HARD_MS * NANOS_PER_MILLISECOND
         if (!draining) {
             // 记录本次到达事件，裁剪速率窗口（保留最近 WINDOW 内至少 2 条）
             if (lastArrivalNanos != 0L) {
                 arrivals.addLast(now to codePoints)
-                val windowNanos = TYPEWRITER_RATE_WINDOW_MS * 1_000_000L
+                val windowNanos = TYPEWRITER_RATE_WINDOW_MS * NANOS_PER_MILLISECOND
                 while (arrivals.size > 2 && now - arrivals.first().first > windowNanos) {
                     arrivals.removeFirst()
                 }
@@ -678,22 +687,22 @@ internal fun rememberTypewriterStreamingText(
 
         // 帧驱动推进显示进度，追平本次文本即退出（text 再变化时本协程被取消重启）
         val renderIntervalNanos = if (text.length > STREAMING_RENDER_WINDOW_CHARS) {
-            TYPEWRITER_RENDER_INTERVAL_LONG_MS * 1_000_000L
+            TYPEWRITER_RENDER_INTERVAL_LONG_MS * NANOS_PER_MILLISECOND
         } else {
-            TYPEWRITER_RENDER_INTERVAL_MS * 1_000_000L
+            TYPEWRITER_RENDER_INTERVAL_MS * NANOS_PER_MILLISECOND
         }
         var lastRenderNanos = 0L
         var lastFrameNanos = 0L
         while (shownCodePoints < codePoints) {
             withFrameNanos { frameNanos ->
                 if (lastFrameNanos != 0L) {
-                    val dtSec = (frameNanos - lastFrameNanos) / 1_000_000_000f
+                    val dtSec = (frameNanos - lastFrameNanos) / NANOS_PER_SECOND
                     // 播出阶段才需要估算上游速率：收尾阶段上游已经不动了
                     var arrivalRate = 0f
                     if (!draining) {
                         val oldest = arrivals.firstOrNull()
                         if (arrivals.size >= 2 && oldest != null) {
-                            val spanSec = (frameNanos - oldest.first) / 1_000_000_000f
+                            val spanSec = (frameNanos - oldest.first) / NANOS_PER_SECOND
                             if (spanSec > 0f) {
                                 arrivalRate = (arrivals.last().second - oldest.second) / spanSec
                             }
@@ -790,7 +799,7 @@ internal fun reasoningPreviewLine(raw: String, live: Boolean): String {
         raw.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
     }
     // 空格与 Markdown 记号在两端交替出现（`- **要点**`、`## 标题`），放同一个集合里一次剥干净
-    return line.trim(*REASONING_PREVIEW_MARKERS)
+    return line.trim { it in REASONING_PREVIEW_MARKERS }
 }
 
 /** 折叠行预览两端要剥掉的字符：空白 + Markdown 记号（标题 `#`、列表 `-` `+` `*`、引用 `>`、加粗与行内代码的 `*` `` ` ``）。 */
@@ -854,7 +863,8 @@ internal fun ReasoningBubble(
             Spacer(Modifier.width(Spacing.xs))
             ExpandableChevronIcon(
                 expanded = expanded,
-                contentDescription = if (expanded) stringResource(R.string.common_collapse) else stringResource(R.string.common_expand),
+                contentDescription =
+                    if (expanded) stringResource(R.string.common_collapse) else stringResource(R.string.common_expand),
                 tint = Brand.IconGray,
                 size = 18.dp
             )
@@ -867,7 +877,8 @@ internal fun ReasoningBubble(
             Column {
                 Spacer(Modifier.height(Spacing.sm))
                 if ((preRendered || live) && text.length >= STREAMING_PREVIEW_CHARS) {
-                    Text(stringResource(R.string.agent_streaming_preview_notice), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.agent_streaming_preview_notice),
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 // 展开态必须走懒渲染：超长思考若一次性组合全部 Markdown 节点，Compose ChangeList
                 // 随节点数线性膨胀，扩容时 OOM 闪退。高度上限交给内层 LazyColumn 自行滚动。
@@ -924,20 +935,20 @@ internal fun TypingDots(
                 if (announce) Modifier.semantics { contentDescription = label } else Modifier
             )
     ) {
-        repeat(3) { index ->
+        repeat(times = 3) { index ->
             val offsetY by transition.animateFloat(
                 initialValue = 0f,
                 targetValue = 0f,
                 animationSpec = infiniteRepeatable(
                     animation = keyframes {
-                        durationMillis = 900
+                        durationMillis = BOUNCE_DURATION_MS
                         0f at 0
-                        -5f at 180
-                        0f at 360
-                        0f at 900
+                        -BOUNCE_HEIGHT at BOUNCE_PEAK_MS
+                        0f at BOUNCE_END_MS
+                        0f at BOUNCE_DURATION_MS
                     },
                     repeatMode = RepeatMode.Restart,
-                    initialStartOffset = StartOffset(index * 150)
+                    initialStartOffset = StartOffset(index * DOT_STAGGER_MS)
                 ),
                 label = "dot-$index"
             )

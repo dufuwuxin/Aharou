@@ -80,6 +80,10 @@ private val ModelTestButtonWidth = 56.dp
 private val ModelContentStart = ModelLogoSize + Spacing.md
 private val ModelTestAreaWidth = ModelTestButtonWidth + Spacing.sm
 
+private const val MAX_MODEL_TEST_MESSAGE_CHARS = 20
+private const val TOKENS_PER_THOUSAND = 1_000
+private const val TOKENS_PER_MILLION = 1_000_000
+
 /** 模型能力标签。Image / Tools 各自独立，token 上下限合并进同一个胶囊。 */
 @Composable
 private fun ModelMetadataTags(
@@ -185,8 +189,10 @@ internal fun ModelTestResultLine(
 private fun modelTestSummary(result: ModelTestResult): String {
     if (result.success) return result.message
     val codeMatch = Regex("""(?i)(HTTP\s*\d{3}|code[:\s]+[a-zA-Z0-9_]+)""").find(result.message)
-    if (codeMatch != null) return codeMatch.value
-    return result.message.lines().firstOrNull()?.let { if (it.length > 20) it.take(20) + "..." else it }
+    return if (codeMatch != null) codeMatch.value
+    else result.message.lines().firstOrNull()?.let {
+        if (it.length > MAX_MODEL_TEST_MESSAGE_CHARS) it.take(n = MAX_MODEL_TEST_MESSAGE_CHARS) + "..." else it
+    }
         ?: "Error"
 }
 
@@ -462,9 +468,16 @@ internal fun ModelTestDetailBottomSheet(
                             else MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
                         ) {
                             Text(
-                                text = if (result.success) "200 OK · ${result.latencyMs}ms" else "${if (result.responseCode > 0) "HTTP ${result.responseCode}" else "Failed"} · ${result.latencyMs}ms",
+                                text = if (result.success) {
+                                    "200 OK · ${result.latencyMs}ms"
+                                } else {
+                                    val status = if (result.responseCode > 0) "HTTP ${result.responseCode}"
+                                        else "Failed"
+                                    "$status · ${result.latencyMs}ms"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = if (result.success) MaterialTheme.semanticColors.success else MaterialTheme.colorScheme.error,
+                                    color = if (result.success) MaterialTheme.semanticColors.success else MaterialTheme
+                                        .colorScheme.error,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -488,14 +501,19 @@ internal fun ModelTestDetailBottomSheet(
                             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("debug_log", buildFullDebugLog())))
                         }
                         copied = true
-                        Toast.makeText(context, context.getString(R.string.common_copy_success), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.common_copy_success),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     },
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = if (copied) FeatherIcons.Check else FeatherIcons.Copy,
                         contentDescription = stringResource(R.string.common_copy),
-                        tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme
+                            .onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -547,7 +565,8 @@ internal fun ModelTestDetailBottomSheet(
                             color = bgCardColor,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(Spacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(modifier = Modifier.padding(Spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 result.requestHeaders.forEach { (k, v) ->
                                     Text(
                                         text = "$k: $v",
@@ -601,7 +620,8 @@ internal fun ModelTestDetailBottomSheet(
                             color = bgCardColor,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(Spacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(modifier = Modifier.padding(Spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 result.responseHeaders.forEach { (k, v) ->
                                     Text(
                                         text = "$k: $v",
@@ -680,10 +700,10 @@ private fun ModelMetadata?.hasVisibleTags(): Boolean {
 
 private fun formatTokenLimit(tokens: Int): String =
     when {
-        tokens >= 1_000_000 && tokens % 1_000_000 == 0 -> "${tokens / 1_000_000}M"
-        tokens >= 1_000_000 -> "${tokens / 1_000_000.0}M".trimDecimal()
-        tokens >= 1_000 && tokens % 1_000 == 0 -> "${tokens / 1_000}K"
-        tokens >= 1_000 -> "${tokens / 1_000.0}K".trimDecimal()
+        tokens >= TOKENS_PER_MILLION && tokens % TOKENS_PER_MILLION == 0 -> "${tokens / TOKENS_PER_MILLION}M"
+        tokens >= TOKENS_PER_MILLION -> "${tokens / TOKENS_PER_MILLION.toDouble()}M".trimDecimal()
+        tokens >= TOKENS_PER_THOUSAND && tokens % TOKENS_PER_THOUSAND == 0 -> "${tokens / TOKENS_PER_THOUSAND}K"
+        tokens >= TOKENS_PER_THOUSAND -> "${tokens / TOKENS_PER_THOUSAND.toDouble()}K".trimDecimal()
         else -> tokens.toString()
     }
 
@@ -714,7 +734,11 @@ internal fun FetchModelRow(
             }
         }
         IconButton(onClick = onAdd, modifier = Modifier.size(32.dp)) {
-            Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.common_add), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(
+                FeatherIcons.Plus,
+                contentDescription = stringResource(R.string.common_add),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

@@ -34,9 +34,9 @@ data class ProjectTaskUiState(
     val workspace: String = "", val tasks: List<ProjectTask> = emptyList(), val selectedId: String? = null,
     val loading: Boolean = true, val error: String? = null, val busy: Boolean = false,
     val createdProjectId: String? = null,
-    val projectTaskCounts: Map<String, Int> = emptyMap(),
+    val projectTaskCounts: Map<Pair<String, String>, Int> = emptyMap(),
     val projects: List<ProjectPlan> = emptyList(), val selectedProjectId: String? = null,
-    val projectSessionIds: Set<String> = emptySet(),
+    val projectSessionIds: Set<Pair<String, String>> = emptySet(),
     val indexedSessionWorkspaces: Set<String> = emptySet(),
     val failedSessionWorkspaces: Set<String> = emptySet(),
     val appendSucceededRequest: String? = null,
@@ -45,9 +45,9 @@ data class ProjectTaskUiState(
     val activeProjectIds: Set<String> = emptySet(),
     val availableMembers: List<String> = emptyList(),
     /** Projects whose tasks the planner is splitting or revising right now. */
-    val planningProjectIds: Set<String> = emptySet(),
+    val planningProjectIds: Set<Pair<String, String>> = emptySet(),
     /** Projects whose latest planning fell back to line rules because the model was unavailable or invalid. */
-    val ruleFallbackProjectIds: Set<String> = emptySet(),
+    val ruleFallbackProjectIds: Set<Pair<String, String>> = emptySet(),
     val creating: Boolean = false
 )
 
@@ -70,7 +70,7 @@ class ProjectTaskViewModel @Inject constructor(
         val ids = sessionIds.filter { it.isNotBlank() }.distinct()
         val dao = llmCallRecordDao ?: return flowOf(ProjectCallUsage())
         if (workspace.isBlank() || ids.isEmpty()) return flowOf(ProjectCallUsage())
-        val streams = ids.chunked(800).map { dao.observeProjectUsage(workspace, it) }
+        val streams = ids.chunked(size = 800).map { dao.observeProjectUsage(workspace, it) }
         return if (streams.size == 1) streams.single() else combine(streams) { batches ->
             ProjectCallUsage(
                 calls = batches.sumOf { it.calls },
@@ -85,16 +85,18 @@ class ProjectTaskViewModel @Inject constructor(
         }
     }
 
-    fun projectReceipts(workspace: String, sessionIds: List<String>, limit: Int = 300): Flow<List<ToolCallReceiptEntity>> {
+    fun projectReceipts(workspace: String, sessionIds: List<String>,
+        limit: Int = 300): Flow<List<ToolCallReceiptEntity>> {
         val ids = sessionIds.filter { it.isNotBlank() }.distinct()
         val dao = toolCallReceiptDao ?: return flowOf(emptyList())
         if (workspace.isBlank() || ids.isEmpty()) return flowOf(emptyList())
-        val bound = limit.coerceIn(1, 500)
+        val bound = limit.coerceIn(1, maximumValue = 500)
         // Historical projects can exceed SQLite's 999 bind variables; merge bounded chunks deterministically.
-        val streams = ids.chunked(800).map { dao.observeProject(workspace, it, bound) }
+        val streams = ids.chunked(size = 800).map { dao.observeProject(workspace, it, bound) }
         return if (streams.size == 1) streams.single() else combine(streams) { batches ->
             batches.flatMap { it }.distinctBy { it.id }
-                .sortedWith(compareByDescending<ToolCallReceiptEntity> { it.createdAt }.thenByDescending { it.id }).take(bound)
+                .sortedWith(compareByDescending<ToolCallReceiptEntity> { it.createdAt }.thenByDescending { it.id })
+                    .take(bound)
         }
     }
 
@@ -132,21 +134,32 @@ class ProjectTaskViewModel @Inject constructor(
         viewModelScope.launch { repository.snapshots.collect { stores ->
             val workspace = mutable.value.workspace
             val snapshot = stores[workspace]
-            mutable.update { it.copy(tasks = snapshot?.tasks ?: it.tasks, projects = stores.filterKeys { it in createdWorkspacePaths || knownWorkspacePaths?.contains(it) != false }.values.flatMap { store -> store.projects }.sortedByDescending { project -> project.createdAt },
-                projectTaskCounts = stores.values.flatMap { store -> store.tasks }.filterNot { it.isRequirementBranch }.groupingBy { task -> task.projectId.orEmpty() }.eachCount(),
-                projectSessionIds = stores.values.flatMap { store -> store.projects.flatMap { it.flowSessionIds } + store.tasks.flatMap { task -> task.sessionIds + task.processSessionIds } }.toSet(),
+            mutable.update { it.copy(tasks = snapshot?.tasks ?: it.tasks,
+                projects = stores.filterKeys { it in createdWorkspacePaths || knownWorkspacePaths?.contains(it) !=
+                false }.values.flatMap { store -> store.projects }.sortedByDescending { project -> project.createdAt },
+                projectTaskCounts = stores.flatMap { (workspace, store) -> store.tasks
+                    .filterNot { it.isRequirementBranch }.map { workspace to it.projectId.orEmpty() } }
+                    .groupingBy { it }.eachCount(),
+                projectSessionIds = stores.flatMap { (workspace, store) ->
+                    store.projects.flatMap { project -> project.flowSessionIds.map { workspace to it } } +
+                        store.tasks.flatMap { task ->
+                            (task.sessionIds + task.processSessionIds).map { workspace to it }
+                        }
+                }.toSet(),
                 indexedSessionWorkspaces = stores.keys) }
         } }
     }
 
     private fun refreshProjects() {
-        val stores = repository.snapshots.value.filterKeys { it in createdWorkspacePaths || knownWorkspacePaths?.contains(it) != false }
-        mutable.update { it.copy(projects = stores.values.flatMap { store -> store.projects }.sortedByDescending { it.createdAt }) }
+        val stores = repository.snapshots.value.filterKeys { it in createdWorkspacePaths ||
+            knownWorkspacePaths?.contains(it) != false }
+        mutable.update { it.copy(projects =
+            stores.values.flatMap { store -> store.projects }.sortedByDescending { it.createdAt }) }
     }
 
     /** Explicit plan/task links only; workspace equality alone does not make a session project-owned. */
-    fun projectSessionIdsByProject(): Map<String, Set<String>> = buildMap {
-        repository.snapshots.value.values.forEach { snapshot ->
+    fun projectSessionIdsByProject(): Map<Pair<String, String>, Set<String>> = buildMap {
+        repository.snapshots.value.forEach { (workspace, snapshot) ->
             snapshot.projects.forEach { project ->
                 val linked = project.flowSessionIds.toMutableSet()
                 snapshot.tasks.asSequence()
@@ -155,7 +168,7 @@ class ProjectTaskViewModel @Inject constructor(
                         linked.addAll(task.sessionIds)
                         linked.addAll(task.processSessionIds)
                     }
-                if (linked.isNotEmpty()) put(project.id, linked)
+                if (linked.isNotEmpty()) put(workspace to project.id, linked)
             }
         }
     }
@@ -163,11 +176,15 @@ class ProjectTaskViewModel @Inject constructor(
     fun workspace(path: String) {
         if (path == mutable.value.workspace && !mutable.value.loading) return
         if (path != anticipatedWorkspace) selectionEpoch++
-        mutable.value = ProjectTaskUiState(workspace = path, busy = creatingOwner != null, creating = creatingOwner != null,
-            createdProjectId = mutable.value.createdProjectId, projects = mutable.value.projects, projectTaskCounts = mutable.value.projectTaskCounts,
+        mutable.value = ProjectTaskUiState(workspace = path, busy = creatingOwner != null,
+            creating = creatingOwner != null,
+            createdProjectId = mutable.value.createdProjectId, projects = mutable.value.projects,
+                projectTaskCounts = mutable.value.projectTaskCounts,
             availableMembers = mutable.value.availableMembers, projectSessionIds = mutable.value.projectSessionIds,
-            indexedSessionWorkspaces = mutable.value.indexedSessionWorkspaces, failedSessionWorkspaces = mutable.value.failedSessionWorkspaces,
-            planningProjectIds = mutable.value.planningProjectIds, ruleFallbackProjectIds = mutable.value.ruleFallbackProjectIds)
+            indexedSessionWorkspaces = mutable.value.indexedSessionWorkspaces,
+                failedSessionWorkspaces = mutable.value.failedSessionWorkspaces,
+            planningProjectIds = mutable.value.planningProjectIds,
+                ruleFallbackProjectIds = mutable.value.ruleFallbackProjectIds)
         refreshExecutionState()
         viewModelScope.launch {
             if (path.isBlank()) { mutable.update { it.copy(loading = false) }; return@launch }
@@ -176,7 +193,8 @@ class ProjectTaskViewModel @Inject constructor(
                 if (mutable.value.workspace == path) mutable.update { it.copy(tasks = snapshot.tasks, loading = false) }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                if (mutable.value.workspace == path) mutable.update { it.copy(loading = false, error = failure.message ?: "TASK_READ_FAILED") }
+                if (mutable.value.workspace == path) mutable.update { it.copy(loading = false,
+                    error = failure.message ?: "TASK_READ_FAILED") }
             }
         }
     }
@@ -200,23 +218,27 @@ class ProjectTaskViewModel @Inject constructor(
 
     /** Ordinary root conversation, but linked only to the branch, never the project's flow-session list. */
     suspend fun ensureBranchSession(branchId: String, workspace: String): String = sessionMutex.withLock {
-        val branch = repository.load(workspace).tasks.single { it.id == branchId && it.workspace == workspace && it.isRequirementBranch }
+        val branch = repository.load(workspace).tasks.single { it.id == branchId && it.workspace == workspace &&
+            it.isRequirementBranch }
         val key = workspace to branchId
         val projectKey = workspace to requireNotNull(branch.projectId)
         check(projectKey !in deletingProjects) { "PROJECT_BUSY" }
         branchSessionProjects.add(projectKey)
         try {
             val candidates = (branch.sessionIds + listOfNotNull(pendingBranchSessions[key])).distinct()
-                .mapNotNull { sessions.getSessionById(it) }.filter { it.parentId == null && it.workspacePath == workspace }
+                .mapNotNull { sessions.getSessionById(it) }.filter { it.parentId == null && it.workspacePath ==
+                    workspace }
             val session = candidates.firstOrNull() ?: runner.createSessionEntity(workspace).also {
                 check(it.parentId == null && it.workspacePath == workspace)
                 sessions.upsertSession(it)
                 pendingBranchSessions[key] = it.id
             }
             repository.transact(workspace) { snapshot ->
-                val latest = snapshot.tasks.single { it.id == branchId && it.isRequirementBranch && it.projectId == branch.projectId }
+                val latest = snapshot.tasks.single { it.id == branchId && it.isRequirementBranch && it.projectId ==
+                    branch.projectId }
                 if (session.id in latest.sessionIds) emptyList() else listOf(
-                    com.aharou.feature.agent.domain.task.ProjectTaskChange(latest.copy(sessionIds = latest.sessionIds + session.id)))
+                    com.aharou.feature.agent.domain.task.ProjectTaskChange(latest.copy(sessionIds = latest.sessionIds +
+                        session.id)))
             }
             pendingBranchSessions.remove(key)
             session.id
@@ -248,11 +270,14 @@ class ProjectTaskViewModel @Inject constructor(
         if (state.busy || projectId in state.activeProjectIds) return
         planning(projectId) { workspace ->
             val tasks = repository.load(workspace).tasks
-            check(tasks.any { it.id == branch.id && it.projectId == projectId && it.isRequirementBranch }) { "BRANCH_NOT_FOUND" }
-            if (com.aharou.feature.agent.domain.task.ProjectTaskGraph.subtree(branchId, tasks).any { !it.isRequirementBranch }) false
+            check(tasks.any { it.id == branch.id && it.projectId == projectId &&
+                it.isRequirementBranch }) { "BRANCH_NOT_FOUND" }
+            if (com.aharou.feature.agent.domain.task.ProjectTaskGraph.subtree(branchId,
+                tasks).any { !it.isRequirementBranch }) false
             else {
                 val current = tasks.single { it.id == branchId }
-                repository.appendBranchRequirements(branchId, current.requirement.takeIf { it.isNotBlank() } ?: current.title, workspace).ruleFallback
+                repository.appendBranchRequirements(branchId,
+                    current.requirement.takeIf { it.isNotBlank() } ?: current.title, workspace).ruleFallback
             }
         }
     }
@@ -263,7 +288,8 @@ class ProjectTaskViewModel @Inject constructor(
     fun deleteTask(projectId: String, branchId: String, onDeleted: () -> Unit = {}) {
         val current = mutable.value
         val key = current.workspace to projectId
-        if (current.busy || current.loading || projectId in current.planningProjectIds || key in branchSessionProjects) return
+        if (current.busy || current.loading || key in current.planningProjectIds || key in
+            branchSessionProjects) return
         val branch = current.tasks.singleOrNull { it.id == branchId && it.projectId == projectId &&
             it.workspace == current.workspace } ?: return
         operation(onSuccess = { workspace -> if (mutable.value.workspace == workspace) onDeleted() }) { workspace ->
@@ -271,8 +297,10 @@ class ProjectTaskViewModel @Inject constructor(
             try {
                 // Commit validation before stopping anything: rejected deletions leave live execution intact.
                 val ids = sessionMutex.withLock {
-                    val removed = com.aharou.feature.agent.domain.task.ProjectTaskGraph.subtree(branch.id, repository.load(workspace).tasks).map { it.id }.toSet()
-                    val deleted = if (branch.isRequirementBranch) repository.deleteRequirementBranch(projectId, branchId, workspace)
+                    val removed = com.aharou.feature.agent.domain.task.ProjectTaskGraph.subtree(branch.id,
+                        repository.load(workspace).tasks).map { it.id }.toSet()
+                    val deleted = if (branch.isRequirementBranch) repository.deleteRequirementBranch(projectId,
+                        branchId, workspace)
                         else repository.deleteTask(projectId, branchId, workspace)
                     check(deleted) { "BRANCH_NOT_FOUND" }
                     removed.forEach { pendingBranchSessions.remove(workspace to it) }
@@ -280,28 +308,37 @@ class ProjectTaskViewModel @Inject constructor(
                 }
                 withContext(kotlinx.coroutines.NonCancellable) {
                     val taskIds = current.tasks.filter { it.projectId == projectId }.map { it.id }.toSet()
-                    val jobs = executionJobs.filterKeys { it.first == workspace && it.second in taskIds }.values.toList()
+                    val jobs = executionJobs.filterKeys { it.first == workspace && it.second in
+                        taskIds }.values.toList()
                     jobs.forEach { it.cancel() }
                     flows.withProjectStopped(projectId, workspace) { jobs.joinAll() }
                 }
-                mutable.update { state -> if (state.workspace == workspace) state.copy(selectedId = state.selectedId.takeUnless { it in ids }) else state }
+                mutable.update { state -> if (state.workspace == workspace) state.copy(selectedId =
+                    state.selectedId.takeUnless { it in ids }) else state }
             } finally { deletingProjects -= key }
         }
     }
 
-    fun selectProject(id: String?) { selectionEpoch++; mutable.update { it.copy(selectedProjectId = id, selectedId = null) } }
+    fun selectProject(id: String?) { selectionEpoch++; mutable.update { it.copy(selectedProjectId = id,
+        selectedId = null) } }
 
-    fun openProject(id: String, onReady: () -> Unit) {
-        val project = mutable.value.projects.singleOrNull { it.id == id } ?: return
+    fun openProject(id: String, workspace: String? = null, onReady: () -> Unit) {
+        val currentWorkspace = mutable.value.workspace
+        val projectIds = mutable.value.projects.filter { it.id == id &&
+            (workspace == null || it.workspace == workspace) }
+        val project = projectIds.singleOrNull { it.workspace == currentWorkspace } ?: projectIds.singleOrNull() ?: return
         val epoch = ++selectionEpoch
         val source = mutable.value.workspace
         viewModelScope.launch {
             try {
                 val snapshot = repository.load(project.workspace)
-                check(snapshot.projects.any { it.id == id }) { "PROJECT_NOT_FOUND" }
+                check(snapshot.projects.any { it.id == id && it.workspace == project.workspace }) {
+                    "PROJECT_NOT_FOUND"
+                }
                 if (selectionEpoch != epoch) return@launch
                 anticipatedWorkspace = project.workspace
-                val activated = try { workspaces.get().activateProjectWorkspace(project.workspace, source) { selectionEpoch == epoch } }
+                val activated = try { workspaces.get().activateProjectWorkspace(project.workspace,
+                    source) { selectionEpoch == epoch } }
                     finally { anticipatedWorkspace = null }
                 if (!activated || selectionEpoch != epoch) return@launch
                 anticipatedWorkspace = project.workspace
@@ -314,19 +351,28 @@ class ProjectTaskViewModel @Inject constructor(
     }
 
     fun canDeleteProject(project: ProjectPlan): Boolean = !mutable.value.busy && !mutable.value.loading &&
-        project.id !in mutable.value.planningProjectIds && (project.workspace to project.id) !in deletingProjects
+        (project.workspace to project.id) !in mutable.value.planningProjectIds &&
+        (project.workspace to project.id) !in deletingProjects
 
     /** Remove project metadata and links only; owned directories and conversations are retained. */
     fun deleteProject(projectId: String) {
-        val project = mutable.value.projects.firstOrNull { it.id == projectId } ?: return
+        val workspace = mutable.value.workspace
+        val project = mutable.value.projects.singleOrNull { it.id == projectId && it.workspace == workspace } ?: return
+        deleteProject(project)
+    }
+
+    fun deleteProject(project: ProjectPlan) {
+        val projectId = project.id
         if (!canDeleteProject(project)) { error("PROJECT_BUSY"); return }
         operation {
             val key = project.workspace to projectId
             if (!deletingProjects.add(key)) return@operation
             selectionEpoch++
             try {
-                val taskIds = repository.load(project.workspace).tasks.filter { it.projectId == projectId }.map { it.id }.toSet()
-                val jobs = executionJobs.filterKeys { it.first == project.workspace && it.second in taskIds }.values.toList()
+                val taskIds = repository.load(project.workspace).tasks.filter { it.projectId ==
+                    projectId }.map { it.id }.toSet()
+                val jobs = executionJobs.filterKeys { it.first == project.workspace && it.second in
+                    taskIds }.values.toList()
                 jobs.forEach { it.cancel() }
                 flows.withProjectStopped(projectId, project.workspace) {
                     jobs.joinAll()
@@ -334,10 +380,12 @@ class ProjectTaskViewModel @Inject constructor(
                         repository.deleteProject(projectId, project.workspace)
                         pendingProjectSessions.remove(key)
                         mutable.update { state -> state.copy(
-                            selectedProjectId = state.selectedProjectId.takeUnless { state.workspace == project.workspace && it == projectId },
-                            selectedId = state.selectedId.takeUnless { state.workspace == project.workspace && it in taskIds },
-                            planningProjectIds = state.planningProjectIds - projectId,
-                            ruleFallbackProjectIds = state.ruleFallbackProjectIds - projectId
+                            selectedProjectId = state.selectedProjectId.takeUnless { state.workspace ==
+                                project.workspace && it == projectId },
+                            selectedId = state.selectedId.takeUnless { state.workspace == project.workspace && it in
+                                taskIds },
+                            planningProjectIds = state.planningProjectIds - key,
+                            ruleFallbackProjectIds = state.ruleFallbackProjectIds - key
                         ) }
                     }
                 }
@@ -351,24 +399,31 @@ class ProjectTaskViewModel @Inject constructor(
         val current = mutable.value
         val execution = flows.state.value
         return project.workspaceOwnership == "legacy_shared" && !current.loading && !current.busy &&
-            project.id !in current.planningProjectIds &&
+            (project.workspace to project.id) !in current.planningProjectIds &&
             execution.projects.none { it.projectId == project.id && it.workspace == project.workspace } &&
-            execution.tasks.none { key -> key.workspace == project.workspace && repository.snapshots.value[project.workspace]?.tasks
+            execution.tasks.none { key -> key.workspace == project.workspace &&
+                repository.snapshots.value[project.workspace]?.tasks
                 .orEmpty().any { it.id == key.taskId && it.projectId == project.id } } &&
             repository.snapshots.value[project.workspace]?.tasks.orEmpty().none {
                 it.projectId == project.id && it.status == ProjectTaskStatus.RUNNING }
     }
 
-    fun continueInOwnedWorkspace(projectId: String, onCreated: (String) -> Unit) {
-        val project = mutable.value.projects.singleOrNull { it.id == projectId } ?: return
+    fun continueInOwnedWorkspace(projectId: String, onCreated: (String, String) -> Unit) {
+        val workspace = mutable.value.workspace
+        val project = mutable.value.projects.singleOrNull { it.id == projectId && it.workspace == workspace } ?: return
+        continueInOwnedWorkspace(project, onCreated)
+    }
+
+    fun continueInOwnedWorkspace(project: ProjectPlan, onCreated: (String, String) -> Unit) {
         if (!canContinueInOwnedWorkspace(project)) { error("PROJECT_BUSY"); return }
         createOwnedProject(project.title, project.requirements, project, onCreated)
     }
 
     private fun createOwnedProject(name: String, purpose: String, original: ProjectPlan? = null,
-        onCreated: ((String) -> Unit)? = null) {
+        onCreated: ((String, String) -> Unit)? = null) {
         val current = mutable.value
-        if (creatingOwner != null || busyOwner != null || current.loading || current.busy || current.workspace.isBlank()) return
+        if (creatingOwner != null || busyOwner != null || current.loading || current.busy ||
+            current.workspace.isBlank()) return
         val owner = Any()
         creatingOwner = owner
         val source = current.workspace
@@ -376,7 +431,8 @@ class ProjectTaskViewModel @Inject constructor(
         val epoch = selectionEpoch
         mutable.update { it.copy(creating = true, busy = true, error = null) }
         viewModelScope.launch {
-            if (original != null) mutable.update { it.copy(planningProjectIds = it.planningProjectIds + projectId) }
+            if (original != null) mutable.update { it.copy(planningProjectIds =
+                it.planningProjectIds + (original.workspace to original.id)) }
             try {
                 val outcome = if (original == null) repository.createOwnedProject(name, purpose, source, projectId)
                     else repository.continueInOwnedWorkspace(original.id, original.workspace, projectId)
@@ -384,24 +440,27 @@ class ProjectTaskViewModel @Inject constructor(
                 val target = project.workspace
                 if (knownWorkspacePaths?.contains(target) != true) createdWorkspacePaths += target
                 mutable.update { it.copy(createdProjectId = project.id,
-                    projects = (it.projects.filterNot { prior -> prior.id == project.id } + project).sortedByDescending { item -> item.createdAt }) }
+                    projects = (it.projects.filterNot { prior -> prior.id == project.id } +
+                        project).sortedByDescending { item -> item.createdAt }) }
                 if (original != null) {
-                    mutable.update { it.copy(ruleFallbackProjectIds = if (outcome.ruleFallback) it.ruleFallbackProjectIds + project.id else it.ruleFallbackProjectIds - project.id) }
+                    val key = project.workspace to project.id
+                    mutable.update { it.copy(ruleFallbackProjectIds = if (outcome.ruleFallback) it
+                        .ruleFallbackProjectIds + key else it.ruleFallbackProjectIds - key) }
                     flows.continueProject(project.id, target, 0L)
                 }
                 if (original != null && selectionEpoch == epoch && mutable.value.workspace == source) {
                     anticipatedWorkspace = target
-                    val activated = try { workspaces.get().activateProjectWorkspace(target, source) { selectionEpoch == epoch } }
+                    val activated = try { workspaces.get().activateProjectWorkspace(target,
+                        source) { selectionEpoch == epoch } }
                         finally { anticipatedWorkspace = null }
                     if (activated && selectionEpoch == epoch) {
                         anticipatedWorkspace = target
                         try { workspace(target) } finally { anticipatedWorkspace = null }
-                        val snapshot = if (original == null) repository.snapshots.value[target]
-                            else repository.load(target)
+                        val snapshot = repository.load(target)
                         if (selectionEpoch == epoch && mutable.value.workspace == target) {
-                            mutable.update { it.copy(tasks = snapshot?.tasks.orEmpty(), loading = false,
+                            mutable.update { it.copy(tasks = snapshot.tasks, loading = false,
                                 selectedProjectId = project.id) }
-                            onCreated?.invoke(project.id)
+                            onCreated?.invoke(target, project.id)
                         }
                     }
                 }
@@ -410,7 +469,8 @@ class ProjectTaskViewModel @Inject constructor(
                 com.aharou.core.util.FileLogger.e("ProjectTasks", "Project creation failed", failure)
                 mutable.update { it.copy(error = failure.message ?: "TASK_OPERATION_FAILED") }
             } finally {
-                if (original != null) mutable.update { it.copy(planningProjectIds = it.planningProjectIds - projectId) }
+                if (original != null) mutable.update { it.copy(planningProjectIds =
+                    it.planningProjectIds - (original.workspace to original.id)) }
                 if (creatingOwner === owner) {
                     creatingOwner = null
                     mutable.update { it.copy(creating = false, busy = busyOwner != null) }
@@ -421,12 +481,13 @@ class ProjectTaskViewModel @Inject constructor(
 
     fun previewRequirements(projectId: String, text: String) = operation { workspace ->
         val epoch = selectionEpoch
-        mutable.update { it.copy(requirementPreview = null, planningProjectIds = it.planningProjectIds + projectId) }
+        val key = workspace to projectId
+        mutable.update { it.copy(requirementPreview = null, planningProjectIds = it.planningProjectIds + key) }
         try {
             val preview = repository.previewRequirements(projectId, text, workspace)
             if (selectionEpoch == epoch && mutable.value.workspace == workspace)
                 mutable.update { it.copy(requirementPreview = preview) }
-        } finally { mutable.update { it.copy(planningProjectIds = it.planningProjectIds - projectId) } }
+        } finally { mutable.update { it.copy(planningProjectIds = it.planningProjectIds - key) } }
     }
 
     fun dismissRequirementPreview() { if (!mutable.value.busy) mutable.update { it.copy(requirementPreview = null) } }
@@ -450,7 +511,8 @@ class ProjectTaskViewModel @Inject constructor(
             repository.applyRequirementsPreview(preview)
             if (mutable.value.workspace == workspace) mutable.update { it.copy(requirementPreview = null,
                 appendSucceededRequest = requestId, ruleFallbackProjectIds = if (preview.ruleFallback)
-                    it.ruleFallbackProjectIds + preview.project.id else it.ruleFallbackProjectIds - preview.project.id) }
+                    it.ruleFallbackProjectIds + (workspace to preview.project.id) else
+                    it.ruleFallbackProjectIds - (workspace to preview.project.id)) }
         }
     }
 
@@ -467,7 +529,8 @@ class ProjectTaskViewModel @Inject constructor(
     }
 
     /** The planner decides parent (or keeps [parentId] when given), dependencies and members for one description. */
-    fun addTaskByDescription(projectId: String, description: String, parentId: String? = null) = planning(projectId) { workspace ->
+    fun addTaskByDescription(projectId: String, description: String,
+        parentId: String? = null) = planning(projectId) { workspace ->
         repository.addTaskByDescription(projectId, description, workspace, parentId).ruleFallback
     }
 
@@ -479,12 +542,14 @@ class ProjectTaskViewModel @Inject constructor(
             onPlanned?.invoke()
             if (canContinue) flows.continueProject(projectId, workspace, stopEpoch)
         }) { workspace ->
-            mutable.update { it.copy(planningProjectIds = it.planningProjectIds + projectId) }
+            val key = workspace to projectId
+            mutable.update { it.copy(planningProjectIds = it.planningProjectIds + key) }
             val fallback = try { block(workspace) } finally {
-                mutable.update { it.copy(planningProjectIds = it.planningProjectIds - projectId) }
+                mutable.update { it.copy(planningProjectIds = it.planningProjectIds - key) }
             }
             canContinue = !fallback
-            mutable.update { it.copy(ruleFallbackProjectIds = if (fallback) it.ruleFallbackProjectIds + projectId else it.ruleFallbackProjectIds - projectId) }
+            mutable.update { it.copy(ruleFallbackProjectIds = if (fallback) it.ruleFallbackProjectIds +
+                key else it.ruleFallbackProjectIds - key) }
         }
     }
 
@@ -501,8 +566,9 @@ class ProjectTaskViewModel @Inject constructor(
                     mutable.update { it.copy(failedSessionWorkspaces = it.failedSessionWorkspaces + workspace) }
                 }
             }
-            mutable.update { it.copy(projectSessionIds = repository.snapshots.value.values.flatMap { store ->
-                store.projects.flatMap { it.flowSessionIds } + store.tasks.flatMap { task -> task.sessionIds + task.processSessionIds }
+            mutable.update { it.copy(projectSessionIds = repository.snapshots.value.flatMap { (workspace, store) ->
+                store.projects.flatMap { project -> project.flowSessionIds.map { workspace to it } } +
+                    store.tasks.flatMap { task -> (task.sessionIds + task.processSessionIds).map { workspace to it } }
             }.toSet()) }
         }
     }
@@ -515,7 +581,8 @@ class ProjectTaskViewModel @Inject constructor(
     }
 
     fun saveProjectGoal(project: ProjectPlan, horizon: String, goal: String, acceptance: String,
-        executionTeam: String? = project.executionTeam, onSaved: (() -> Unit)? = null) = operation(onSuccess = { onSaved?.invoke() }) { workspace ->
+        executionTeam: String? = project.executionTeam,
+            onSaved: (() -> Unit)? = null) = operation(onSuccess = { onSaved?.invoke() }) { workspace ->
         check(project.workspace == workspace) { "CROSS_WORKSPACE" }
         // Close races with a queued run as well as a currently visible active run.
         flows.withProjectStopped(project.id, workspace) {
@@ -553,8 +620,10 @@ class ProjectTaskViewModel @Inject constructor(
     private fun refreshExecutionState() {
         val shared = flows.state.value
         mutable.update { current -> current.copy(
-            activeProjectIds = shared.projects.filter { it.workspace == current.workspace }.mapTo(mutableSetOf()) { it.projectId },
-            activeTaskIds = executionJobs.keys.filter { it.first == current.workspace }.map { it.second }.toSet() + shared.tasks.filter { it.workspace == current.workspace }.map { it.taskId },
+            activeProjectIds = shared.projects.filter { it.workspace ==
+                current.workspace }.mapTo(mutableSetOf()) { it.projectId },
+            activeTaskIds = executionJobs.keys.filter { it.first == current.workspace }.map { it.second }.toSet() +
+                shared.tasks.filter { it.workspace == current.workspace }.map { it.taskId },
             error = shared.errors[current.workspace] ?: current.error.takeUnless { it == flowErrors[current.workspace] }
         ) }
         flowErrors = shared.errors
@@ -562,37 +631,47 @@ class ProjectTaskViewModel @Inject constructor(
 
     fun accept(task: ProjectTask) {
         if (task.isRequirementBranch || task.status != ProjectTaskStatus.REVIEW ||
-            (task.processSessionIds.isNotEmpty() && !com.aharou.feature.agent.domain.task.ProjectWorkflowPlan.delivered(task))) return
+            (task.processSessionIds.isNotEmpty() &&
+                !com.aharou.feature.agent.domain.task.ProjectWorkflowPlan.delivered(task))) return
         save(task.copy(status = ProjectTaskStatus.DONE, acceptedRequirementsVersion = task.requirementsVersion))
     }
 
     /** A new conversation is persisted and linked first. No network request until explicit start. */
-    fun execute(task: ProjectTask, start: Boolean, runExecution: suspend (String, String, String) -> com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome) = operation {
+    fun execute(task: ProjectTask, start: Boolean, runExecution: suspend (String, String,
+        String) -> com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome) = operation {
         check(!task.isRequirementBranch) { "BRANCH_NOT_EXECUTABLE" }
         val setupOwner = busyOwner
         if ((task.workspace to task.projectId) in deletingProjects) return@operation
-        if (flows.state.value.tasks.any { it.workspace == task.workspace && it.taskId == task.id } || !executing.add(task.workspace to task.id)) return@operation
-        executionJobs[task.workspace to task.id] = requireNotNull(kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job])
+        if (flows.state.value.tasks.any { it.workspace == task.workspace && it.taskId == task.id } ||
+            !executing.add(task.workspace to task.id)) return@operation
+        executionJobs[task.workspace to task.id] =
+            requireNotNull(kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job])
         refreshExecutionState()
         try {
             val beforeStart = repository.load(task.workspace).tasks
             val latestTask = beforeStart.first { it.id == task.id }
-            if (start && !com.aharou.feature.agent.domain.task.ProjectTaskGraph.dependenciesReady(latestTask, beforeStart)) {
-                repository.save(latestTask.copy(status = ProjectTaskStatus.READY, executionReason = "WAITING_DEPENDENCIES"))
+            if (start && !com.aharou.feature.agent.domain.task.ProjectTaskGraph.dependenciesReady(latestTask,
+                beforeStart)) {
+                repository.save(latestTask.copy(status = ProjectTaskStatus.READY,
+                    executionReason = "WAITING_DEPENDENCIES"))
                 if (busyOwner === setupOwner) releaseSetup()
                 repository.snapshots.first { stores ->
                     val tasks = stores[task.workspace]?.tasks.orEmpty()
-                    tasks.firstOrNull { it.id == task.id }?.let { com.aharou.feature.agent.domain.task.ProjectTaskGraph.dependenciesReady(it, tasks) } == true
+                    tasks.firstOrNull { it.id == task.id }?.let { com.aharou.feature.agent.domain.task.ProjectTaskGraph
+                        .dependenciesReady(it, tasks) } == true
                 }
             }
             val current = repository.load(task.workspace).tasks.first { it.id == task.id }
-            val session = withContext(Dispatchers.IO) { runner.createSessionEntity(current.workspace).copy(title = current.title.take(SessionUseCase.TITLE_MAX)) }
+            val session = withContext(Dispatchers.IO) { runner.createSessionEntity(current.workspace).copy(title =
+                current.title.take(SessionUseCase.TITLE_MAX)) }
             sessions.upsertSession(session)
             val linked = repository.save(current.copy(sessionIds = current.sessionIds + session.id,
-                executionRequirementsVersions = current.executionRequirementsVersions + (session.id to current.requirementsVersion),
+                executionRequirementsVersions = current.executionRequirementsVersions + (session.id to
+                    current.requirementsVersion),
                 executionReason = "", status = if (start) ProjectTaskStatus.RUNNING else current.status))
             if (!start) return@operation
-            if (busyOwner === setupOwner) releaseSetup() // Long execution must not freeze task editing or other workspaces.
+            if (busyOwner ===
+                setupOwner) releaseSetup() // Long execution must not freeze task editing or other workspaces.
             val completed = runExecution(session.id, linked.requirement, linked.workspace)
             // Execution completion is never acceptance. Preserve user edits made during the run.
             val currentTasks = repository.load(task.workspace).tasks
@@ -601,12 +680,14 @@ class ProjectTaskViewModel @Inject constructor(
                 !com.aharou.feature.agent.domain.task.ProjectTaskGraph.executionReady(latest, session.id, currentTasks)
             repository.save(latest.copy(status = com.aharou.feature.agent.domain.task.ProjectTaskGraph.executionStatus(
                 completed, stale), executionReason = if (stale) "UPSTREAM_CHANGED" else completed.name))
-            if (completed != com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome.SUCCEEDED) error("TASK_EXECUTION_FAILED", task.workspace)
+            if (completed != com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome
+                .SUCCEEDED) error("TASK_EXECUTION_FAILED", task.workspace)
         } catch (failure: Exception) {
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                 try {
                     val latest = repository.load(task.workspace).tasks.firstOrNull { it.id == task.id }
-                    if (latest != null && (latest.status == ProjectTaskStatus.RUNNING || latest.executionReason == "WAITING_DEPENDENCIES")) repository.save(latest.copy(status = ProjectTaskStatus.BLOCKED,
+                    if (latest != null && (latest.status == ProjectTaskStatus.RUNNING || latest.executionReason ==
+                        "WAITING_DEPENDENCIES")) repository.save(latest.copy(status = ProjectTaskStatus.BLOCKED,
                         executionReason = if (failure is CancellationException) "STOPPED" else "FAILED"))
                 } catch (_: Exception) { error("TASK_EXECUTION_STATE_WRITE_FAILED", task.workspace) }
             }
@@ -625,7 +706,8 @@ class ProjectTaskViewModel @Inject constructor(
         mutable.update { it.copy(busy = false) }
     }
     private fun operation(onSuccess: ((String) -> Unit)? = null, block: suspend (String) -> Unit) {
-        if (mutable.value.loading || mutable.value.busy || creatingOwner != null || mutable.value.workspace.isBlank()) return
+        if (mutable.value.loading || mutable.value.busy || creatingOwner != null ||
+            mutable.value.workspace.isBlank()) return
         val workspace = mutable.value.workspace
         val owner = Any(); busyOwner = owner
         mutable.update { it.copy(busy = true, error = null) }

@@ -33,7 +33,11 @@ class CrossCheckProviderConfigTest {
     @Test
     fun reviewAppliesProviderMiddlewareToActualHttpRequest() = runBlocking {
         val request = reviewRequest(
-            """{"modelMap":{"friendly-alias":"actual-model"},"paramOverrides":[{"path":"temperature","op":"SET","value":0.2},{"path":"max_tokens","op":"SET","value":17}]}"""
+            (
+                """{"modelMap":{"friendly-alias":"actual-model"},""" +
+                """"paramOverrides":[{"path":"temperature","op":"SET",""" +
+                """"value":0.2},{"path":"max_tokens","op":"SET","value":17}]}"""
+            )
         )
         assertEquals(
             "Cross-check HTTP model, temperature and max_tokens must honor the same provider config",
@@ -53,7 +57,12 @@ class CrossCheckProviderConfigTest {
     // Only non-transport dependencies are mocked; review constructs its real adapter and sends HTTP through Retrofit.
     private suspend fun reviewRequest(middleware: String): JsonObject = MockWebServer().use { server ->
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(
-            """{"id":"fixture-review","object":"chat.completion","created":0,"model":"actual-model","choices":[{"index":0,"message":{"role":"assistant","content":"Review received."},"finish_reason":"stop"}]}"""
+            (
+                """{"id":"fixture-review","object":"chat.completion","created":0,""" +
+                """"model":"actual-model","choices":[{"index":0,""" +
+                """"message":{"role":"assistant","content":"Review received."},""" +
+                """"finish_reason":"stop"}]}"""
+            )
         ))
         val config = AIProviderConfig(
             id = "fixture-provider", name = "Fixture provider", type = ProviderType.OPENAI,
@@ -81,10 +90,12 @@ class CrossCheckProviderConfigTest {
         }
         val context = mockk<ContextLibraryRepository> {
             every { resolvePromptForContext("agent/crosscheck-system.md", null, null,
-                "Draft for review.", ContextCategory.MAIN_INJECTED, null, emptyList(), true) } returns "Review the draft."
+                "Draft for review.", ContextCategory.MAIN_INJECTED, null, emptyList(),
+                    true) } returns "Review the draft."
         }
         val api = Retrofit.Builder().baseUrl(server.url("/"))
-            .client(OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).callTimeout(5, TimeUnit.SECONDS).build())
+            .client(OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).callTimeout(5,
+                TimeUnit.SECONDS).build())
             .addConverterFactory(GsonConverterFactory.create()).build().create(OpenAIApi::class.java)
         val coordinator = CrossCheckCoordinator(
             providerRequestLimiter = ProviderRequestLimiter(), aiProviderRepository = providers,
@@ -101,7 +112,11 @@ class CrossCheckProviderConfigTest {
         assertNull(sent.getHeader("Authorization"))
         assertEquals(1, server.requestCount)
         val body = JsonParser.parseString(sent.body.readUtf8()).asJsonObject
-        assertEquals(JsonParser.parseString("""[{"role":"system","content":"Review the draft."},{"role":"user","content":"Draft for review."}]"""),
+        assertEquals(JsonParser.parseString(
+            (
+            """[{"role":"system","content":"Review the draft."},""" +
+            """{"role":"user","content":"Draft for review."}]"""
+        )),
             body.get("messages"))
         assertEquals(false, body.get("stream").asBoolean)
         JsonObject().apply {

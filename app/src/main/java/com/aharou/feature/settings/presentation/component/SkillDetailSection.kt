@@ -113,18 +113,24 @@ internal fun SkillDetailSection(
                         Text(stringResource(R.string.skills_keyword_unbind, boundCount))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.skills_keyword_confirm), Modifier.weight(1f))
-                            AppSwitch(checked = confirmUnbind, enabled = !keywordSaving, onCheckedChange = { confirmUnbind = it })
+                            AppSwitch(checked = confirmUnbind, enabled = !keywordSaving, onCheckedChange = {
+                                confirmUnbind = it
+                            })
                         }
                     }
-                    if (keywordError) Text(stringResource(R.string.skills_keyword_error), color = MaterialTheme.colorScheme.error)
+                    if (keywordError) Text(stringResource(R.string.skills_keyword_error),
+                        color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
                 TextButton(enabled = !keywordSaving && words.isNotEmpty() && (boundCount == 0 || confirmUnbind),
-                    onClick = { persistKeywords(true, words, confirmUnbind) }) { Text(stringResource(R.string.common_save)) }
+                    onClick = { persistKeywords(true, words, confirmUnbind) }
+                ) { Text(stringResource(R.string.common_save)) }
             },
             dismissButton = {
-                TextButton(enabled = !keywordSaving, onClick = { showKeywords = false }) { Text(stringResource(R.string.common_cancel)) }
+                TextButton(enabled = !keywordSaving, onClick = {
+                    showKeywords = false
+                }) { Text(stringResource(R.string.common_cancel)) }
             }
         )
     }
@@ -207,7 +213,10 @@ internal fun SkillDetailSection(
 
         if (!entry.builtin) {
             SettingsGroup {
-                Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(stringResource(R.string.skills_keyword_title), Modifier.weight(1f))
                     AppSwitch(checked = keywordEnabled, enabled = !keywordSaving, onCheckedChange = { enabled ->
                         keywordError = false
@@ -219,9 +228,11 @@ internal fun SkillDetailSection(
                     })
                 }
                 if (keywordEnabled) TextButton(enabled = !keywordSaving, onClick = {
-                    draft = keywords + List((2 - keywords.size).coerceAtLeast(0)) { "" }; confirmUnbind = false; showKeywords = true
+                    draft = keywords + List((2 - keywords.size).coerceAtLeast(0)) { "" }; confirmUnbind =
+                        false; showKeywords = true
                 }) { Text(keywords.joinToString(", ")) }
-                if (keywordError && !showKeywords) Text(stringResource(R.string.skills_keyword_error), color = MaterialTheme.colorScheme.error)
+                if (keywordError && !showKeywords) Text(stringResource(R.string.skills_keyword_error),
+                    color = MaterialTheme.colorScheme.error)
             }
             SettingsGroup {
                 SettingsRow(title = stringResource(R.string.skills_keyword_members, boundCount),
@@ -270,7 +281,11 @@ internal fun SkillDetailSection(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = com.aharou.core.translation.rememberTranslatedText(member.description.ifBlank { stringResource(R.string.mcp_no_description) }),
+                                        text = com.aharou.core.translation.rememberTranslatedText(
+                                            member.description.ifBlank {
+                                                stringResource(R.string.mcp_no_description)
+                                            }
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.semanticColors.subtleText,
                                         maxLines = 1,
@@ -280,7 +295,8 @@ internal fun SkillDetailSection(
                                 AppSwitch(
                                     checked = member.skills.any { it.equals(entry.name, ignoreCase = true) },
                                     onCheckedChange = { onSetMemberBinding(member, it) },
-                                    enabled = !keywordEnabled && !keywordSaving && bindingState !is SubAgentSaveState.Saving
+                                    enabled = !keywordEnabled && !keywordSaving &&
+                                        bindingState !is SubAgentSaveState.Saving
                                 )
                             }
                         }
@@ -332,7 +348,11 @@ internal fun SkillDetailSection(
         SettingsGroupHeader(text = stringResource(R.string.skills_summary))
         SettingsGroup {
             Text(
-                text = com.aharou.core.translation.rememberTranslatedText(entry.description.ifBlank { stringResource(R.string.mcp_no_description) }),
+                text = com.aharou.core.translation.rememberTranslatedText(
+                    entry.description.ifBlank {
+                        stringResource(R.string.mcp_no_description)
+                    }
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier

@@ -3,6 +3,22 @@ package com.aharou.core.net
 import java.net.InetAddress
 import java.net.UnknownHostException
 
+private const val IPV6_BYTES = 16
+private const val ULA_MASK = 0xFE
+private const val ULA_PREFIX = 0xFC
+private const val IPV4_BYTES = 4
+private const val MAPPED_FIRST = 10
+private const val MAPPED_SECOND = 11
+private const val BYTE_MASK = 0xFF
+private const val CGN_PREFIX = 100
+private const val CGN_SECOND_MIN = 64
+private const val CGN_SECOND_MAX = 127
+private const val IETF_PREFIX = 192
+private const val BENCHMARK_PREFIX = 198
+private const val BENCHMARK_SECOND_MIN = 18
+private const val BENCHMARK_SECOND_MAX = 19
+private const val RESERVED_FIRST = 240
+
 /**
  * 联网工具的地址安全策略：拒绝环回、私网、链路本地等不该被 Agent 访问的地址，
  * 避免抓取工具被当成打内网或本机服务的跳板（SSRF）。
@@ -36,23 +52,26 @@ object UrlSafetyPolicy {
 
         val bytes = addr.address
         // IPv6 ULA fc00::/7 不属于 Java 的 site-local（fec0::/10）。
-        if (bytes.size == 16 && (bytes[0].toInt() and 0xFE) == 0xFC) return true
+        if (bytes.size == IPV6_BYTES && (bytes[0].toInt() and ULA_MASK) == ULA_PREFIX) return true
         // IPv4-mapped IPv6（::ffff:127.0.0.1）不命中上面几个判定，取出后 4 字节按 IPv4 再判一次
         val v4 = when {
-            bytes.size == 4 -> bytes
-            bytes.size == 16 && bytes.take(10).all { it == 0.toByte() } &&
-                bytes[10] == 0xFF.toByte() && bytes[11] == 0xFF.toByte() -> bytes.copyOfRange(12, 16)
+            bytes.size == IPV4_BYTES -> bytes
+            bytes.size == IPV6_BYTES && bytes.take(n = 10).all { it == 0.toByte() } &&
+                bytes[MAPPED_FIRST] == 0xFF.toByte() && bytes[MAPPED_SECOND] ==
+                    0xFF.toByte() -> bytes.copyOfRange(fromIndex = 12,
+                    toIndex = 16)
             else -> null
         } ?: return false
 
-        val b0 = v4[0].toInt() and 0xFF
-        val b1 = v4[1].toInt() and 0xFF
+        val b0 = v4[0].toInt() and BYTE_MASK
+        val b1 = v4[1].toInt() and BYTE_MASK
         return when {
             b0 == 0 -> true                                     // 0.0.0.0/8
-            b0 == 100 && b1 in 64..127 -> true                  // 100.64.0.0/10 运营商级 NAT
-            b0 == 192 && b1 == 0 && (v4[2].toInt() and 0xFF) == 0 -> true // 192.0.0.0/24 保留
-            b0 == 198 && b1 in 18..19 -> true                   // 198.18.0.0/15 基准测试保留
-            b0 >= 240 -> true                                   // 240.0.0.0/4 保留
+            b0 == CGN_PREFIX && b1 in CGN_SECOND_MIN..CGN_SECOND_MAX -> true                  // 100.64.0.0/10 运营商级 NAT
+            b0 == IETF_PREFIX && b1 == 0 && (v4[2].toInt() and BYTE_MASK) == 0 -> true // 192.0.0.0/24 保留
+            b0 == BENCHMARK_PREFIX && b1 in BENCHMARK_SECOND_MIN..
+                BENCHMARK_SECOND_MAX -> true                   // 198.18.0.0/15 基准测试保留
+            b0 >= RESERVED_FIRST -> true                                   // 240.0.0.0/4 保留
             else -> false
         }
     }

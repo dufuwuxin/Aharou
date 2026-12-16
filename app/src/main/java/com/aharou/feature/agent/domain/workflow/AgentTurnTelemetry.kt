@@ -7,6 +7,9 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
+private const val INITIAL_LINE_CAPACITY = 128
+private const val FULL_PERCENT = 100.0
+
 /**
  * 一轮 agent 处理的阶段枚举。[wire] 是落盘日志里的稳定字面量，改动它等于破坏既有日志的 grep 口径。
  *
@@ -57,7 +60,7 @@ class AgentTurnTelemetry private constructor(
      * 打一个阶段点。`fields` 里值为 null 的键会被跳过；值里的换行会被压成空格，避免破坏「一行一条」。
      */
     fun mark(phase: AgentTurnPhase, vararg fields: Pair<String, Any?>) {
-        val line = StringBuilder(128)
+        val line = StringBuilder(INITIAL_LINE_CAPACITY)
         line.append("phase=").append(phase.wire)
             .append(" turn=").append(turnId)
             .append(" seq=").append(seq.incrementAndGet())
@@ -126,7 +129,7 @@ class AgentTurnTelemetry private constructor(
     fun llmStreamFailed(callId: Int, error: String, textChars: Int) {
         val start = llmStartElapsed.remove(callId)
         mark(AgentTurnPhase.LLM_STREAM_END, "call" to callId, "failed" to true,
-            "textChars" to textChars, "error" to error.take(200),
+            "textChars" to textChars, "error" to error.take(n = 200),
             "durationMs" to start?.let { SystemClock.elapsedRealtime() - it })
     }
 
@@ -153,10 +156,10 @@ class AgentTurnTelemetry private constructor(
     /** 一轮因错误结束。 */
     fun fail(error: String, errorCode: String?, iterations: Int) =
         mark(AgentTurnPhase.TURN_FAILED,
-            "errorCode" to errorCode, "error" to error.take(200), "iterations" to iterations)
+            "errorCode" to errorCode, "error" to error.take(n = 200), "iterations" to iterations)
 
     private fun toolNames(toolCalls: List<ToolCall>): String =
-        toolCalls.joinToString(",") { it.name }.take(200)
+        toolCalls.joinToString(",") { it.name }.take(n = 200)
 
     /** 值里的换行/回车会破坏「一行一条、key=value 可 grep」的约定，统一压成空格。 */
     private fun sanitize(value: String): String =
@@ -168,7 +171,7 @@ class AgentTurnTelemetry private constructor(
 
         /** 开始记录一轮并立即打出 [AgentTurnPhase.TURN_START]。 */
         fun begin(sessionId: String?, mode: String, tools: Int, historyMessages: Int): AgentTurnTelemetry {
-            val telemetry = AgentTurnTelemetry(UUID.randomUUID().toString().substring(0, 8), sessionId)
+            val telemetry = AgentTurnTelemetry(UUID.randomUUID().toString().substring(0, endIndex = 8), sessionId)
             telemetry.mark(AgentTurnPhase.TURN_START,
                 "mode" to mode, "tools" to tools, "history" to historyMessages)
             return telemetry
@@ -178,4 +181,4 @@ class AgentTurnTelemetry private constructor(
 
 /** Provider-reported cache hit percentage; keep fractional precision so low hits do not round down. */
 internal fun cacheHitPercentage(inputTokens: Int, cachedInputTokens: Int): Double? =
-    if (inputTokens > 0 && cachedInputTokens >= 0) cachedInputTokens * 100.0 / inputTokens else null
+    if (inputTokens > 0 && cachedInputTokens >= 0) cachedInputTokens * FULL_PERCENT / inputTokens else null

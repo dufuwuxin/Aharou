@@ -22,6 +22,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+private const val TOKEN_LENGTH = 36
+private const val MAX_PHASE = 11
+private const val MAX_ID = 128
+private const val MAX_VERSION = 128
+private const val MAX_URL = 2048
+private const val MAX_SIZE_DIGITS = 8
+private const val SHA256_LENGTH = 64
+private const val SIZE_INDEX = 5
+private const val SHA256_INDEX = 6
+private const val VERSION_INDEX = 3
+private const val URL_INDEX = 4
+
 internal data class RevericMarketState(
     val entries: List<RevericEntry> = emptyList(), val loaded: Boolean = false,
     val loadAttempted: Boolean = false,
@@ -56,7 +68,7 @@ internal class RevericMarketViewModel @Inject constructor(
 
     init { if (pending == null) savedStateHandle.remove<ArrayList<String>>(PENDING_KEY) }
 
-    fun query(value: String) { mutable.update { it.copy(query = value.take(200)) } }
+    fun query(value: String) { mutable.update { it.copy(query = value.take(n = 200)) } }
 
     fun load() {
         if (mutable.value.loading || mutable.value.busy) return
@@ -92,7 +104,7 @@ internal class RevericMarketViewModel @Inject constructor(
         activeToken = request.token
         persist(request)
         mutable.update { it.copy(busy = true, choosing = true, notice = null, requestToken = request.token) }
-        return "${entry.id}-${version.version}".replace(Regex("[^A-Za-z0-9._-]"), "_").take(100) + ".zip"
+        return "${entry.id}-${version.version}".replace(Regex("[^A-Za-z0-9._-]"), "_").take(n = 100) + ".zip"
     }
 
     fun documentChosen(token: String?, uri: Uri?) {
@@ -166,16 +178,17 @@ internal class RevericMarketViewModel @Inject constructor(
     }
 
     private fun decode(values: ArrayList<String>): Pending {
-        val limits = listOf(36, 11, 128, 128, 2048, 8, 64)
+        val limits = listOf(TOKEN_LENGTH, MAX_PHASE, MAX_ID, MAX_VERSION, MAX_URL, MAX_SIZE_DIGITS, SHA256_LENGTH)
         require(values.size == limits.size && values.zip(limits).all { (value, limit) ->
             value.isNotBlank() && value.length <= limit
         })
-        require(values[0].length == 36)
+        require(values[0].length == TOKEN_LENGTH)
         UUID.fromString(values[0])
         require(values[1] == "choosing" || values[1] == "downloading")
-        val size = values[5].toLong()
-        require(size in 1..RevericCatalog.MAX_DOWNLOAD && Regex("[a-fA-F0-9]{64}").matches(values[6]))
-        return Pending(values[0], values[1], values[2], values[3], values[4], size, values[6])
+        val size = values[SIZE_INDEX].toLong()
+        require(size in 1..RevericCatalog.MAX_DOWNLOAD && Regex("[a-fA-F0-9]{64}").matches(values[SHA256_INDEX]))
+        return Pending(values[0], values[1], values[2], values[VERSION_INDEX], values[URL_INDEX], size,
+            values[SHA256_INDEX])
     }
 
     private fun notice(failure: Exception): Int = when ((failure as? RevericMarketException)?.reason) {

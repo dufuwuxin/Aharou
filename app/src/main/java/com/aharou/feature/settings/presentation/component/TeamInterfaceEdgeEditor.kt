@@ -198,7 +198,9 @@ private fun InterfaceEdgeSheet(
     var about by rememberSaveable { mutableStateOf("") }
     val pending = targets.map { TeamInterfaceEdgeForm(from = from, with = it, about = about.trim()) }
         .filter { added ->
-            existing.none { it.from.equals(added.from, ignoreCase = true) && it.with.equals(added.with, ignoreCase = true) }
+            existing.none {
+                it.from.equals(added.from, ignoreCase = true) && it.with.equals(added.with, ignoreCase = true)
+            }
         }
     val canConfirm = from.isNotBlank() && pending.isNotEmpty()
 

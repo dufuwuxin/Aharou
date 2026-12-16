@@ -18,12 +18,18 @@ import okhttp3.tls.HeldCertificate
 import okio.Buffer
 import okio.GzipSink
 import okio.buffer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class CloudMemoryTransportTest {
 
-    private fun transport(timeoutMs: Long = 20000, block: suspend (MockWebServer, CloudMemorySearch) -> Unit) = runBlocking {
+    private fun transport(timeoutMs: Long = 20000, block: suspend (MockWebServer,
+        CloudMemorySearch) -> Unit) = runBlocking {
         val certificate = HeldCertificate.Builder().commonName("localhost")
             .addSubjectAlternativeName("localhost").addSubjectAlternativeName("127.0.0.1").build()
         val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
@@ -98,7 +104,8 @@ class CloudMemoryTransportTest {
         }
     }
 
-    @Test fun cancellationStopsARealBlockedReadAndDoesNotPoisonTheNextCall() = transport { server, search -> coroutineScope {
+    @Test fun cancellationStopsARealBlockedReadAndDoesNotPoisonTheNextCall() = transport { server, search ->
+        coroutineScope {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
         val pending = async(start = CoroutineStart.UNDISPATCHED) { search.search("cancel") }
         assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))

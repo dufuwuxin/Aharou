@@ -4,7 +4,7 @@
   "name": "Terminal Devtools — fx + btop",
   "description": "Official Linux ARM64 fx JSON viewer and btop monitor. Installs the two verified executables separately and preserves their license notices.",
   "version": "1.0.0",
-  "publisher": "Anton Medvedev / aristocratos; Aharou compatibility package",
+  "publisher": "Anton Medvedev / aristocratos; Codebench compatibility package",
   "homepage": "https://github.com/antonmedv/fx",
   "category": "DEVELOPER",
   "architectures": ["ARM64"],

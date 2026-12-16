@@ -10,6 +10,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.jsoup.Jsoup
 
+private const val LAST_PAGE = 10000
+
 /** Parses public server-rendered data only. Scripts and marketplace instructions are never executed. */
 internal class DshMarketRepository(
     private val hostPage: suspend (Int) -> String,
@@ -23,7 +25,7 @@ internal class DshMarketRepository(
     suspend fun page(page: Int): List<JsonObject> = pageResult(page).entries
 
     suspend fun pageResult(page: Int): PageResult {
-        require(page in 1..10000)
+        require(page in 1..LAST_PAGE)
         var route = "host"
         val html = try {
             hostPage(page)
@@ -36,7 +38,7 @@ internal class DshMarketRepository(
                 is IOException -> "network"
                 else -> "response"
             }
-            val original = "dsh_catalog_transport:$code:${failure.message.orEmpty().take(120)}"
+            val original = "dsh_catalog_transport:$code:${failure.message.orEmpty().take(n = 120)}"
             if (!isHandshakeClosed(failure)) throw IllegalStateException(original, failure)
             val fallback = containerPage
                 ?: throw IllegalStateException("$original:dsh_container_unavailable", failure)
@@ -44,13 +46,23 @@ internal class DshMarketRepository(
                 fallback(page).also { route = "container" }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (backup: Exception) {
-                throw IllegalStateException("$original:dsh_container_unavailable:${backup.message.orEmpty().take(120)}", failure)
+                throw IllegalStateException(
+                    "$original:dsh_container_unavailable:${backup.message.orEmpty().take(n = 120)}",
+                    failure
+                )
                     .also { it.addSuppressed(backup) }
             }
         }
         val entries = try { parse(html) }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { throw IllegalStateException("dsh_catalog_parse:${failure.message.orEmpty().take(120)}", failure) }
+        catch (
+            failure: Exception
+        ) {
+            throw IllegalStateException(
+                "dsh_catalog_parse:${failure.message.orEmpty().take(n = 120)}",
+                failure
+            )
+        }
         return PageResult(entries, route)
     }
 
@@ -58,12 +70,16 @@ internal class DshMarketRepository(
         const val HOME = "https://dpharness.com/plugins"
 
         internal fun isHandshakeClosed(failure: Throwable): Boolean {
-            val chain = generateSequence(failure) { it.cause }.take(12).toList()
-            if (chain.any { it is javax.net.ssl.SSLPeerUnverifiedException ||
-                    it is java.security.cert.CertificateException || it is java.security.cert.CertPathValidatorException }) return false
-            if (chain.none { it is javax.net.ssl.SSLHandshakeException }) return false
-            return chain.any { it is java.io.EOFException ||
-                Regex("remote host terminated|connection (?:was )?closed|peer (?:shut down|closed)|unexpected (?:end|eof)", RegexOption.IGNORE_CASE)
+            val chain = generateSequence(failure) { it.cause }.take(n = 12).toList()
+            return if (chain.any { it is javax.net.ssl.SSLPeerUnverifiedException ||
+                    it is java.security.cert.CertificateException ||
+                        it is java.security.cert.CertPathValidatorException }) false
+            else if (chain.none { it is javax.net.ssl.SSLHandshakeException }) false
+            else chain.any { it is java.io.EOFException ||
+                Regex((
+                    "remote host terminated|connection (?:was )?closed|peer " +
+                    "(?:shut down|closed)|unexpected (?:end|eof)"
+                ), RegexOption.IGNORE_CASE)
                     .containsMatchIn(it.message.orEmpty()) }
         }
         private val push = Regex("self\\.__next_f\\.push\\((\\[.*])\\)\\s*;?", RegexOption.DOT_MATCHES_ALL)
@@ -80,8 +96,10 @@ internal class DshMarketRepository(
                     is JsonObject -> {
                         val plugin = value["plugin"] as? JsonObject
                         if (plugin != null) {
-                            val id = (plugin["fullName"] as? JsonPrimitive)?.contentOrNull ?: error("dsh_missing_identity")
-                            val url = (plugin["htmlUrl"] as? JsonPrimitive)?.contentOrNull ?: error("dsh_missing_source")
+                            val id = (plugin["fullName"] as? JsonPrimitive)?.contentOrNull ?:
+                                error("dsh_missing_identity")
+                            val url = (plugin["htmlUrl"] as? JsonPrimitive)?.contentOrNull ?:
+                                error("dsh_missing_source")
                             val repo = OperitGitHub.parse(url)
                             require("${repo.owner}/${repo.repo}" == id) { "dsh_source_identity_mismatch" }
                             found[id] = plugin

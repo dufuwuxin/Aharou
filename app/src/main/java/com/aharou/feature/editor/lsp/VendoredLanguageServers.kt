@@ -42,12 +42,26 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
+private const val BYTE_MASK = 255
+private const val HTTP_RANGE_NOT_SATISFIABLE = 416
+private const val CONNECT_SECONDS = 20L
+private const val READ_SECONDS = 60L
+private const val CALL_MINUTES = 30L
+private const val KIB_PER_MIB = 1024
+private const val BYTES_PER_KIB = 1024
+
 internal object LanguageExtensionArtifacts {
     const val PLATFORM = "linux-arm64-ubuntu24.04"
     const val MAX_ARTIFACT_BYTES = 512L * 1024 * 1024
     const val MAX_TOTAL_BYTES = 1536L * 1024 * 1024
     private val hex = Regex("[0-9a-f]{64}")
-    data class Source(val id: String, val command: String, val revision: String, val version: String, val sourceSha256: String)
+    data class Source(
+        val id: String,
+        val command: String,
+        val revision: String,
+        val version: String,
+        val sourceSha256: String
+    )
     data class Catalog(val sourceSetSha256: String, val releaseTag: String, val sources: Map<String, Source>) {
         val releaseUrl: String get() = "https://github.com/dufuwuxin/Aharou/releases/download/$releaseTag"
         val manifestUrl: String get() = "$releaseUrl/manifest.json"
@@ -71,8 +85,14 @@ internal object LanguageExtensionArtifacts {
         val tag = text(root, "releaseTag")
         require(tag == "language-extensions-$fingerprint") { "EXTENSION_INVALID_RELEASE_TAG" }
         val entries = root.getValue("extensions").jsonArray.map { it.jsonObject }
-        val expected = LanguageExtension.entries.filterNot { it == LanguageExtension.CLANGD }.associate { it.id to it.command }
-        require(entries.size == expected.size && entries.map { text(it, "id") }.toSet() == expected.keys) { "EXTENSION_INVALID_IDS" }
+        val expected = LanguageExtension.entries.filterNot {
+            it == LanguageExtension.CLANGD
+        }.associate { it.id to it.command }
+        require(
+            entries.size == expected.size && entries.map {
+                text(it, "id")
+            }.toSet() == expected.keys
+        ) { "EXTENSION_INVALID_IDS" }
         val sources = entries.associate { node ->
             val id = text(node, "id")
             val command = text(node, "command")
@@ -91,12 +111,17 @@ internal object LanguageExtensionArtifacts {
         val root = Json.parseToJsonElement(raw).jsonObject
         require(header(root) == catalog.sourceSetSha256) { "EXTENSION_SOURCE_SET_MISMATCH" }
         val entries = root.getValue("extensions").jsonArray.map { it.jsonObject }
-        require(entries.size == catalog.sources.size && entries.map { text(it, "id") }.toSet() == catalog.sources.keys) { "EXTENSION_INVALID_IDS" }
+        require(
+            entries.size == catalog.sources.size && entries.map {
+                text(it, "id")
+            }.toSet() == catalog.sources.keys
+        ) { "EXTENSION_INVALID_IDS" }
         val artifacts = entries.associate { node ->
             val id = text(node, "id")
             val source = catalog.sources.getValue(id)
             require(text(node, "command") == source.command && text(node, "revision") == source.revision &&
-                text(node, "sourceSha256") == source.sourceSha256 && text(node, "version") == source.version) { "EXTENSION_SOURCE_MISMATCH" }
+                text(node, "sourceSha256") == source.sourceSha256 && text(node, "version") == source.version
+        ) { "EXTENSION_SOURCE_MISMATCH" }
             val name = text(node, "fileName")
             require(name == "$id-linux-arm64.tar.gz") { "EXTENSION_INVALID_FILENAME" }
             val hash = text(node, "sha256")
@@ -111,13 +136,13 @@ internal object LanguageExtensionArtifacts {
     }
     fun digest(file: File): String = file.inputStream().use { input ->
         val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(65536)
+        val buffer = ByteArray(size = 65536)
         while (true) {
             val size = input.read(buffer)
             if (size < 0) break
             digest.update(buffer, 0, size)
         }
-        digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        digest.digest().joinToString("") { "%02x".format(it.toInt() and BYTE_MASK) }
     }
     fun verified(file: File, artifact: Artifact): Boolean =
         file.isFile && file.length() == artifact.sizeBytes && digest(file) == artifact.sha256
@@ -170,14 +195,16 @@ internal suspend fun downloadExtensionArtifact(
             if (offset > 0) header("Range", "bytes=$offset-")
         }.build()
         val completed = extensionRequest(client, request) { response ->
-            if (response.code == 404) error("EXTENSION_ARTIFACT_NOT_PUBLISHED")
-            if (response.code == 416) {
+            if (response.code == java.net.HttpURLConnection.HTTP_NOT_FOUND) error("EXTENSION_ARTIFACT_NOT_PUBLISHED")
+            if (response.code == HTTP_RANGE_NOT_SATISFIABLE) {
                 if (LanguageExtensionArtifacts.verified(part, artifact)) true
                 else { part.delete(); false }
             } else {
-                check(response.code == 200 || response.code == 206) { "EXTENSION_HTTP_${response.code}" }
-                val append = response.code == 206
-                if (append) check(response.header("Content-Range") == "bytes $offset-${artifact.sizeBytes - 1}/${artifact.sizeBytes}") { "EXTENSION_INVALID_RANGE" }
+                check(response.code == java.net.HttpURLConnection.HTTP_OK || response.code ==
+                    java.net.HttpURLConnection.HTTP_PARTIAL) { "EXTENSION_HTTP_${response.code}" }
+                val append = response.code == java.net.HttpURLConnection.HTTP_PARTIAL
+                if (append) check(response.header("Content-Range") ==
+                    "bytes $offset-${artifact.sizeBytes - 1}/${artifact.sizeBytes}") { "EXTENSION_INVALID_RANGE" }
                 val body = checkNotNull(response.body) { "EXTENSION_EMPTY_BODY" }
                 val expected = artifact.sizeBytes - if (append) offset else 0L
                 check(body.contentLength() == -1L || body.contentLength() == expected) { "EXTENSION_SIZE_MISMATCH" }
@@ -185,7 +212,7 @@ internal suspend fun downloadExtensionArtifact(
                 part.parentFile?.mkdirs()
                 java.io.FileOutputStream(part, append).use { output ->
                     body.byteStream().use { input ->
-                        val buffer = ByteArray(65536)
+                        val buffer = ByteArray(size = 65536)
                         while (true) {
                             operation.ensureActive()
                             val size = input.read(buffer)
@@ -230,11 +257,13 @@ class VendoredLanguageServers @Inject constructor(
     val recoveryRequired: StateFlow<Set<String>> = mutableRecovery.asStateFlow()
     private val client by lazy {
         OkHttpClient.Builder().proxyAuthenticator(AppProxy.okHttpAuthenticator)
-            .connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
-            .callTimeout(30, TimeUnit.MINUTES)
+            .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS).readTimeout(READ_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(CALL_MINUTES, TimeUnit.MINUTES)
             .addNetworkInterceptor { chain ->
                 val url = chain.request().url
-                if (url.scheme != "https" || url.host !in setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com")) throw IOException("EXTENSION_UNTRUSTED_REDIRECT")
+                if (url.scheme != "https" || url.host !in setOf("github.com", "release-assets.githubusercontent.com",
+                    "objects.githubusercontent.com",
+                    "github-releases.githubusercontent.com")) throw IOException("EXTENSION_UNTRUSTED_REDIRECT")
                 chain.proceed(chain.request())
             }.build()
     }
@@ -244,7 +273,9 @@ class VendoredLanguageServers @Inject constructor(
         fun program(extension: LanguageExtension): String =
             if (extension == LanguageExtension.CLANGD) extension.command else "$ROOT/bin/${extension.command}"
     }
-    private fun catalog() = context.assets.open("$ASSETS/catalog.json").bufferedReader().use { LanguageExtensionArtifacts.catalog(it.readText()) }
+    private fun catalog() = context.assets.open("$ASSETS/catalog.json").bufferedReader().use {
+        LanguageExtensionArtifacts.catalog(it.readText())
+    }
     fun rootForCurrentBackend(): String? =
         if (profiles.forWorkspace(null).mode == ExecutionMode.REMOTE_SSH)
             connection.remoteHome?.trimEnd('/')?.let { "$it/.aharou/language-extensions" }
@@ -275,12 +306,14 @@ class VendoredLanguageServers @Inject constructor(
             val root = rootForCurrentBackend() ?: return@withLock null
             val commands = pinnedExtensionCommands(this@VendoredLanguageServers.commands,
                 { command, timeout ->
-                    if (profile.mode == ExecutionMode.REMOTE_SSH) remoteEngine.runCommandOnTarget(requireNotNull(target), command, timeout)
+                    if (profile.mode == ExecutionMode.REMOTE_SSH) remoteEngine
+                        .runCommandOnTarget(requireNotNull(target), command, timeout)
                     else localEngine.runCommandOnProfile(profile, command, timeout)
                 })
             fun checkBackend() {
                 check(profiles.forWorkspace(null) == profile &&
-                    (profile.mode != ExecutionMode.REMOTE_SSH || target != null && connection.isCurrentBootstrap(target))) { "EXTENSION_BACKEND_CHANGED" }
+                    (profile.mode != ExecutionMode.REMOTE_SSH || target != null &&
+                        connection.isCurrentBootstrap(target))) { "EXTENSION_BACKEND_CHANGED" }
             }
             checkBackend()
             val runtime = ExtensionRuntimeBootstrap.prepare(
@@ -298,23 +331,26 @@ class VendoredLanguageServers @Inject constructor(
             }
             mutableRecovery.value = mutableRecovery.value - extension.id
             if (installedVersion(extension) != null) {
-                val ready = commands.runCommandSyncIfReady("test -x ${shellQuote("$root/${extension.id}/current/launch.sh")}", timeoutMs = 15_000L)
+                val ready = commands.runCommandSyncIfReady(
+                    "test -x ${shellQuote("$root/${extension.id}/current/launch.sh")}",
+                    timeoutMs = 15_000L
+                )
                 if (ready?.exitCode == 0) return@withLock ready
             }
             // Backend pin is rechecked after bootstrap, before the first download.
             checkBackend()
             val catalog = catalog()
             val raw = extensionRequest(client, Request.Builder().url(catalog.manifestUrl).build()) { response ->
-                check(response.code != 404) { "EXTENSION_RELEASE_NOT_PUBLISHED" }
+                check(response.code != java.net.HttpURLConnection.HTTP_NOT_FOUND) { "EXTENSION_RELEASE_NOT_PUBLISHED" }
                 check(response.isSuccessful) { "EXTENSION_MANIFEST_HTTP_${response.code}" }
                 val body = checkNotNull(response.body)
                 body.byteStream().use { input ->
                     val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
+                    val buffer = ByteArray(size = 8192)
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
-                        check(output.size() + count <= 1024 * 1024) { "EXTENSION_MANIFEST_TOO_LARGE" }
+                        check(output.size() + count <= KIB_PER_MIB * BYTES_PER_KIB) { "EXTENSION_MANIFEST_TOO_LARGE" }
                         output.write(buffer, 0, count)
                     }
                     output.toString("UTF-8")
@@ -337,7 +373,8 @@ class VendoredLanguageServers @Inject constructor(
                     val operation = currentCoroutineContext()
                     val checked = object : java.io.FilterInputStream(input) {
                         override fun read(): Int { operation.ensureActive(); return super.read() }
-                        override fun read(b: ByteArray, off: Int, len: Int): Int { operation.ensureActive(); return super.read(b, off, len) }
+                        override fun read(b: ByteArray, off: Int,
+                            len: Int): Int { operation.ensureActive(); return super.read(b, off, len) }
                     }
                     files.writeStream(upload, checked)
                 }
@@ -350,7 +387,11 @@ class VendoredLanguageServers @Inject constructor(
                 }.toString()
                 checkBackend()
                 val prepared = commands.runCommandSyncIfReady(
-                    "python3.12 - ${shellQuote(upload)} ${shellQuote(stage)} ${shellQuote(metadata)} <<'AHAROU_EXTRACT'\n$EXTRACT_SCRIPT\nAHAROU_EXTRACT",
+                    (
+                        "python3.12 - ${shellQuote(upload)} ${shellQuote(stage)} " +
+                        "${shellQuote(metadata)} <<" +
+                        "'AHAROU_EXTRACT'\n$EXTRACT_SCRIPT\nAHAROU_EXTRACT"
+                    ),
                     timeoutMs = 300_000L,
                 ) ?: return@withLock null
                 if (prepared.exitCode != 0) return@withLock prepared
@@ -358,7 +399,13 @@ class VendoredLanguageServers @Inject constructor(
                 checkBackend()
                 try {
                     val committed = commands.runCommandSyncIfReady(
-                        "python3.12 - ${shellQuote(root)} ${shellQuote(extension.id)} ${shellQuote(extension.command)} ${shellQuote(stage)} <<'AHAROU_COMMIT'\n$COMMIT_SCRIPT\nAHAROU_COMMIT",
+                        "python3.12 - ${shellQuote(
+                            root
+                        )} ${shellQuote(
+                            extension.id
+                        )} ${shellQuote(
+                            extension.command
+                        )} ${shellQuote(stage)} <<'AHAROU_COMMIT'\n$COMMIT_SCRIPT\nAHAROU_COMMIT",
                         timeoutMs = 15_000L,
                     )
                     currentCoroutineContext().ensureActive()
@@ -366,7 +413,12 @@ class VendoredLanguageServers @Inject constructor(
                     if (committed == null || committed.exitCode != 0) {
                         runCatching {
                             checkBackend()
-                            val restored = commands.runCommandSyncIfReady("python3.12 - ${shellQuote(stage)} <<'AHAROU_ROLLBACK'\n$ROLLBACK_SCRIPT\nAHAROU_ROLLBACK", timeoutMs = 15_000L)
+                            val restored = commands.runCommandSyncIfReady(
+                                (
+                                "python3.12 - ${shellQuote(stage)} <<" +
+                                "'AHAROU_ROLLBACK'\n$ROLLBACK_SCRIPT\nAHAROU_ROLLBACK"
+                            ),
+                                timeoutMs = 15_000L)
                             check(restored?.exitCode == 0) { "EXTENSION_ROLLBACK_FAILED" }
                         }.onFailure { mutableRecovery.value = mutableRecovery.value + extension.id }
                     }
@@ -375,7 +427,12 @@ class VendoredLanguageServers @Inject constructor(
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                         runCatching {
                             checkBackend()
-                            val restored = commands.runCommandSyncIfReady("python3.12 - ${shellQuote(stage)} <<'AHAROU_ROLLBACK'\n$ROLLBACK_SCRIPT\nAHAROU_ROLLBACK", timeoutMs = 15_000L)
+                            val restored = commands.runCommandSyncIfReady(
+                                (
+                                "python3.12 - ${shellQuote(stage)} <<" +
+                                "'AHAROU_ROLLBACK'\n$ROLLBACK_SCRIPT\nAHAROU_ROLLBACK"
+                            ),
+                                timeoutMs = 15_000L)
                             check(restored?.exitCode == 0) { "EXTENSION_ROLLBACK_FAILED" }
                         }.onFailure { mutableRecovery.value = mutableRecovery.value + extension.id }
                     }
@@ -384,7 +441,12 @@ class VendoredLanguageServers @Inject constructor(
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                         runCatching {
                             checkBackend()
-                            val restored = commands.runCommandSyncIfReady("python3.12 - ${shellQuote(stage)} <<'AHAROU_ROLLBACK'\n$ROLLBACK_SCRIPT\nAHAROU_ROLLBACK", timeoutMs = 15_000L)
+                            val restored = commands.runCommandSyncIfReady(
+                                (
+                                "python3.12 - ${shellQuote(stage)} <<" +
+                                "'AHAROU_ROLLBACK'\n$ROLLBACK_SCRIPT\nAHAROU_ROLLBACK"
+                            ),
+                                timeoutMs = 15_000L)
                             check(restored?.exitCode == 0) { "EXTENSION_ROLLBACK_FAILED" }
                         }.onFailure { mutableRecovery.value = mutableRecovery.value + extension.id }
                     }

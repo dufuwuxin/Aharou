@@ -27,6 +27,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
+private const val BYTE_MASK = 0xFF
+
 /**
  * 端侧模型权重的下载器：只管「把字节拉到一个文件里」，不做校验、不做落盘。
  *
@@ -166,7 +168,7 @@ class LocalModelDownloader @Inject constructor(
                 digest.update(buffer, 0, count)
             }
         }
-        return digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
+        return digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and BYTE_MASK) }
     }
 
     private companion object {

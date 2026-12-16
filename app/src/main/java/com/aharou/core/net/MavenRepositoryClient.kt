@@ -16,6 +16,14 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MAX_REDIRECTS = 10
+private const val HTTP_MULTIPLE_CHOICES = 300
+private const val HTTP_MOVED = 301
+private const val HTTP_FOUND = 302
+private const val HTTP_SEE_OTHER = 303
+private const val HTTP_TEMP_REDIRECT = 307
+private const val HTTP_PERM_REDIRECT = 308
+
 /**
  * 从 Maven 仓库拉取 `maven-metadata.xml`。
  *
@@ -72,7 +80,7 @@ class MavenRepositoryClient @Inject constructor(
                 .build()
             executeSafeMavenRequest(client, request).use { response ->
                 when {
-                    response.code == 404 -> MetadataResult.NotFound(base)
+                    response.code == java.net.HttpURLConnection.HTTP_NOT_FOUND -> MetadataResult.NotFound(base)
 
                     response.isSuccessful -> {
                         val body = response.body?.string().orEmpty()
@@ -136,14 +144,15 @@ class MavenRepositoryClient @Inject constructor(
 internal fun executeSafeMavenRequest(client: OkHttpClient, initial: Request): Response {
     require(!client.followRedirects && !client.followSslRedirects)
     var request = initial
-    for (hop in 0..10) {
+    for (hop in 0..MAX_REDIRECTS) {
         if (UrlSafetyPolicy.isBlockedHost(request.url.host)) {
             throw IOException("拒绝访问内网/本机仓库地址：${request.url.host}")
         }
         val response = client.newCall(request).execute()
-        if (response.code !in setOf(300, 301, 302, 303, 307, 308)) return response
+        if (response.code !in setOf(HTTP_MULTIPLE_CHOICES, HTTP_MOVED, HTTP_FOUND, HTTP_SEE_OTHER, HTTP_TEMP_REDIRECT,
+            HTTP_PERM_REDIRECT)) return response
         val next = response.use {
-            if (hop == 10) throw IOException("仓库重定向次数过多")
+            if (hop == MAX_REDIRECTS) throw IOException("仓库重定向次数过多")
             val location = it.header("Location") ?: throw IOException("仓库重定向缺少 Location")
             request.url.resolve(location) ?: throw IOException("仓库重定向地址无效")
         }

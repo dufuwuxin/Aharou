@@ -101,7 +101,10 @@ class MarkdownPreprocessorTest {
     @Test
     fun `block tags are kept as literal text`() {
         assertEquals("<\u200Bhr>", process("<hr>"))
-        assertEquals("<\u200Bul><\u200Bli>一<\u200B/li><\u200Bli>二<\u200B/li><\u200B/ul>", process("<ul><li>一</li><li>二</li></ul>"))
+        assertEquals(
+            "<\u200Bul><\u200Bli>一<\u200B/li><\u200Bli>二<\u200B/li><\u200B/ul>",
+            process("<ul><li>一</li><li>二</li></ul>")
+        )
         assertEquals("<\u200Bblockquote>引用内容<\u200B/blockquote>", process("<blockquote>引用内容</blockquote>"))
         assertEquals("<\u200Bimg src=\"test.png\" alt=\"测试图\">", process("""<img src="test.png" alt="测试图">"""))
         assertEquals("<\u200Ba href=\"https://x.com\">点这<\u200B/a>", process("""<a href="https://x.com">点这</a>"""))
@@ -123,7 +126,10 @@ class MarkdownPreprocessorTest {
     fun `streaming preprocessing does not add cache entries`() {
         val before = MarkdownPreprocessor.cachedEntryCount()
         repeat(32) { index ->
-            assertEquals("stream-$index & done", MarkdownPreprocessor.process("stream-$index &amp; done", cacheEnabled = false))
+            assertEquals(
+                "stream-$index & done",
+                MarkdownPreprocessor.process("stream-$index &amp; done", cacheEnabled = false)
+            )
         }
         assertEquals(before, MarkdownPreprocessor.cachedEntryCount())
     }

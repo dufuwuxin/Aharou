@@ -76,22 +76,52 @@ class ShellCommandParserTest {
     @Test
     fun rememberablePrefix_dispatcher_includesSubcommand() {
         // 子命令分发器：连子命令一起记，使 git pull / git clone 各自独立授权。
-        assertEquals("git pull", ShellCommandParser.rememberablePrefix(ShellCommandParser.analyze("git pull").segments[0]))
-        assertEquals("git clone", ShellCommandParser.rememberablePrefix(ShellCommandParser.analyze("git clone https://x/y").segments[0]))
-        assertEquals("npm install", ShellCommandParser.rememberablePrefix(ShellCommandParser.analyze("npm install lodash --save").segments[0]))
-        assertEquals("cargo build", ShellCommandParser.rememberablePrefix(ShellCommandParser.analyze("cargo build --release").segments[0]))
+        assertEquals(
+            "git pull",
+            ShellCommandParser.rememberablePrefix(
+                ShellCommandParser.analyze("git pull").segments[0]
+            )
+        )
+        assertEquals(
+            "git clone",
+            ShellCommandParser.rememberablePrefix(
+                ShellCommandParser.analyze("git clone https://x/y").segments[0]
+            )
+        )
+        assertEquals(
+            "npm install",
+            ShellCommandParser.rememberablePrefix(
+                ShellCommandParser.analyze("npm install lodash --save").segments[0]
+            )
+        )
+        assertEquals(
+            "cargo build",
+            ShellCommandParser.rememberablePrefix(
+                ShellCommandParser.analyze("cargo build --release").segments[0]
+            )
+        )
     }
 
     @Test
     fun rememberablePrefix_dispatcher_withLeadingFlag_fallsBackToProgram() {
         // 程序名后紧跟 flag：无法稳定取子命令，退化为仅程序名（不误记带 flag 的怪前缀）。
-        assertEquals("git", ShellCommandParser.rememberablePrefix(ShellCommandParser.analyze("git --version").segments[0]))
+        assertEquals(
+            "git",
+            ShellCommandParser.rememberablePrefix(
+                ShellCommandParser.analyze("git --version").segments[0]
+            )
+        )
     }
 
     @Test
     fun rememberablePrefix_nonDispatcher_isProgramOnly() {
         // 普通程序：仅记程序名，按整程序放行（cat 任意文件）。
-        assertEquals("cat", ShellCommandParser.rememberablePrefix(ShellCommandParser.analyze("cat README.md").segments[0]))
+        assertEquals(
+            "cat",
+            ShellCommandParser.rememberablePrefix(
+                ShellCommandParser.analyze("cat README.md").segments[0]
+            )
+        )
         assertEquals("ls", ShellCommandParser.rememberablePrefix(ShellCommandParser.analyze("ls -la /tmp").segments[0]))
     }
 

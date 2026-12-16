@@ -263,18 +263,21 @@ class CiLayersTest(unittest.TestCase):
         self.assertIn("actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", android)
         self.assertIn("python-version: '3.15.3'", android)
         self.assertIn("uses: ./.github/actions/setup-android-build", verification)
-        self.assertIn("platforms;android-37.2 build-tools;37.0.0", android)
+        release = (ROOT / ".github/workflows/android-release.yml").read_text(encoding="utf-8")
+        for workflow in (android, release):
+            self.assertIn("platforms;android-36 build-tools;36.0.0", workflow)
+        self.assertIn('build_tools="$sdk/build-tools/36.0.0"', release)
         for module in ("app", "benchmark", "core-storage", "terminal-emulator", "terminal-view"):
             with self.subTest(module=module):
                 config = (ROOT / module / "build.gradle.kts").read_text(encoding="utf-8")
-                self.assertIn("version = release(37)", config)
-                self.assertIn("minorApiLevel = 2", config)
-                self.assertIn('buildToolsVersion = "37.0.0"', config)
+                self.assertRegex(config, r"(?m)^\s*compileSdk\s*=\s*36\s*$")
+                self.assertNotIn("minorApiLevel", config)
+                self.assertIn('buildToolsVersion = "36.0.0"', config)
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         plugin = ci.split("Verify host plugin SDK and real DEX compilation", 1)[1].split("\n          PY", 1)[0]
         self.assertIn("import subprocess", plugin)
-        self.assertIn("platforms/android-37.2/android.jar", plugin)
-        self.assertIn("build-tools/37.0.0/d8", plugin)
+        self.assertIn("platforms/android-36/android.jar", plugin)
+        self.assertIn("build-tools/36.0.0/d8", plugin)
         build = (ROOT / "build.gradle.kts").read_text(encoding="utf-8")
         self.assertIn('id("com.android.application") version "9.5.3"', build)
         self.assertIn('kotlin("plugin.compose") version "2.5.0"', build)

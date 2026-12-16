@@ -24,7 +24,7 @@ object VaultRedactor {
     fun redact(text: String): String {
         if (text.isEmpty()) return text
         val redactFn = delegate ?: return text
-        if (inRedact.get()) return text
+        if (inRedact.get() == true) return text
         inRedact.set(true)
         return try {
             redactFn(text)
@@ -36,7 +36,7 @@ object VaultRedactor {
     fun redact(text: String, privacyEnabled: Boolean): String {
         if (text.isEmpty()) return text
         val redactFn = snapshotDelegate ?: return redact(text)
-        if (inRedact.get()) return text
+        if (inRedact.get() == true) return text
         inRedact.set(true)
         return try {
             redactFn(text, privacyEnabled)

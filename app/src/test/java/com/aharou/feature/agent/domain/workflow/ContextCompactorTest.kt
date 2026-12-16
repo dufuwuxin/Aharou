@@ -28,7 +28,11 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ContextCompactorTest {
@@ -42,7 +46,8 @@ class ContextCompactorTest {
     private val files = mockk<FileAccessProvider>(relaxed = true)
     private val paths = mockk<PathHomeResolver>()
     private val digestWriter = mockk<com.aharou.feature.agent.domain.memory.MemoryDigestWriter>(relaxed = true)
-    private val compactor = ContextCompactor(dao, metadata, prompts, records, settings, persistence, files, paths, digestWriter)
+    private val compactor =
+        ContextCompactor(dao, metadata, prompts, records, settings, persistence, files, paths, digestWriter)
 
     private fun prepare(context: Int = 16_000) {
         every { provider.providerId } returns "provider"
@@ -60,7 +65,9 @@ class ContextCompactorTest {
                 soft = settings.softCompactionThresholdPercent(), hard = settings.compactionThresholdPercent())
         }
         every { prompts.resolvePrompt(any()) } returns "{{INSTRUCTION}}"
-        coEvery { provider.complete(any(), any(), any(), any()) } returns AIResponse("Concise handoff", stopReason = "stop")
+        coEvery {
+            provider.complete(any(), any(), any(), any())
+        } returns AIResponse("Concise handoff", stopReason = "stop")
     }
 
     private fun history(size: Int = 20_000): List<AgentMessage> = listOf(
@@ -74,10 +81,18 @@ class ContextCompactorTest {
         compactor.backgroundDispatcher = StandardTestDispatcher(testScheduler)
         compactor.trimDispatcher = StandardTestDispatcher(testScheduler)
         val original = history(200)
-        coEvery { settings.contextPreferences() } returns com.aharou.feature.settings.data.repository.ContextPreset.ECONOMY.preferences!!
+        coEvery {
+            settings.contextPreferences()
+        } returns com.aharou.feature.settings.data.repository.ContextPreset.ECONOMY.preferences!!
         val snapshot = com.aharou.feature.settings.data.repository.ContextPreferences(soft = 100, hard = 100)
-        val tokens = ModelContextPolicy.effectiveInputBudget(ModelMetadata(id = "summary", contextTokens = 16_000)) * 80 / 100
-        val result = compactor.compactIfNeeded(original, provider, currentInputTokens = tokens, settingsSnapshot = snapshot)
+        val tokens = ModelContextPolicy.effectiveInputBudget(ModelMetadata(id = "summary",
+            contextTokens = 16_000)) * 80 / 100
+        val result = compactor.compactIfNeeded(
+            original,
+            provider,
+            currentInputTokens = tokens,
+            settingsSnapshot = snapshot
+        )
         assertFalse(result.compacted)
         assertSame(original, result.messages)
         coVerify(exactly = 0) { settings.contextPreferences() }
@@ -104,7 +119,11 @@ class ContextCompactorTest {
             AgentMessage.UserMessage(content = "data:image/png;base64,c2VjcmV0", images = listOf(image)),
             AgentMessage.AssistantMessage(content = "answer", reasoning = "private-thinking", signature = "signature",
                 thinkingBlocksJson = "snapshot", images = listOf(image)),
-            AgentMessage.ToolResultMessage(toolName = "image", result = "{\"images\":[{\"base64Data\":\"secret-media\"}],\"value\":\"kept\"}", images = listOf(image))
+            AgentMessage.ToolResultMessage(
+                toolName = "image",
+                result = "{\"images\":[{\"base64Data\":\"secret-media\"}],\"value\":\"kept\"}",
+                images = listOf(image)
+            )
         )
         val text = messages.joinToString { CompactionText.project(it) }
         assertFalse(text.contains("secret-media"))
@@ -119,7 +138,13 @@ class ContextCompactorTest {
     fun splitKeepsAllToolResultsWithAssistant() {
         val messages = listOf(
             AgentMessage.UserMessage(content = "goal"),
-            AgentMessage.AssistantMessage(content = "", toolCalls = listOf(ToolCall("one", "read", emptyMap()), ToolCall("two", "read", emptyMap()))),
+            AgentMessage.AssistantMessage(
+                content = "",
+                toolCalls = listOf(
+                    ToolCall("one", "read", emptyMap()),
+                    ToolCall("two", "read", emptyMap())
+                )
+            ),
             AgentMessage.ToolResultMessage(id = "one", toolName = "read", result = "one"),
             AgentMessage.ToolResultMessage(id = "two", toolName = "read", result = "two")
         )
@@ -147,7 +172,11 @@ class ContextCompactorTest {
         assertEquals(1_000, chunks.sumOf { chunk -> chunk.count { it == '汉' } })
         assertTrue(chunks.last().contains("LAST"))
         assertTrue(chunks.all { CompactionText.tokens(it) <= 100 })
-        assertTrue(CompactionText.units(listOf(AgentMessage.AssistantMessage(content = "leading"))).single().contains("leading"))
+        assertTrue(
+            CompactionText.units(
+                listOf(AgentMessage.AssistantMessage(content = "leading"))
+            ).single().contains("leading")
+        )
     }
 
     @Test
@@ -196,9 +225,11 @@ class ContextCompactorTest {
                     var high = remaining.length
                     while (low < high) {
                         val mid = low + (high - low + 1) / 2
-                        if (CompactionText.tokens(label + remaining.substring(0, mid) + "\n[unit continues]\n") <= budget) low = mid else high = mid - 1
+                        if (CompactionText.tokens(label + remaining.substring(0,
+                            mid) + "\n[unit continues]\n") <= budget) low = mid else high = mid - 1
                     }
-                    if (low > 0 && low < remaining.length && remaining[low - 1].isHighSurrogate() && remaining[low].isLowSurrogate()) low--
+                    if (low > 0 && low < remaining.length && remaining[low - 1].isHighSurrogate() &&
+                        remaining[low].isLowSurrogate()) low--
                     check(low > 0) { "budget too small for reference chunking" }
                     result.append(label).append(remaining.substring(0, low)).append("\n[unit continues]\n")
                     offset += low
@@ -217,13 +248,21 @@ class ContextCompactorTest {
         compactor.trimDispatcher = StandardTestDispatcher(testScheduler)
         prepare()
         val requests = mutableListOf<List<AgentMessage>>()
-        every { prompts.resolvePrompt("agent/compact-summary.md") } returns "<previous-summary>\n{{INSTRUCTION}}\n</previous-summary>"
-        coEvery { provider.complete(any(), capture(requests), any(), any()) } returns AIResponse("Concise handoff", stopReason = "stop")
+        every {
+            prompts.resolvePrompt("agent/compact-summary.md")
+        } returns "<previous-summary>\n{{INSTRUCTION}}\n</previous-summary>"
+        coEvery {
+            provider.complete(any(), capture(requests), any(), any())
+        } returns AIResponse("Concise handoff", stopReason = "stop")
         val original = history()
         val result = compactor.compactIfNeeded(original, provider, force = true)
         assertTrue(result.compacted)
         assertTrue(requests.size > 1)
-        assertTrue((requests[1].single() as AgentMessage.UserMessage).content.contains("<previous-summary>\nConcise handoff"))
+        assertTrue(
+            (requests[1].single() as AgentMessage.UserMessage).content.contains(
+                "<previous-summary>\nConcise handoff"
+            )
+        )
         assertTrue(requests.flatten().all { it is AgentMessage.UserMessage })
         assertSame(original.last(), result.messages.last())
         coVerify { provider.maxOutputTokens = 8_000 }
@@ -325,7 +364,15 @@ class ContextCompactorTest {
         prepare()
         coEvery { dao.getMessagesBySessionOnce("session") } returns emptyList()
         val original = history()
-        assertSame(original, compactor.compactIfNeeded(original, provider, sessionId = "session", force = true).messages)
+        assertSame(
+            original,
+            compactor.compactIfNeeded(
+                original,
+                provider,
+                sessionId = "session",
+                force = true
+            ).messages
+        )
         coVerify(exactly = 0) { provider.complete(any(), any(), any(), any()) }
     }
 
@@ -337,7 +384,8 @@ class ContextCompactorTest {
         prepare()
         coEvery { dao.getMessagesBySessionOnce("session") } returns listOf(
             AgentMessageEntity(id = "old", sessionId = "session", role = "USER", content = "history", timestamp = 50),
-            AgentMessageEntity(id = "answer", sessionId = "session", role = "ASSISTANT", content = "done", timestamp = 200),
+            AgentMessageEntity(id = "answer", sessionId = "session", role = "ASSISTANT", content = "done",
+                timestamp = 200),
             AgentMessageEntity(id = "goal", sessionId = "session", role = "USER", content = "goal", timestamp = 100)
         )
         compactor.compactIfNeeded(history(), provider, sessionId = "session", force = true)
@@ -346,7 +394,14 @@ class ContextCompactorTest {
         // 不断言 result.compacted：runTest 虚拟时间下收尾 recordCompactionDone 的 withContext(Dispatchers.IO)
         // 不推进、整轮会撞 120s 超时报 compacted=false，属测试环境限制，不影响 commit 已按正确参数执行的事实。
         coVerify(exactly = 1) {
-            dao.commitCompaction("session", listOf("old"), match { it.map { row -> row.timestamp } == listOf(98L, 99L) }, any())
+            dao.commitCompaction(
+                "session",
+                listOf("old"),
+                match {
+                    it.map { row -> row.timestamp } == listOf(98L, 99L)
+                },
+                any()
+            )
         }
         verify(exactly = 1) { persistence.invalidateHistory("session") }
     }
@@ -358,7 +413,11 @@ class ContextCompactorTest {
         compactor.trimDispatcher = StandardTestDispatcher(testScheduler)
         prepare()
         val original = listOf(
-            AgentMessage.AssistantMessage(id = "assistant", content = "", toolCalls = listOf(ToolCall("call", "read", emptyMap()))),
+            AgentMessage.AssistantMessage(
+                id = "assistant",
+                content = "",
+                toolCalls = listOf(ToolCall("call", "read", emptyMap()))
+            ),
             AgentMessage.ToolResultMessage(id = "call", toolName = "read", result = "result")
         )
         val events = mutableListOf<AgentEvent>()
@@ -423,7 +482,8 @@ class ContextCompactorTest {
         prepare()
         coEvery { dao.getMessagesBySessionOnce("session") } returns listOf(
             AgentMessageEntity(id = "old", sessionId = "session", role = "USER", content = "history", timestamp = 50),
-            AgentMessageEntity(id = "answer", sessionId = "session", role = "ASSISTANT", content = "done", timestamp = 60),
+            AgentMessageEntity(id = "answer", sessionId = "session", role = "ASSISTANT", content = "done",
+                timestamp = 60),
             AgentMessageEntity(id = "goal", sessionId = "session", role = "USER", content = "goal", timestamp = 100))
         compactor.compactIfNeeded(history(), provider, "session", force = true)
         // 验 commit 原子性：一行 marker + 一行 summary（内容为摘要产出），marker 时间戳早于 summary。
@@ -555,7 +615,9 @@ class ContextCompactorTest {
         coEvery { dao.getMessagesBySessionOnce("session") } coAnswers { awaitCancellation() }
         val original = history()
         val events = mutableListOf<AgentEvent>()
-        val result = compactor.compactIfNeeded(original, provider, "session", force = true, onEvent = { events.add(it) })
+        val result = compactor.compactIfNeeded(original, provider, "session", force = true, onEvent = {
+            events.add(it)
+        })
         assertFalse(result.compacted)
         assertSame(original, result.messages)
         assertEquals(ContextCompactor.SUMMARY_DEADLINE_MS, testScheduler.currentTime)
@@ -677,9 +739,17 @@ class ContextCompactorTest {
         coEvery { provider.complete(any(), any(), any(), any()) } returns AIResponse("", stopReason = "refusal")
         val messages = listOf(
             AgentMessage.UserMessage(id = "goal", content = "continue the task"),
-            AgentMessage.AssistantMessage(id = "a1", content = "", toolCalls = listOf(ToolCall("t1", "readFile", emptyMap()))),
+            AgentMessage.AssistantMessage(
+                id = "a1",
+                content = "",
+                toolCalls = listOf(ToolCall("t1", "readFile", emptyMap()))
+            ),
             AgentMessage.ToolResultMessage(id = "t1", toolName = "readFile", result = "y".repeat(60_000)),
-            AgentMessage.AssistantMessage(id = "a2", content = "", toolCalls = listOf(ToolCall("t2", "readFile", emptyMap()))),
+            AgentMessage.AssistantMessage(
+                id = "a2",
+                content = "",
+                toolCalls = listOf(ToolCall("t2", "readFile", emptyMap()))
+            ),
             AgentMessage.ToolResultMessage(id = "t2", toolName = "readFile", result = "ok")
         )
         val events = mutableListOf<AgentEvent>()
@@ -717,7 +787,9 @@ class ContextCompactorTest {
         // 裁剪/软裁剪/forceTrim 也走虚拟调度器（生产默认 Dispatchers.IO 不变），消除本地/CI 时序漂移
         compactor.trimDispatcher = StandardTestDispatcher(testScheduler)
         prepare()
-        coEvery { provider.complete(any(), any(), any(), any()) } returns AIResponse("汉".repeat(10_200), stopReason = "stop")
+        coEvery {
+            provider.complete(any(), any(), any(), any())
+        } returns AIResponse("汉".repeat(10_200), stopReason = "stop")
         val original = history(12_000)
         val events = mutableListOf<AgentEvent>()
         val result = compactor.compactIfNeeded(original, provider, force = true, onEvent = { events.add(it) })
@@ -734,7 +806,9 @@ class ContextCompactorTest {
         compactor.trimDispatcher = StandardTestDispatcher(testScheduler)
         prepare()
         coEvery { settings.compactionThresholdPercent() } returns 75
-        coEvery { provider.complete(any(), any(), any(), any()) } returns AIResponse("汉".repeat(9_500), stopReason = "stop")
+        coEvery {
+            provider.complete(any(), any(), any(), any())
+        } returns AIResponse("汉".repeat(9_500), stopReason = "stop")
         val original = history(12_000)
         val result = compactor.compactIfNeeded(original, provider, force = true)
         assertFalse(result.compacted)
@@ -752,7 +826,9 @@ class ContextCompactorTest {
         every { tool.name } returns "largeTool"
         every { tool.description } returns "汉".repeat(4_000)
         every { tool.toJsonSchema() } returns emptyMap()
-        coEvery { provider.complete(any(), any(), any(), any()) } returns AIResponse("汉".repeat(2_200), stopReason = "stop")
+        coEvery {
+            provider.complete(any(), any(), any(), any())
+        } returns AIResponse("汉".repeat(2_200), stopReason = "stop")
         val original = history(6_000)
         val result = compactor.compactIfNeeded(original, provider, force = true,
             systemPrompt = "汉".repeat(4_000), tools = listOf(tool))
@@ -770,7 +846,10 @@ class ContextCompactorTest {
         // 裁剪/软裁剪/forceTrim 也走虚拟调度器（生产默认 Dispatchers.IO 不变），消除本地/CI 时序漂移
         compactor.trimDispatcher = StandardTestDispatcher(testScheduler)
         prepare()
-        val latest = AgentMessage.AssistantMessage(content = "", toolCalls = listOf(ToolCall("latest", "readFile", emptyMap())))
+        val latest = AgentMessage.AssistantMessage(
+            content = "",
+            toolCalls = listOf(ToolCall("latest", "readFile", emptyMap()))
+        )
         val output = AgentMessage.ToolResultMessage(id = "latest", toolName = "readFile", result = "汉".repeat(6_000))
         val original = history() + latest + output
         val result = compactor.compactIfNeeded(original, provider, force = true)

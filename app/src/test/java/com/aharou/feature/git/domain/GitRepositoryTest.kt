@@ -276,7 +276,11 @@ class GitRepositoryTest {
 
     @Test
     fun log_fatalOutput_returnsEmpty() = runTest {
-        assertTrue(createRepo("fatal: your current branch 'main' does not have any commits yet").log(limit = 50).isEmpty())
+        assertTrue(
+            createRepo(
+                "fatal: your current branch 'main' does not have any commits yet"
+            ).log(limit = 50).isEmpty()
+        )
     }
 
     @Test

@@ -33,10 +33,14 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.BufferedReader
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+
+private const val HTTP_SUCCESS_MIN = 200
+private const val HTTP_SUCCESS_MAX = 299
 
 /** MCP Legacy SSE transport. The GET event stream carries responses for POSTed JSON-RPC messages. */
 class LegacySseTransport(
@@ -127,7 +131,7 @@ class LegacySseTransport(
         } else {
             sendNotification(method, params)
         }
-        if (status !in 200..299) FileLogger.w(TAG, "通知 $method 返回 HTTP $status")
+        if (status !in HTTP_SUCCESS_MIN..HTTP_SUCCESS_MAX) FileLogger.w(TAG, "通知 $method 返回 HTTP $status")
     }
 
     override fun close() = closeSession(McpException(message = "Legacy SSE transport 已关闭"))
@@ -178,7 +182,7 @@ class LegacySseTransport(
         )
         FileLogger.d(TAG, "→ [$method] id=$id")
         val status = postWithAuth(target, payload)
-        if (status !in 200..299) throw McpException(message = "HTTP $status 调用 $method 失败")
+        if (status !in HTTP_SUCCESS_MIN..HTTP_SUCCESS_MAX) throw McpException(message = "HTTP $status 调用 $method 失败")
         return response.await()
     }
 
@@ -215,7 +219,7 @@ class LegacySseTransport(
         while (true) {
             val call = streamClient.newCall(buildGetRequest(bearer))
             val response = executeCall(call)
-            if (response.code == 401 && auth != null && !refreshed) {
+            if (response.code == java.net.HttpURLConnection.HTTP_UNAUTHORIZED && auth != null && !refreshed) {
                 response.close()
                 refreshed = true
                 bearer = auth.refreshAfterUnauthorized()
@@ -227,7 +231,7 @@ class LegacySseTransport(
                 throw McpException(message = "HTTP $code 建立 Legacy SSE 连接失败")
             }
             val type = response.body?.contentType()
-            if (type?.type != "text" || type?.subtype != "event-stream") {
+            if (type?.type != "text" || type.subtype != "event-stream") {
                 response.close()
                 throw McpException(message = "Legacy SSE 服务器未返回 text/event-stream")
             }
@@ -264,7 +268,7 @@ class LegacySseTransport(
         var refreshed = false
         while (true) {
             val status = executeCall(httpClient.newCall(buildPostRequest(target, body, bearer))).use { it.code }
-            if (status != 401 || auth == null || refreshed) return status
+            if (status != HttpURLConnection.HTTP_UNAUTHORIZED || auth == null || refreshed) return status
             refreshed = true
             bearer = auth.refreshAfterUnauthorized()
         }
@@ -282,7 +286,8 @@ class LegacySseTransport(
         .post(body.toRequestBody(JSON_MEDIA))
         .build()
 
-    private fun buildHeaders(accept: String, bearer: String?, includeContentType: Boolean): Headers = Headers.Builder().apply {
+    private fun buildHeaders(accept: String, bearer: String?,
+        includeContentType: Boolean): Headers = Headers.Builder().apply {
         add("Accept", accept)
         if (includeContentType) add("Content-Type", "application/json")
         bearer?.let { if (it.isNotBlank()) add("Authorization", "Bearer $it") }
@@ -326,7 +331,8 @@ class LegacySseTransport(
 
     private fun dispatchResponse(event: SseEvent) {
         val envelope = runCatching { json.parseToJsonElement(event.data) }.getOrNull() as? JsonObject ?: return
-        if (envelope["jsonrpc"] != JsonPrimitive(JSONRPC_VERSION) || "method" in envelope || "params" in envelope) return
+        if (envelope["jsonrpc"] != JsonPrimitive(JSONRPC_VERSION) || "method" in envelope || "params" in
+            envelope) return
         val hasResult = "result" in envelope
         val hasError = "error" in envelope
         if (hasResult == hasError || (hasResult && envelope["result"] !is JsonObject) ||
@@ -375,8 +381,8 @@ class LegacySseTransport(
     private suspend fun awaitCall(call: Call): Response = suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, error: IOException) {
-                if (!continuation.isCancelled) continuation.resumeWithException(error)
+            override fun onFailure(call: Call, e: IOException) {
+                if (!continuation.isCancelled) continuation.resumeWithException(e)
             }
 
             override fun onResponse(call: Call, response: Response) {

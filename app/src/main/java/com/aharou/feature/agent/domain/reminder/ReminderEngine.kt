@@ -77,7 +77,8 @@ class ReminderEngine @Inject constructor(
         action: StatefulAgentWorkflow.AgentAction,
     ): String? {
         // 只在「模型给出不带工具调用的最终回复」那一刻才需要算，其余 action 直接退出。
-        if (action !is StatefulAgentWorkflow.AgentAction.LlmResponse || action.response.toolCalls.isNotEmpty()) return null
+        if (action !is StatefulAgentWorkflow.AgentAction.LlmResponse ||
+            action.response.toolCalls.isNotEmpty()) return null
         val rules = runCatching { repository.rules(projectRoot) }.getOrElse { emptyList() }
             .filter { it.layer == ReminderLayer.TURN_END }
         if (rules.isEmpty()) return null
@@ -104,7 +105,8 @@ class ReminderEngine @Inject constructor(
                 }
             }
             if (resolved) return@firstNotNullOfOrNull null
-            if (messages.any { it is AgentMessage.UserMessage && it.content == render(rule) }) return@firstNotNullOfOrNull null
+            if (messages.any { it is AgentMessage.UserMessage && it.content ==
+                render(rule) }) return@firstNotNullOfOrNull null
 
             FileLogger.i(TAG, "规则提醒命中（收尾层）：${rule.id}")
             render(rule)

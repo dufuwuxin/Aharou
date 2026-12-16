@@ -3,6 +3,9 @@ package com.aharou.feature.plugin.domain.npm
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
+private const val PRERELEASE_GROUP = 4
+private const val HTTPS_PORT = 443
+
 /** There is no configurable registry, URL input, package document, or tarball endpoint. */
 object NpmRegistryUrlPolicy {
     const val MAX_QUERY_LENGTH = 200
@@ -34,14 +37,14 @@ object NpmRegistryUrlPolicy {
         val match = version.matchEntire(exactVersion)
             ?: throw NpmRegistryException(NpmRegistryError.INVALID_INPUT)
         // Numeric prerelease identifiers may not have leading zeroes (SemVer 2.0).
-        valid(match.groupValues[4].split('.').all { id ->
+        valid(match.groupValues[PRERELEASE_GROUP].split('.').all { id ->
             id.length <= 1 || !id.all { it in '0'..'9' } || !id.startsWith('0')
         })
         return base.newBuilder().addPathSegment(packageName).addPathSegment(exactVersion).build()
     }
 
     internal fun isRegistry(url: HttpUrl): Boolean = url.scheme == "https" &&
-        url.host == base.host && url.port == 443 && url.username.isEmpty() && url.password.isEmpty()
+        url.host == base.host && url.port == HTTPS_PORT && url.username.isEmpty() && url.password.isEmpty()
 
     private fun valid(condition: Boolean) {
         if (!condition) throw NpmRegistryException(NpmRegistryError.INVALID_INPUT)

@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MIN_FONT_SIZE = 5
+private const val MAX_FONT_SIZE = 22
+
 private val Context.terminalDataStore by preferencesDataStore(
     name = "terminal_settings_prefs",
     corruptionHandler = preferencesCorruptionHandler
@@ -50,7 +53,7 @@ class TerminalSettingsRepository @Inject constructor(
     val settingsFlow: Flow<TerminalSettings> = context.terminalDataStore.data.map { prefs ->
         TerminalSettings(
             themeId = prefs[THEME_ID_KEY] ?: TerminalThemePreset.TERMIUS_DARK.id,
-            fontSizeSp = prefs[FONT_SIZE_SP_KEY]?.coerceIn(5, 22) ?: 12,
+            fontSizeSp = prefs[FONT_SIZE_SP_KEY]?.coerceIn(MIN_FONT_SIZE, MAX_FONT_SIZE) ?: 12,
             cursorStyle = prefs[CURSOR_STYLE_KEY] ?: 0,
             // 未设过字体的用户给内置字体；显式选过“系统等宽”（空串）的保持原样；导入字体被删时回落内置
             fontPath = when (val saved = prefs[FONT_PATH_KEY]) {
@@ -66,7 +69,7 @@ class TerminalSettingsRepository @Inject constructor(
     }
 
     suspend fun setFontSizeSp(sizeSp: Int) {
-        context.terminalDataStore.edit { it[FONT_SIZE_SP_KEY] = sizeSp.coerceIn(5, 22) }
+        context.terminalDataStore.edit { it[FONT_SIZE_SP_KEY] = sizeSp.coerceIn(minimumValue = 5, maximumValue = 22) }
     }
 
     suspend fun setCursorStyle(style: Int) {

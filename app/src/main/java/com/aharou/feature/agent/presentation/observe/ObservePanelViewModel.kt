@@ -135,7 +135,14 @@ internal fun observeFileChanges(sessionId: String, rows: List<AgentMessageEntity
 
 internal fun observeTaskLinks(sessionId: String, tasks: List<ProjectTask>): List<ObserveTaskLink> = tasks
     .filter { sessionId in it.sessionIds || sessionId in it.processSessionIds || it.createdBySessionId == sessionId }
-    .map { task -> ObserveTaskLink(task.id, task.title, task.processMembers[sessionId]?.role, task.processMembers[sessionId]?.outcome) }
+    .map { task ->
+        ObserveTaskLink(
+            task.id,
+            task.title,
+            task.processMembers[sessionId]?.role,
+            task.processMembers[sessionId]?.outcome
+        )
+    }
 
 internal fun observeTaskLinksBySession(
     sessions: List<com.aharou.feature.agent.domain.subagent.TreeSession>,
@@ -271,7 +278,11 @@ class ObservePanelViewModel @Inject constructor(
      * 树快照：低频轮询。候选成员列表与各自运行态每次重算（状态本来就会变），
      * 只有「看谁」与「看多深」变化时才重启循环。
      */
-    private val treeFlow: Flow<TreeSnapshot> = observeTree().shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+    private val treeFlow: Flow<TreeSnapshot> = observeTree().shareIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+        replay = 1
+    )
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun observeTree(): Flow<TreeSnapshot> = combine(
@@ -304,7 +315,11 @@ class ObservePanelViewModel @Inject constructor(
     private val messagesFlow: Flow<MemberRecords> = observeMessages()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private fun observeMessages(): Flow<MemberRecords> = combine(treeFlow, _selfId, _selectedMemberId) { tree, selfId, selected ->
+    private fun observeMessages(): Flow<MemberRecords> = combine(
+        treeFlow,
+        _selfId,
+        _selectedMemberId
+    ) { tree, selfId, selected ->
         val target = selected?.takeIf { id -> tree.sessionId == selfId && tree.members.any { it.id == id } } ?: selfId
         selfId to target
     }.distinctUntilChanged().flatMapLatest { (rootId, targetId) ->
@@ -315,7 +330,8 @@ class ObservePanelViewModel @Inject constructor(
                 MemberRecords(rootId, targetId, toObserveMessages(rows), observeFileChanges(targetId, rows))
             }
             .onStart { emit(MemberRecords(rootId, targetId)) }
-            .catch { if (it is CancellationException) throw it; emit(MemberRecords(rootId, targetId)) }
+            .catch { if (it is CancellationException) throw it
+                emit(MemberRecords(rootId, targetId)) }
     }.flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<ObservePanelUiState> = combine(
@@ -341,14 +357,16 @@ class ObservePanelViewModel @Inject constructor(
             depth = depth,
             members = snapshot.members,
             messages = records.takeIf { it.rootId == _selfId.value && it.memberId == observed?.id }?.messages.orEmpty(),
-            fileChanges = records.takeIf { it.rootId == _selfId.value && it.memberId == observed?.id }?.changes.orEmpty(),
+            fileChanges = records.takeIf {
+                it.rootId == _selfId.value && it.memberId == observed?.id
+            }?.changes.orEmpty(),
             taskLinks = observed?.let { snapshot.tasksBySession[it.id] }.orEmpty(),
             emptyHint = snapshot.emptyHint,
             error = snapshot.error
         )
     }.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
+        SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
         ObservePanelUiState(sessionId = _selfId.value, direction = _direction.value, depth = _depth.value)
     )
 
@@ -362,7 +380,8 @@ class ObservePanelViewModel @Inject constructor(
         depth: Int
     ): TreeSnapshot = runCatching {
         val self = observer.self(selfId)
-            ?: return@runCatching TreeSnapshot(sessionId = selfId, error = ObserveError.SessionMissing(selfId.take(8)))
+            ?: return@runCatching TreeSnapshot(sessionId = selfId,
+                error = ObserveError.SessionMissing(selfId.take(n = 8)))
         val related = when (direction) {
             ObserveDirection.UP -> observer.upward(selfId, depth)
             ObserveDirection.DOWN -> observer.downward(selfId, depth)

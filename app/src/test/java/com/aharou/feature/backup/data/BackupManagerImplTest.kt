@@ -71,7 +71,12 @@ class BackupManagerImplTest {
     @After fun tearDown() { unmockkObject(FileLogger) }
 
     @Test fun jsonlImportMapsLegacyAllowModesToAuto() = runTest {
-        val session = """{"id":"legacy","title":"Legacy","createdAt":1,"updatedAt":1,"workspacePath":"","mode":"ALLOW","modeBeforePlan":"ALLOW","reasoningEffort":"MEDIUM"}"""
+        val session =
+            (
+            """{"id":"legacy","title":"Legacy","createdAt":1,"updatedAt":1,""" +
+            """"workspacePath":"","mode":"ALLOW","modeBeforePlan":"ALLOW",""" +
+            """"reasoningEffort":"MEDIUM"}"""
+        )
         val archive = backupFixture(
             "metadata.json" to VALID_METADATA,
             "chatSessions.jsonl" to "$session\n"

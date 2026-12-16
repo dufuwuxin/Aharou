@@ -90,6 +90,8 @@ import compose.icons.feathericons.X
 import compose.icons.feathericons.Zap
 import kotlinx.coroutines.launch
 
+private const val LIGHT_BACKGROUND = 0.45f
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GitScreen(
@@ -217,7 +219,12 @@ fun GitScreen(
                 },
                 actions = {
                     IconButton(onClick = onNavigateToCredentials) {
-                        Icon(FeatherIcons.Key, contentDescription = stringResource(R.string.git_credentials_and_identity))
+                        Icon(
+                            FeatherIcons.Key,
+                            contentDescription = stringResource(
+                                R.string.git_credentials_and_identity
+                            )
+                        )
                     }
                     IconButton(onClick = { viewModel.refresh() }, enabled = !state.busy) {
                         Icon(FeatherIcons.RefreshCw, contentDescription = stringResource(R.string.git_refresh))
@@ -458,7 +465,12 @@ internal fun StatusMetric(label: String, count: Int, color: Color, modifier: Mod
 @Composable
 internal fun SectionHeader(text: String) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = Spacing.lg, top = Spacing.lg, end = Spacing.lg, bottom = Spacing.xs),
+        modifier = Modifier.fillMaxWidth().padding(
+            start = Spacing.lg,
+            top = Spacing.lg,
+            end = Spacing.lg,
+            bottom = Spacing.xs
+        ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -489,7 +501,7 @@ private fun statusColor(code: String): Pair<Color, Color> {
         'T' -> GitStatusColors.TypeChanged      // 类型变更
         else -> GitStatusColors.Default         // 兜底
     }
-    val fg = if (bg.luminance() > 0.45f) Color(0xFF0F172A) else Color.White
+    val fg = if (bg.luminance() > LIGHT_BACKGROUND) Color(color = 0xFF0F172A) else Color.White
     return bg to fg
 }
 
@@ -784,7 +796,8 @@ private fun CommitDialog(
                         val chipFg = if (isCurrentType) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant
                         val borderStroke = if (isCurrentType) null
-                        else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        else androidx.compose.foundation.BorderStroke(1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
                         Surface(
                             color = chipBg,

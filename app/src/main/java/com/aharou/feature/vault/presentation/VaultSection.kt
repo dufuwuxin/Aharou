@@ -97,7 +97,8 @@ internal fun VaultSection(viewModel: VaultViewModel = hiltViewModel()) {
             SettingsRow(
                 title = stringResource(R.string.privacy_outbound_enable),
                 subtitle = stringResource(R.string.privacy_outbound_scope),
-                trailing = { AppSwitch(checked = outboundEnabled, onCheckedChange = { viewModel.setOutboundMasking(it) }) },
+                trailing = { AppSwitch(checked = outboundEnabled,
+                    onCheckedChange = { viewModel.setOutboundMasking(it) }) },
             )
             SettingsDivider()
             PrivacyRedactionSettingsRow(

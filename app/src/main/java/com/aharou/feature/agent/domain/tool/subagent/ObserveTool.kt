@@ -102,7 +102,7 @@ class ObserveTool @Inject constructor(
             "up" -> ObserveDirection.UP
             else -> return ToolResult.Error("参数无效：direction 只支持 down / up", "INVALID_ARGS")
         }
-        val depth = int(args, "depth")?.coerceIn(1, 5) ?: DEFAULT_DEPTH
+        val depth = int(args, "depth")?.coerceIn(1, maximumValue = 5) ?: DEFAULT_DEPTH
         val recent = int(args, "recent")?.coerceIn(1, MAX_RECENT) ?: DEFAULT_RECENT
 
         val target = string(args, "target")
@@ -117,7 +117,7 @@ class ObserveTool @Inject constructor(
 
                 is TargetResolution.Ambiguous -> return ToolResult.Error(
                     "有多个成员匹配「$target」，请改用更精确的标题或会话 id：" +
-                        resolution.candidates.joinToString("、") { "${it.title}(${it.id.take(8)})" },
+                        resolution.candidates.joinToString("、") { "${it.title}(${it.id.take(n = 8)})" },
                     "AMBIGUOUS_TARGET"
                 )
 

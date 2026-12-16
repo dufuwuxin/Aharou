@@ -67,7 +67,10 @@ class AccountLoginReceiverTest {
         val events = mutableListOf<Bundle>()
         val local = object : ResultReceiver(Handler(Looper.getMainLooper())) {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
-                assertEquals(com.aharou.feature.settings.presentation.component.AccountLoginActivity.WEB_SESSION, resultCode)
+                assertEquals(
+                    com.aharou.feature.settings.presentation.component.AccountLoginActivity.WEB_SESSION,
+                    resultCode
+                )
                 events += requireNotNull(resultData)
             }
         }

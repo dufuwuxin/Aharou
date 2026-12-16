@@ -49,7 +49,8 @@ class ToolRegistry @Inject constructor(
     fun requestTools(allowed: List<AgentTool>, context: AgentContext): List<AgentTool> =
         requestTools(allowed, context, bootstrapTask = false)
 
-    internal fun requestTools(allowed: List<AgentTool>, context: AgentContext, bootstrapTask: Boolean): List<AgentTool> =
+    internal fun requestTools(allowed: List<AgentTool>, context: AgentContext,
+        bootstrapTask: Boolean): List<AgentTool> =
         allowed.filter { tool ->
             livePermission(tool) && (tool.name == "memory" || tool.name == "tool_search" ||
                 (tool.name == "task" && bootstrapTask) || isActivated(tool.name, context))
@@ -128,7 +129,8 @@ class ToolRegistry @Inject constructor(
     fun isActivated(name: String, context: AgentContext): Boolean =
         synchronized(activated) { activated[scope(context)]?.contains(name) == true }
 
-    private fun livePermission(tool: AgentTool) = tool.name != "app_control" || com.aharou.core.config.FullAccessCapability.enabled.value
+    private fun livePermission(tool: AgentTool) = tool.name != "app_control" ||
+        com.aharou.core.config.FullAccessCapability.enabled.value
 
     fun hasTool(name: String): Boolean {
         return tools.containsKey(name) || customTools().any { it.name == name }

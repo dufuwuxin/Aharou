@@ -85,7 +85,8 @@ class WebDavBackupStorage(
                 .delete()
                 .build()
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful && response.code != 404) throw httpError(response)
+                if (!response.isSuccessful && response.code !=
+                    java.net.HttpURLConnection.HTTP_NOT_FOUND) throw httpError(response)
             }
         }
     }

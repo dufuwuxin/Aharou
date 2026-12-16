@@ -38,7 +38,10 @@ class MediaHandler @Inject constructor(
             "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
             "volume_up", "volume_down", "mute" -> null
             else -> return@withContext ToolResult.Error(
-                "不支持的 media 动作：$action（play / pause / toggle / next / previous / stop / volume_up / volume_down / mute）",
+                (
+                    "不支持的 media 动作：$action（play / pause / toggle / next / previous / stop / volume_up / volume_down /" +
+                    " mute）"
+                ),
                 "INVALID_ACTION",
             )
         }
@@ -53,9 +56,21 @@ class MediaHandler @Inject constructor(
         }
 
         when (action) {
-            "volume_up" -> am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
-            "volume_down" -> am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
-            "mute" -> am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+            "volume_up" -> am.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_RAISE,
+                AudioManager.FLAG_SHOW_UI
+            )
+            "volume_down" -> am.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_LOWER,
+                AudioManager.FLAG_SHOW_UI
+            )
+            "mute" -> am.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_MUTE,
+                AudioManager.FLAG_SHOW_UI
+            )
         }
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val now = am.getStreamVolume(AudioManager.STREAM_MUSIC)

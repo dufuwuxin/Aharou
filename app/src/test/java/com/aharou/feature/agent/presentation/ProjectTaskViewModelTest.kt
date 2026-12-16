@@ -43,15 +43,23 @@ class ProjectTaskViewModelTest {
         every { repository.snapshots } returns MutableStateFlow(emptyMap())
         coEvery { repository.load(any()) } returns ProjectTaskSnapshot()
         coEvery { repository.createOwnedProject(any(), any(), any(), any()) } answers {
-            ProjectPlanOutcome(ProjectPlan(id = arg(3), workspace = "/owned/${arg<String>(3)}", title = firstArg(), purpose = secondArg(), workspaceOwnership = "owned"), ruleFallback = false)
+            ProjectPlanOutcome(ProjectPlan(id = arg(3), workspace = "/owned/${arg<String>(3)}", title = firstArg(),
+                purpose = secondArg(), workspaceOwnership = "owned"), ruleFallback = false)
         }
         coEvery { repository.appendRequirements(any(), any(), any()) } answers {
-            ProjectPlanOutcome(ProjectPlan(id = firstArg(), workspace = thirdArg(), title = "p", requirements = secondArg()), ruleFallback = false)
+            ProjectPlanOutcome(ProjectPlan(id = firstArg(), workspace = thirdArg(), title = "p",
+                requirements = secondArg()), ruleFallback = false)
         }
         coEvery { repository.supplement(any(), any(), any()) } returns false
         coEvery { workflow.members() } returns listOf("member")
-        flows = com.aharou.feature.agent.domain.task.ProjectFlowController(repository, javax.inject.Provider { workflow })
-        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows, javax.inject.Provider { workspaces })
+        flows = com.aharou.feature.agent.domain.task.ProjectFlowController(
+            repository,
+            javax.inject.Provider {
+                workflow
+            }
+        )
+        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows,
+            javax.inject.Provider { workspaces })
     }
 
     @After fun tearDown() {
@@ -64,20 +72,30 @@ class ProjectTaskViewModelTest {
     @Test fun projectSessionIndexIncludesOnlyExplicitProjectLinks() = runTest(dispatcher) {
         val project = ProjectPlan(id = "p", workspace = "/first", title = "p", flowSessionIds = listOf("flow-session"))
         val secondProject = ProjectPlan(id = "q", workspace = "/first", title = "q")
+        val duplicateIdProject = ProjectPlan(id = "p", workspace = "/other", title = "duplicate")
         val tasks = listOf(
             projectTask.copy(sessionIds = listOf("task-session"), processSessionIds = listOf("process-session")),
             projectTask.copy(id = "other", projectId = "other-project", sessionIds = listOf("other-session")),
-            projectTask.copy(id = "branch", projectId = "p", isRequirementBranch = true, sessionIds = listOf("draft-session")),
+            projectTask.copy(id = "branch", projectId = "p", isRequirementBranch = true,
+                sessionIds = listOf("draft-session")),
         )
         (repository.snapshots as MutableStateFlow<Map<String, ProjectTaskSnapshot>>).value = mapOf(
             "/first" to ProjectTaskSnapshot(projects = listOf(project, secondProject), tasks = tasks),
-            "/other" to ProjectTaskSnapshot(projects = listOf(ProjectPlan(id = "other-project", workspace = "/other", title = "other")),
-                tasks = listOf(projectTask.copy(id = "other-project-task", projectId = "other-project", sessionIds = listOf("foreign-linked"))))
+            "/other" to ProjectTaskSnapshot(
+                projects = listOf(ProjectPlan(id = "other-project", workspace = "/other", title = "other"),
+                    duplicateIdProject),
+                tasks = listOf(projectTask.copy(id = "other-project-task", projectId = "other-project",
+                    sessionIds = listOf("foreign-linked")),
+                    projectTask.copy(id = "duplicate-project-task", projectId = "p",
+                        sessionIds = listOf("other-flow"))))
         )
 
         assertEquals(
-            mapOf("p" to setOf("flow-session", "task-session", "process-session", "draft-session"),
-                "other-project" to setOf("foreign-linked")),
+            mapOf(
+                ("/first" to "p") to setOf("flow-session", "task-session", "process-session", "draft-session"),
+                ("/other" to "p") to setOf("other-flow"),
+                ("/other" to "other-project") to setOf("foreign-linked"),
+            ),
             viewModel.projectSessionIdsByProject(),
         )
     }
@@ -106,11 +124,13 @@ class ProjectTaskViewModelTest {
     }
 
     @Test fun deletionUsesProjectWorkspaceAndKeepsConversations() = runTest(dispatcher) {
-        val project = ProjectPlan(id = "owned", workspace = "/owned", title = "p", requirements = "r")
-        (repository.snapshots as MutableStateFlow<Map<String, ProjectTaskSnapshot>>).value = mapOf("/owned" to ProjectTaskSnapshot(projects = listOf(project)))
+        val project = ProjectPlan(id = "owned", workspace = "/owned", title = "p", requirements = "r",
+            workspaceOwnership = "owned")
+        (repository.snapshots as MutableStateFlow<Map<String,
+            ProjectTaskSnapshot>>).value = mapOf("/owned" to ProjectTaskSnapshot(projects = listOf(project)))
         coEvery { repository.deleteProject("owned", "/owned") } returns true
         viewModel.workspace("/other"); runCurrent()
-        viewModel.deleteProject("owned"); runCurrent()
+        viewModel.deleteProject(project); runCurrent()
         coVerify(exactly = 1) { repository.deleteProject("owned", "/owned") }
         coVerify(exactly = 0) { repository.deleteProject("owned", "/other") }
     }
@@ -146,14 +166,19 @@ class ProjectTaskViewModelTest {
     @Test fun deletionWaitsForLocalExecutionAndKeepsSameTaskIdInOtherWorkspace() = runTest(dispatcher) {
         val firstTask = projectTask.copy(status = com.aharou.feature.agent.domain.task.ProjectTaskStatus.RUNNING)
         val otherTask = firstTask.copy(workspace = "/other", projectId = "other")
+        val firstProject = ProjectPlan(id = "p", workspace = "/first", title = "p", requirements = "r",
+            workspaceOwnership = "owned")
         val stores = mapOf(
-            "/first" to ProjectTaskSnapshot(tasks = listOf(firstTask), projects = listOf(ProjectPlan(id = "p", workspace = "/first", title = "p", requirements = "r"))),
-            "/other" to ProjectTaskSnapshot(tasks = listOf(otherTask), projects = listOf(ProjectPlan(id = "other", workspace = "/other", title = "q", requirements = "r")))
+            "/first" to ProjectTaskSnapshot(tasks = listOf(firstTask), projects = listOf(firstProject)),
+            "/other" to ProjectTaskSnapshot(tasks = listOf(otherTask), projects = listOf(ProjectPlan(id = "other",
+                workspace = "/other", title = "q", requirements = "r")))
         )
         (repository.snapshots as MutableStateFlow<Map<String, ProjectTaskSnapshot>>).value = stores
         coEvery { repository.load(any()) } answers { stores.getValue(firstArg()) }
         coEvery { repository.save(any()) } answers { firstArg() }
-        coEvery { runner.createSessionEntity(any()) } answers { rootSession("session-" + firstArg<String>(), firstArg()) }
+        coEvery {
+            runner.createSessionEntity(any())
+        } answers { rootSession("session-" + firstArg<String>(), firstArg()) }
         coEvery { sessions.upsertSession(any()) } returns Unit
         val firstStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
         val otherStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -166,7 +191,8 @@ class ProjectTaskViewModelTest {
         viewModel.execute(firstTask, true) { _, _, _ ->
             firstStarted.complete(Unit)
             try { kotlinx.coroutines.awaitCancellation() } finally {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { firstCancelled = true; cleanup.await() }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { firstCancelled =
+                    true; cleanup.await() }
             }
         }
         firstStarted.await()
@@ -177,7 +203,7 @@ class ProjectTaskViewModelTest {
         }
         otherStarted.await()
         viewModel.selectProject("other"); viewModel.select("t")
-        viewModel.deleteProject("p"); runCurrent()
+        viewModel.deleteProject(firstProject); runCurrent()
         org.junit.Assert.assertTrue(firstCancelled)
         org.junit.Assert.assertFalse(otherCancelled)
         org.junit.Assert.assertFalse(deleted.isCompleted)
@@ -193,7 +219,8 @@ class ProjectTaskViewModelTest {
 
     @Test fun failedDeletionKeepsTheProjectAndSelection() = runTest(dispatcher) {
         val project = ProjectPlan(id = "p", workspace = "/first", title = "p", requirements = "r")
-        (repository.snapshots as MutableStateFlow<Map<String, ProjectTaskSnapshot>>).value = mapOf("/first" to ProjectTaskSnapshot(projects = listOf(project)))
+        (repository.snapshots as MutableStateFlow<Map<String,
+            ProjectTaskSnapshot>>).value = mapOf("/first" to ProjectTaskSnapshot(projects = listOf(project)))
         coEvery { repository.deleteProject("p", "/first") } throws IllegalStateException("WRITE_FAILED")
         viewModel.workspace("/first"); runCurrent(); viewModel.selectProject("p")
         viewModel.deleteProject("p"); runCurrent()
@@ -208,7 +235,8 @@ class ProjectTaskViewModelTest {
         val stores = repository.snapshots as MutableStateFlow<Map<String, ProjectTaskSnapshot>>
         stores.value = mapOf("/first" to ProjectTaskSnapshot(projects = listOf(project)))
         coEvery { repository.addTaskByDescription("p", project.purpose, "/first", null) } coAnswers {
-            stores.value = mapOf("/first" to ProjectTaskSnapshot(projects = listOf(project), tasks = listOf(projectTask.copy(projectId = "p"))))
+            stores.value = mapOf("/first" to ProjectTaskSnapshot(projects = listOf(project),
+                tasks = listOf(projectTask.copy(projectId = "p"))))
             ProjectPlanOutcome(project, false)
         }
         coEvery { workflow.run("p", "/first") } returns Unit
@@ -276,7 +304,8 @@ class ProjectTaskViewModelTest {
         org.junit.Assert.assertTrue(viewModel.state.value.busy)
         viewModel.workspace("/second"); runCurrent()
         viewModel.createProject("duplicate after switch", "purpose"); runCurrent()
-        creation.complete(ProjectPlanOutcome(ProjectPlan("new", "/owned", "project", purpose = "purpose", workspaceOwnership = "owned"), false)); runCurrent()
+        creation.complete(ProjectPlanOutcome(ProjectPlan("new", "/owned", "project", purpose = "purpose",
+            workspaceOwnership = "owned"), false)); runCurrent()
         coVerify(exactly = 1) { repository.createOwnedProject(any(), any(), any(), any()) }
         coVerify(exactly = 0) { workspaces.activateProjectWorkspace(any(), any(), any()) }
         org.junit.Assert.assertEquals("/second", viewModel.state.value.workspace)
@@ -294,11 +323,13 @@ class ProjectTaskViewModelTest {
         every { workspaces.workspaces } returns known
         every { repository.snapshots } returns stores
         coEvery { repository.createOwnedProject(any(), any(), any(), any()) } coAnswers {
-            val project = ProjectPlan(id = arg(3), workspace = target.path, title = firstArg(), purpose = secondArg(), workspaceOwnership = "owned")
+            val project = ProjectPlan(id = arg(3), workspace = target.path, title = firstArg(), purpose = secondArg(),
+                workspaceOwnership = "owned")
             stores.value = stores.value + (target.path to ProjectTaskSnapshot(projects = listOf(project)))
             ProjectPlanOutcome(project, false)
         }
-        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows, javax.inject.Provider { workspaces })
+        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows,
+            javax.inject.Provider { workspaces })
         viewModel.workspace(source.path); runCurrent()
         viewModel.createProject("project", "purpose"); runCurrent()
         val id = requireNotNull(viewModel.state.value.createdProjectId)
@@ -320,7 +351,9 @@ class ProjectTaskViewModelTest {
 
     @Test fun creationNeverAttemptsActivationEvenWhenActivationWouldFail() = runTest(dispatcher) {
         viewModel.workspace("/first"); runCurrent()
-        coEvery { workspaces.activateProjectWorkspace(any(), any(), any()) } throws IllegalStateException("activation failed")
+        coEvery {
+            workspaces.activateProjectWorkspace(any(), any(), any())
+        } throws IllegalStateException("activation failed")
         viewModel.createProject("project", "purpose"); runCurrent()
         val state = viewModel.state.value
         org.junit.Assert.assertNotNull(state.createdProjectId)
@@ -335,12 +368,16 @@ class ProjectTaskViewModelTest {
 
     @Test fun creationFailureAndCancellationBothReleaseTheOwnerForRetry() = runTest(dispatcher) {
         viewModel.workspace("/first"); runCurrent()
-        coEvery { repository.createOwnedProject(any(), any(), any(), any()) } throws IllegalStateException("allocation failed")
+        coEvery {
+            repository.createOwnedProject(any(), any(), any(), any())
+        } throws IllegalStateException("allocation failed")
         viewModel.createProject("project", "purpose"); runCurrent()
         org.junit.Assert.assertFalse(viewModel.state.value.creating)
         org.junit.Assert.assertFalse(viewModel.state.value.busy)
         org.junit.Assert.assertEquals("allocation failed", viewModel.state.value.error)
-        coEvery { repository.createOwnedProject(any(), any(), any(), any()) } throws kotlinx.coroutines.CancellationException("cancelled")
+        coEvery {
+            repository.createOwnedProject(any(), any(), any(), any())
+        } throws kotlinx.coroutines.CancellationException("cancelled")
         viewModel.createProject("project", "purpose")
         org.junit.Assert.assertTrue(viewModel.state.value.creating)
         org.junit.Assert.assertNull(viewModel.state.value.error)
@@ -348,7 +385,8 @@ class ProjectTaskViewModelTest {
         org.junit.Assert.assertFalse(viewModel.state.value.creating)
         org.junit.Assert.assertFalse(viewModel.state.value.busy)
         coEvery { repository.createOwnedProject(any(), any(), any(), any()) } answers {
-            ProjectPlanOutcome(ProjectPlan(id = arg(3), workspace = "/retry", title = firstArg(), purpose = secondArg()), false)
+            ProjectPlanOutcome(ProjectPlan(id = arg(3), workspace = "/retry", title = firstArg(),
+                purpose = secondArg()), false)
         }
         viewModel.createProject("project", "purpose"); runCurrent()
         org.junit.Assert.assertEquals("/first", viewModel.state.value.workspace)
@@ -364,7 +402,8 @@ class ProjectTaskViewModelTest {
         viewModel.workspace("/first"); runCurrent()
         viewModel.createProject("same", "requirements"); runCurrent()
         viewModel.workspace("/second"); viewModel.selectProject("other"); runCurrent()
-        result.complete(ProjectPlanOutcome(ProjectPlan("new", "/owned/new", "same", purpose = "purpose", workspaceOwnership = "owned"), false)); runCurrent()
+        result.complete(ProjectPlanOutcome(ProjectPlan("new", "/owned/new", "same", purpose = "purpose",
+            workspaceOwnership = "owned"), false)); runCurrent()
         org.junit.Assert.assertEquals("/second", viewModel.state.value.workspace)
         org.junit.Assert.assertEquals("other", viewModel.state.value.selectedProjectId)
         coVerify(exactly = 0) { workspaces.activateProjectWorkspace(any(), any(), any()) }
@@ -373,19 +412,24 @@ class ProjectTaskViewModelTest {
         coVerify(exactly = 0) { workflow.run(any(), "/owned/new") }
     }
 
-    @Test fun aggregatedProjectOpenLoadsTheActualWorkspaceBeforeNavigation() = runTest(dispatcher) {
-        val project = ProjectPlan("p", "/actual", "project", "requirements")
-        val snapshots = MutableStateFlow(mapOf("/actual" to ProjectTaskSnapshot(projects = listOf(project))))
+    @Test fun aggregatedProjectOpenResolvesDuplicateIdsWithinTheActiveWorkspace() = runTest(dispatcher) {
+        val actual = ProjectPlan("p", "/actual", "project", "requirements")
+        val active = ProjectPlan("p", "/other", "duplicate", "requirements")
+        val snapshots = MutableStateFlow(mapOf(
+            "/actual" to ProjectTaskSnapshot(projects = listOf(actual)),
+            "/other" to ProjectTaskSnapshot(projects = listOf(active)),
+        ))
         every { repository.snapshots } returns snapshots
-        coEvery { repository.load("/actual") } returns snapshots.value.getValue("/actual")
-        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows, javax.inject.Provider { workspaces })
+        coEvery { repository.load("/other") } returns snapshots.value.getValue("/other")
+        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows,
+            javax.inject.Provider { workspaces })
         viewModel.workspace("/other"); runCurrent()
         var opened = false
         viewModel.openProject("p") { opened = true }; runCurrent()
         org.junit.Assert.assertTrue(opened)
-        org.junit.Assert.assertEquals("/actual", viewModel.state.value.workspace)
+        org.junit.Assert.assertEquals("/other", viewModel.state.value.workspace)
         org.junit.Assert.assertEquals("p", viewModel.state.value.selectedProjectId)
-        coVerify(exactly = 1) { workspaces.activateProjectWorkspace("/actual", "/other", any()) }
+        coVerify(exactly = 1) { workspaces.activateProjectWorkspace("/other", "/other", any()) }
     }
 
     @Test fun explicitContinuationUsesTheLegacySourceAndSelectsOnlyTheNewOwnedProject() = runTest(dispatcher) {
@@ -397,15 +441,17 @@ class ProjectTaskViewModelTest {
                 workspaceOwnership = "owned", continuationSourceProjectId = "legacy"), false)
         }
         coEvery { workflow.run(any(), "/continued") } coAnswers { kotlinx.coroutines.awaitCancellation() }
-        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows, javax.inject.Provider { workspaces })
+        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows,
+            javax.inject.Provider { workspaces })
         viewModel.workspace("/other"); runCurrent()
         var opened: String? = null
-        viewModel.continueInOwnedWorkspace("legacy") {
+        viewModel.continueInOwnedWorkspace(original) { workspace, projectId ->
+            org.junit.Assert.assertEquals("/continued", workspace)
             org.junit.Assert.assertTrue(viewModel.state.value.creating)
             org.junit.Assert.assertTrue(viewModel.state.value.busy)
-            org.junit.Assert.assertEquals(it, viewModel.state.value.createdProjectId)
-            org.junit.Assert.assertEquals(it, viewModel.state.value.selectedProjectId)
-            opened = it
+            org.junit.Assert.assertEquals(projectId, viewModel.state.value.createdProjectId)
+            org.junit.Assert.assertEquals(projectId, viewModel.state.value.selectedProjectId)
+            opened = projectId
         }; runCurrent()
         org.junit.Assert.assertNotNull(opened)
         coVerify(exactly = 1) { workflow.run(any(), "/continued") }
@@ -424,16 +470,19 @@ class ProjectTaskViewModelTest {
         every { repository.snapshots } returns MutableStateFlow(mapOf("/legacy" to runningSnapshot))
         coEvery { repository.load("/legacy") } returns runningSnapshot
         coEvery { workflow.run("legacy", "/legacy") } coAnswers { kotlinx.coroutines.awaitCancellation() }
-        coEvery { repository.appendRequirements("legacy", any(), "/legacy") } coAnswers { kotlinx.coroutines.awaitCancellation() }
-        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows, javax.inject.Provider { workspaces })
+        coEvery {
+            repository.appendRequirements("legacy", any(), "/legacy")
+        } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows,
+            javax.inject.Provider { workspaces })
         viewModel.workspace("/legacy"); runCurrent()
         viewModel.startProject("legacy"); runCurrent()
         org.junit.Assert.assertTrue("legacy" in viewModel.state.value.activeProjectIds)
-        viewModel.continueInOwnedWorkspace("legacy") { error("must not navigate") }; runCurrent()
+        viewModel.continueInOwnedWorkspace("legacy") { _, _ -> error("must not navigate") }; runCurrent()
         coVerify(exactly = 0) { repository.continueInOwnedWorkspace(any(), any(), any()) }
         viewModel.stopProject("legacy"); runCurrent()
         viewModel.appendRequirements("legacy", "more", "request"); runCurrent()
-        viewModel.continueInOwnedWorkspace("legacy") { error("must not navigate") }; runCurrent()
+        viewModel.continueInOwnedWorkspace("legacy") { _, _ -> error("must not navigate") }; runCurrent()
         org.junit.Assert.assertFalse(viewModel.canContinueInOwnedWorkspace(original))
         coVerify(exactly = 0) { repository.continueInOwnedWorkspace(any(), any(), any()) }
         androidx.lifecycle.ViewModelStore().also { it.put("planning", viewModel) }.clear(); runCurrent()
@@ -441,7 +490,8 @@ class ProjectTaskViewModelTest {
 
     @Test fun addingASubtaskPassesTheChosenParentToThePlanner() = runTest(dispatcher) {
         coEvery { repository.addTaskByDescription("p", "subtask", "/first", "parent") } answers {
-            ProjectPlanOutcome(ProjectPlan(id = "p", workspace = "/first", title = "p", requirements = "r"), ruleFallback = false)
+            ProjectPlanOutcome(ProjectPlan(id = "p", workspace = "/first", title = "p", requirements = "r"),
+                ruleFallback = false)
         }
         coEvery { workflow.run("p", "/first") } coAnswers { kotlinx.coroutines.awaitCancellation() }
         viewModel.workspace("/first"); runCurrent()
@@ -454,7 +504,8 @@ class ProjectTaskViewModelTest {
 
     @Test fun continuingDeeperParentsKeepsTheirIdsAndSubmittingWorkspace() = runTest(dispatcher) {
         coEvery { repository.addTaskByDescription("p", any(), "/first", any()) } answers {
-            ProjectPlanOutcome(ProjectPlan(id = "p", workspace = "/first", title = "p", requirements = "r"), ruleFallback = false)
+            ProjectPlanOutcome(ProjectPlan(id = "p", workspace = "/first", title = "p", requirements = "r"),
+                ruleFallback = false)
         }
         coEvery { workflow.run("p", "/first") } coAnswers { kotlinx.coroutines.awaitCancellation() }
         viewModel.workspace("/first"); runCurrent()
@@ -466,7 +517,13 @@ class ProjectTaskViewModelTest {
         viewModel.stopProject("p"); runCurrent()
     }
 
-    private val projectTask = com.aharou.feature.agent.domain.task.ProjectTask(id = "t", workspace = "/first", title = "t", requirement = "t", projectId = "p")
+    private val projectTask = com.aharou.feature.agent.domain.task.ProjectTask(
+        id = "t",
+        workspace = "/first",
+        title = "t",
+        requirement = "t",
+        projectId = "p"
+    )
 
     @Test fun workArrivingWhileTheFlowRunsGetsOneMorePassWhenItEnds() = runTest(dispatcher) {
         var finish = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -521,7 +578,8 @@ class ProjectTaskViewModelTest {
         viewModel.runProjectTask(projectTask); runCurrent()
         org.junit.Assert.assertTrue("t" in viewModel.state.value.activeTaskIds)
         pending.complete(ProjectTaskSnapshot(tasks = listOf(projectTask.copy(version = 1)),
-            projects = listOf(ProjectPlan(id = "p", workspace = "/first", title = "p", requirements = "r")))); runCurrent()
+            projects = listOf(ProjectPlan(id = "p", workspace = "/first", title = "p",
+                requirements = "r")))); runCurrent()
         coVerify(exactly = 1) { workflow.run("p", "/first", null) }
         org.junit.Assert.assertTrue(viewModel.state.value.activeProjectIds.isEmpty())
         viewModel.cancelExecution("t"); runCurrent()
@@ -530,7 +588,8 @@ class ProjectTaskViewModelTest {
     @Test fun aSupplementIsSavedThenContinuesAnIdleProjectButNotARunningOne() = runTest(dispatcher) {
         val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
         coEvery { workflow.run("p", "/first") } coAnswers { finish.await() }
-        val task = com.aharou.feature.agent.domain.task.ProjectTask(id = "t", workspace = "/first", title = "t", requirement = "t", projectId = "p")
+        val task = com.aharou.feature.agent.domain.task.ProjectTask(id = "t", workspace = "/first", title = "t",
+            requirement = "t", projectId = "p")
         viewModel.workspace("/first"); runCurrent()
         viewModel.supplement(task, "also offline"); runCurrent()
         coVerify(exactly = 1) { repository.supplement("t", "also offline", "/first") }
@@ -544,7 +603,8 @@ class ProjectTaskViewModelTest {
     @Test fun runningOneProjectTaskUsesTheProjectFlowForThatTaskOnly() = runTest(dispatcher) {
         val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
         coEvery { workflow.run("p", "/first", "t") } coAnswers { finish.await() }
-        val task = com.aharou.feature.agent.domain.task.ProjectTask(id = "t", workspace = "/first", title = "t", requirement = "t", projectId = "p")
+        val task = com.aharou.feature.agent.domain.task.ProjectTask(id = "t", workspace = "/first", title = "t",
+            requirement = "t", projectId = "p")
         viewModel.workspace("/first"); runCurrent()
         viewModel.runProjectTask(task); viewModel.runProjectTask(task); runCurrent()
         org.junit.Assert.assertTrue("t" in viewModel.state.value.activeTaskIds)
@@ -583,7 +643,8 @@ class ProjectTaskViewModelTest {
         viewModel.startProject("p"); runCurrent()
         store.clear(); runCurrent()
         org.junit.Assert.assertEquals(1, flows.state.value.projects.size)
-        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows, javax.inject.Provider { workspaces })
+        viewModel = ProjectTaskViewModel(repository, sessions, runner, workflow, flows,
+            javax.inject.Provider { workspaces })
         viewModel.workspace("/first"); runCurrent()
         org.junit.Assert.assertEquals(setOf("p"), viewModel.state.value.activeProjectIds)
         coVerify(exactly = 1) { workflow.run("p", "/first") }
@@ -610,23 +671,30 @@ class ProjectTaskViewModelTest {
         runCurrent(); gate.complete(Unit)
         org.junit.Assert.assertEquals("root", first.await())
         org.junit.Assert.assertEquals("root", second.await())
-        coVerify(exactly = 1) { runner.createSessionEntity("/first"); sessions.upsertSession(root); repository.linkProjectExecution("p", "/first", "root") }
+        coVerify(exactly = 1) { runner.createSessionEntity("/first"); sessions.upsertSession(root); repository
+            .linkProjectExecution("p", "/first", "root") }
     }
 
     @Test fun projectBindingReusesNewestExistingRootAndRejectsChildOrOtherWorkspace() = runTest(dispatcher) {
         val ids = listOf("old", "latest", "child", "foreign", "deleted")
-        coEvery { repository.load("/first") } returns ProjectTaskSnapshot(projects = listOf(ProjectPlan("p", "/first", "p", "r", flowSessionIds = ids)))
+        coEvery {
+            repository.load("/first")
+        } returns ProjectTaskSnapshot(projects = listOf(ProjectPlan("p", "/first", "p", "r", flowSessionIds = ids)))
         coEvery { sessions.getSessionById("old") } returns rootSession("old")
         coEvery { sessions.getSessionById("latest") } returns rootSession("latest", updated = 2)
-        coEvery { sessions.getSessionById("child") } returns rootSession("child", updated = 99).copy(parentId = "latest")
+        coEvery {
+            sessions.getSessionById("child")
+        } returns rootSession("child", updated = 99).copy(parentId = "latest")
         coEvery { sessions.getSessionById("foreign") } returns rootSession("foreign", "/second", 100)
         coEvery { sessions.getSessionById("deleted") } returns null
         org.junit.Assert.assertEquals("latest", viewModel.ensureProjectSession("p", "/first"))
-        coVerify(exactly = 0) { runner.createSessionEntity(any()); repository.linkProjectExecution(any(), any(), any()) }
+        coVerify(exactly = 0) { runner.createSessionEntity(any()); repository.linkProjectExecution(any(), any(),
+            any()) }
     }
 
     @Test fun bindingKeepsItsWorkspaceWhileTheUiSwitches() = runTest(dispatcher) {
-        coEvery { repository.load("/first") } returns ProjectTaskSnapshot(projects = listOf(ProjectPlan("p", "/first", "p", "r")))
+        coEvery { repository.load("/first") } returns ProjectTaskSnapshot(projects = listOf(ProjectPlan("p", "/first",
+            "p", "r")))
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val root = rootSession("root")
         coEvery { runner.createSessionEntity("/first") } coAnswers { gate.await(); root }
@@ -641,13 +709,15 @@ class ProjectTaskViewModelTest {
     }
 
     @Test fun failedProjectLinkDoesNotExposeOrRecreateTheUnboundSession() = runTest(dispatcher) {
-        coEvery { repository.load("/first") } returns ProjectTaskSnapshot(projects = listOf(ProjectPlan("p", "/first", "p", "r")))
+        coEvery { repository.load("/first") } returns ProjectTaskSnapshot(projects = listOf(ProjectPlan("p", "/first",
+            "p", "r")))
         val root = rootSession("root")
         coEvery { runner.createSessionEntity("/first") } returns root
         coEvery { sessions.upsertSession(root) } returns Unit
         coEvery { sessions.getSessionById("root") } returns root
         coEvery { repository.linkProjectExecution("p", "/first", "root") } throws IllegalStateException("WRITE_FAILED")
-        val failure = try { viewModel.ensureProjectSession("p", "/first"); null } catch (error: IllegalStateException) { error }
+        val failure = try { viewModel.ensureProjectSession("p",
+            "/first"); null } catch (error: IllegalStateException) { error }
         org.junit.Assert.assertEquals("WRITE_FAILED", failure?.message)
         coEvery { repository.linkProjectExecution("p", "/first", "root") } returns Unit
         org.junit.Assert.assertEquals("root", viewModel.ensureProjectSession("p", "/first"))
@@ -658,15 +728,26 @@ class ProjectTaskViewModelTest {
     @Test fun concurrentBranchSessionsAreIdempotentAndNeverLinkTheProjectRoot() = runTest(dispatcher) {
         val branch = com.aharou.feature.agent.domain.task.ProjectTask(id = "b", workspace = "/first", projectId = "p",
             title = "branch", requirement = "", isRequirementBranch = true)
-        var snapshot = ProjectTaskSnapshot(tasks = listOf(branch), projects = listOf(ProjectPlan("p", "/first", "p", "r")))
+        var snapshot =
+            ProjectTaskSnapshot(
+                tasks = listOf(branch),
+                projects = listOf(ProjectPlan("p", "/first", "p", "r"))
+            )
         coEvery { repository.load("/first") } coAnswers { snapshot }
         val root = rootSession("discussion")
         coEvery { runner.createSessionEntity("/first") } returns root
         coEvery { sessions.upsertSession(root) } returns Unit
         coEvery { sessions.getSessionById(root.id) } returns root
         coEvery { repository.transact("/first", any()) } coAnswers {
-            val changes = secondArg<(ProjectTaskSnapshot) -> List<com.aharou.feature.agent.domain.task.ProjectTaskChange>>()(snapshot)
-            changes.forEach { c -> snapshot = snapshot.copy(tasks = snapshot.tasks.map { if (it.id == c.task.id) c.task else it }) }
+            val changes = secondArg<(ProjectTaskSnapshot) -> List<com.aharou.feature.agent.domain.task
+                .ProjectTaskChange>>()(snapshot)
+            changes.forEach { c ->
+                snapshot = snapshot.copy(
+                    tasks = snapshot.tasks.map {
+                        if (it.id == c.task.id) c.task else it
+                    }
+                )
+            }
             changes.map { it.task }
         }
         val first = async { viewModel.ensureBranchSession("b", "/first") }
@@ -700,7 +781,13 @@ class ProjectTaskViewModelTest {
 
     @Test fun explicitEmptyBranchStartPlansItsTitleOnceThenUsesTheExistingFlow() = runTest(dispatcher) {
         val project = ProjectPlan("p", "/first", "p", "r")
-        val branch = projectTask.copy(id = "b", projectId = "p", title = "Build feature", requirement = "", isRequirementBranch = true)
+        val branch = projectTask.copy(
+            id = "b",
+            projectId = "p",
+            title = "Build feature",
+            requirement = "",
+            isRequirementBranch = true
+        )
         var snapshot = ProjectTaskSnapshot(projects = listOf(project), tasks = listOf(branch))
         val stores = repository.snapshots as MutableStateFlow<Map<String, ProjectTaskSnapshot>>
         stores.value = mapOf("/first" to snapshot)
@@ -727,7 +814,9 @@ class ProjectTaskViewModelTest {
         val snapshot = ProjectTaskSnapshot(projects = listOf(project), tasks = listOf(branch, child))
         (repository.snapshots as MutableStateFlow<Map<String, ProjectTaskSnapshot>>).value = mapOf("/first" to snapshot)
         coEvery { repository.load("/first") } returns snapshot
-        coEvery { repository.deleteRequirementBranch("p", "b", "/first") } throws IllegalStateException("BRANCH_EXTERNAL_DEPENDENCY")
+        coEvery {
+            repository.deleteRequirementBranch("p", "b", "/first")
+        } throws IllegalStateException("BRANCH_EXTERNAL_DEPENDENCY")
         var stopped = false
         coEvery { workflow.run("p", "/first") } coAnswers {
             try { kotlinx.coroutines.awaitCancellation() } finally { stopped = true }
@@ -765,19 +854,24 @@ class ProjectTaskViewModelTest {
         coVerify(exactly = 0) { sessions.deleteSession(any()) }
     }
 
-    @Test fun requirementBranchCountsExcludeOnlyContainersAndSessionsStaySeparateAcrossWorkspaces() = runTest(dispatcher) {
+    @Test fun requirementBranchCountsExcludeOnlyContainersAndSessionsStaySeparateAcrossWorkspaces() = runTest(
+        dispatcher
+    ) {
         fun branch(id: String, workspace: String, project: String) =
             com.aharou.feature.agent.domain.task.ProjectTask(id = id, workspace = workspace, projectId = project,
                 title = id, requirement = "", isRequirementBranch = true)
         val first = branch("b1", "/first", "p1")
         val second = branch("b2", "/first", "p1")
-        val foreign = branch("b1", "/second", "p2")
+        val foreign = branch("b1", "/second", "p1")
         val children = (1..5).map { com.aharou.feature.agent.domain.task.ProjectTask(id = "c$it", workspace = "/first",
             projectId = "p1", title = "c$it", requirement = "work", parentId = first.id) }
         val stores = repository.snapshots as MutableStateFlow<Map<String, ProjectTaskSnapshot>>
         stores.value = mapOf(
-            "/first" to ProjectTaskSnapshot(tasks = listOf(first, second) + children, projects = listOf(ProjectPlan("p1", "/first", "p", "r"))),
-            "/second" to ProjectTaskSnapshot(tasks = listOf(foreign), projects = listOf(ProjectPlan("p2", "/second", "p", "r"))))
+            "/first" to ProjectTaskSnapshot(tasks = listOf(first, second) + children,
+                projects = listOf(ProjectPlan("p1", "/first", "p", "r"))),
+            "/second" to ProjectTaskSnapshot(tasks = listOf(foreign) + children.take(2).map {
+                it.copy(workspace = "/second", parentId = foreign.id)
+            }, projects = listOf(ProjectPlan("p1", "/second", "p", "r"))))
         coEvery { repository.load(any()) } coAnswers { stores.value.getValue(firstArg()) }
         var count = 0
         val entities = mutableMapOf<String, com.aharou.feature.agent.data.local.entity.ChatSessionEntity>()
@@ -789,14 +883,17 @@ class ProjectTaskViewModelTest {
         coEvery { repository.transact(any(), any()) } coAnswers {
             val workspace = firstArg<String>()
             val snapshot = stores.value.getValue(workspace)
-            val changes = secondArg<(ProjectTaskSnapshot) -> List<com.aharou.feature.agent.domain.task.ProjectTaskChange>>()(snapshot)
+            val changes = secondArg<(ProjectTaskSnapshot) -> List<com.aharou.feature.agent.domain.task
+                .ProjectTaskChange>>()(snapshot)
             stores.value = stores.value + (workspace to snapshot.copy(tasks = snapshot.tasks.map { task ->
                 changes.firstOrNull { it.task.id == task.id }?.task ?: task
             }))
             changes.map { it.task }
         }
         viewModel.workspace("/first"); runCurrent()
-        org.junit.Assert.assertEquals(5, viewModel.state.value.projectTaskCounts["p1"])
+        org.junit.Assert.assertEquals(5, viewModel.state.value.projectTaskCounts[("/first" to "p1")])
+        org.junit.Assert.assertEquals(2, viewModel.state.value.projectTaskCounts[("/second" to "p1")])
+        org.junit.Assert.assertEquals(2, viewModel.state.value.projectTaskCounts.size)
         val one = viewModel.ensureBranchSession("b1", "/first")
         val two = viewModel.ensureBranchSession("b2", "/first")
         val otherWorkspace = viewModel.ensureBranchSession("b1", "/second")

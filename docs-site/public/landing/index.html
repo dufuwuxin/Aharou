@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<!-- miaoda-super-design | title: 杂志长卷 | skeleton: editorial-columns | sig: 巨型 Aharou 字标配规格参数表，核心特性用发丝线分隔的编号矩阵行，标题逐行 clip-path 揭示 -->
+<!-- miaoda-super-design | title: 杂志长卷 | skeleton: editorial-columns | sig: Codebench 工作台字标配规格参数表，核心特性用发丝线分隔的编号矩阵行，标题逐行 clip-path 揭示 -->
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aharou · 手机上的 AI 助手与 Coding Agent</title>
+  <title>Codebench · Android 本地编程工作台</title>
   <link rel="stylesheet" href="./landing.css">
   <style>
     /* ===== FONT-FACE:BEGIN ===== */
@@ -17,32 +17,32 @@
     /* ===== DESIGN-TOKENS:BEGIN ===== */
     :root {
       --radius: 0.375rem;
-      --background: 210 8% 4%;
-      --foreground: 0 0% 98%;
-      --card: 210 6% 9%;
-      --card-foreground: 0 0% 98%;
-      --primary: 64 89% 54%;
-      --primary-foreground: 222 47% 11%;
-      --secondary: 210 8% 14%;
-      --secondary-foreground: 0 0% 98%;
-      --muted: 210 9% 15%;
-      --muted-foreground: 216 9% 64%;
-      --accent: 234 56% 60%;
+      --background: 90 20% 97%;
+      --foreground: 150 10% 14%;
+      --card: 0 0% 100%;
+      --card-foreground: 150 10% 14%;
+      --primary: 158 43% 25%;
+      --primary-foreground: 0 0% 100%;
+      --secondary: 120 14% 94%;
+      --secondary-foreground: 150 10% 14%;
+      --muted: 120 14% 94%;
+      --muted-foreground: 145 8% 35%;
+      --accent: 30 65% 48%;
       --accent-foreground: 0 0% 100%;
-      --destructive: 0 78% 65%;
+      --destructive: 0 62% 43%;
       --destructive-foreground: 0 0% 100%;
-      --border: 210 6% 20%;
-      --input: 210 6% 20%;
-      --ring: 64 89% 54%;
-      --popover: 210 8% 6%;
-      --popover-foreground: 0 0% 98%;
+      --border: 130 15% 87%;
+      --input: 130 15% 87%;
+      --ring: 158 43% 25%;
+      --popover: 0 0% 100%;
+      --popover-foreground: 150 10% 14%;
     }
     /* ===== DESIGN-TOKENS:END ===== */
 
     /* ===== CUSTOM-TOKENS:BEGIN ===== */
     :root {
-      --sig-lime: hsl(64 89% 54%);
-      --sig-indigo: hsl(234 56% 60%);
+      --sig-green: hsl(158 43% 25%);
+      --sig-orange: hsl(30 65% 48%);
       --sig-ease: cubic-bezier(.23, 1, .32, 1);
     }
     /* ===== CUSTOM-TOKENS:END ===== */
@@ -101,7 +101,7 @@
   <!-- ============ NAV ============ -->
   <header class="fixed top-0 inset-x-0 z-50 border-b border-border bg-background/85 backdrop-blur-md">
     <nav class="container flex h-16 items-center justify-between gap-4">
-      <a href="#top" class="text-base font-black tracking-tight">Aharou<span class="text-primary">.</span></a>
+      <a href="#top" class="text-base font-black tracking-tight">Codebench</a>
       <div class="hidden md:flex items-center gap-8 text-sm text-muted-foreground">
         <a href="#features" class="hover:text-foreground transition-colors">特性</a>
         <a href="#sandbox" class="hover:text-foreground transition-colors">体验</a>
@@ -109,38 +109,38 @@
         <a href="#docs" class="hover:text-foreground transition-colors">文档</a>
         <a href="#community" class="hover:text-foreground transition-colors">社区</a>
       </div>
-      <a href="https://github.com/520huxiangli/Aharou" target="_blank" rel="noopener" class="bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">GitHub</a>
+      <a href="https://github.com/dufuwuxin/Aharou" target="_blank" rel="noopener" class="bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">GitHub</a>
     </nav>
   </header>
 
   <!-- ============ HERO 巨型字标 ============ -->
   <section id="top" class="flex min-h-screen flex-col justify-center border-b border-border pt-24 pb-16">
     <div class="container">
-      <p class="sig-eyebrow opacity-0 intersect:animate-fade-up intersect-once" no-intersect>开源 · GPL-3.0 · Android 8.0+</p>
-      <h1 class="sig-display mt-4 font-black text-foreground [clip-path:inset(0_100%_0_0)] intersect:animate-clip-reveal intersect-once" no-intersect>Aharou</h1>
+      <p class="sig-eyebrow opacity-0 intersect:animate-fade-up intersect-once" no-intersect>Android · GPL-3.0 · 项目工作台</p>
+      <h1 class="sig-display mt-4 font-black text-foreground [clip-path:inset(0_100%_0_0)] intersect:animate-clip-reveal intersect-once" no-intersect>Codebench</h1>
       <div class="mt-8 grid gap-10 md:grid-cols-12">
         <div class="space-y-5 md:col-span-7">
           <p class="text-balance text-xl font-bold leading-snug opacity-0 intersect:animate-fade-up intersect-once md:text-2xl" style="animation-delay:.1s" no-intersect>
-            手机上的 <span class="text-primary">AI 助手</span> · <span class="text-primary">Coding Agent</span> · 内置 Linux 环境
+            Android 本地工作台 · <span class="text-primary">项目</span> · <span class="text-primary">AI 会话</span> · 编辑器与终端
           </p>
           <p class="max-w-prose text-pretty text-sm leading-relaxed text-muted-foreground opacity-0 intersect:animate-fade-up intersect-once md:text-base" style="animation-delay:.18s" no-intersect>
-            内置 Alpine 容器与多标签终端，Agent 能读写文件、执行命令、跑构建；也能把后端切到远程 SSH。
-            模型、密钥、端点全部由你配置——不内置模型，不绑定供应商，全程本机运行。
+            在一个项目空间里管理会话、编辑代码、查看 Git 差异并使用本地终端。需要远程环境时可连接 SSH。
+            模型与密钥由你配置；代码与凭据默认留在设备上。
           </p>
           <div class="flex flex-col gap-3 sm:flex-row opacity-0 intersect:animate-fade-up intersect-once" style="animation-delay:.26s" no-intersect>
-            <a href="#download" class="inline-flex items-center justify-center gap-2 bg-primary px-6 py-3 text-sm font-bold text-primary-foreground"><span class="text-primary-foreground/70">$</span> 下载 v2.47.3</a>
-            <a href="https://github.com/520huxiangli/Aharou" target="_blank" rel="noopener" class="inline-flex items-center justify-center gap-2 border border-border bg-card px-6 py-3 text-sm font-bold">查看源码</a>
+            <a href="https://github.com/dufuwuxin/Aharou/releases/latest" class="inline-flex items-center justify-center gap-2 bg-primary px-6 py-3 text-sm font-bold text-primary-foreground">查看最新 Release</a>
+            <a href="https://github.com/dufuwuxin/Aharou" target="_blank" rel="noopener" class="inline-flex items-center justify-center gap-2 border border-border bg-card px-6 py-3 text-sm font-bold">查看源码</a>
           </div>
         </div>
         <!-- spec table -->
         <div class="md:col-span-5 opacity-0 intersect:animate-fade-up intersect-once" style="animation-delay:.2s" no-intersect>
           <dl class="border-t border-border text-sm">
-            <div class="flex items-center justify-between border-b border-border py-3"><dt class="text-muted-foreground">版本</dt><dd class="sig-params font-bold">v2.47.3</dd></div>
+            <div class="flex items-center justify-between border-b border-border py-3"><dt class="text-muted-foreground">版本</dt><dd class="sig-params font-bold">最新版本</dd></div>
             <div class="flex items-center justify-between border-b border-border py-3"><dt class="text-muted-foreground">协议</dt><dd class="font-bold">GPL-3.0</dd></div>
             <div class="flex items-center justify-between border-b border-border py-3"><dt class="text-muted-foreground">最低系统</dt><dd class="sig-params font-bold">Android 8.0 · SDK 26</dd></div>
             <div class="flex items-center justify-between border-b border-border py-3"><dt class="text-muted-foreground">技术栈</dt><dd class="font-bold">Kotlin · Compose</dd></div>
-            <div class="flex items-center justify-between border-b border-border py-3"><dt class="text-muted-foreground">架构</dt><dd class="sig-params font-bold">arm64 · x86_64</dd></div>
-            <div class="flex items-center justify-between border-b border-border py-3"><dt class="text-muted-foreground">Stars</dt><dd class="sig-params font-bold text-primary">29</dd></div>
+            <div class="flex items-center justify-between border-b border-border py-3"><dt class="text-muted-foreground">架构</dt><dd class="sig-params font-bold">ARM64</dd></div>
+            <div class="flex items-center justify-between border-b border-border py-3"><dt class="text-muted-foreground">发行渠道</dt><dd class="sig-params font-bold text-primary">GitHub Releases</dd></div>
           </dl>
         </div>
       </div>
@@ -172,25 +172,6 @@
       </span>
     </div>
   </div>
-
-  <!-- ============ SHOWCASE 真机 ============ -->
-  <section class="border-b border-border">
-    <div class="container grid items-center gap-10 py-16 md:grid-cols-2 md:py-24">
-      <div class="overflow-hidden border border-border bg-card p-2 opacity-0 intersect:animate-fade-in intersect-once" no-intersect>
-        <div class="aspect-square w-full overflow-hidden">
-          <img src="/workspace/app-ff6vqz266uwx/tasks/design/assets/944711260053587140_0.jpg" alt="Aharou 手机终端与 AI 编程界面" class="h-full w-full object-cover" />
-        </div>
-      </div>
-      <div class="space-y-4">
-        <p class="sig-eyebrow">真机运行</p>
-        <h2 class="text-balance text-3xl font-black tracking-tight [clip-path:inset(0_100%_0_0)] intersect:animate-clip-reveal intersect-once md:text-5xl" no-intersect>不用电脑，<br/>也不用自己搭环境</h2>
-        <p class="max-w-prose text-pretty text-sm leading-relaxed text-muted-foreground md:text-base">
-          所有能力在本机完成。Agent 在内置 Linux 里读文件、跑构建；影子屏让它在后台自主操作 App；
-          小屏幕把每一步实时可视化——终端逐行输出、网页快照、影子屏直播同屏呈现。
-        </p>
-      </div>
-    </div>
-  </section>
 
   <!-- ============ FEATURES 编号矩阵（主导） ============ -->
   <section id="features" class="border-b border-border py-20 md:py-28">
@@ -259,7 +240,7 @@
         <div class="sig-term">
           <div class="sig-term-bar flex items-center gap-2 px-4 py-2.5">
             <span class="sig-dot"></span><span class="sig-dot"></span><span class="sig-dot"></span>
-            <span id="sb3-title" class="ml-2 text-xs text-muted-foreground">aharou chat</span>
+            <span id="sb3-title" class="ml-2 text-xs text-muted-foreground">Codebench chat</span>
           </div>
           <div class="min-h-[340px] p-6 text-sm">
             <div data-panel="chat" class="sb-panel space-y-4">
@@ -268,7 +249,7 @@
                 <p class="text-xs text-muted-foreground">思考中… → 列出目录 → os.listdir 计数 → 输出</p>
                 <pre class="mt-3 overflow-x-auto rounded bg-background p-3 text-xs text-foreground">import os
 print(len(os.listdir('.')))</pre>
-                <p class="mt-2 text-xs text-muted-foreground">已写入 <span class="text-primary">count.py</span> 并执行，返回 <span class="text-primary">42</span> 个文件。</p>
+                <p class="mt-2 text-xs text-muted-foreground">演示流程：创建脚本、执行后显示结果。</p>
               </div>
             </div>
             <div data-panel="term" class="sb-panel">
@@ -276,8 +257,8 @@ print(len(os.listdir('.')))</pre>
 (1/1) Installing python3
 <span class="text-primary">$</span> python3 --version
 Python 3.11.9
-<span class="text-primary">$</span> echo "hello from alpine"
-hello from alpine
+<span class="text-primary">$</span> echo "hello from Codebench"
+hello from Codebench
 <span class="sig-caret text-primary">$</span></pre>
             </div>
             <div data-panel="shadow" class="sb-panel">
@@ -299,41 +280,18 @@ hello from alpine
   <section id="download" class="border-b border-border py-20 md:py-28">
     <div class="container">
       <div class="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
-        <h2 class="text-3xl font-black tracking-tight [clip-path:inset(0_100%_0_0)] intersect:animate-clip-reveal intersect-once md:text-5xl" no-intersect>下载 <span class="text-primary">v2.47.3</span></h2>
-        <a href="https://github.com/520huxiangli/Aharou/releases" target="_blank" rel="noopener" class="text-sm text-muted-foreground hover:text-primary">全部历史版本 →</a>
+        <h2 class="text-3xl font-black tracking-tight [clip-path:inset(0_100%_0_0)] intersect:animate-clip-reveal intersect-once md:text-5xl" no-intersect>下载 <span class="text-primary">最新版本</span></h2>
+        <a href="https://github.com/dufuwuxin/Aharou/releases" target="_blank" rel="noopener" class="text-sm text-muted-foreground hover:text-primary">全部历史版本 →</a>
       </div>
-      <p class="mt-6 max-w-prose text-sm text-muted-foreground">本次更新：<span class="text-foreground">feat(settings)</span> 设置里编辑全局/项目规则，修复自动化任务条件误判。允许「安装未知应用」后安装即可，无需 root。</p>
+      <p class="mt-6 max-w-prose text-sm text-muted-foreground">版本更新记录、平台支持与安装要求以 Release 页面为准。</p>
 
       <div class="mt-8 border-b border-border">
         <div class="flex flex-col gap-4 border-t border-border py-6 md:flex-row md:items-center md:justify-between">
           <div class="min-w-0">
-            <h3 class="text-lg font-bold">Aharou-arm64-v2.47.3.apk</h3>
-            <p class="sig-params mt-1 text-xs text-muted-foreground">arm64 · 38 MB · SHA256 5fd697da…dea5b4f0</p>
+            <h3 class="text-lg font-bold">Android ARM64</h3>
+            <p class="mt-1 text-xs text-muted-foreground">版本、校验和与安装说明以 Release 页面为准。</p>
           </div>
-          <div class="flex shrink-0 gap-2">
-            <button class="sig-copy border border-border px-3 py-2 text-xs" data-copy="5fd697daeeb17e8229970638e6135719b0a9c866806b5eda871ba880dea5b4f0">复制校验</button>
-            <a href="https://github.com/520huxiangli/Aharou/releases/download/v2.47.3/Aharou-arm64-v2.47.3.apk" target="_blank" rel="noopener" class="bg-primary px-5 py-2 text-sm font-bold text-primary-foreground">下载</a>
-          </div>
-        </div>
-        <div class="flex flex-col gap-4 border-t border-border py-6 md:flex-row md:items-center md:justify-between">
-          <div class="min-w-0">
-            <h3 class="text-lg font-bold">Aharou-x86_64-v2.47.3.apk</h3>
-            <p class="sig-params mt-1 text-xs text-muted-foreground">x86_64 · 39 MB · SHA256 0d67ebec…074f1f66d</p>
-          </div>
-          <div class="flex shrink-0 gap-2">
-            <button class="sig-copy border border-border px-3 py-2 text-xs" data-copy="0d67ebecc0165718b9f1c229ccd4d2e64e77e8be48d57e44c6aab2b074f1f66d">复制校验</button>
-            <a href="https://github.com/520huxiangli/Aharou/releases/download/v2.47.3/Aharou-x86_64-v2.47.3.apk" target="_blank" rel="noopener" class="border border-border bg-secondary px-5 py-2 text-sm font-bold">下载</a>
-          </div>
-        </div>
-        <div class="flex flex-col gap-4 border-t border-border py-6 md:flex-row md:items-center md:justify-between">
-          <div class="min-w-0">
-            <h3 class="text-lg font-bold">arm64-mapping.txt.gz</h3>
-            <p class="sig-params mt-1 text-xs text-muted-foreground">arm64 · 11 MB · SHA256 a2e96c57…91e753fd</p>
-          </div>
-          <div class="flex shrink-0 gap-2">
-            <button class="sig-copy border border-border px-3 py-2 text-xs" data-copy="a2e96c57e966a78423791ad6055368da45acd8543361df75008f9aca91e753fd">复制校验</button>
-            <a href="https://github.com/520huxiangli/Aharou/releases/download/v2.47.3/Aharou-arm64-v2.47.3-mapping.txt.gz" target="_blank" rel="noopener" class="border border-border bg-secondary px-5 py-2 text-sm font-bold">下载</a>
-          </div>
+          <a href="https://github.com/dufuwuxin/Aharou/releases/latest" target="_blank" rel="noopener" class="bg-primary px-5 py-2 text-sm font-bold text-primary-foreground">查看最新 Release</a>
         </div>
       </div>
     </div>
@@ -343,7 +301,7 @@ hello from alpine
   <section id="docs" class="border-b border-border bg-card/20 py-20 md:py-28">
     <div class="container">
       <p class="sig-eyebrow">快速上手</p>
-      <h2 class="mt-3 text-3xl font-black tracking-tight [clip-path:inset(0_100%_0_0)] intersect:animate-clip-reveal intersect-once md:text-5xl" no-intersect>5 分钟跑起来</h2>
+      <h2 class="mt-3 text-3xl font-black tracking-tight [clip-path:inset(0_100%_0_0)] intersect:animate-clip-reveal intersect-once md:text-5xl" no-intersect>开始使用</h2>
       <div class="mt-10 grid gap-px bg-border md:grid-cols-2">
         <div class="bg-background p-6"><p class="sig-params text-3xl font-black text-primary">01</p><h3 class="mt-3 text-lg font-bold">安装与初始化</h3><p class="mt-2 text-sm leading-relaxed text-muted-foreground">下载对应架构 APK，允许「安装未知应用」后安装。首次启动自动初始化内置 Alpine 环境。</p></div>
         <div class="bg-background p-6"><p class="sig-params text-3xl font-black text-primary">02</p><h3 class="mt-3 text-lg font-bold">配置模型与 API Key</h3><p class="mt-2 text-sm leading-relaxed text-muted-foreground">填入你自己的模型端点与 API Key，支持任意 OpenAI 兼容供应商，密钥仅本机加密存储。</p></div>
@@ -357,20 +315,19 @@ hello from alpine
   <section id="community" class="py-20 md:py-28">
     <div class="container">
       <p class="sig-eyebrow">开源社区</p>
-      <h2 class="mt-3 text-3xl font-black tracking-tight [clip-path:inset(0_100%_0_0)] intersect:animate-clip-reveal intersect-once md:text-5xl" no-intersect>一起玩终端</h2>
-      <div class="mt-10 grid gap-px bg-border md:grid-cols-3">
-        <a href="https://github.com/520huxiangli/Aharou" target="_blank" rel="noopener" class="bg-background p-6"><p class="sig-params text-4xl font-black text-primary">29</p><p class="mt-1 text-sm text-muted-foreground">GitHub Stars · 3 Forks</p><p class="mt-4 text-sm font-bold">进入仓库 →</p></a>
-        <div class="bg-background p-6"><p class="sig-params text-4xl font-black text-primary">141882781</p><p class="mt-1 text-sm text-muted-foreground">QQ 交流群 · 实时讨论</p><p class="mt-4 text-sm font-bold">搜索入群</p></div>
-        <a href="https://github.com/520huxiangli/Aharou/issues" target="_blank" rel="noopener" class="bg-background p-6"><p class="sig-params text-4xl font-black text-primary">Issues</p><p class="mt-1 text-sm text-muted-foreground">Bug 反馈 · 功能建议 · PR</p><p class="mt-4 text-sm font-bold">提交 Issue →</p></a>
+      <h2 class="mt-3 text-3xl font-black tracking-tight [clip-path:inset(0_100%_0_0)] intersect:animate-clip-reveal intersect-once md:text-5xl" no-intersect>参与项目</h2>
+      <div class="mt-10 grid gap-px bg-border md:grid-cols-2">
+        <a href="https://github.com/dufuwuxin/Aharou" target="_blank" rel="noopener" class="bg-background p-6"><p class="sig-params text-3xl font-black text-primary">Git</p><p class="mt-1 text-sm text-muted-foreground">查看源码与发行记录</p><p class="mt-4 text-sm font-bold">进入仓库 →</p></a>
+        <a href="https://github.com/dufuwuxin/Aharou/issues" target="_blank" rel="noopener" class="bg-background p-6"><p class="sig-params text-4xl font-black text-primary">Issues</p><p class="mt-1 text-sm text-muted-foreground">Bug 反馈 · 功能建议 · PR</p><p class="mt-4 text-sm font-bold">提交 Issue →</p></a>
       </div>
-      <p class="mt-8 max-w-prose text-xs leading-relaxed text-muted-foreground">本项目以 GPL-3.0 协议开源，基于 AiCode 改造：部分代码版权归 AiCode contributors，新增与改动部分版权归 Aharou contributors。项目中使用的开源组件，其版权与许可声明见 LICENSE 与相关 NOTICE 文件。</p>
+      <p class="mt-8 max-w-prose text-xs leading-relaxed text-muted-foreground">本项目以 GPL-3.0 协议发布。上游代码与开源组件的版权、许可信息见 LICENSE 与相关 NOTICE 文件。</p>
     </div>
   </section>
 
   <!-- ============ FOOTER ============ -->
   <footer class="border-t border-border py-12">
     <div class="container flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
-      <a href="#top" class="text-base font-black tracking-tight">Aharou<span class="text-primary">.</span></a>
+      <a href="#top" class="text-base font-black tracking-tight">Codebench</a>
       <div class="flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">
         <a href="#features" class="hover:text-foreground">特性</a>
         <a href="#sandbox" class="hover:text-foreground">体验</a>
@@ -378,7 +335,7 @@ hello from alpine
         <a href="#docs" class="hover:text-foreground">文档</a>
         <a href="#community" class="hover:text-foreground">社区</a>
       </div>
-      <p class="text-xs text-muted-foreground">GPL-3.0 · 手机端 AI 助手与 Coding Agent</p>
+      <p class="text-xs text-muted-foreground">GPL-3.0 · Android 本地编程工作台</p>
     </div>
   </footer>
 
@@ -415,7 +372,7 @@ hello from alpine
         const hub = document.getElementById('sb3');
         if (!hub) return;
         const title = document.getElementById('sb3-title');
-        const titles = { chat: 'aharou chat', term: 'aharou@mobile: ~', shadow: 'shadow screen :0' };
+        const titles = { chat: 'Codebench chat', term: 'workspace: ~', shadow: 'background session' };
         hub.querySelectorAll('.sb-tab').forEach(function (btn) {
           btn.addEventListener('click', function () {
             hub.dataset.tab = btn.dataset.tab;

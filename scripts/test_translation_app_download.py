@@ -26,6 +26,25 @@ class TranslationDeliveryTest(unittest.TestCase):
             self.assertEqual(hashlib.sha256(data).hexdigest(), item["sha256"])
         self.assertGreater((ASSETS / "THIRD_PARTY_NOTICES.txt").stat().st_size, 1000)
 
+    def test_transformers_patch_reconstructs_upstream(self):
+        files = json.loads((ASSETS / "runtime-manifest.json").read_text())["files"]
+        entry = next(item for item in files if item["path"] == "transformers.min.js")
+        patched = (ASSETS / entry["path"]).read_bytes()
+        patch = Path(__file__).with_name("transformers-2.17.2.patch.json")
+        original = bytearray()
+        cursor = 0
+        for offset, old, new in json.loads(patch.read_text(encoding="utf-8")):
+            unchanged = offset - len(original)
+            self.assertGreaterEqual(unchanged, 0)
+            original.extend(patched[cursor:cursor + unchanged])
+            cursor += unchanged
+            self.assertTrue(patched.startswith(new.encode(), cursor))
+            cursor += len(new.encode())
+            original.extend(old.encode())
+        original.extend(patched[cursor:])
+        self.assertEqual(hashlib.sha256(original).hexdigest(), entry["sourceSha256"])
+        self.assertEqual(entry["sourceSha256"], "bcf7cf304e51f470ed59409622b9d6ffbad80dfcf5baf6a40c919e4b9c4ff812")
+
     def test_model_manifest_fixed_and_not_bundled(self):
         for name, model in zip(MANIFESTS, ("opus-mt-en-zh", "opus-mt-zh-en")):
             manifest = validate_manifest(json.loads((ASSETS / name).read_text()))
@@ -66,7 +85,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets-only", action="store_true", help="Exclude Kotlin integration gates before worktree merge")
     args = parser.parse_args()
-    names = ("test_runtime_bytes_match_lock", "test_model_manifest_fixed_and_not_bundled") if args.assets_only else unittest.defaultTestLoader.getTestCaseNames(TranslationDeliveryTest)
+    names = (
+        "test_runtime_bytes_match_lock",
+        "test_transformers_patch_reconstructs_upstream",
+        "test_model_manifest_fixed_and_not_bundled",
+    ) if args.assets_only else unittest.defaultTestLoader.getTestCaseNames(TranslationDeliveryTest)
     suite = unittest.TestSuite(TranslationDeliveryTest(name) for name in names)
     if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
         raise SystemExit(1)

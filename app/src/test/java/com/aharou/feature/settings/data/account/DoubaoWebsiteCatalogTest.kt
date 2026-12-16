@@ -2,7 +2,10 @@ package com.aharou.feature.settings.data.account
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.fail
 import org.junit.Test
 
 class DoubaoWebsiteCatalogTest {
@@ -41,7 +44,11 @@ class DoubaoWebsiteCatalogTest {
         val config = DoubaoWebsiteCatalog.config(html(router()), uid, bot)
         val payload = JsonObject().apply {
             addProperty("code", 0)
-            add("data", JsonParser.parseString("""{"entry_list":[{"action_bar_key":"coco_deep_thinking"}]}""").asJsonObject.apply {
+            add(
+                "data",
+                JsonParser.parseString(
+                    """{"entry_list":[{"action_bar_key":"coco_deep_thinking"}]}"""
+                ).asJsonObject.apply {
                 array("entry_list")[0].asJsonObject.add("active_switch_conf", config)
             })
         }
@@ -87,7 +94,13 @@ class DoubaoWebsiteCatalogTest {
 
     @Test fun pageSizeAndJsonNestingAreBounded() {
         reject("format", "x".repeat(AccountProviderManager.MAX_JSON + 1))
-        reject("format", "<script>window._ROUTER_DATA = {\"x\":" + "[".repeat(129) + "0" + "]".repeat(129) + "};</script>")
-        reject("format", "<script>window._ROUTER_DATA = {\"x\":" + "[/*]*/".repeat(129) + "0" + "/*[*/]".repeat(129) + "};</script>")
+        reject(
+            "format",
+            "<script>window._ROUTER_DATA = {\"x\":" + "[".repeat(129) + "0" + "]".repeat(129) + "};</script>"
+        )
+        reject(
+            "format",
+            "<script>window._ROUTER_DATA = {\"x\":" + "[/*]*/".repeat(129) + "0" + "/*[*/]".repeat(129) + "};</script>"
+        )
     }
 }

@@ -5,6 +5,11 @@ import com.aharou.feature.git.domain.model.GitGraphRef
 import com.aharou.feature.git.domain.model.GraphCommit
 import com.aharou.feature.git.domain.model.GraphEdge
 
+private const val REQUIRED_FIELDS = 6
+private const val PARENTS_FIELD = 5
+private const val DATE_FIELD = 3
+private const val MESSAGE_FIELD = 4
+
 /**
  * 提交拓扑图的纯 Kotlin 解析与泳道布局（IDE 风格）。无状态、无 Android 依赖：
  * 输入 `git log`（带 `%P` 父哈希）与 refs 映射，输出 [GitGraph] 供 UI 用 Canvas 绘制。
@@ -17,10 +22,18 @@ internal object GitGraphBuilder {
             // 字段用 0x1f 分隔：提交信息/作者名可能含 '|'（实测 7aba60f 提交信息含 '|' 曾导致
             // split('|') 把 parents 解析成假父，提交被误判为 merge 并产生幽灵泳道）。
             val parts = line.removeSuffix("\r").split('\u001f')
-            if (parts.size < 6) null
+            if (parts.size < REQUIRED_FIELDS) null
             else {
-                val parents = parts[5].split(' ').filter { it.isNotBlank() }
-                GraphCommit(parts[0], parts[1], parts[2], parts[3], parts[4], parents = parents, body = parts.getOrNull(6) ?: "")
+                val parents = parts[PARENTS_FIELD].split(' ').filter { it.isNotBlank() }
+                GraphCommit(
+                    parts[0],
+                    parts[1],
+                    parts[2],
+                    parts[DATE_FIELD],
+                    parts[MESSAGE_FIELD],
+                    parents = parents,
+                    body = parts.getOrNull(index = 6) ?: ""
+                )
             }
         }
 

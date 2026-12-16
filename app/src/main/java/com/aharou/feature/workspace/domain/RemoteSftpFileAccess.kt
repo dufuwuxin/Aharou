@@ -31,6 +31,11 @@ import java.nio.file.NoSuchFileException
 import java.util.EnumSet
 import javax.inject.Inject
 
+private const val MILLIS_PER_SECOND = 1000L
+private const val BYTES_PER_KIB = 1024
+private const val KIB_PER_MIB = 1024
+private const val BYTE_MASK = 0xFF
+
 private const val TAG = "RemoteSftpFileAccess"
 
 /** 单次 SFTP 读写缓冲大小。 */
@@ -82,7 +87,8 @@ class RemoteSftpFileAccess @Inject constructor(
             for (part in target.trimStart('/').split('/')) {
                 cursor += "/$part"
                 val attrs = try { sftp.lstat(cursor) } catch (error: SFTPException) {
-                    if (error.statusCode == net.schmizz.sshj.sftp.Response.StatusCode.NO_SUCH_FILE) null else throw error
+                    if (error.statusCode ==
+                        net.schmizz.sshj.sftp.Response.StatusCode.NO_SUCH_FILE) null else throw error
                 }
                 require(attrs?.type != FileMode.Type.SYMLINK) { "Symbolic link resource rejected" }
                 if (cursor != target) require(attrs == null || attrs.type == FileMode.Type.DIRECTORY) {
@@ -114,7 +120,7 @@ class RemoteSftpFileAccess @Inject constructor(
     private fun currentWorkspaceRoot(): String {
         requireBoundTarget()
         boundWorkspace?.let { return it }
-        val cfg = connection.config ?: throw IllegalStateException("SSH 未连接")
+        val cfg = connection.config ?: error("SSH 未连接")
         // currentPath() 远程模式返回选中工作区的远程绝对路径；未选中时回退到 remoteWorkspacePath
         val path = workspaceRepository.currentPath()
         return if (path.isNotBlank() && path != "/") path else cfg.remoteWorkspacePath.trimEnd('/')
@@ -219,7 +225,7 @@ class RemoteSftpFileAccess @Inject constructor(
         withSftp { it.statExistence(toRemotePath(path))?.size ?: 0L }
 
     override fun lastModified(path: String): Long =
-        withSftp { (it.statExistence(toRemotePath(path))?.mtime ?: 0L) * 1000L }
+        withSftp { (it.statExistence(toRemotePath(path))?.mtime ?: 0L) * MILLIS_PER_SECOND }
 
     /**
      * 远端内容指纹。**必须按内容哈希而非 mtime**：SFTP 的 mtime 只到秒（[lastModified] 就是把秒乘
@@ -234,7 +240,7 @@ class RemoteSftpFileAccess @Inject constructor(
             if (attrs.type != FileMode.Type.REGULAR) return@withSftp null
             if (attrs.size > MAX_REMOTE_READ_BYTES) {
                 throw RemoteOutputTooLargeException(
-                    "远程文件超过 ${MAX_REMOTE_READ_BYTES / 1024 / 1024}MB，无法计算内容指纹"
+                    "远程文件超过 ${MAX_REMOTE_READ_BYTES / BYTES_PER_KIB / KIB_PER_MIB}MB，无法计算内容指纹"
                 )
             }
             sftp.open(remote).use { rf -> sha256Fingerprint(readFully(rf)) }
@@ -332,7 +338,9 @@ class RemoteSftpFileAccess @Inject constructor(
             sftp.rename(tmp, remote)
             return
         }
-        val renamed = runCatching { sftp.rename(tmp, remote, EnumSet.of(RenameFlags.OVERWRITE, RenameFlags.ATOMIC)) }.isSuccess
+        val renamed = runCatching {
+            sftp.rename(tmp, remote, EnumSet.of(RenameFlags.OVERWRITE, RenameFlags.ATOMIC))
+        }.isSuccess
         if (renamed) return
         if (sftp.statExistence(remote) == null) { sftp.rename(tmp, remote); return }
         val backup = tmpPathFor(remote) + ".backup"
@@ -347,7 +355,9 @@ class RemoteSftpFileAccess @Inject constructor(
             } catch (rollback: Exception) { failure.addSuppressed(rollback) }
             throw failure
         }
-        runCatching { sftp.rm(backup) }.onFailure { FileLogger.w("RemoteSftp", "Committed replacement backup retained: $backup") }
+        runCatching {
+            sftp.rm(backup)
+        }.onFailure { FileLogger.w("RemoteSftp", "Committed replacement backup retained: $backup") }
     }
 
     override fun writeStream(path: String, input: InputStream, overwrite: Boolean): Long {
@@ -483,7 +493,7 @@ class RemoteSftpFileAccess @Inject constructor(
         if (attrs.type == FileMode.Type.DIRECTORY) throw IOException("是目录，无法按文件读取: $remote")
         if (attrs.size > MAX_REMOTE_READ_BYTES) {
             throw RemoteOutputTooLargeException(
-                "远程文件超过 ${MAX_REMOTE_READ_BYTES / 1024 / 1024}MB，请改用 start_line/end_line 分段读取"
+                "远程文件超过 ${MAX_REMOTE_READ_BYTES / BYTES_PER_KIB / KIB_PER_MIB}MB，请改用 start_line/end_line 分段读取"
             )
         }
         sftp.open(remote).use { rf -> readFully(rf) }
@@ -581,7 +591,7 @@ private class RemoteFileInputStream(private val file: RemoteFile) : InputStream(
         val n = file.read(offset, single, 0, 1)
         if (n <= 0) return -1
         offset += 1
-        return single[0].toInt() and 0xFF
+        return single[0].toInt() and BYTE_MASK
     }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {

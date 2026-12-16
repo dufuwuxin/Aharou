@@ -17,6 +17,9 @@ import java.net.URLDecoder
 import java.nio.file.Paths
 import javax.inject.Inject
 
+private const val HTTP_OK = 200
+private const val HTTP_NOT_FOUND = 404
+
 /**
  * Markdown 预览页（WebView 渲染）的后端：组装渲染 HTML，并为其提供图片资源。
  *
@@ -141,7 +144,7 @@ class MarkdownPreviewViewModel @Inject constructor(
             if (isMarkdown(containerPath)) {
                 val html = buildHtmlInternal(bytes.toString(Charsets.UTF_8), currentDark)
                 return WebResourceResponse(
-                    "text/html", "utf-8", 200, "OK", emptyMap(),
+                    "text/html", "utf-8", HTTP_OK, "OK", emptyMap(),
                     ByteArrayInputStream(html.toByteArray(Charsets.UTF_8))
                 )
             }
@@ -154,7 +157,8 @@ class MarkdownPreviewViewModel @Inject constructor(
 
     /** 已命中 `/local/` 但取不到内容：返回 404 而非 null，避免 WebView 当作未拦截而回退去访问网络。 */
     private fun notFound(): WebResourceResponse =
-        WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        WebResourceResponse("text/plain", "utf-8", HTTP_NOT_FOUND, "Not Found", emptyMap(),
+            ByteArrayInputStream(ByteArray(0)))
 
     private fun mimeOf(path: String): String = when (val ext = path.substringAfterLast('.', "").lowercase()) {
         "png" -> "image/png"

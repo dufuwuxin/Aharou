@@ -51,7 +51,9 @@ class MessagePersistenceUseCase @Inject constructor(
      * 以前是无限增长的 HashMap——用户切过的历史会话，整份消息列表会一直留在内存里直到进程结束
      * （一个会话几千条消息很常见）。用 access-order 的 LinkedHashMap 做 LRU，超上限自动淘汰最旧的。
      */
-    private val historyCache = object : LinkedHashMap<String, HistoryEntry>(16, 0.75f, true) {
+    private val historyCache = object : LinkedHashMap<String, HistoryEntry>(
+        LRU_INITIAL_CAPACITY, LRU_LOAD_FACTOR, true
+    ) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, HistoryEntry>?): Boolean =
             size > MAX_CACHED_HISTORY_SESSIONS
     }
@@ -78,7 +80,9 @@ class MessagePersistenceUseCase @Inject constructor(
 
     /** 内嵌图片 base64 的 LRU 缓存：key = path:size:lastModified，避免工具循环中
      *  每轮 LLM 调用都重读文件 + 编码。带条目与总字节双重上限。 */
-    private val imageBase64Cache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+    private val imageBase64Cache = object : LinkedHashMap<String, String>(
+        LRU_INITIAL_CAPACITY, LRU_LOAD_FACTOR, true
+    ) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
             size > MAX_IMAGE_CACHE_ENTRIES
     }
@@ -236,7 +240,8 @@ class MessagePersistenceUseCase @Inject constructor(
     suspend fun restoreAll(entities: List<AgentMessageEntity>): List<AgentMessageEntity> =
         messageArchiveStore.restoreAll(entities)
 
-    suspend fun searchInWorkspace(workspacePath: String, keyword: String, limit: Int, includeCompacted: Boolean = false): List<ChatSearchMatch> {
+    suspend fun searchInWorkspace(workspacePath: String, keyword: String, limit: Int,
+        includeCompacted: Boolean = false): List<ChatSearchMatch> {
         if (keyword.isBlank() || limit <= 0) return emptyList()
         val hits = ArrayList<ChatSearchMatch>()
         val newestFirst = compareByDescending<ChatSearchMatch> { it.timestamp }.thenByDescending { it.messageId }
@@ -246,7 +251,7 @@ class MessagePersistenceUseCase @Inject constructor(
             var id = ""
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val page = agentMessageDao.getPageBySessionAfter(session.id, timestamp, id, 16)
+                val page = agentMessageDao.getPageBySessionAfter(session.id, timestamp, id, SEARCH_PAGE_SIZE)
                 if (page.isEmpty()) break
                 for (message in page) {
                     currentCoroutineContext().ensureActive()
@@ -256,14 +261,15 @@ class MessagePersistenceUseCase @Inject constructor(
                     val content = messageArchiveStore.restoreContentForSearch(message)
                     val index = content.indexOf(keyword, ignoreCase = true)
                     if (index < 0) continue
-                    val start = (index - 40).coerceAtLeast(0)
-                    val end = (index + keyword.length + 40).coerceAtMost(content.length)
+                    val start = (index - SEARCH_SNIPPET_CONTEXT_CHARS).coerceAtLeast(0)
+                    val end = (index + keyword.length + SEARCH_SNIPPET_CONTEXT_CHARS).coerceAtMost(content.length)
                     val snippet = buildString {
                         if (start > 0) append('\u2026')
                         append(content, start, end)
                         if (end < content.length) append('\u2026')
                     }
-                    hits += ChatSearchMatch(message.id, session.id, session.title, message.role, snippet, message.timestamp)
+                    hits += ChatSearchMatch(message.id, session.id, session.title, message.role, snippet,
+                        message.timestamp)
                     hits.sortWith(newestFirst)
                     if (hits.size > limit) hits.removeAt(hits.lastIndex)
                 }
@@ -327,6 +333,20 @@ class MessagePersistenceUseCase @Inject constructor(
     }
 
     companion object {
+        private const val LRU_INITIAL_CAPACITY = 16
+        private const val LRU_LOAD_FACTOR = 0.75f
+        private const val SEARCH_PAGE_SIZE = 16
+        private const val SEARCH_SNIPPET_CONTEXT_CHARS = 40
+        private const val UTF8_MAX_BYTES_PER_UTF16_CODE_UNIT = 3
+        private const val UTF8_ASCII_EXCLUSIVE_LIMIT = 0x80
+        private const val UTF8_TWO_BYTE_EXCLUSIVE_LIMIT = 0x800
+        private const val UTF8_FOUR_BYTE_PAIR_BYTES = 4
+        private const val ESTIMATED_OBJECT_BASE_BYTES = 48L
+        private const val ESTIMATED_ARRAY_REFERENCE_BYTES = 8L
+        private const val ESTIMATED_COLLECTION_ENTRY_BYTES = 64L
+        private const val ESTIMATED_MESSAGE_OBJECT_BYTES = 128L
+        private const val ESTIMATED_IMAGE_OBJECT_BYTES = 64L
+        private const val ESTIMATED_TOOL_CALL_OBJECT_BYTES = 64L
         /**
          * 单条消息各文本字段的持久化上限（UTF-8 字节数）。远小于 SQLite CursorWindow 单窗口约 2MB
          * 的硬限制，防止超大内容撑爆数据行导致读取消息时崩溃。
@@ -366,7 +386,7 @@ class MessagePersistenceUseCase @Inject constructor(
 
         /** UTF-8 单字符最多占 3 字节，故 [String.length] 的三倍不超上限时无需实际编码即可放行。 */
         private fun definitelyFits(raw: String, maxBytes: Int): Boolean =
-            raw.length.toLong() * 3 <= maxBytes
+            raw.length.toLong() * UTF8_MAX_BYTES_PER_UTF16_CODE_UNIT <= maxBytes
 
         /**
          * 落库前的内容净化，为所有 provider/模型提供统一兜底防线：
@@ -394,10 +414,10 @@ class MessagePersistenceUseCase @Inject constructor(
                 val c = raw[i]
                 val isPair = c.isHighSurrogate() && i + 1 < raw.length && raw[i + 1].isLowSurrogate()
                 val charBytes = when {
-                    isPair -> 4
-                    c.code < 0x80 -> 1
-                    c.code < 0x800 -> 2
-                    else -> 3
+                    isPair -> UTF8_FOUR_BYTE_PAIR_BYTES
+                    c.code < UTF8_ASCII_EXCLUSIVE_LIMIT -> 1
+                    c.code < UTF8_TWO_BYTE_EXCLUSIVE_LIMIT -> 2
+                    else -> UTF8_MAX_BYTES_PER_UTF16_CODE_UNIT
                 }
                 if (used + charBytes > maxBytes) break
                 used += charBytes
@@ -445,26 +465,38 @@ class MessagePersistenceUseCase @Inject constructor(
     }
 
     private fun historyRetainedBytes(messages: List<AgentMessage>): Long {
-        fun text(value: String) = 48L + value.length.toLong() * 2
+        fun text(value: String) = ESTIMATED_OBJECT_BASE_BYTES + value.length.toLong() * 2
         fun jsonValue(value: JsonElement): Long = when (value) {
-            is JsonPrimitive -> 48L + text(value.content)
-            is JsonArray -> 48L + value.sumOf { 8L + jsonValue(it) }
-            is JsonObject -> 48L + value.entries.sumOf { 64L + text(it.key) + jsonValue(it.value) }
+            is JsonPrimitive -> ESTIMATED_OBJECT_BASE_BYTES + text(value.content)
+            is JsonArray -> ESTIMATED_OBJECT_BASE_BYTES + value.sumOf {
+                ESTIMATED_ARRAY_REFERENCE_BYTES + jsonValue(it)
+            }
+            is JsonObject -> ESTIMATED_OBJECT_BASE_BYTES + value.entries.sumOf {
+                ESTIMATED_COLLECTION_ENTRY_BYTES + text(it.key) + jsonValue(it.value)
+            }
         }
         return messages.sumOf { message ->
-            128L + when (message) {
+            ESTIMATED_MESSAGE_OBJECT_BYTES + when (message) {
                 is AgentMessage.UserMessage -> text(message.id) + text(message.content) +
-                    message.images.sumOf { 64L + text(it.mimeType) + text(it.base64Data) + text(it.path) }
+                    message.images.sumOf {
+                        ESTIMATED_IMAGE_OBJECT_BYTES + text(it.mimeType) + text(it.base64Data) + text(it.path)
+                    }
                 is AgentMessage.AssistantMessage -> text(message.id) + text(message.content) +
                     text(message.reasoning) + text(message.signature) + text(message.thinkingBlocksJson) +
-                    message.images.sumOf { 64L + text(it.mimeType) + text(it.base64Data) + text(it.path) } +
+                    message.images.sumOf {
+                        ESTIMATED_IMAGE_OBJECT_BYTES + text(it.mimeType) + text(it.base64Data) + text(it.path)
+                    } +
                     message.toolCalls.sumOf { call ->
-                        64L + text(call.id) + text(call.name) +
-                            call.arguments.entries.sumOf { 64L + text(it.key) + jsonValue(it.value) }
+                        ESTIMATED_TOOL_CALL_OBJECT_BYTES + text(call.id) + text(call.name) +
+                            call.arguments.entries.sumOf {
+                                ESTIMATED_COLLECTION_ENTRY_BYTES + text(it.key) + jsonValue(it.value)
+                            }
                     }
                 is AgentMessage.ToolResultMessage -> text(message.id) + text(message.messageId) +
                     text(message.toolName) + text(message.result) + (message.modelResult?.let { text(it) } ?: 0L) +
-                    message.images.sumOf { 64L + text(it.mimeType) + text(it.base64Data) + text(it.path) }
+                    message.images.sumOf {
+                        ESTIMATED_IMAGE_OBJECT_BYTES + text(it.mimeType) + text(it.base64Data) + text(it.path)
+                    }
             }
         }
     }
@@ -512,7 +544,8 @@ class MessagePersistenceUseCase @Inject constructor(
                     val rawContent = if (e.isCompactionMarker) CONTEXT_COMPACTION_MARKER else e.content
                     val attachments = if (!e.isCompactionMarker) {
                         e.attachmentsJson?.let {
-                            runCatching { json.decodeFromString<List<AgentAttachment>>(boundedJsonForParse(it)) }.getOrNull()
+                            runCatching { json.decodeFromString<List<AgentAttachment>>(boundedJsonForParse(it)) }
+                                .getOrNull()
                         } ?: emptyList()
                     } else emptyList()
 
@@ -553,7 +586,8 @@ class MessagePersistenceUseCase @Inject constructor(
                         runCatching { json.decodeFromString<List<ToolCall>>(boundedJsonForParse(it)) }.getOrNull()
                     }?.filter { it.id in validIds } ?: emptyList()
                     val imageAttachments = e.attachmentsJson?.let {
-                        runCatching { json.decodeFromString<List<AgentAttachment>>(boundedJsonForParse(it)) }.getOrNull()
+                        runCatching { json.decodeFromString<List<AgentAttachment>>(boundedJsonForParse(it)) }
+                            .getOrNull()
                     }.orEmpty()
                     if (e.content.isNotBlank() || toolCalls.isNotEmpty() || imageAttachments.isNotEmpty()) {
                         val previous = result.lastOrNull()

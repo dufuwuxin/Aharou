@@ -7,6 +7,8 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
+private const val MAX_CAUSE_DEPTH = 4
+
 /**
  * 把异常转换成对用户有意义的提示文本。
  *
@@ -28,7 +30,7 @@ fun Throwable.toUserMessage(context: Context): String {
 internal fun Throwable.networkCategoryRes(): Int? {
     var current: Throwable? = this
     var depth = 0
-    while (current != null && depth < 4) {
+    while (current != null && depth < MAX_CAUSE_DEPTH) {
         when (current) {
             is UnknownHostException -> return R.string.retry_error_dns_failed
             is ConnectException -> return R.string.retry_error_connection_refused
@@ -45,7 +47,7 @@ internal fun Throwable.detailText(): String {
     val parts = mutableListOf<String>()
     var current: Throwable? = this
     var depth = 0
-    while (current != null && depth < 4) {
+    while (current != null && depth < MAX_CAUSE_DEPTH) {
         val msg = current.message?.trim().orEmpty()
         val label = if (msg.isNotEmpty()) msg else current.javaClass.simpleName
         if (parts.none { it == label }) parts.add(label)

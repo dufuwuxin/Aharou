@@ -62,7 +62,8 @@ class SendFileTool @Inject constructor(
         "paths" to ToolParameter(
             name = "paths",
             type = ParameterType.ARRAY,
-            description = "要发送的文件路径列表，支持 ~/workspace/... 项目文件或容器绝对路径；一次最多 $MAX_FILES 个，单个文件不超过 ${cachedMaxFileSizeMb}MB。",
+            description =
+                "要发送的文件路径列表，支持 ~/workspace/... 项目文件或容器绝对路径；一次最多 $MAX_FILES 个，单个文件不超过 ${cachedMaxFileSizeMb}MB。",
             required = true,
             itemsSchema = mapOf("type" to "string")
         ),

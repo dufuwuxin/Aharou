@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -218,6 +219,36 @@ object SkillRepoAccess {
                 ?: return@mapNotNull null
             name.removePrefix("/").takeIf { it.isNotBlank() }
         }
+    }
+
+    private val gitId = Regex("[0-9a-fA-F]{40}")
+
+    internal fun skillBlobs(body: String, skill: MarketSkill): Map<String, String>? {
+        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+        val tree = root?.get("tree") as? JsonArray
+        if (tree == null || root["truncated"] != JsonPrimitive(false)) return null
+        val prefix = "${skill.dir}/"
+        val blobs = linkedMapOf<String, String>()
+        for (element in tree) {
+            val entry = element as? JsonObject ?: return null
+            val path = (entry["path"] as? JsonPrimitive)?.contentOrNull ?: return null
+            if (!path.startsWith(prefix) || entry["type"] == JsonPrimitive("tree")) continue
+            val relative = path.removePrefix(prefix)
+            val sha = (entry["sha"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+            if (entry["type"] != JsonPrimitive("blob") || !gitId.matches(sha) ||
+                relative.split('/').any { it.isBlank() || it == "." || it == ".." } || '\\' in relative ||
+                blobs.put(relative, sha) != null
+            ) return null
+        }
+        return blobs.takeIf {
+            "SKILL.md" in it && (skill.files.isEmpty() || it.keys == skill.files.toSet())
+        }
+    }
+
+    internal fun matchesBlob(bytes: ByteArray, expected: String): Boolean {
+        val digest = MessageDigest.getInstance("SHA-1")
+        digest.update("blob ${bytes.size}\u0000".toByteArray())
+        return digest.digest(bytes).toHexString().equals(expected, ignoreCase = true)
     }
 
     /**

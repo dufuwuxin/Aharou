@@ -4,6 +4,10 @@ import androidx.annotation.StringRes
 import com.aharou.R
 import com.aharou.feature.agent.data.local.entity.ScheduledTaskEntity
 
+private const val DEFAULT_DAILY_HOUR = 9
+private const val MINUTES_PER_HOUR = 60
+private const val HOURS_PER_DAY = 24
+
 /*
  * 自动化任务内置模板。两条产品原则写死在这里，改模板时必须守住：
  *
@@ -36,9 +40,9 @@ data class ScheduledTaskTemplate(
     val prompt: String,
     val scheduleType: String = ScheduledTaskEntity.TYPE_DAILY,
     /** 当天第几分钟（0 = 00:00）；只有 [ScheduledTaskEntity.TYPE_DAILY] 用。 */
-    val dailyMinuteOfDay: Int = 9 * 60,
+    val dailyMinuteOfDay: Int = DEFAULT_DAILY_HOUR * MINUTES_PER_HOUR,
     /** 周期分钟数；只有 [ScheduledTaskEntity.TYPE_INTERVAL] 用（低于下限会被调度层收敛）。 */
-    val intervalMinutes: Int = 24 * 60,
+    val intervalMinutes: Int = HOURS_PER_DAY * MINUTES_PER_HOUR,
     /** 非空表示 prompt 里留了 [ScheduledTaskTemplates.TOPIC_PLACEHOLDER]，建任务前要填主题。 */
     @param:StringRes val topicHintRes: Int? = null,
     val topicDefault: String = "",

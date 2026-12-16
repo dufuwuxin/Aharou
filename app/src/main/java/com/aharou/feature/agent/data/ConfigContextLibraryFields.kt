@@ -36,7 +36,13 @@ class ConfigContextLibraryFields @Inject constructor(
             override val description = "按category和name创建当前项目文件夹；未选择项目时为全局。"
             override val addable = true
             override val removable = false
-            override fun childIds(): List<String> = folders.list(root()).flatMap { (category, names) -> names.map { "${category.name}:$it" } }
+            override fun childIds(): List<String> = folders.list(
+                root()
+            ).flatMap { (category, names) ->
+                names.map {
+                    "${category.name}:$it"
+                }
+            }
             override fun fields(forId: String): List<ConfigField> = emptyList()
             override fun add(payload: ConfigValue): String {
                 val values = (payload as? ConfigValue.Obj)?.value ?: throw ConfigError.TypeMismatch("object")
@@ -57,7 +63,12 @@ class ConfigContextLibraryFields @Inject constructor(
         .digest(entry.id.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     private fun current(id: String): ContextEntry = library.list(root()).firstOrNull { key(it) == id }
         ?: throw ConfigError.InvalidValue("Context entry not found")
-    private fun update(id: String, expectedRoot: String?, expectedVersion: String, transform: (ContextEntry) -> ContextEntry) {
+    private fun update(
+        id: String,
+        expectedRoot: String?,
+        expectedVersion: String,
+        transform: (ContextEntry) -> ContextEntry
+    ) {
         if (root() != expectedRoot) throw ConfigError.InvalidValue("Workspace changed; read the entry again")
         val entry = current(id)
         if (entry.version != expectedVersion) throw ConfigError.InvalidValue("Context version changed; read again")
@@ -78,13 +89,20 @@ class ConfigContextLibraryFields @Inject constructor(
         override val addable = false
         override val removable = false
         override fun childIds(): List<String> = library.list(root()).map(::key)
-        override fun add(payload: ConfigValue): String = throw ConfigError.InvalidValue("Use memory save with version=new")
+        override fun add(
+            payload: ConfigValue
+        ): String = throw ConfigError.InvalidValue("Use memory save with version=new")
         override fun remove(id: String) { throw ConfigError.InvalidValue("Use memory library_delete") }
         override fun fields(forId: String): List<ConfigField> {
             if (forId !in childIds()) return emptyList()
             val expectedRoot = root()
             var expectedVersion = current(forId).version
-            fun text(name: String, description: String, read: (ContextEntry) -> String, write: (ContextEntry, String) -> ContextEntry) = ClosureField(
+            fun text(
+                name: String,
+                description: String,
+                read: (ContextEntry) -> String,
+                write: (ContextEntry, String) -> ContextEntry
+            ) = ClosureField(
                 path = "$basePath.$forId.$name", displayName = name, description = description,
                 valueSchema = ConfigSchema.Str(),
                 reader = {
@@ -99,16 +117,21 @@ class ConfigContextLibraryFields @Inject constructor(
                 },
             )
             return listOf(
-                text("worldbook", "世界书JSON：enabled、triggers、excludes、matchAll、caseSensitive、priority、roles（精确角色名）、ownerRole（所属角色或null）、sharedWithRoles（共享角色名数组）、audiences（MAIN/ROLE）、confidence（0..1）、importance（0..100）、relations（target/type）；可信度与重要性为用户标注", { it.worldbook.toJson() }, { e, v ->
+                text("worldbook", "世界书JSON：enabled、triggers、excludes、matchAll、caseSensitive、priority、roles（精确角色名）、" +
+                    "ownerRole（所属角色或null）、sharedWithRoles（共享角色名数组）、audiences（MAIN/ROLE）、confidence（0..1）、" +
+                    "importance（0..100）、relations（target/type）；可信度与重要性为用户标注", { it.worldbook.toJson() }, { e, v ->
                     val rules = try { WorldbookRules.fromJson(v) } catch (_: IllegalArgumentException) {
                         throw ConfigError.InvalidValue("Invalid worldbook JSON or metadata range")
                     }
                     e.copy(worldbook = rules)
                 }),
-                text("category", "RULE / TEMPORARY / LONG_TERM / ROLE_INJECTED / MAIN_INJECTED；旧INJECTED仅映射主代理，临时类必须有真实session_id", { it.category.name }, { e, v ->
+                text("category",
+                    "RULE / TEMPORARY / LONG_TERM / ROLE_INJECTED / MAIN_INJECTED；旧INJECTED仅映射主代理，临时类必须有真实session_id",
+                    { it.category.name }, { e, v ->
                     val category = ContextCategory.from(v)
                         ?: throw ConfigError.InvalidValue("Unknown context category")
-                    if (category == ContextCategory.TEMPORARY && e.sessionId.isNullOrBlank()) throw ConfigError.InvalidValue("Set session_id first")
+                    if (category == ContextCategory.TEMPORARY &&
+                        e.sessionId.isNullOrBlank()) throw ConfigError.InvalidValue("Set session_id first")
                     e.copy(category = category)
                 }),
                 text("loading", "FULL / INDEX / SEARCH / OFF", { it.loading.name }, { e, v ->

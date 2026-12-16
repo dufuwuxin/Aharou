@@ -24,13 +24,30 @@ def fetch(path):
     return response.content
 
 
+def patch_transformers(data):
+    patch = Path(__file__).with_name("transformers-2.17.2.patch.json")
+    output = bytearray()
+    cursor = 0
+    for offset, old, new in json.loads(patch.read_text(encoding="utf-8")):
+        original = old.encode()
+        if not cursor <= offset <= len(data) or not data.startswith(original, offset):
+            raise ValueError(f"Unexpected transformers source at byte {offset}")
+        output.extend(data[cursor:offset])
+        output.extend(new.encode())
+        cursor = offset + len(original)
+    output.extend(data[cursor:])
+    if hashlib.sha256(output).hexdigest() != "b04ff834a62028ed5912323ace47335a3b3f0b1640b1723cd0b00d0d45ba7c72":
+        raise ValueError("Patched transformers digest mismatch")
+    return bytes(output)
+
+
 def main():
     ASSETS.mkdir(parents=True, exist_ok=True)
     manifest = {"transformers": "2.17.2", "onnxruntimeWeb": "1.14.0", "files": []}
     previous = ASSETS / "runtime-manifest.json"
     locked = {}
     if previous.exists():
-        locked = {f["path"]: f["sha256"] for f in json.loads(previous.read_text())["files"]}
+        locked = {f["path"]: f.get("sourceSha256", f["sha256"]) for f in json.loads(previous.read_text())["files"]}
     staged = {}
     for name, (path, expected) in SOURCES.items():
         data = fetch(path)
@@ -38,8 +55,13 @@ def main():
         expected = expected or locked.get(name)
         if expected and digest != expected:
             raise ValueError("Digest mismatch: " + name)
+        entry = {"path": name, "url": BASE + path}
+        if name == "transformers.min.js":
+            entry["sourceSha256"] = digest
+            data = patch_transformers(data)
+            digest = hashlib.sha256(data).hexdigest()
         staged[name] = data
-        manifest["files"].append({"path": name, "url": BASE + path, "size": len(data), "sha256": digest})
+        manifest["files"].append({**entry, "size": len(data), "sha256": digest})
         print(name, len(data), digest, flush=True)
     notices = []
     for package, url in [

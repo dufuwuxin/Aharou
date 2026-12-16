@@ -59,8 +59,7 @@ object ConfigAutoApprovePolicy {
      * 就照旧弹窗让用户看。
      */
     fun isAutoApprovable(change: PendingConfigChange): Boolean {
-        if (change.alwaysConfirm) return false
-        if (change.items.isEmpty()) return false
+        if (change.alwaysConfirm || change.items.isEmpty()) return false
         return change.items.all { item ->
             item.risk == ConfigRisk.NORMAL && !isSensitivePath(item.path)
         }

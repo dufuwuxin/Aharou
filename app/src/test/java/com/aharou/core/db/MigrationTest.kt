@@ -61,7 +61,11 @@ class MigrationTest {
                 var found = false
                 while (cursor.moveToNext()) {
                     if (cursor.getString(nameColumn) == "maxConcurrentRequests") {
-                        assertEquals("new databases should keep providers unlimited by default", "0", cursor.getString(defaultColumn))
+                        assertEquals(
+                            "new databases should keep providers unlimited by default",
+                            "0",
+                            cursor.getString(defaultColumn)
+                        )
                         found = true
                         break
                     }

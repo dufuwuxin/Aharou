@@ -4,10 +4,16 @@ import io.mockk.mockk
 import io.mockk.every
 import com.aharou.feature.settings.data.repository.ExecutionMode
 import com.aharou.feature.settings.data.repository.ExecutionModeHolder
-import kotlinx.coroutines.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.*
-import org.junit.Assert.*
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
@@ -27,9 +33,14 @@ class RemoteTerminalFinalizeTest {
             RemoteTerminalSessionManager::class.java.getDeclaredField("_tabs").apply { isAccessible = true }
                 .set(manager, MutableStateFlow(listOf(tab)))
             val events = mutableListOf<TabFinishedEvent>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { manager.tabFinishedEvents.collect { events += it } }
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                manager.tabFinishedEvents.collect { events += it }
+            }
             val method = RemoteTerminalSessionManager::class.java.getDeclaredMethod("finalizeTab", String::class.java,
-                Int::class.javaPrimitiveType, String::class.java, Continuation::class.java).apply { isAccessible = true }
+                Int::class.javaPrimitiveType,
+                String::class.java,
+                Continuation::class.java
+            ).apply { isAccessible = true }
             suspend fun finish(code: Int) = suspendCoroutine<Unit> { completion ->
                 val result = method.invoke(manager, tab.id, code, "fixture tail", completion)
                 if (result !== COROUTINE_SUSPENDED) completion.resume(Unit)

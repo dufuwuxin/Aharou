@@ -46,9 +46,11 @@ object TeamRunner {
     fun build(team: AgentTeam, goal: String, enabled: List<AgentDefinition>, maxRunning: Int,
         projectFiles: Set<String>? = null, taskBriefs: Map<TeamFlowNode, String> = emptyMap(),
         sharedGoal: String = ""): Plan {
-        if (team.stages.any { TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.UNKNOWN })
+        if (team.stages.any { TeamStageCondition.evaluate(it.condition,
+            projectFiles) == TeamStageCondition.Result.UNKNOWN })
             return Plan.Rejected("TEAM_CONDITION_UNKNOWN", "Cannot determine stage conditions from this workspace")
-        val active = team.copy(stages = team.stages.filter { TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.RUN })
+        val active = team.copy(stages = team.stages.filter { TeamStageCondition.evaluate(it.condition,
+            projectFiles) == TeamStageCondition.Result.RUN })
         val badRoles = unknownRoles(active, enabled)
         if (badRoles.isNotEmpty()) {
             return Plan.Rejected(
@@ -64,7 +66,10 @@ object TeamRunner {
         val interfaceTexts = interfaceBriefs(team, idOf)
         val nodes = TeamFlowGraph.nodes(team)
         if (taskBriefs.any { (node, brief) -> nodes.count { it == node } != 1 || brief.isBlank() }) {
-            return Plan.Rejected("INVALID_TEAM_BRIEFS", "Each brief must identify one existing team step and contain a task description")
+            return Plan.Rejected(
+                "INVALID_TEAM_BRIEFS",
+                "Each brief must identify one existing team step and contain a task description"
+            )
         }
         val activeSteps = team.stages.flatMapIndexed { stageIndex, stage ->
             if (TeamStageCondition.evaluate(stage.condition, projectFiles) != TeamStageCondition.Result.RUN) emptyList()
@@ -89,7 +94,7 @@ object TeamRunner {
                             put("id", ids[taskIndex])
                             put("_teamStage", "${stageIndex + 1}")
                             put("_teamCommunication", stage.communication.token)
-                            put("_teamMessageLimit", stage.messageLimit.coerceIn(1, 100))
+                            put("_teamMessageLimit", stage.messageLimit.coerceIn(1, maximumValue = 100))
                             put("description", "${stage.title}·${task.memberLabel()}".take(DESCRIPTION_MAX))
                             val node = TeamFlowNode(stage.id, task.id)
                             val legacyIntake = !legacyTopic && ids[taskIndex] == intakeId && goal.isNotBlank()
@@ -103,7 +108,9 @@ object TeamRunner {
                             put("prompt", taskPrompt(team, stage, task, scopedGoal,
                                 interfaceText = interfaceTexts[stageIndex][batchIndex * batchSize + taskIndex],
                                 taskBrief = taskBriefs[node], legacyIntake = legacyIntake,
-                                intakeContext = goal.takeIf { legacyIntake && sharedGoal.isNotBlank() }) + "\n" + logicalTasks)
+                                intakeContext = goal.takeIf { legacyIntake && sharedGoal.isNotBlank() }
+                            ) + "\n" + logicalTasks
+                        )
                             task.agent?.let { put("agent", it) }
                             task.department?.let { put("department", it) }
                             task.agentQuery?.let { put("agentQuery", it) }
@@ -145,9 +152,14 @@ object TeamRunner {
         maxRunning: Int,
         projectFiles: Set<String>? = null
     ): Plan {
-        if (team.stages.any { TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.UNKNOWN })
-            return Plan.Rejected("TEAM_CONDITION_UNKNOWN", "Cannot determine workflow stage conditions from the bound workspace")
-        val active = team.copy(stages = team.stages.filter { TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.RUN })
+        if (team.stages.any { TeamStageCondition.evaluate(it.condition,
+            projectFiles) == TeamStageCondition.Result.UNKNOWN })
+            return Plan.Rejected(
+                "TEAM_CONDITION_UNKNOWN",
+                "Cannot determine workflow stage conditions from the bound workspace"
+            )
+        val active = team.copy(stages = team.stages.filter { TeamStageCondition.evaluate(it.condition,
+            projectFiles) == TeamStageCondition.Result.RUN })
         if (active.stages.isEmpty()) return Plan.Ready(JsonArray(emptyList()), 0, 0)
         val badRoles = unknownRoles(active, enabled).toMutableList()
         val lead = ref.lead?.trim()?.takeIf { it.isNotEmpty() }
@@ -172,7 +184,9 @@ object TeamRunner {
         val batchSize = maxRunning.coerceAtLeast(1)
         val idOf = logicalIds(team, batchSize, "w$layerIndex-")
         val interfaceTexts = interfaceBriefs(team, idOf)
-        val firstStage = team.stages.indexOfFirst { TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.RUN }
+        val firstStage = team.stages.indexOfFirst {
+            TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.RUN
+        }
         val noUpstream = upstreamBrief.isBlank() || upstreamBrief == "（无上游）"
         var layers = 0
         // 本层全部成员任务的 id：协调者要看到整层的产出，不能只看最后一批。
@@ -180,7 +194,8 @@ object TeamRunner {
         val pipeline = buildJsonArray {
             var upstream: List<String> = emptyList()
             team.stages.forEachIndexed { stageIndex, stage ->
-                if (TeamStageCondition.evaluate(stage.condition, projectFiles) == TeamStageCondition.Result.SKIP) return@forEachIndexed
+                if (TeamStageCondition.evaluate(stage.condition,
+                    projectFiles) == TeamStageCondition.Result.SKIP) return@forEachIndexed
                 val previousStage = upstream
                 val stageIds = mutableListOf<String>()
                 stage.tasks.chunked(batchSize).forEachIndexed { batchIndex, batch ->
@@ -190,12 +205,19 @@ object TeamRunner {
                             put("id", ids[taskIndex])
                             put("_teamStage", "${stageIndex + 1}")
                             put("_teamCommunication", stage.communication.token)
-                            put("_teamMessageLimit", stage.messageLimit.coerceIn(1, 100))
-                            put("description", "第$layerIndex 层·${stage.title}·${task.memberLabel()}".take(DESCRIPTION_MAX))
-                            val legacyIntake = noUpstream && stageIndex == firstStage && batchIndex == 0 && taskIndex == 0
+                            put("_teamMessageLimit", stage.messageLimit.coerceIn(1, maximumValue = 100))
+                            put(
+                                "description",
+                                "第$layerIndex 层·${stage.title}·${task.memberLabel()}".take(
+                                    DESCRIPTION_MAX
+                                )
+                            )
+                            val legacyIntake = noUpstream && stageIndex == firstStage && batchIndex == 0 && taskIndex ==
+                                0
                             val scopedGoal = if (legacyIntake) goal else "只依据收到的上游交付、当前 task 与接口约定执行，不重新分配原始需求。"
                             put("prompt", taskPrompt(team, stage, task, scopedGoal, upstreamBrief,
-                                interfaceTexts[stageIndex][batchIndex * batchSize + taskIndex], legacyIntake = legacyIntake) + "\n" + logicalBrief(team, batchSize, "w$layerIndex-"))
+                                interfaceTexts[stageIndex][batchIndex * batchSize + taskIndex], legacyIntake =
+                                    legacyIntake) + "\n" + logicalBrief(team, batchSize, "w$layerIndex-"))
                             task.agent?.let { put("agent", it) }
                             task.department?.let { put("department", it) }
                             task.agentQuery?.let { put("agentQuery", it) }
@@ -222,7 +244,8 @@ object TeamRunner {
                 put(
                     "prompt",
                     buildString {
-                        if (upstreamBrief.isNotBlank()) append("## 上游交付摘要\n").append(upstreamBrief).append("\n\n---\n\n")
+                        if (upstreamBrief.isNotBlank()) append("## 上游交付摘要\n").append(upstreamBrief)
+                            .append("\n\n---\n\n")
                         append(
                             WorkflowOrchestrator.judgePrompt(
                                 workflow = workflow,
@@ -274,7 +297,8 @@ object TeamRunner {
                 put(
                     "prompt",
                     buildString {
-                        if (upstreamBrief.isNotBlank()) append("## 当前已有交付\n").append(upstreamBrief).append("\n\n---\n\n")
+                        if (upstreamBrief.isNotBlank()) append("## 当前已有交付\n").append(upstreamBrief)
+                            .append("\n\n---\n\n")
                         append(
                             WorkflowOrchestrator.reworkPrompt(
                                 workflow = workflow,
@@ -438,14 +462,17 @@ object TeamRunner {
 
     /** 单个团队成员的任务指令：团队公约 + 本次目标 + 本阶段任务 + 上游交付摘要 + 关系链（执行/驳回）。 */
     private fun taskPrompt(team: AgentTeam, stage: TeamStage, task: TeamTask, goal: String,
-        upstreamBrief: String = "", interfaceText: String = "", taskBrief: String? = null, legacyIntake: Boolean = false,
+        upstreamBrief: String = "",
+        interfaceText: String = "",
+        taskBrief: String? = null,
+        legacyIntake: Boolean = false,
         intakeContext: String? = null): String =
         kotlinx.serialization.json.buildJsonObject {
             put("team", team.name)
             put("stage", stage.title)
             put("review", stage.isReview)
             put("communication", stage.communication.token)
-            put("messageLimit", stage.messageLimit.coerceIn(1, 100))
+            put("messageLimit", stage.messageLimit.coerceIn(1, maximumValue = 100))
             put("communicationGuide", stage.communicationGuide)
             put("goal", goal)
             put("charter", team.charter)
