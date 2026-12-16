@@ -99,7 +99,8 @@ jobs:
       if: matrix.build-mode == 'manual'
       shell: bash
       run: |
-        ./gradlew :app:assembleArmsoloDebug :desktop:classes :benchmark:assembleBenchmark \
+        ./gradlew :app:assembleArmsoloDebug :desktop:classes \
+          :benchmark:assembleBenchmarkBenchmark :benchmark:assembleBenchmarkRelease \
           --no-build-cache --no-daemon --stacktrace --console=plain
 
     - name: Perform CodeQL Analysis

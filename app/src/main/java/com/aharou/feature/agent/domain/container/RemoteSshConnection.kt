@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import net.schmizz.keepalive.KeepAliveProvider
 import net.schmizz.sshj.DefaultConfig
 import net.schmizz.sshj.SSHClient
+import net.schmizz.sshj.SecurityProfile
 import net.schmizz.sshj.connection.channel.direct.Session
 import net.schmizz.sshj.sftp.SFTPClient
 import net.schmizz.sshj.transport.DisconnectListener
@@ -279,7 +280,8 @@ class RemoteSshConnection internal constructor(
      * SocketTimeoutException 后仅重试、不清连接，故 15s 读超时不会误断空闲但健康的连接。
      */
     private fun newSshClient(config: RemoteConnectionConfig): SSHClient = SSHClient(
-        DefaultConfig().apply { keepAliveProvider = KeepAliveProvider.KEEP_ALIVE }
+        // Preserves the 0.38.0 algorithm sets and their relative order while adding newer algorithms.
+        DefaultConfig(SecurityProfile.LEGACY).apply { keepAliveProvider = KeepAliveProvider.KEEP_ALIVE }
     ).apply {
         addHostKeyVerifier(hostKeyVerifier)
         connectTimeout = 15_000

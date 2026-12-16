@@ -377,11 +377,12 @@ dependencies {
     implementation("org.yaml:snakeyaml:2.2")
 
     // 远程工作区 SSH/SFTP
-    implementation("com.hierynomus:sshj:0.38.0")
-    // BouncyCastle：sshj 0.38.0 用 X25519 密钥交换，Android 自带裁剪版 BC 不含该算法，
+    implementation("com.hierynomus:sshj:0.50.0")
+    // BouncyCastle：sshj 用 X25519 密钥交换，Android 自带裁剪版 BC 不含该算法，
     // 需显式引入完整版并注册替换（见 AIEditorApp.registerBouncyCastle）。
     // 1.75 命中 CVE-2024-30172（Ed25519 验证死循环 DoS），1.78 起修复；1.87 修复当前 Critical 告警。
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
     constraints {
         implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
         implementation("org.bouncycastle:bcutil-jdk18on:1.87")

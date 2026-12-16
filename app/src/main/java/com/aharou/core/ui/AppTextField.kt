@@ -120,7 +120,7 @@ fun AppTextField(
             editingValue = fieldValue
         }
     }
-    var lastTextValue by remember(value) { mutableStateOf(value) }
+    var lastTextValue by remember(value) { mutableStateOf(value) }.also { it.value = value }
     val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     val isPassword = visualTransformation is PasswordVisualTransformation

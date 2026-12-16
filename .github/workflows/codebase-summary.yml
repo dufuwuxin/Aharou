@@ -46,6 +46,20 @@ jobs:
           node-version: '26.15.0'
           package-manager-cache: false
 
+      - name: Prepare summarizer for Node 26
+        working-directory: summary-tool
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const source = fs.readFileSync('index.js', 'utf8');
+          const original = "import packageData from './package.json' assert { type: 'json' };";
+          if (source.split(original).length !== 2) {
+            throw new Error('Pinned summarizer JSON import changed');
+          }
+          fs.writeFileSync('index.js', source.replace(original,
+            "import packageData from './package.json' with { type: 'json' };"));
+          NODE
+
       - name: Install summarizer dependencies
         working-directory: summary-tool
         run: npm ci --ignore-scripts --no-audit --no-fund

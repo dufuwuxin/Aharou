@@ -286,6 +286,16 @@ class CiLayersTest(unittest.TestCase):
         self.assertIn('id("com.android.kotlin.multiplatform.library")', storage)
         self.assertIn('id("com.android.kotlin.multiplatform.library") version "9.5.3"', build)
 
+    def test_codeql_builds_all_modules_with_unambiguous_benchmark_tasks(self):
+        text = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
+        build = text.split("    - name: Build Android, desktop and benchmark sources\n", 1)[1]
+        build = build.split("    - name:", 1)[0]
+        tasks = set(re.findall(r":(?:app|desktop|benchmark):\w+", build))
+        self.assertEqual(tasks, {
+            ":app:assembleArmsoloDebug", ":desktop:classes",
+            ":benchmark:assembleBenchmarkBenchmark", ":benchmark:assembleBenchmarkRelease",
+        })
+
     def test_workflow_dependencies_and_original_gates(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         for dependency in ("foundation", "feature-tests", "combination"):

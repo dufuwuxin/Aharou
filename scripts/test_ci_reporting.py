@@ -2,6 +2,7 @@
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -143,6 +144,54 @@ class CiReportingTest(unittest.TestCase):
         summary(self, text)
         with self.assertRaises(AssertionError):
             summary(self, text.replace("summary: true", "summary: false"))
+
+    def test_codebase_summarizer_import_is_adapted_for_node_26(self):
+        text = self.workflow("codebase-summary.yml")
+        pattern = (
+            r"(?ms)^      - name: Prepare summarizer for Node 26\n"
+            r"        working-directory: summary-tool\n"
+            r"        run: \|\n          node <<'NODE'\n(.*?)^          NODE$"
+        )
+        script, = re.findall(pattern, text)
+        node = shutil.which("node")
+        self.assertIsNotNone(node, "Node.js is required for the JSON import regression")
+        old_import = "import packageData from './package.json' assert { type: 'json' };"
+        new_import = "import packageData from './package.json' with { type: 'json' };"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "package.json").write_text(
+                json.dumps({"name": "fixture", "type": "module"}), encoding="utf-8",
+            )
+            module = root / "index.js"
+            module.write_text(
+                f"{old_import}\nif (packageData.name !== 'fixture') throw new Error('wrong package');\n",
+                encoding="utf-8",
+            )
+            patched = subprocess.run(
+                [node, "-e", textwrap.dedent(script)], cwd=root, text=True,
+                capture_output=True, check=False, timeout=10,
+            )
+            self.assertEqual(patched.returncode, 0, patched.stderr)
+            self.assertIn(new_import, module.read_text(encoding="utf-8"))
+            self.assertNotIn(old_import, module.read_text(encoding="utf-8"))
+            checked = subprocess.run(
+                [node, "--check", str(module)], cwd=root, text=True,
+                capture_output=True, check=False, timeout=10,
+            )
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            executed = subprocess.run(
+                [node, str(module)], cwd=root, text=True,
+                capture_output=True, check=False, timeout=10,
+            )
+            self.assertEqual(executed.returncode, 0, executed.stderr)
+            module.write_text("export const changed = true;\n", encoding="utf-8")
+            drifted = subprocess.run(
+                [node, "-e", textwrap.dedent(script)], cwd=root, text=True,
+                capture_output=True, check=False, timeout=10,
+            )
+            self.assertNotEqual(drifted.returncode, 0)
+            self.assertIn("Pinned summarizer JSON import changed", drifted.stderr)
+            self.assertEqual(module.read_text(encoding="utf-8"), "export const changed = true;\n")
 
 if __name__ == "__main__":
     unittest.main()
