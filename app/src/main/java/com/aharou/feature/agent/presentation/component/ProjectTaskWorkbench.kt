@@ -81,7 +81,8 @@ fun ProjectTaskWorkbench(projectId: String, viewModel: ProjectTaskViewModel,
     conversation: @Composable (ProjectTask, String) -> Unit, approvals: @Composable () -> Unit = {},
     onContentDrag: () -> Unit = {}, rootConversation: @Composable () -> Unit = {},
     requirementBranchId: String? = null, onSelectRequirementBranch: (String?) -> Unit = {},
-    branchSessionId: String? = null, projectRootExpansionRequest: MutableState<Boolean>? = null) {
+    branchSessionId: String? = null, projectRootExpansionRequest: MutableState<Boolean>? = null,
+    projectViewModeState: MutableState<String>? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val project = state.projects.singleOrNull { it.id == projectId && it.workspace == state.workspace }
     val tasks = state.tasks.filter { it.projectId == projectId && it.workspace == state.workspace }
@@ -102,7 +103,8 @@ fun ProjectTaskWorkbench(projectId: String, viewModel: ProjectTaskViewModel,
     } == true
     var deletingBranchId by rememberSaveable(projectId) { mutableStateOf<String?>(null) }
     val rootId = ProjectTaskMapLayout.rootId(projectId)
-    var viewMode by rememberSaveable(projectId) { mutableStateOf("map") }
+    val localViewMode = rememberSaveable(projectId) { mutableStateOf("map") }
+    var viewMode by (projectViewModeState ?: localViewMode)
     var workbenchTab by rememberSaveable(projectId) { mutableStateOf("tasks") }
     var menuOpen by rememberSaveable(projectId) { mutableStateOf(false) }
     var expandedId by rememberSaveable(projectId) { mutableStateOf<String?>(null) }

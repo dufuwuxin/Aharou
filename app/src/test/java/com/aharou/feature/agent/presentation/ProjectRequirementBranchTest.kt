@@ -155,6 +155,10 @@ class ProjectRequirementBranchTest {
         every { agent.messagesState } returns messages
         val indexedSessions = MutableStateFlow(sessions)
         every { agent.sessions } returns indexedSessions
+        every { agent.activeAgentSessions } returns MutableStateFlow(emptySet())
+        every { agent.processMessages(any(), any()) } returns MutableStateFlow(emptyList())
+        every { agent.processText(any()) } returns MutableStateFlow(null)
+        every { agent.processTools(any()) } returns MutableStateFlow(emptyList())
         fun select(session: ChatSession) {
             current.value = session.id
             selected.value = session
@@ -198,6 +202,7 @@ class ProjectRequirementBranchTest {
                 failedSessionWorkspaces = emptySet(), error = null)
         }
         binding.assertTextEquals(discussion.id)
+        verify(atLeast = 1) { agent.processMessages(discussion.id, any()) }
         compose.onNodeWithText(compose.activity.getString(R.string.project_chat_binding_failed)).assertDoesNotExist()
         coVerify(atLeast = 1) { projects.ensureBranchSession(branch.id, "w") }
         try {
@@ -445,7 +450,8 @@ class ProjectRequirementBranchTest {
         verify(exactly = 1) { agent.selectSession("main") }
         verify(exactly = 1) { projects.deleteRequirementBranch("p", "branch", any()) }
         clearMocks(projects, agent, answers = false)
-        compose.onNodeWithTag("project_tree_body").performScrollToNode(hasTestTag("task_node_sibling"))
+        compose.onNodeWithTag("project_tree_body").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("task_node_sibling"))
         compose.onNodeWithTag("task_node_sibling").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("project_branch_composer").assertTextEquals(compose.activity.getString(R.string

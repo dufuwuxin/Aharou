@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -34,8 +35,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -46,6 +50,7 @@ import com.aharou.core.theme.AIEditorTheme
 import com.aharou.core.translation.OfflineTranslation
 import com.aharou.core.translation.TranslationEntryPoint
 import com.aharou.core.translation.TranslationModelState
+import com.aharou.core.ui.AppTextField
 import com.aharou.feature.plugin.presentation.PluginViewModel
 import com.aharou.feature.settings.data.account.AccountProviderKind
 import com.aharou.feature.settings.data.account.AccountProviderManager
@@ -127,12 +132,14 @@ class ProviderEditorNavigationTest {
             SemanticsProperties.InputText, AnnotatedString(initial.apiKey)
         )
         keyField.performScrollTo().assert(unchangedKey)
+        keyField.assertIsNotFocused()
         keyField.assert(SemanticsMatcher.expectValue(SemanticsProperties.Password, Unit))
         compose.onNodeWithContentDescription(show).assertIsDisplayed().assertHasClickAction()
             .assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).performClick()
         compose.onNodeWithContentDescription(show).assertDoesNotExist()
         keyField.assert(unchangedKey)
         keyField.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Password))
+        keyField.assertIsNotFocused()
         compose.onNodeWithContentDescription(hide).assertIsDisplayed().assertHasClickAction()
             .assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).performClick()
         compose.onNodeWithContentDescription(hide).assertDoesNotExist()
@@ -140,12 +147,107 @@ class ProviderEditorNavigationTest {
             .assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
         keyField.assert(unchangedKey)
         keyField.assert(SemanticsMatcher.expectValue(SemanticsProperties.Password, Unit))
+        keyField.assertIsNotFocused()
         compose.runOnIdle { assertEquals(emptyList<AIProviderConfig>(), saves) }
         back()
         compose.runOnIdle {
             assertTrue(saves.isEmpty())
             assertEquals(1, exits)
         }
+    }
+
+    @Test fun apiKeyVisibilityTogglePreservesFocusedSelectionAndSubsequentEdit() {
+        val initial = fixture().copy(multiKeyEnabled = false)
+        open(initial)
+        val show = compose.activity.getString(R.string.provider_show_api_key)
+        val hide = compose.activity.getString(R.string.provider_hide_api_key)
+        val keyField = compose.onNode(hasSetTextAction() and hasText(
+            compose.activity.getString(R.string.provider_api_key)
+        ))
+        val selection = TextRange(2, 7)
+        val selectedRange = SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, selection)
+        val unchangedKey = SemanticsMatcher.expectValue(
+            SemanticsProperties.InputText, AnnotatedString(initial.apiKey)
+        )
+        keyField.performScrollTo().performClick()
+        keyField.performTextInputSelection(selection)
+        keyField.assertIsFocused().assert(selectedRange).assert(unchangedKey)
+        compose.onNodeWithContentDescription(show).performClick()
+        keyField.assertIsFocused().assert(selectedRange).assert(unchangedKey)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Password))
+        compose.onNodeWithContentDescription(hide).performClick()
+        keyField.assertIsFocused().assert(selectedRange).assert(unchangedKey)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Password, Unit))
+        keyField.performTextInput("updated")
+        val editedKey = initial.apiKey.replaceRange(selection.start, selection.end, "updated")
+        keyField.assertIsFocused().assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.InputText, AnnotatedString(editedKey)
+        ))
+        compose.runOnIdle { assertTrue(saves.isEmpty()) }
+        back()
+        compose.runOnIdle {
+            assertEquals(1, saves.size)
+            assertEquals(editedKey, saves.single().apiKey)
+            assertEquals(1, exits)
+        }
+    }
+
+    @Test fun sharedTextFieldKeepsStringContractAcrossExternalUpdatesAndRejectedEdits() {
+        val value = mutableStateOf("seed")
+        val acceptEdits = mutableStateOf(true)
+        val edits = mutableListOf<String>()
+        compose.setContent {
+            AIEditorTheme {
+                AppTextField(
+                    value = value.value,
+                    onValueChange = {
+                        edits += it
+                        if (acceptEdits.value) value.value = it
+                    },
+                    modifier = Modifier.testTag("shared_text_field")
+                )
+            }
+        }
+        val field = compose.onNodeWithTag("shared_text_field")
+        field.assertIsNotFocused()
+        compose.runOnIdle { value.value = "ABCDE" }
+        field.assertIsNotFocused().assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.InputText, AnnotatedString("ABCDE")
+        ))
+        compose.runOnIdle { assertTrue(edits.isEmpty()) }
+        field.performClick()
+        field.performTextInputSelection(TextRange(1, 4))
+        compose.runOnIdle { assertTrue(edits.isEmpty()) }
+        field.performTextInput("x")
+        field.assertIsFocused().assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.InputText, AnnotatedString("AxE")
+        ))
+        compose.runOnIdle {
+            assertEquals(listOf("AxE"), edits)
+            acceptEdits.value = false
+            value.value = "reset"
+        }
+        field.assertIsFocused().assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.InputText, AnnotatedString("reset")
+        ))
+        field.performTextReplacement("rejected")
+        field.assertIsFocused().assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.InputText, AnnotatedString("reset")
+        ))
+        field.performTextInputSelection(TextRange(1, 3))
+        compose.runOnIdle { assertEquals(listOf("AxE", "rejected"), edits) }
+        field.performTextInput("Y")
+        field.assertIsFocused().assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.InputText, AnnotatedString("reset")
+        ))
+        compose.runOnIdle {
+            assertEquals(listOf("AxE", "rejected", "rYet"), edits)
+            value.value = "Z"
+        }
+        field.assertIsFocused().assert(SemanticsMatcher.expectValue(
+            SemanticsProperties.InputText, AnnotatedString("Z")
+        )).assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(1)))
+        compose.runOnIdle { assertEquals(listOf("AxE", "rejected", "rYet"), edits) }
     }
 
     @Test fun modelShortcutScrollsToInlineSectionAndKeepsDraftUntilSave() {

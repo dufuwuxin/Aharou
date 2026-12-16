@@ -44,4 +44,8 @@ kotlin {
 dependencies {
     add("kspAndroid", "androidx.room:room-compiler:2.8.5")
     add("kspJvm", "androidx.room:room-compiler:2.8.5")
+    constraints {
+        add("kspAndroid", "com.google.guava:guava:33.7.2-jre")
+        add("kspJvm", "com.google.guava:guava:33.7.2-jre")
+    }
 }

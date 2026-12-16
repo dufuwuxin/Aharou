@@ -50,6 +50,8 @@ import org.robolectric.annotation.SQLiteMode
 class ProjectHomePagerTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private fun projectTag(project: ProjectPlan) = "project_${project.workspace.length}:${project.workspace}${project.id}"
+
     @Test fun browsingProjectsKeepsTheVisibleSessionSectionState() {
         val vm = mockk<ProjectTaskViewModel>()
         val projects = List(8) { index ->
@@ -72,11 +74,11 @@ class ProjectHomePagerTest {
         val sessions = compose.onNodeWithTag("session_counter")
         sessions.assertIsDisplayed().performClick().assertTextEquals("count=1")
         val projectList = compose.onNodeWithTag("project_home_list")
-        projectList.performScrollToNode(hasTestTag("project_p7"))
-        compose.onNodeWithTag("project_p7").assertIsDisplayed()
+        projectList.performScrollToNode(hasTestTag(projectTag(projects.last())))
+        compose.onNodeWithTag(projectTag(projects.last())).assertIsDisplayed()
         sessions.assertIsDisplayed().assertTextEquals("count=1")
-        projectList.performScrollToNode(hasTestTag("project_p0"))
-        compose.onNodeWithTag("project_p0").assertIsDisplayed()
+        projectList.performScrollToNode(hasTestTag(projectTag(projects.first())))
+        compose.onNodeWithTag(projectTag(projects.first())).assertIsDisplayed()
         sessions.performClick().assertTextEquals("count=2")
     }
 
@@ -104,17 +106,17 @@ class ProjectHomePagerTest {
         compose.onNodeWithTag("project_search").assertDoesNotExist()
         compose.onNodeWithTag("project_search_open").performClick()
         compose.onNodeWithTag("project_search").performTextInput("migration")
-        compose.onNodeWithTag("project_alpha").assertExists()
-        compose.onNodeWithTag("project_beta").assertDoesNotExist()
+        compose.onNodeWithTag(projectTag(first)).assertExists()
+        compose.onNodeWithTag(projectTag(second)).assertDoesNotExist()
         compose.onNodeWithText("Existing session action").assertIsDisplayed().performClick()
         compose.onNodeWithTag("project_search").assertTextContains("migration")
         compose.onNodeWithTag("project_search").performTextReplacement("absent")
         compose.onNodeWithTag("project_search_empty").assertExists()
         compose.onNodeWithText(compose.activity.getString(R.string.common_clear)).performClick()
         compose.onNodeWithTag("project_search").assertDoesNotExist()
-        compose.onNodeWithTag("project_alpha").assertExists()
-        compose.onNodeWithTag("project_home_list").performScrollToNode(hasTestTag("project_beta"))
-        compose.onNodeWithTag("project_beta").assertIsDisplayed()
+        compose.onNodeWithTag(projectTag(first)).assertExists()
+        compose.onNodeWithTag("project_home_list").performScrollToNode(hasTestTag(projectTag(second)))
+        compose.onNodeWithTag(projectTag(second)).assertIsDisplayed()
         compose.runOnIdle {
             org.junit.Assert.assertEquals(0, opened)
             org.junit.Assert.assertEquals(1, sessionActions)
@@ -124,7 +126,7 @@ class ProjectHomePagerTest {
     @Test fun projectHeaderShowsProgressAndRetainsInjectedActions() {
         val vm = mockk<ProjectTaskViewModel>(relaxed = true)
         val projectTitle = "Workbench project"
-        every { vm.state } returns MutableStateFlow(ProjectTaskUiState(loading = false,
+        every { vm.state } returns MutableStateFlow(ProjectTaskUiState(workspace = "/p", loading = false,
             projects = listOf(com.aharou.feature.agent.domain.task.ProjectPlan(
                 id = "p", workspace = "/p", title = projectTitle))))
         val menu: @Composable (() -> Unit) -> Unit = { dismiss ->

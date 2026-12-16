@@ -109,6 +109,9 @@ internal fun rememberProjectChatBinding(agent: AIAgentViewModel, projects: Proje
     }
     val selectedBranch = state.findBranch(requirementBranchId)
     val rootExpansionRequest = remember(id, workspace) { mutableStateOf(false) }
+    val viewMode = if (project != null) key(workspace, id) {
+        rememberSaveable { mutableStateOf("map") }
+    } else null
     val chooseBranch: (String?) -> Unit = { target ->
         branchSelectionExplicit = true
         if (target != null) rootExpansionRequest.value = false
@@ -197,7 +200,7 @@ internal fun rememberProjectChatBinding(agent: AIAgentViewModel, projects: Proje
         if (project != null && branchIndexReady) ProjectTaskWorkbench(id, projects, onContentDrag = collapse,
             requirementBranchId = requirementBranchId, onSelectRequirementBranch = chooseBranch,
             branchSessionId = validSessionId.takeIf { requirementBranchId != null },
-            projectRootExpansionRequest = rootExpansionRequest,
+            projectRootExpansionRequest = rootExpansionRequest, projectViewModeState = viewMode,
             rootConversation = rootConversation, conversation = { _, record -> key(record) {
                 ProjectProgressConversation(record, agent) { ProjectTaskConversation(record, agent, onToolDetail) }
             } })

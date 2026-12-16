@@ -304,6 +304,7 @@ gradle.projectsEvaluated {
 // Hilt 2.61 supports AGP 9; its parser must also read the runtime dependency metadata.
 configurations.matching { it.name.startsWith("hiltAnnotationProcessor") }.configureEach {
     resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
+    project.dependencies.constraints.add(name, "com.google.guava:guava:33.7.2-jre")
 }
 
 dependencies {
@@ -384,6 +385,8 @@ dependencies {
     constraints {
         implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
         implementation("org.bouncycastle:bcutil-jdk18on:1.87")
+        implementation("org.apache.commons:commons-lang3:3.18.0")
+        add("ksp", "com.google.guava:guava:33.7.2-jre")
     }
     implementation("org.slf4j:slf4j-simple:2.0.9")
 
@@ -462,7 +465,7 @@ dependencies {
     testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
     testRuntimeOnly("io.github.dokar3:quickjs-kt-jvm:1.0.15") { isTransitive = false }
     testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20260719")
     // 迁移测试：MigrationTestHelper + Robolectric（在 JVM 上跑 Room 迁移，需真实 resources）
     testImplementation("androidx.room:room-testing:2.8.5")
     testImplementation("org.robolectric:robolectric:4.18.1")
