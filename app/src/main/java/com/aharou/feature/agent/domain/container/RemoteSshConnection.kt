@@ -270,8 +270,8 @@ class RemoteSshConnection internal constructor(
     /**
      * 建立一条 SSH transport 并完成认证与保活（exec 与 SFTP 各建一条）。
      *
-     * 用 [DefaultConfig] 覆写 keepAlive provider 为 [KeepAliveProvider.KEEP_ALIVE]：sshj 默认的 HEARTBEAT
-     * 只单向发心跳、不校验回应，对端已死也判不出失联；KEEP_ALIVE（KeepAliveRunner）要求服务器回应
+     * [SecurityProfile.LEGACY] 保留 0.38 默认算法集；[DefaultConfig] 使用 [KeepAliveProvider.KEEP_ALIVE]。
+     * 默认 HEARTBEAT 只单向发心跳、不校验回应，对端已死也判不出失联；KEEP_ALIVE（KeepAliveRunner）要求服务器回应
      * keepalive 请求，连续 5 个间隔（5 × 30s）收不到回应即判 CONNECTION_LOST 并断开 transport，
      * 由 supervisor 走重连。
      *
@@ -280,7 +280,6 @@ class RemoteSshConnection internal constructor(
      * SocketTimeoutException 后仅重试、不清连接，故 15s 读超时不会误断空闲但健康的连接。
      */
     private fun newSshClient(config: RemoteConnectionConfig): SSHClient = SSHClient(
-        // Preserves the 0.38.0 algorithm sets and their relative order while adding newer algorithms.
         DefaultConfig(SecurityProfile.LEGACY).apply { keepAliveProvider = KeepAliveProvider.KEEP_ALIVE }
     ).apply {
         addHostKeyVerifier(hostKeyVerifier)
