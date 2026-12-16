@@ -122,6 +122,33 @@ printf 'base_slash:%s\n' "$?"
             self.assertEqual(sentinel.read_bytes(), b"preserve symlink destination\n")
             self.assertFalse(target.exists())
 
+    def test_http_code_ignores_curlrc(self):
+        shell = shutil.which("sh")
+        self.assertIsNotNone(shell)
+        with tempfile.TemporaryDirectory(prefix="http-code-") as temp:
+            root = Path(temp)
+            home = root / "home"
+            bin_dir = root / "bin"
+            home.mkdir()
+            bin_dir.mkdir()
+            (home / ".curlrc").write_text("location\n")
+            curl = bin_dir / "curl"
+            curl.write_text(
+                '#!/bin/sh\n'
+                '[ -f "$HOME/.curlrc" ] && [ "$1" = -q ] && [ "$2" = -s ] || exit 97\n'
+                'printf "200"\n'
+            )
+            curl.chmod(0o755)
+            result = subprocess.run(
+                [shell, "-c", '. "$1"; http_code "$2"',
+                 "probe", str(SOURCE), "https://github.com/"],
+                text=True, capture_output=True, cwd=root, timeout=5,
+                env={"PATH": str(bin_dir), "HOME": str(home),
+                     "AICODE_LIB_DIR": str(root / "no-lib")},
+            )
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertEqual("200", result.stdout)
+
     def _run_https_download(self, mode, location="", home_suffix="", home_name="home", run_launcher=False, fail_tar=False, symlink_bin=False, missing_binary=False):
         shell = shutil.which("sh")
         self.assertIsNotNone(shell)

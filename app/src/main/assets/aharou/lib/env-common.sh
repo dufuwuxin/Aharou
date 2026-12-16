@@ -769,7 +769,7 @@ http_code() {
         return 0
     fi
     if command -v curl >/dev/null 2>&1; then
-        curl -s -o /dev/null --max-time 8 -w '%{http_code}' "$1" 2>/dev/null || echo "000"
+        curl -q -s -o /dev/null --max-time 8 -w '%{http_code}' "$1" 2>/dev/null || echo "000"
     elif command -v wget >/dev/null 2>&1; then
         wget -q -T 8 --max-redirect=0 -O /dev/null "$1" 2>/dev/null && echo "200" || echo "000"
     else
