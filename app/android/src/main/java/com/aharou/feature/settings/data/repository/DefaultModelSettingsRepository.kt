@@ -10,6 +10,7 @@ import com.aharou.feature.agent.domain.model.RouteGroupAllocation
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
+import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -105,6 +106,31 @@ class DefaultModelSettingsRepository @Inject constructor(
         return null
     }
 
+    suspend fun reserveRouting(
+        session: ChatSessionEntity?,
+        providers: AIProviderRepository,
+        selectionOverride: String? = null,
+    ): AIProviderConfig? {
+        if (session?.parentId != null && routeGroupRepository.isAllocatedMember(session.id)) {
+            return resolveRouting(session, providers)
+        }
+        val selection = selectionOverride
+            ?: routeForSession(session?.id.orEmpty())?.let { "route:$it" }
+            ?: session?.providerId?.takeIf(String::isNotBlank)
+            ?: getDefaultProviderId()
+        val id = ModelRouteGroup.idFromSelection(selection) ?: return null
+        val group = getRouteGroup(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
+        val selected = allocation.reserveRequest(group, providers::getProviderById)
+        if (group.strategy == ModelRouteStrategy.DRAIN && session != null) {
+            routeGroupRepository.bindRecipientAllocation(
+                session.id, id, group.models.first {
+                    it.providerId == selected.id && it.model == selected.effectiveModel
+                },
+            )
+        }
+        return selected
+    }
+
     suspend fun resolveRoute(
         selection: String,
         recipientId: String,
@@ -162,6 +188,9 @@ class DefaultModelSettingsRepository @Inject constructor(
             groupId = id,
             member = ModelRouteMember(selectedProvider, selectedModel, weight),
         )
+        if (session.parentId == null || !routeGroupRepository.isAllocatedMember(session.id)) {
+            allocation.commitRequest(group, selectedProvider, selectedModel)
+        }
         return true
     }
 
@@ -180,6 +209,11 @@ class DefaultModelSettingsRepository @Inject constructor(
         val selected = routeGroupRepository.recipientAllocation(sessionId, id)
             ?: ModelRouteMember(session.providerId.orEmpty(), session.model.orEmpty())
         if (selected.providerId.isBlank() || selected.model.isBlank()) return false
+        if (group.strategy == ModelRouteStrategy.DRAIN &&
+            (session.parentId == null || !routeGroupRepository.isAllocatedMember(session.id))) {
+            allocation.failRequest(group, selected.providerId, selected.model)
+            return true
+        }
         val replacement = resolveRoute(
             selection = "route:$id",
             recipientId = sessionId,

@@ -100,6 +100,7 @@ class StatefulAgentWorkflowTest {
     private val defaultModelSettingsRepository =
         mockk<com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository> {
         coEvery { resolveRouting(any(), any()) } returns null
+        coEvery { reserveRouting(any(), any(), any()) } returns null
         coEvery { isRouteSelection(any()) } returns false
         coEvery { routeForSession(any()) } returns null
         coEvery { getRouteGroup(any()) } returns null
@@ -593,6 +594,7 @@ class StatefulAgentWorkflowTest {
         coEvery { sessions.getSessionById("session") } returns ChatSessionEntity("session", "Session", 0, 0,
             workspacePath = "/workspace", providerId = "route:bound", model = "")
         coEvery { defaultModelSettingsRepository.resolveRouting(any(), any()) } returns testConfig
+        coEvery { defaultModelSettingsRepository.reserveRouting(any(), any(), any()) } returns testConfig
         coEvery { defaultModelSettingsRepository.isRouteSelection(any()) } returns true
         coEvery { defaultModelSettingsRepository.withRequestLock<Any?>(any(), any()) } coAnswers {
             secondArg<suspend () -> Any?>().invoke()
@@ -644,6 +646,7 @@ class StatefulAgentWorkflowTest {
         coEvery { chainSettings.get("/workspace") } returns listOf(
             com.aharou.feature.settings.domain.model.FallbackTarget(routeSelection, ""))
         coEvery { defaultModelSettingsRepository.resolveRoute(routeSelection, "session", providers) } returns routeConfig
+        coEvery { defaultModelSettingsRepository.reserveRouting(any(), providers, routeSelection) } returns routeConfig
         coEvery { defaultModelSettingsRepository.getRouteGroup("project") } returns routeGroup
         coEvery { workflow["createStandaloneProvider"](routeConfig, "session") } returns candidate
         coEvery { workflow["createStandaloneProvider"](backupConfig, "session") } returns backupCandidate

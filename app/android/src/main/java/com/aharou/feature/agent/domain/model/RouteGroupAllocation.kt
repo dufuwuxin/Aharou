@@ -41,6 +41,7 @@ class RouteGroupAllocation @Inject constructor(
     private val nextSlot = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
     private val requestSlot = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
     private val weightedState = mutableMapOf<Pair<String, String>, WeightedState>()
+    private val requestParent = "request:shared"
     private data class RequestLockEntry(val mutex: Mutex, var users: Int = 0)
     private val requestLocks = mutableMapOf<Pair<String, String>, RequestLockEntry>()
 
@@ -64,6 +65,41 @@ class RouteGroupAllocation @Inject constructor(
         }
     }
 
+
+    // Request slots belong to the group, not to recipient bindings, and survive cancellation after selection.
+    internal suspend fun reserveRequest(
+        group: ModelRouteGroup,
+        findProvider: suspend (String) -> AIProviderConfig?,
+    ): AIProviderConfig = withRequestLock(requestParent, group.id) {
+        val selected = peekAvailableOrdered(requestParent, group, findProvider)
+        if (group.strategy == ModelRouteStrategy.DRAIN) {
+            nextSlot[requestParent to group.id] = group.models.indexOfFirst {
+                it.providerId == selected.id && it.model == selected.effectiveModel
+            }.toLong()
+        } else {
+            advanceRequest(requestParent, group, selected.id, selected.effectiveModel)
+        }
+        selected
+    }
+
+    internal suspend fun commitRequest(group: ModelRouteGroup, providerId: String, model: String) {
+        if (group.strategy != ModelRouteStrategy.DRAIN) return
+        withRequestLock(requestParent, group.id) {
+            val selected = group.models.indexOfFirst { it.providerId == providerId && it.model == model }
+            if (selected >= 0) nextSlot[requestParent to group.id] = selected.toLong()
+        }
+    }
+
+    internal suspend fun failRequest(group: ModelRouteGroup, providerId: String, model: String) {
+        if (group.strategy != ModelRouteStrategy.DRAIN) return
+        withRequestLock(requestParent, group.id) {
+            val key = requestParent to group.id
+            val failed = group.models.indexOfFirst { it.providerId == providerId && it.model == model }
+            if (failed >= 0 && (nextSlot[key] ?: 0L).mod(group.models.size.toLong()).toInt() == failed) {
+                nextSlot[key] = failed.toLong() + 1L
+            }
+        }
+    }
 
     suspend fun peekOrdered(parent: String, group: ModelRouteGroup): RouteModelBinding {
         require(group.models.isNotEmpty())
@@ -176,6 +212,7 @@ class RouteGroupAllocation @Inject constructor(
         return known + group.models.filterNot { it in values }
     }
 
+    @Synchronized
     private fun weightedPeek(key: Pair<String, String>, group: ModelRouteGroup): Int {
         val state = weightedState[key]
         if ((state == null || state.members != group.models) && group.models.size > 1) return 1
@@ -192,6 +229,7 @@ class RouteGroupAllocation @Inject constructor(
         return bestIndex
     }
 
+    @Synchronized
     private fun weightedAdvance(key: Pair<String, String>, group: ModelRouteGroup) {
         var state = weightedState[key]
         if (state == null || state.members != group.models) {
@@ -222,11 +260,10 @@ class RouteGroupAllocation @Inject constructor(
     fun advanceRequest(parent: String, group: ModelRouteGroup, providerId: String? = null, model: String? = null) {
         val key = parent to group.id
         when (group.strategy) {
-            ModelRouteStrategy.ROUND_ROBIN -> {
+            ModelRouteStrategy.ROUND_ROBIN, ModelRouteStrategy.ROTATE -> {
                 val selected = group.models.indexOfLast { it.providerId == providerId && it.model == model }
                 requestSlot[key] = if (selected >= 0) selected.toLong() + 1L else (requestSlot[key] ?: 0L) + 1L
             }
-            ModelRouteStrategy.ROTATE -> requestSlot[key] = (requestSlot[key] ?: 0L) + 1L
             else -> advance(parent, group)
         }
     }
@@ -252,7 +289,7 @@ class RouteGroupAllocation @Inject constructor(
      * 按策略排序后取第一个可用成员；轮转类从当前起点沿组内顺序回绕扫描，
      * 排序类用 [rankedOrder] 的完整候选序列。全部不可用时抛
      * MODEL_ROUTE_MODEL_UNAVAILABLE（与 resolveModelRoute 同口径）。
-     * 该方法返回时立即推进；主对话请求需用 [peekAvailableOrdered]，成功后再提交。
+     * 该方法返回时立即推进；主对话请求需用 [reserveRequest]，预览仍用 [peekAvailableOrdered]。
      */
     suspend fun resolveOrdered(
         parent: String,
@@ -267,7 +304,7 @@ class RouteGroupAllocation @Inject constructor(
         ) {
             val key = parent to group.id
             val start = when (group.strategy) {
-                ModelRouteStrategy.ROUND_ROBIN -> ((nextSlot[key] ?: 0L) + 1L).mod(group.models.size.toLong()).toInt()
+                ModelRouteStrategy.ROUND_ROBIN -> (nextSlot[key] ?: 1L).mod(group.models.size.toLong()).toInt()
                 ModelRouteStrategy.WEIGHTED -> weightedPeek(key, group)
                 else -> (nextSlot[key] ?: 0L).mod(group.models.size.toLong()).toInt()
             }
@@ -275,7 +312,12 @@ class RouteGroupAllocation @Inject constructor(
                 val member = group.models[(start + offset) % group.models.size]
                 resolveMember(member, findProvider)?.let {
                     // 轮转类成功即推进槽位（每次请求轮换）；DRAIN 由失败路径 advance，这里保持粘滞。
-                    if (group.strategy != ModelRouteStrategy.DRAIN) advance(parent, group)
+                    when (group.strategy) {
+                        ModelRouteStrategy.ROUND_ROBIN, ModelRouteStrategy.ROTATE ->
+                            nextSlot[key] = ((start + offset) % group.models.size).toLong() + 1L
+                        ModelRouteStrategy.DRAIN -> Unit
+                        else -> advance(parent, group)
+                    }
                     return it
                 }
             }

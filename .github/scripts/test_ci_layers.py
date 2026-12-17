@@ -216,6 +216,7 @@ class CiLayersTest(unittest.TestCase):
             "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
             "./.github/actions/setup-android-build",
             "gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb",
+            "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
         ])
         self.assertEqual(re.findall(r"(?m)^          ([\w-]+): (.+)$", job), [
             ("fetch-depth", "0"),
@@ -223,11 +224,90 @@ class CiLayersTest(unittest.TestCase):
             ("build-root-directory", "app"),
             ("dependency-graph", "generate-submit-and-upload"),
             ("additional-arguments", "'--no-configuration-cache --console=plain'"),
+            ("name", "lint-dependency-origin"),
+            ("path", "reports/dependencies/"),
+            ("if-no-files-found", "error"),
         ])
-        self.assertEqual(len(re.findall(r"(?m)^      - name: .+$", job)), 3)
-        self.assertNotRegex(job, r"(?m)^        (?:if|env|run):")
+        self.assertEqual(len(re.findall(r"(?m)^      - name: .+$", job)), 5)
+        self.assertLess(job.index("      - name: Submit resolved Gradle dependency graph\n"),
+                        job.index("      - name: Trace lint dependency origin\n"))
+        self.assertNotRegex(job, r"(?m)^        env:")
+        self.assertEqual(re.findall(r"(?m)^        run:(.*)$", job), [" |"])
+        self.assertEqual(re.findall(r"(?m)^        if: (.+)$", job), ["always()"])
         self.assertNotRegex(job, r"(?m)^    (?:needs|continue-on-error):")
         self.assertNotIn("continue-on-error", job)
+
+    def test_lint_dependency_origin_probe_preserves_failures_and_reports(self):
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = re.search(r"(?ms)^  dependency-submission:\n.*?(?=^  [\w-]+:\n|\Z)", text).group()
+        steps = re.split(r"(?m)(?=^      - name: )", job)[1:]
+        self.assertEqual([step.splitlines()[0].strip() for step in steps], [
+            "- name: Checkout",
+            "- name: Set up Android build toolchain",
+            "- name: Submit resolved Gradle dependency graph",
+            "- name: Trace lint dependency origin",
+            "- name: Upload lint dependency origin",
+        ])
+        trace, upload = steps[3:5]
+        dependencies = [
+            "org.apache.httpcomponents:httpclient",
+            "com.google.guava:guava",
+            "org.bouncycastle:bcprov-jdk18on",
+            "org.bouncycastle:bcpkix-jdk18on",
+            "org.apache.commons:commons-lang3",
+        ]
+        loop = trace.split("          for dependency in \\\n", 1)[1].split("; do\n", 1)[0]
+        self.assertEqual(loop.replace("\\\n", "").split(), dependencies)
+        self.assertIn("        shell: bash\n", trace)
+        self.assertIn("          set -euo pipefail\n", trace)
+        self.assertIn("          mkdir -p reports/dependencies\n", trace)
+        self.assertEqual(re.findall(r"(?m)^            \./app/gradlew (.+)$", trace),
+                         ["-p app :app:dependencyInsight \\"])
+        self.assertIn('              --configuration lintClassPath --dependency "$dependency" \\\n', trace)
+        report = "reports/dependencies/lint-dependency-origin.txt"
+        self.assertIn(f"              --no-configuration-cache --console=plain 2>&1 | tee -a {report}\n", trace)
+        self.assertNotRegex(trace, r"\|\||set \+|\bcontinue\b")
+        self.assertNotRegex(trace, r"(?m)^        (?:if|env|continue-on-error):")
+        self.assertNotIn("continue-on-error", job)
+        self.assertIn("        if: always()\n", upload)
+        self.assertEqual(re.findall(r"(?m)^        uses: (\S+)", upload),
+                         ["actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"])
+        self.assertEqual(re.findall(r"(?m)^          ([\w-]+): (.+)$", upload), [
+            ("name", "lint-dependency-origin"),
+            ("path", "reports/dependencies/"),
+            ("if-no-files-found", "error"),
+        ])
+        command = "\n".join(line[10:] for line in trace.split("        run: |\n", 1)[1].splitlines())
+        command = command.replace("./app/gradlew -p app ", "gradlew ")
+        stub = (
+            'gradlew() {\n'
+            '  printf "%s\\n" "$*" >> calls.txt\n'
+            '  printf "resolved %s\\n" "$*"\n'
+            '  if [ "$*" = ":app:dependencyInsight --configuration lintClassPath '
+            '--dependency $FAIL_DEPENDENCY --no-configuration-cache --console=plain" ]; then\n'
+            '    printf "insight failed\\n" >&2\n'
+            '    return 7\n'
+            '  fi\n'
+            '  return 0\n'
+            '}\n'
+        )
+        for failed in ["", *dependencies]:
+            with self.subTest(failed=failed), tempfile.TemporaryDirectory(dir=self.root) as directory:
+                result = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-c", stub + command],
+                    cwd=directory, capture_output=True, text=True, check=False,
+                    env={"PATH": os.defpath, "FAIL_DEPENDENCY": failed},
+                )
+                self.assertEqual(result.returncode, 7 if failed else 0, result.stdout + result.stderr)
+                expected = dependencies[:dependencies.index(failed) + 1] if failed else dependencies
+                calls = [f":app:dependencyInsight --configuration lintClassPath --dependency {dependency} "
+                         "--no-configuration-cache --console=plain" for dependency in expected]
+                self.assertEqual((Path(directory) / "calls.txt").read_text().splitlines(), calls)
+                output = (Path(directory) / report).read_text()
+                for call in calls:
+                    self.assertIn(f"resolved {call}\n", output)
+                if failed:
+                    self.assertIn("insight failed\n", output)
 
     def test_dependency_graph_reports_are_archived_before_build_and_fail_closed(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -304,7 +384,45 @@ class CiLayersTest(unittest.TestCase):
         self.assertIn('"com.android.tools/r8/9.6.1"', text)
         self.assertLess(text.index("Verify and restore combination dependency identity"), text.index("Verify built-in team evidence fixtures"))
 
+    def test_cipulse_is_manual_read_only_and_uploads_both_reports(self):
+        main = (ROOT / ".github/workflows/main.yml").read_text()
+        text = (ROOT / ".github/workflows/cipulse.yml").read_text()
+        job = text[text.index("  cipulse:\n"):]
+        self.assertIn("name: CI duration report\n", text)
+        self.assertIn("on:\n  workflow_dispatch:\n", text)
+        events = text.split("on:\n", 1)[1].split("\npermissions:\n", 1)[0]
+        self.assertEqual(events, "  workflow_dispatch:\n")
+        self.assertEqual(re.findall(r"(?m)^  contents: read$", text), ["  contents: read"])
+        self.assertIn("concurrency:\n  group: ci-duration-${{ github.ref }}\n  cancel-in-progress: false\n", text)
+        self.assertIn("concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true\n", main)
+        self.assertNotIn("cipulse_report:", main)
+        self.assertNotIn("  cipulse:\n", main)
+        jobs = text.split("jobs:\n", 1)[1]
+        job_ids = [line.strip() for line in jobs.splitlines() if len(line) - len(line.lstrip()) == 2 and line.endswith(":")]
+        self.assertEqual(job_ids, ["cipulse:"])
+        self.assertIn("    timeout-minutes: 10\n", job)
+        permissions = job.split("    permissions:\n", 1)[1].split("    steps:\n", 1)[0]
+        self.assertEqual(permissions, "      contents: read\n      actions: read\n")
+        self.assertIn("uses: techvaness/CiPulse@b0655c309043c9150f7b3c6c846d4cb1286ff4a6", job)
+        self.assertIn("workflow: ci.yml\n", job)
+        self.assertIn("runs: '50'\n", job)
+        self.assertIn("issue: 'never'\n", job)
+        self.assertIn("fail-on: 'never'\n", job)
+        self.assertIn("steps.audit.outputs.report-json", job)
+        self.assertIn("steps.audit.outputs.report-html", job)
+        self.assertIn("      - name: Verify both reports exist\n", job)
+        self.assertIn("REPORT_JSON: ${{ steps.audit.outputs.report-json }}\n", job)
+        self.assertIn("REPORT_HTML: ${{ steps.audit.outputs.report-html }}\n", job)
+        self.assertIn('run: test -s "$REPORT_JSON" && test -s "$REPORT_HTML"\n', job)
+        self.assertLess(job.index("      - name: Verify both reports exist\n"),
+                        job.index("      - name: Upload CI duration report\n"))
+        self.assertIn("            ${{ steps.audit.outputs.report-json }}\n            ${{ steps.audit.outputs.report-html }}\n", job)
+        self.assertIn("if-no-files-found: error\n", job)
+        self.assertNotIn("issues: write", job)
+        self.assertNotIn("secrets.", job)
+
     def test_main_readonly_review_contract(self):
+
         text = (ROOT / ".github/workflows/main.yml").read_text()
         review = text[text.index("  git-whatelse:\n"):text.index("  aislop:\n")]
         self.assertIn("cynkai/git-whatelse@2ceb45b5837e5c47f70a4e4609dde688e145a5cd", review)

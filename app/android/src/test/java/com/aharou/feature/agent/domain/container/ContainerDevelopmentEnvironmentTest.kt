@@ -63,8 +63,8 @@ class ContainerDevelopmentEnvironmentTest {
 
     @Test fun consumerSourceWiringUsesBothWrappersAndDoesNotLogThePayload() {
         var root = File(requireNotNull(System.getProperty("user.dir")))
-        while (!File(root, "app/src/main").isDirectory && root.parentFile != null) root = checkNotNull(root.parentFile)
-        val container = File(root, "app/src/main/java/com/aharou/feature/agent/domain/container")
+        while (!File(root, "app/android/src/main").isDirectory && root.parentFile != null) root = checkNotNull(root.parentFile)
+        val container = File(root, "app/android/src/main/java/com/aharou/feature/agent/domain/container")
         val source = File(container, "LinuxContainerEngine.kt").readText()
         assertTrue(source.contains(
             (
@@ -81,7 +81,7 @@ class ContainerDevelopmentEnvironmentTest {
             TawcrootRuntime.wrapCommand(listOf("/native/libtawcroot.so"), command, true, overrides))
         val terminal = File(
             root,
-            "app/src/main/java/com/aharou/feature/terminal/domain/TerminalSessionManager.kt"
+            "app/android/src/main/java/com/aharou/feature/terminal/domain/TerminalSessionManager.kt"
         ).readText()
         assertFalse(terminal.contains("export ENV=/etc/profile"))
         assertFalse(terminal.contains("invocation.argv.joinToString"))

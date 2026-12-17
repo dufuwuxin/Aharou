@@ -1,8 +1,15 @@
 package com.aharou.feature.agent.domain.model
 
+import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
+import com.aharou.feature.settings.domain.model.ModelRouteGroupCodec
 import com.aharou.feature.settings.domain.model.ModelRouteMember
+import com.aharou.feature.settings.domain.model.ModelRouteStrategy
+import com.aharou.feature.settings.domain.model.ProviderType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -134,6 +141,75 @@ class RouteGroupAllocationTest {
         assertEquals(b, allocation.peek("parent", changed))
         assertEquals(b, allocation.assign("parent", changed))
         assertEquals(a, allocation.assign("parent", changed))
+    }
+
+    @Test fun `legacy stored groups reserve with round robin by default`() = runTest {
+        val legacy = ModelRouteGroupCodec.decode(
+            """[{"id":"legacy","name":"Old","models":[{"providerId":"one","model":"A"},{"providerId":"two","model":"B"}]}]"""
+        ).single()
+        val configs = mapOf(
+            "one" to AIProviderConfig(
+                id = "one", name = "one", type = ProviderType.OPENAI, apiKey = "test-key",
+                baseUrl = "https://example.invalid", defaultModel = "A", models = listOf("A"),
+            ),
+            "two" to AIProviderConfig(
+                id = "two", name = "two", type = ProviderType.OPENAI, apiKey = "test-key",
+                baseUrl = "https://example.invalid", defaultModel = "B", models = listOf("B"),
+            ),
+        )
+        val allocation = RouteGroupAllocation(null)
+
+        assertEquals(ModelRouteStrategy.ROUND_ROBIN, legacy.strategy)
+        assertEquals(
+            listOf("one", "two", "one"),
+            listOf(
+                allocation.reserveRequest(legacy) { configs[it] }.id,
+                allocation.reserveRequest(legacy) { configs[it] }.id,
+                allocation.reserveRequest(legacy) { configs[it] }.id,
+            ),
+        )
+    }
+
+    @Test fun `drain reservation advances only after failure and stays on committed member`() = runTest {
+        val drain = group.copy(strategy = ModelRouteStrategy.DRAIN, models = group.models.take(2))
+        val configs = drain.models.associate { member ->
+            member.providerId to AIProviderConfig(
+                id = member.providerId, name = member.providerId, type = ProviderType.OPENAI, apiKey = "test-key",
+                baseUrl = "https://example.invalid", defaultModel = member.model, models = listOf(member.model),
+            )
+        }
+        val allocation = RouteGroupAllocation(null)
+        suspend fun reserve() = allocation.reserveRequest(drain) { configs[it] }
+
+        assertEquals("one", reserve().id)
+        allocation.failRequest(drain, "one", "A")
+        assertEquals("two", reserve().id)
+        allocation.commitRequest(drain, "two", "B")
+        assertEquals("two", reserve().id)
+    }
+
+    @Test fun `concurrent request reservations share one group cursor`() = runTest {
+        for (strategy in listOf(ModelRouteStrategy.ROTATE, ModelRouteStrategy.ROUND_ROBIN, ModelRouteStrategy.WEIGHTED)) {
+            val allocation = RouteGroupAllocation(null)
+            val route = group.copy(strategy = strategy, models = group.models.take(2))
+            val configs = route.models.associate { member ->
+                member.providerId to AIProviderConfig(
+                    id = member.providerId, name = member.providerId, type = ProviderType.OPENAI, apiKey = "test-key",
+                    baseUrl = "https://example.invalid", defaultModel = member.model, models = listOf(member.model),
+                )
+            }
+            val selected = List(60) {
+                async {
+                    allocation.reserveRequest(route) { id ->
+                        yield()
+                        configs[id]
+                    }.id
+                }
+            }.awaitAll()
+
+            assertEquals(mapOf("one" to 30, "two" to 30), selected.groupingBy { it }.eachCount())
+            assertEquals("one", allocation.reserveRequest(route) { configs[it] }.id)
+        }
     }
 
     @Test fun `concurrent parent allocations have no lost advances`() {

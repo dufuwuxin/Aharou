@@ -74,6 +74,29 @@ jobs:
           build-root-directory: app
           dependency-graph: generate-submit-and-upload
           additional-arguments: '--no-configuration-cache --console=plain'
+      - name: Trace lint dependency origin
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports/dependencies
+          for dependency in \
+            org.apache.httpcomponents:httpclient \
+            com.google.guava:guava \
+            org.bouncycastle:bcprov-jdk18on \
+            org.bouncycastle:bcpkix-jdk18on \
+            org.apache.commons:commons-lang3; do
+            printf '\n=== project=:app configuration=lintClassPath dependency=%s ===\n' "$dependency" | tee -a reports/dependencies/lint-dependency-origin.txt
+            ./app/gradlew -p app :app:dependencyInsight \
+              --configuration lintClassPath --dependency "$dependency" \
+              --no-configuration-cache --console=plain 2>&1 | tee -a reports/dependencies/lint-dependency-origin.txt
+          done
+      - name: Upload lint dependency origin
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lint-dependency-origin
+          path: reports/dependencies/
+          if-no-files-found: error
 
   foundation:
     name: Foundation (${{ matrix.module }})

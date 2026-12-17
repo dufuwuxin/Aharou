@@ -16,18 +16,11 @@ internal suspend fun routeRequestsPerRecipient(
     defaults: DefaultModelSettingsRepository,
     sessionUseCase: SessionUseCase,
     routeSelectionOverride: String? = null,
-    initialSelectionPrepared: Boolean = false,
     resolveProvider: suspend () -> AIProvider,
 ): AIProvider {
     if (routeSelectionOverride == null && !defaults.isRouteSelection(session)) return provider
-    var useInitialProvider = initialSelectionPrepared
     return RequestRoutingAIProvider(provider) {
-        val selected = if (useInitialProvider) {
-            useInitialProvider = false
-            provider
-        } else {
-            resolveProvider()
-        }
+        val selected = resolveProvider()
         RequestRoute(selected) { winner ->
             defaults.commitRoute(
                 session?.let {

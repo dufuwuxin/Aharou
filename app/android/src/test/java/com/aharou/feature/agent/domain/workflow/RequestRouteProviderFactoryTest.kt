@@ -23,12 +23,16 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -78,17 +82,81 @@ class RequestRouteProviderFactoryTest {
         assertEquals("m2", routed.model)
     }
 
-    private suspend fun assertSixRequests(sessionIds: List<String>) {
-        val fixture = Fixture(ModelRouteStrategy.ROTATE)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun reservationsShareAcrossRecipientsWithoutHoldingTheNetworkLock() = runTest {
+        val expectedResults = mapOf("p1" to "p1/m1", "p2" to "p2/m2")
+        for (strategy in listOf(ModelRouteStrategy.ROTATE, ModelRouteStrategy.ROUND_ROBIN, ModelRouteStrategy.WEIGHTED)) {
+            val fixture = Fixture(strategy)
+            val firstProviderId = if (strategy == ModelRouteStrategy.WEIGHTED) "p2" else "p1"
+            val secondProviderId = if (firstProviderId == "p1") "p2" else "p1"
+            fixture.blockedProviderId = firstProviderId
+            val one = fixture.providerFor("one")
+            val two = fixture.providerFor("two")
+            val release = CompletableDeferred<Unit>().also { fixture.requestRelease = it }
+            val first = async { fixture.request(one) }
+            fixture.requestStarted.await()
+            val second = async { fixture.request(two) }
+            runCurrent()
+
+            assertEquals(false, first.isCompleted)
+            assertEquals(true, second.isCompleted)
+            assertEquals(expectedResults.getValue(secondProviderId), second.await())
+            release.complete(Unit)
+            assertEquals(expectedResults.getValue(firstProviderId), first.await())
+            assertEquals("p1/m1", fixture.request(one))
+            assertEquals(listOf(firstProviderId, secondProviderId, "p1"), fixture.requested.map { it.providerId })
+        }
+    }
+
+    @Test fun cancelledRequestKeepsItsReservedSlotAcrossRecipients() = runTest {
+        val expectedResults = mapOf("p1" to "p1/m1", "p2" to "p2/m2")
+        for (strategy in listOf(ModelRouteStrategy.ROTATE, ModelRouteStrategy.ROUND_ROBIN, ModelRouteStrategy.WEIGHTED)) {
+            val fixture = Fixture(strategy)
+            val firstProviderId = if (strategy == ModelRouteStrategy.WEIGHTED) "p2" else "p1"
+            val secondProviderId = if (firstProviderId == "p1") "p2" else "p1"
+            fixture.blockedProviderId = firstProviderId
+            val one = fixture.providerFor("one")
+            val two = fixture.providerFor("two")
+            val release = CompletableDeferred<Unit>().also { fixture.requestRelease = it }
+            val first = async { fixture.request(one) }
+            fixture.requestStarted.await()
+            first.cancelAndJoin()
+
+            assertEquals(expectedResults.getValue(secondProviderId), fixture.request(two))
+            release.complete(Unit)
+            assertEquals("p1/m1", fixture.request(one))
+            assertEquals(listOf(firstProviderId, secondProviderId, "p1"), fixture.requested.map { it.providerId })
+        }
+    }
+
+
+    @Test fun roundRobinReservationsShareTheirCursorAcrossSessions() = runTest {
+        assertSixRequests(listOf("one", "one", "one", "two", "two", "two"), ModelRouteStrategy.ROUND_ROBIN)
+    }
+
+    @Test fun weightedReservationsShareTheirCursorAcrossSessions() = runTest {
+        assertSixRequests(listOf("one", "one", "one", "two", "two", "two"), ModelRouteStrategy.WEIGHTED)
+    }
+
+    private suspend fun assertSixRequests(
+        sessionIds: List<String>,
+        strategy: ModelRouteStrategy = ModelRouteStrategy.ROTATE,
+    ) {
+        val fixture = Fixture(strategy)
         val routes = mutableMapOf<String, AIProvider>()
         val responses = sessionIds.map { sessionId ->
             val routed = routes[sessionId] ?: fixture.providerFor(sessionId).also { routes[sessionId] = it }
             fixture.request(routed)
         }
 
-        assertEquals(listOf("p1", "p2", "p1", "p2", "p1", "p2"), fixture.requested.map { it.providerId })
-        assertEquals(listOf("m1", "m2", "m1", "m2", "m1", "m2"), fixture.requested.map { it.model })
-        assertEquals(listOf("p1/m1", "p2/m2", "p1/m1", "p2/m2", "p1/m1", "p2/m2"), responses)
+        val expectedProviderIds = if (strategy == ModelRouteStrategy.WEIGHTED) {
+            listOf("p2", "p1", "p1", "p2", "p1", "p2")
+        } else {
+            listOf("p1", "p2", "p1", "p2", "p1", "p2")
+        }
+        assertEquals(expectedProviderIds, fixture.requested.map { it.providerId })
+        assertEquals(expectedProviderIds.map { if (it == "p1") "m1" else "m2" }, fixture.requested.map { it.model })
+        assertEquals(expectedProviderIds.map { "$it/${if (it == "p1") "m1" else "m2"}" }, responses)
     }
 
     private class Fixture(strategy: ModelRouteStrategy) {
@@ -106,6 +174,9 @@ class RequestRouteProviderFactoryTest {
         private val networkState = mockk<RouteNetworkState>()
         val requested = mutableListOf<ModelRouteMember>()
         var failNextPrimary = false
+        var blockedProviderId = "p1"
+        val requestStarted = CompletableDeferred<Unit>()
+        var requestRelease: CompletableDeferred<Unit>? = null
         private val configs = listOf("p1" to "m1", "p2" to "m2").map { (id, model) ->
             AIProviderConfig(
                 id = id, name = id, type = ProviderType.OPENAI, apiKey = "",
@@ -118,6 +189,10 @@ class RequestRouteProviderFactoryTest {
             every { backend.model } returns config.effectiveModel
             every { backend.completeStream(any(), any(), any(), any()) } returns flow {
                 requested += ModelRouteMember(backend.providerId, backend.model)
+                if (backend.providerId == blockedProviderId) {
+                    requestStarted.complete(Unit)
+                    requestRelease?.await()
+                }
                 if (backend.providerId == "p1" && failNextPrimary) {
                     failNextPrimary = false
                     throw IOException("primary unavailable")
@@ -144,13 +219,13 @@ class RequestRouteProviderFactoryTest {
             val initial = resolve(session)
             return routeRequestsPerRecipient(
                 provider = initial, session = session, defaults = defaults, sessionUseCase = sessions,
-                initialSelectionPrepared = true,
-                resolveProvider = { resolve(session) },
+                resolveProvider = { resolve(session, reserve = true) },
             )
         }
 
-        private suspend fun resolve(session: ChatSessionEntity): AIProvider {
-            val selected = requireNotNull(defaults.resolveRouting(session, providers))
+        private suspend fun resolve(session: ChatSessionEntity, reserve: Boolean = false): AIProvider {
+            val selected = requireNotNull(if (reserve) defaults.reserveRouting(session, providers)
+                else defaults.resolveRouting(session, providers))
             return routeConfiguredProvider(
                 selected = selected, sessionId = session.id, session = session,
                 primary = backends.getValue(selected.id), defaults = defaults, providers = providers,

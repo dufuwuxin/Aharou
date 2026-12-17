@@ -1,0 +1,45 @@
+name: CI duration report
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-duration-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cipulse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Describe CI duration
+        id: audit
+        uses: techvaness/CiPulse@b0655c309043c9150f7b3c6c846d4cb1286ff4a6 # v1.0.0
+        with:
+          repo: ${{ github.repository }}
+          workflow: ci.yml
+          runs: '50'
+          issue: 'never'
+          summary: 'true'
+          workflow-rules: 'false'
+          fail-on: 'never'
+      - name: Verify both reports exist
+        env:
+          REPORT_JSON: ${{ steps.audit.outputs.report-json }}
+          REPORT_HTML: ${{ steps.audit.outputs.report-html }}
+        run: test -s "$REPORT_JSON" && test -s "$REPORT_HTML"
+      - name: Upload CI duration report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-duration-report
+          path: |
+            ${{ steps.audit.outputs.report-json }}
+            ${{ steps.audit.outputs.report-html }}
+          retention-days: 7
+          if-no-files-found: error

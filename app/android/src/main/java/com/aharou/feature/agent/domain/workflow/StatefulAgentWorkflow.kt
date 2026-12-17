@@ -246,8 +246,8 @@ class StatefulAgentWorkflow @Inject constructor(
             val previousResults: Map<String, ToolBatchResult> = emptyMap()
         ) : AgentSideEffect
     }
-    private suspend fun getEffectiveProvider(sessionId: String?): AIProvider {
-        val config = resolveProviderConfig(sessionId)
+    private suspend fun getEffectiveProvider(sessionId: String?, reserveRoute: Boolean = false): AIProvider {
+        val config = resolveProviderConfig(sessionId, reserveRoute)
             ?: error("尚未配置 AI 供应商，请到设置中添加并选择一个")
         if (!config.hasUsableApiKey) error("「${config.name}」未填写 API Key")
         if (config.effectiveModel.isBlank()) error("「${config.name}」未选择模型")
@@ -260,9 +260,10 @@ class StatefulAgentWorkflow @Inject constructor(
     }
 
     override fun resetModelOverride(sessionId: String) = failoverCoordinator.deactivate(sessionId)
-    private suspend fun resolveProviderConfig(sessionId: String?): AIProviderConfig? {
+    private suspend fun resolveProviderConfig(sessionId: String?, reserveRoute: Boolean = false): AIProviderConfig? {
         val session = sessionId?.let { sessionUseCase.getSessionById(it) }
-        val routed = defaultModelSettingsRepository.resolveRouting(session, aiProviderRepository)
+        val routed = if (reserveRoute) defaultModelSettingsRepository.reserveRouting(session, aiProviderRepository)
+            else defaultModelSettingsRepository.resolveRouting(session, aiProviderRepository)
         failoverCoordinator.overrideConfig(sessionId, routed)?.let { return it }; routed?.let { return it }
         if (session != null) {
             val boundProviderId = session.providerId
@@ -478,11 +479,10 @@ class StatefulAgentWorkflow @Inject constructor(
                 createProvider = { createStandaloneProvider(it, currentContext.sessionId) }, selectionOverride = workspaceRoute)
         } ?: getEffectiveProvider(currentContext.sessionId)
         val aiProvider = routeRequestsPerRecipient(resolvedProvider, session, defaultModelSettingsRepository,
-            sessionUseCase, routeSelectionOverride = workspaceRoute,
-            initialSelectionPrepared = chainConfig != null && workspaceRoute != null) {
-            if (workspaceRoute == null) getEffectiveProvider(currentContext.sessionId) else {
-                val selected = defaultModelSettingsRepository.resolveRoute(workspaceRoute,
-                    session?.id.orEmpty(), aiProviderRepository)
+            sessionUseCase, routeSelectionOverride = workspaceRoute) {
+            if (workspaceRoute == null) getEffectiveProvider(currentContext.sessionId, reserveRoute = true) else {
+                val selected = requireNotNull(defaultModelSettingsRepository.reserveRouting(
+                    session, aiProviderRepository, workspaceRoute))
                 routeConfiguredProvider(selected, currentContext.sessionId, session,
                     createStandaloneProvider(selected, currentContext.sessionId), defaultModelSettingsRepository,
                     aiProviderRepository, routeNetworkState,
