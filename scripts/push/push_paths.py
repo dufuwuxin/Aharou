@@ -35,7 +35,12 @@ def parse_args():
 def to_repo_path(root, path):
     abs_path = os.path.abspath(os.path.expanduser(path))
     rel = os.path.relpath(abs_path, root)
-    if rel.startswith("..") or os.path.isabs(rel):
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep) or os.path.isabs(rel):
+        _gh.die("%s 不在仓库 %s 内" % (path, root))
+    # 只解析父目录；Git 120000 需保留末级符号链接文本。
+    real_root = os.path.realpath(root)
+    real_parent = os.path.realpath(os.path.dirname(abs_path))
+    if os.path.commonpath((real_root, real_parent)) != real_root:
         _gh.die("%s 不在仓库 %s 内" % (path, root))
     return rel.replace(os.sep, "/"), abs_path
 

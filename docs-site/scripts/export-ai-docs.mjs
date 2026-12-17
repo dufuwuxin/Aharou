@@ -1,7 +1,7 @@
 // 构建后把 docs/**/*.md 镜像到 .vitepress/dist/md/，并在站点根生成 llms.txt。
 // 镜像内指向本站文档页的 Markdown 链接改写为 .md 直链（绝对 URL），让 AI 顺着抓到的都是纯 md。
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, posix } from 'node:path'
+import { dirname, join, posix, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // 与 .vitepress/config.ts 用同一套规则：部署时由 workflow 注入 SITE_URL，本地回退默认值。
@@ -143,4 +143,4 @@ for (const section of sections) {
   lines.push('')
 }
 writeFileSync(join(distDir, 'llms.txt'), lines.join('\n'))
-console.log(`export-ai-docs: ${rels.length} markdown 镜像到 ${mdOutDir}，llms.txt 已生成`)
+console.log(`export-ai-docs: ${rels.length} markdown 镜像到 ${relative(join(here, '..'), mdOutDir)}，llms.txt 已生成`)
