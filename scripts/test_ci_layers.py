@@ -208,7 +208,7 @@ class CiLayersTest(unittest.TestCase):
             (":app:dependencies --configuration armsoloReleaseRuntimeClasspath --console=plain",
              "release-runtime-dependencies.txt"),
             ("buildEnvironment --console=plain", "buildscript-dependencies.txt"),
-            (":benchmark:dependencies --configuration benchmarkRuntimeClasspath --console=plain",
+            (":benchmark:dependencies --configuration benchmarkBenchmarkRuntimeClasspath --console=plain",
              "benchmark-runtime-dependencies.txt"),
         ]
         self.assertEqual(re.findall(r"(?m)^          \./gradlew (.+) > (\S+)$", record), reports)

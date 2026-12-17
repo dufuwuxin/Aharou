@@ -551,7 +551,7 @@ jobs:
         run: |
           ./gradlew :app:dependencies --configuration armsoloReleaseRuntimeClasspath --console=plain > release-runtime-dependencies.txt
           ./gradlew buildEnvironment --console=plain > buildscript-dependencies.txt
-          ./gradlew :benchmark:dependencies --configuration benchmarkRuntimeClasspath --console=plain > benchmark-runtime-dependencies.txt
+          ./gradlew :benchmark:dependencies --configuration benchmarkBenchmarkRuntimeClasspath --console=plain > benchmark-runtime-dependencies.txt
           if grep -q ' FAILED' release-runtime-dependencies.txt buildscript-dependencies.txt benchmark-runtime-dependencies.txt; then
             cat release-runtime-dependencies.txt buildscript-dependencies.txt benchmark-runtime-dependencies.txt
             exit 1
