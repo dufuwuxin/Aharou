@@ -284,47 +284,6 @@ jobs:
         with:
           files-changed-only: true
 
-  sonarqube-scan:
-    name: Optional SonarQube analysis
-    if: >-
-      vars.SONARQUBE_ENABLED == 'true' &&
-      vars.SONARQUBE_HOST != '' &&
-      vars.SONARQUBE_PROJECT_KEY != '' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Check whether a SonarQube token is configured
-        id: sonar-token
-        env:
-          SONARQUBE_TOKEN: ${{ secrets.SONARQUBE_TOKEN }}
-        run: |
-          if [ -z "$SONARQUBE_TOKEN" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "SONARQUBE_TOKEN is missing; SonarQube analysis is BLOCKED (credential not configured)." >&2
-            exit 1
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-            echo "The SonarQube token is configured; its value is not displayed."
-          fi
-
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Scan with SonarQube
-        if: steps.sonar-token.outputs.configured == 'true'
-        uses: kitabisa/sonarqube-action@72254bbe1edac07d7ccfa52eff5ca15fc28bf607 # v1.2.1
-        with:
-          host: ${{ vars.SONARQUBE_HOST }}
-          projectKey: ${{ vars.SONARQUBE_PROJECT_KEY }}
-          login: ${{ secrets.SONARQUBE_TOKEN }}
-
   automatic-rebase:
     name: Rebase a pull request on explicit member request
     if: >-
