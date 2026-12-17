@@ -21,6 +21,7 @@ keystore.properties
 # Claude
 .claude/
 /.kotlin/
+/app/.kotlin/
 /.agents/
 /.aicode/
 /.aharou/

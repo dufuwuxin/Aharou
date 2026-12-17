@@ -53,13 +53,13 @@ jobs:
       - name: Build the app
         env:
           AHAROU_CI_BUILD: "1"
-        run: ./gradlew :app:assembleArmsoloDebug --stacktrace
+        run: ./app/gradlew -p app :app:assembleArmsoloDebug --stacktrace
 
       - name: Appknox GitHub action
         uses: appknox/appknox-github-action@13f49a986fc0f12e103650ab36a35334f02969af # 1.2.1
         with:
           appknox_access_token: ${{ secrets.APPKNOX_ACCESS_TOKEN }}
-          file_path: app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
+          file_path: app/android/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
           risk_threshold: MEDIUM                                      # Update this to desired risk threshold [LOW, MEDIUM, HIGH, CRITICAL]
           sarif: Enable
 

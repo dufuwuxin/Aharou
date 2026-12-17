@@ -107,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        path: [app/src, core-agent/src, core-storage/src, desktop/src, benchmark/src, terminal-emulator/src, terminal-view/src]
+        path: [app/android/src, app/core-agent/src, app/core-storage/src, app/desktop/src, app/benchmark/src, app/terminal-emulator/src, app/terminal-view/src]
     permissions:
       contents: read
     steps:
@@ -142,7 +142,7 @@ jobs:
       - name: Check changed web UI files
         uses: uxkin/ui-check@1dba74ee6a8e63611f99539470c37667ace1a149
         with:
-          paths: docs-site/.vitepress/**/*.ts,docs-site/.vitepress/**/*.vue,docs-site/landing/**/*.css,docs-site/public/landing/**/*.html,docs-site/public/landing/**/*.css,docs/plans/**/*.html
+          paths: .github/docs-site/.vitepress/**/*.ts,.github/docs-site/.vitepress/**/*.vue,.github/docs-site/landing/**/*.css,.github/docs-site/public/landing/**/*.html,.github/docs-site/public/landing/**/*.css,.github/docs/plans/**/*.html
           fail-on: error
 
   gosqlx-migrations:
@@ -160,7 +160,7 @@ jobs:
       - name: Validate migration SQL
         uses: ajitpratap0/GoSQLX@fba514d902b0ead0bf73380721ce2030c957090f
         with:
-          files: app/src/main/assets/migrations/*.sql
+          files: app/android/src/main/assets/migrations/*.sql
           validate: "true"
           dialect: sqlite
           gosqlx-version: v1.18.0

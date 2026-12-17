@@ -11,38 +11,38 @@ on:
     # 其它未列路径仍触发完整 CI。
     paths-ignore:
       - '**.md'
-      - 'docs/**'
-      - 'docs-site/**'
-      - 'data/**'
+      - '.github/docs/**'
+      - '.github/docs-site/**'
+      - 'resources/data/**'
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/*.yml'
       - '.github/workflows/*.yaml'
       - '.github/actionlint.yaml'
       - '.github/actionlint.yml'
-      - 'scripts/validate_doto_resolution.py'
-      - 'scripts/test_validate_doto_resolution.py'
-      - 'scripts/test_ci_layers.py'
-      - 'scripts/test_beta_artifact_only.py'
-      - 'scripts/test_ci_reporting.py'
+      - '.github/scripts/validate_doto_resolution.py'
+      - '.github/scripts/test_validate_doto_resolution.py'
+      - '.github/scripts/test_ci_layers.py'
+      - '.github/scripts/test_beta_artifact_only.py'
+      - '.github/scripts/test_ci_reporting.py'
   pull_request:
     branches: [ main ]
     paths-ignore:
       - '**.md'
-      - 'docs/**'
-      - 'docs-site/**'
-      - 'data/**'
+      - '.github/docs/**'
+      - '.github/docs-site/**'
+      - 'resources/data/**'
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/*.yml'
       - '.github/workflows/*.yaml'
       - '.github/actionlint.yaml'
       - '.github/actionlint.yml'
-      - 'scripts/validate_doto_resolution.py'
-      - 'scripts/test_validate_doto_resolution.py'
-      - 'scripts/test_ci_layers.py'
-      - 'scripts/test_beta_artifact_only.py'
-      - 'scripts/test_ci_reporting.py'
+      - '.github/scripts/validate_doto_resolution.py'
+      - '.github/scripts/test_validate_doto_resolution.py'
+      - '.github/scripts/test_ci_layers.py'
+      - '.github/scripts/test_beta_artifact_only.py'
+      - '.github/scripts/test_ci_reporting.py'
 
 # Bot, documentation and workflow-definition changes use their scoped checks instead of a full Android build.
 # 同分支新提交到来时取消正在跑的旧 run，省 CI 额度。
@@ -51,6 +51,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dependency-submission:
+    name: Submit dependency graph
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      AHAROU_CI_BUILD: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Android build toolchain
+        uses: ./.github/actions/setup-android-build
+      - name: Submit resolved Gradle dependency graph
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          build-root-directory: app
+          dependency-graph: generate-submit-and-upload
+          additional-arguments: '--no-configuration-cache --console=plain'
+
   foundation:
     name: Foundation (${{ matrix.module }})
     runs-on: ubuntu-latest
@@ -65,13 +89,13 @@ jobs:
         include:
           - module: core-agent
             task: ':core-agent:test'
-            report: core-agent/build/test-results/test
+            report: app/core-agent/build/test-results/test
           - module: core-storage
             task: ':core-storage:jvmJar'
             report: ''
           - module: terminal-emulator
             task: ':terminal-emulator:compileDebugJavaWithJavac :terminal-emulator:testDebugUnitTest'
-            report: terminal-emulator/build/test-results/testDebugUnitTest
+            report: app/terminal-emulator/build/test-results/testDebugUnitTest
           # terminal-view is Java-only. AGP provides built-in Kotlin.
           - module: terminal-view
             task: ':terminal-view:compileDebugJavaWithJavac'
@@ -85,7 +109,7 @@ jobs:
       - name: Set up verification
         uses: ./.github/actions/setup-verification
       - name: Verify real foundation module
-        run: ./gradlew ${{ matrix.task }} --stacktrace --console=plain
+        run: ./app/gradlew -p app ${{ matrix.task }} --stacktrace --console=plain
       - name: Upload foundation results
         if: always() && matrix.report != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -170,106 +194,106 @@ jobs:
         uses: ./.github/actions/setup-verification
       - name: Check CI layering contract
         run: |
-          python3 scripts/test_ci_layers.py
-          python3 scripts/test_ci_reporting.py
+          python3 .github/scripts/test_ci_layers.py
+          python3 .github/scripts/test_ci_reporting.py
       # All domains use :app:testArmsoloDebugUnitTest, NOT independently compiled features.
       # Gradle reuses the app compilation between steps; each domain archives its own XML.
       - name: Test agent domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group agent 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group agent 2>&1 | tee -a /tmp/unit.log
       - name: Test backup domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group backup 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group backup 2>&1 | tee -a /tmp/unit.log
       - name: Test browser domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group browser 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group browser 2>&1 | tee -a /tmp/unit.log
       - name: Test credentials domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group credentials 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group credentials 2>&1 | tee -a /tmp/unit.log
       - name: Test editor domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group editor 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group editor 2>&1 | tee -a /tmp/unit.log
       - name: Test git domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group git 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group git 2>&1 | tee -a /tmp/unit.log
       - name: Test localmodel domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group localmodel 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group localmodel 2>&1 | tee -a /tmp/unit.log
       - name: Test onboarding domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group onboarding 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group onboarding 2>&1 | tee -a /tmp/unit.log
       - name: Test pet domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group pet 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group pet 2>&1 | tee -a /tmp/unit.log
       - name: Test plugin domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group plugin 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group plugin 2>&1 | tee -a /tmp/unit.log
       - name: Test sandbox domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group sandbox 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group sandbox 2>&1 | tee -a /tmp/unit.log
       - name: Test settings domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group settings 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group settings 2>&1 | tee -a /tmp/unit.log
       - name: Test terminal domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group terminal 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group terminal 2>&1 | tee -a /tmp/unit.log
       - name: Test vault domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group vault 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group vault 2>&1 | tee -a /tmp/unit.log
       - name: Test workspace domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group workspace 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group workspace 2>&1 | tee -a /tmp/unit.log
       - name: Test core domain
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          python3 scripts/ci_test_groups.py --group core 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --group core 2>&1 | tee -a /tmp/unit.log
       - name: Verify complete disjoint app regression
         id: group_manifest
         if: ${{ !cancelled() }}
-        run: python3 scripts/ci_test_groups.py --verify-all
+        run: python3 .github/scripts/ci_test_groups.py --verify-all
       - name: Collect core-agent results
         if: always()
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: foundation-core-agent
-          path: core-agent/build/test-results/test
+          path: app/core-agent/build/test-results/test
       - name: Run combined same-JVM app regression
         id: combined_regression
         run: |
           set -o pipefail
-          ./gradlew :app:testArmsoloDebugUnitTest :core-agent:test --console=plain 2>&1 | tee -a /tmp/unit.log
-          python3 scripts/ci_test_groups.py --verify-combined
+          ./app/gradlew -p app :app:testArmsoloDebugUnitTest :core-agent:test --console=plain 2>&1 | tee -a /tmp/unit.log
+          python3 .github/scripts/ci_test_groups.py --verify-combined
       - name: Export exact combination JVM dependencies
         if: always() && steps.group_manifest.outcome == 'success' && steps.combined_regression.outcome == 'success'
         run: |
@@ -315,7 +339,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: feature-group-results
-          path: app/build/test-results/ciGroups/**
+          path: app/android/build/test-results/ciGroups/**
           retention-days: 7
           if-no-files-found: error
       - name: Upload test report
@@ -324,8 +348,8 @@ jobs:
         with:
           name: unit-test-results
           path: |
-            app/build/test-results/testArmsoloDebugUnitTest/**
-            core-agent/build/test-results/test/**
+            app/android/build/test-results/testArmsoloDebugUnitTest/**
+            app/core-agent/build/test-results/test/**
           retention-days: 7
           if-no-files-found: error
       - name: Upload failed combined test reports
@@ -334,8 +358,8 @@ jobs:
         with:
           name: failed-combined-results
           path: |
-            app/build/test-results/testArmsoloDebugUnitTest/TEST-*.xml
-            core-agent/build/test-results/test/TEST-*.xml
+            app/android/build/test-results/testArmsoloDebugUnitTest/TEST-*.xml
+            app/core-agent/build/test-results/test/TEST-*.xml
           retention-days: 7
           if-no-files-found: warn
       - name: Upload unit test log
@@ -357,10 +381,10 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree as ET
           failures = []
-          groups = Path("app/build/test-results/ciGroups")
-          combined = Path("app/build/test-results/testArmsoloDebugUnitTest")
+          groups = Path("app/android/build/test-results/ciGroups")
+          combined = Path("app/android/build/test-results/testArmsoloDebugUnitTest")
           group_failures = set()
-          for base in [groups, combined, Path("core-agent/build/test-results/test")]:
+          for base in [groups, combined, Path("app/core-agent/build/test-results/test")]:
               if not base.exists():
                   continue
               for xf in sorted(base.rglob("TEST-*.xml")):
@@ -417,7 +441,7 @@ jobs:
         uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
         with:
           name: App domains and core-agent
-          path: app/build/test-results/ciGroups/*/TEST-*.xml,core-agent/build/test-results/test/TEST-*.xml
+          path: app/android/build/test-results/ciGroups/*/TEST-*.xml,app/core-agent/build/test-results/test/TEST-*.xml
           reporter: java-junit
           use-actions-summary: 'true'
           fail-on-error: 'true'
@@ -444,7 +468,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: feature-group-results
-          path: app/build/test-results/ciGroups
+          path: app/android/build/test-results/ciGroups
       - name: Download exact combination dependencies
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -472,59 +496,59 @@ jobs:
               shutil.copy2(source, target)
           PYDEPS
       - name: Reconcile complete app regression
-        run: python3 scripts/ci_test_groups.py --verify-all
+        run: python3 .github/scripts/ci_test_groups.py --verify-all
       # 迁移版本号对账：编号连续、SCHEMA_VERSION 一致、已发布迁移未被篡改/复用
       # （hotfix 合流后 main 未把未发布迁移后移会在这里被拦）。
       - name: Check migration versions
         run: |
-          python3 scripts/check_migrations.py
-          python3 scripts/test_check_migrations.py
+          python3 .github/scripts/check_migrations.py
+          python3 .github/scripts/test_check_migrations.py
 
       # 官方技能自检：frontmatter 与命名、description 长度、验收用例是否齐全、
       # 市场配置两处是否一致、展示名有没有同步进文档。
       - name: Check official skills
-        run: python3 scripts/check_skills.py
+        run: python3 .github/scripts/check_skills.py
 
       # 架构门禁：禁用组件 import、文件行数棘轮、双语 strings 一致性。
       - name: Check native ARM64 Ubuntu builtin asset
         run: |
-          python3 scripts/check_builtin_container.py
-          python3 scripts/test_builtin_ubuntu.py
-          python3 -m unittest discover -s scripts -p test_container_image_sync.py
+          python3 .github/scripts/check_builtin_container.py
+          python3 .github/scripts/test_builtin_ubuntu.py
+          python3 -m unittest discover -s .github/scripts -p test_container_image_sync.py
 
       - name: Check architecture rules
         run: |
-          python3 scripts/check_architecture.py
-          python3 scripts/test_check_task_list.py
-          python3 scripts/test_native_memory_contract.py
-          python3 -m unittest discover -s scripts -p test_arm64_assets.py
-          python3 scripts/test_void_toolchain.py
-          python3 scripts/test_cpp_toolchain.py
-          python3 scripts/test_build_logging.py
-          python3 scripts/test_code_structure.py
-          python3 scripts/test_settings_navigation.py
-          python3 scripts/test_no_im_bots.py
-          python3 scripts/test_project_compact_layout.py
-          python3 scripts/test_project_chat_composer.py
-          python3 scripts/test_background_shell.py
-          python3 scripts/test_builtin_system.py
-          python3 scripts/check_builtin_seed_history.py
-          python3 scripts/test_builtin_seed_history.py
-          python3 scripts/test_security_audit.py
-          python3 scripts/test_env_common_source_backup.py
-          python3 scripts/test_push_imports.py
-          python3 scripts/test_sync_maven_index_security.py
+          python3 .github/scripts/check_architecture.py
+          python3 .github/scripts/test_check_task_list.py
+          python3 .github/scripts/test_native_memory_contract.py
+          python3 -m unittest discover -s .github/scripts -p test_arm64_assets.py
+          python3 .github/scripts/test_void_toolchain.py
+          python3 .github/scripts/test_cpp_toolchain.py
+          python3 .github/scripts/test_build_logging.py
+          python3 .github/scripts/test_code_structure.py
+          python3 .github/scripts/test_settings_navigation.py
+          python3 .github/scripts/test_no_im_bots.py
+          python3 .github/scripts/test_project_compact_layout.py
+          python3 .github/scripts/test_project_chat_composer.py
+          python3 .github/scripts/test_background_shell.py
+          python3 .github/scripts/test_builtin_system.py
+          python3 .github/scripts/check_builtin_seed_history.py
+          python3 .github/scripts/test_builtin_seed_history.py
+          python3 .github/scripts/test_security_audit.py
+          python3 .github/scripts/test_env_common_source_backup.py
+          python3 .github/scripts/test_push_imports.py
+          python3 .github/scripts/test_sync_maven_index_security.py
 
       # 基线只许缩：--sync-baseline 一条命令就能把棘轮抬起来，不做 diff 比对时 CI 会照常通过。
       # 只对「数值上涨 / 新增登记」报错，收紧与删除放行。
       - name: Verify architecture baseline only shrinks
-        run: python3 scripts/check_architecture.py --check-ratchet
+        run: python3 .github/scripts/check_architecture.py --check-ratchet
 
       - name: Verify built-in team evidence fixtures
-        run: python3 scripts/test_builtin_team_evidence.py
+        run: python3 .github/scripts/test_builtin_team_evidence.py
 
       - name: Verify minified YAML package reflection
-        run: python3 scripts/test_release_yaml.py
+        run: python3 .github/scripts/test_release_yaml.py
 
 
   build:
@@ -549,16 +573,18 @@ jobs:
       # 不再写本地 build-allowed 令牌（闸门双条件：用户弹窗确认或 CI 环境变量）。
       - name: Record Android release runtime dependencies
         run: |
-          ./gradlew :app:dependencies --configuration armsoloReleaseRuntimeClasspath --console=plain > release-runtime-dependencies.txt
-          ./gradlew buildEnvironment --console=plain > buildscript-dependencies.txt
-          ./gradlew :benchmark:dependencies --configuration benchmarkBenchmarkRuntimeClasspath --console=plain > benchmark-runtime-dependencies.txt
-          if grep -q ' FAILED' release-runtime-dependencies.txt buildscript-dependencies.txt benchmark-runtime-dependencies.txt; then
-            cat release-runtime-dependencies.txt buildscript-dependencies.txt benchmark-runtime-dependencies.txt
+          ./app/gradlew -p app :app:dependencies --configuration armsoloReleaseRuntimeClasspath --console=plain > release-runtime-dependencies.txt
+          ./app/gradlew -p app buildEnvironment --console=plain > buildscript-dependencies.txt
+          ./app/gradlew -p app :benchmark:dependencies --configuration benchmarkBenchmarkRuntimeClasspath --console=plain > benchmark-runtime-dependencies.txt
+          ./app/gradlew -p app :desktop:dependencies --configuration runtimeClasspath --console=plain > desktop-runtime-dependencies.txt
+          if grep -q ' FAILED' release-runtime-dependencies.txt buildscript-dependencies.txt benchmark-runtime-dependencies.txt desktop-runtime-dependencies.txt; then
+            cat release-runtime-dependencies.txt buildscript-dependencies.txt benchmark-runtime-dependencies.txt desktop-runtime-dependencies.txt
             exit 1
           fi
           test -s release-runtime-dependencies.txt
           test -s buildscript-dependencies.txt
           test -s benchmark-runtime-dependencies.txt
+          test -s desktop-runtime-dependencies.txt
 
       - name: Upload Android release runtime dependencies
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -568,19 +594,20 @@ jobs:
             release-runtime-dependencies.txt
             buildscript-dependencies.txt
             benchmark-runtime-dependencies.txt
+            desktop-runtime-dependencies.txt
           retention-days: 7
           if-no-files-found: error
 
       - name: Build armsolo debug (smoke)
-        run: ./gradlew :app:assembleArmsoloDebug --stacktrace
+        run: ./app/gradlew -p app :app:assembleArmsoloDebug --stacktrace
 
       - name: Verify host plugin SDK and real DEX compilation
         run: |
-          python3 scripts/test_plugin_sdk.py
-          python3 scripts/test_plugin_preflight.py
-          python3 scripts/test_build_intent.py
-          python3 scripts/test_translation_app_download.py
-          python3 scripts/test_translation_quality.py --bridge-test
+          python3 .github/scripts/test_plugin_sdk.py
+          python3 .github/scripts/test_plugin_preflight.py
+          python3 .github/scripts/test_build_intent.py
+          python3 .github/scripts/test_translation_app_download.py
+          python3 .github/scripts/test_translation_quality.py --bridge-test
           python3 - <<'PY'
           import os
           import subprocess
@@ -595,11 +622,11 @@ jobs:
               if not dependency.is_file():
                   raise SystemExit(f"Missing Android SDK dependency: {dependency}")
           javac = Path(os.environ["JAVA_HOME"]) / "bin" / "javac"
-          cli = "app/src/main/assets/plugin-sdk/build_plugin.py"
-          examples = Path("app/src/main/assets/plugin-sdk/examples")
+          cli = "app/android/src/main/assets/plugin-sdk/build_plugin.py"
+          examples = Path("app/android/src/main/assets/plugin-sdk/examples")
           with tempfile.TemporaryDirectory(prefix="host-plugin-sdk-") as folder:
               output = Path(folder) / "java.txplugin"
-              subprocess.run(["python3", cli, "--source-dir", str(examples / "java"), "--manifest", str(examples / "java/manifest.json"), "--sdk-src", "app/src/main/java", "--javac", str(javac), "--d8", str(d8), "--android-jar", str(android), "--output", str(output)], check=True)
+              subprocess.run(["python3", cli, "--source-dir", str(examples / "java"), "--manifest", str(examples / "java/manifest.json"), "--sdk-src", "app/android/src/main/java", "--javac", str(javac), "--d8", str(d8), "--android-jar", str(android), "--output", str(output)], check=True)
               with zipfile.ZipFile(output) as package:
                   assert package.read("payload/classes.dex").startswith(b"dex\n")
               subprocess.run(["python3", cli, "--source-dir", str(examples / "js"), "--manifest", str(examples / "js/manifest.json"), "--output", str(Path(folder) / "js.txplugin")], check=True)
@@ -611,13 +638,13 @@ jobs:
         with:
           name: plugin-patrol-evidence
           path: |
-            app/build/reports/pluginPatrol/**
-            app/build/test-results/pluginPatrolTest/**
+            app/android/build/reports/pluginPatrol/**
+            app/android/build/test-results/pluginPatrolTest/**
           retention-days: 7
           if-no-files-found: warn
 
       - name: Check ARM64 debug APK and record checksum
-        working-directory: app/build/outputs/apk/armsolo/debug
+        working-directory: app/android/build/outputs/apk/armsolo/debug
         run: |
           set -euo pipefail
           apk=app-armsolo-debug.apk
@@ -638,7 +665,7 @@ jobs:
         with:
           name: verified-debug-apk
           path: |
-            app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
-            app/build/outputs/apk/armsolo/debug/SHA256SUMS.txt
+            app/android/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
+            app/android/build/outputs/apk/armsolo/debug/SHA256SUMS.txt
           retention-days: 7
           if-no-files-found: error

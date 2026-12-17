@@ -8,8 +8,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/doto-bot.yml'
-      - 'scripts/validate_doto_resolution.py'
-      - 'scripts/test_validate_doto_resolution.py'
+      - '.github/scripts/validate_doto_resolution.py'
+      - '.github/scripts/test_validate_doto_resolution.py'
   issues:
     types: [closed]
 
@@ -41,7 +41,7 @@ jobs:
         with:
           python-version: '3.15.3'
       - name: Test Doto resolution guard
-        run: python3 scripts/test_validate_doto_resolution.py
+        run: python3 .github/scripts/test_validate_doto_resolution.py
 
   scan:
     concurrency:
@@ -110,9 +110,9 @@ jobs:
         with:
           python-version: '3.15.3'
       - name: Test Doto resolution guard
-        run: python3 scripts/test_validate_doto_resolution.py
+        run: python3 .github/scripts/test_validate_doto_resolution.py
       - name: Validate snapshot and open TODO removal PR
         id: guard
-        run: python3 scripts/validate_doto_resolution.py
+        run: python3 .github/scripts/validate_doto_resolution.py
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

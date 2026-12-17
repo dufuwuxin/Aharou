@@ -36,7 +36,7 @@ jobs:
         with:
           version: '7.30.0'
           rulesets: 'rulesets/java/quickstart.xml'
-          sourcePath: 'app/src/main/java'
+          sourcePath: 'app/android/src/main/java'
           analyzeModifiedFilesOnly: false
       - name: Upload SARIF file
         if: always() && hashFiles('pmd-report.sarif') != ''

@@ -99,7 +99,7 @@ jobs:
       if: matrix.build-mode == 'manual'
       shell: bash
       run: |
-        ./gradlew :app:assembleArmsoloDebug :desktop:classes \
+        ./app/gradlew -p app :app:assembleArmsoloDebug :desktop:classes \
           :benchmark:assembleBenchmarkBenchmark :benchmark:assembleBenchmarkRelease \
           --no-build-cache --no-daemon --stacktrace --console=plain
 

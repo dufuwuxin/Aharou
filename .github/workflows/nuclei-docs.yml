@@ -5,12 +5,12 @@ on:
   push:
     branches: [main]
     paths:
-      - 'docs-site/**'
+      - '.github/docs-site/**'
       - '.github/workflows/nuclei-docs.yml'
   pull_request:
     branches: [main]
     paths:
-      - 'docs-site/**'
+      - '.github/docs-site/**'
       - '.github/workflows/nuclei-docs.yml'
 
 permissions: {}
@@ -45,11 +45,11 @@ jobs:
           : > nuclei-docs.log
 
       - name: Install docs dependencies
-        working-directory: docs-site
+        working-directory: .github/docs-site
         run: npm ci --ignore-scripts
 
       - name: Build docs
-        working-directory: docs-site
+        working-directory: .github/docs-site
         run: npm run build
 
       - name: Install Nuclei
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -Eeuo pipefail
 
-          preview_dir="$GITHUB_WORKSPACE/docs-site/.vitepress/dist"
+          preview_dir="$GITHUB_WORKSPACE/.github/docs-site/.vitepress/dist"
           log_file="$GITHUB_WORKSPACE/nuclei-docs.log"
           server_pid=""
           scan_rc=""
@@ -136,7 +136,7 @@ jobs:
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           ## Nuclei local preview scan
-          Scope: `docs-site/.vitepress/dist` served on this GitHub runner at `http://127.0.0.1:4173` only.
+          Scope: `.github/docs-site/.vitepress/dist` served on this GitHub runner at `http://127.0.0.1:4173` only.
           This does not represent CDN or production deployment security headers.
           EOF
 

@@ -4,10 +4,10 @@ on:
     branches: [integration/bda3-release-20261207]
     paths:
       - '.github/workflows/route-regression.yml'
-      - 'app/src/main/java/com/aharou/feature/agent/domain/model/**'
-      - 'app/src/main/java/com/aharou/feature/agent/domain/tool/subagent/TaskRouteBinding.kt'
-      - 'app/src/test/java/com/aharou/feature/agent/domain/model/**'
-      - 'app/src/test/java/com/aharou/feature/agent/domain/tool/subagent/TaskRouteBindingTest.kt'
+      - 'app/android/src/main/java/com/aharou/feature/agent/domain/model/**'
+      - 'app/android/src/main/java/com/aharou/feature/agent/domain/tool/subagent/TaskRouteBinding.kt'
+      - 'app/android/src/test/java/com/aharou/feature/agent/domain/model/**'
+      - 'app/android/src/test/java/com/aharou/feature/agent/domain/tool/subagent/TaskRouteBindingTest.kt'
 permissions:
   contents: read
 concurrency:
@@ -40,13 +40,13 @@ jobs:
       - uses: ./.github/actions/setup-verification
       - name: Compile test sources
         id: compile
-        run: ./gradlew :app:compileArmsoloDebugUnitTestKotlin --console=plain
+        run: ./app/gradlew -p app :app:compileArmsoloDebugUnitTestKotlin --console=plain
       - name: Run selected regressions
         run: |
           python3 - <<'PY'
           import os
           import subprocess
-          command = ['./gradlew', ':app:testArmsoloDebugUnitTest']
+          command = ['./app/gradlew', '-p', 'app', ':app:testArmsoloDebugUnitTest']
           for case in os.environ['TEST_CASES'].splitlines():
               if case.strip():
                   command.extend(['--tests', case.strip()])
@@ -63,7 +63,7 @@ jobs:
           expected = [case.strip().rsplit('.', 1) for case in os.environ['TEST_CASES'].splitlines() if case.strip()]
           assert len(expected) == 8 and len({tuple(case) for case in expected}) == 8, 'Expected eight distinct test filters'
           cases = []
-          for path in Path('app/build/test-results/testArmsoloDebugUnitTest').glob('TEST-*.xml'):
+          for path in Path('app/android/build/test-results/testArmsoloDebugUnitTest').glob('TEST-*.xml'):
               cases.extend(ElementTree.parse(path).iter('testcase'))
           failed = False
           for classname, name in expected:

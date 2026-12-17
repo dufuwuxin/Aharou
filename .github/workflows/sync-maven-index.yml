@@ -35,4 +35,4 @@ jobs:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_OWNER: ${{ vars.CNB_OWNER }}
           CNB_REPO: ${{ vars.CNB_REPO }}
-        run: python3 scripts/sync-maven-index.py
+        run: python3 .github/scripts/sync-maven-index.py

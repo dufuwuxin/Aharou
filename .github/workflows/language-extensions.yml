@@ -27,8 +27,8 @@ jobs:
           node-version: '26.15.0'
       - name: Verify fixed sources and isolated fixtures
         run: |
-          python3 scripts/vendor_language_extensions.py
-          python3 -m unittest discover -s scripts -p 'test*language_extension*.py'
+          python3 .github/scripts/vendor_language_extensions.py
+          python3 -m unittest discover -s .github/scripts -p 'test*language_extension*.py'
       - name: Install private pinned package manager
         if: contains(fromJSON('["typescript","shell","vue"]'), matrix.id)
         env:
@@ -38,7 +38,7 @@ jobs:
           version=$(python3 - "$EXTENSION_ID" <<'PY'
           import json, sys, tarfile
           from pathlib import Path
-          bundle = Path('extensions/language-servers') / sys.argv[1] / 'bundle/source.tar.gz'
+          bundle = Path('resources/extensions/language-servers') / sys.argv[1] / 'bundle/source.tar.gz'
           with tarfile.open(bundle) as archive:
               member = next(m for m in archive if m.name.count('/') == 1 and m.name.endswith('/package.json'))
               print(json.load(archive.extractfile(member))['packageManager'])
@@ -57,7 +57,7 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal
           echo 'RUSTUP_TOOLCHAIN=1.100.1' >> "$GITHUB_ENV"
       - name: Build, relocate, handshake and pack
-        run: python3 scripts/build_language_extensions.py --id '${{ matrix.id }}' --output dist
+        run: python3 .github/scripts/build_language_extensions.py --id '${{ matrix.id }}' --output dist
       - name: Verify in clean Ubuntu without global Node
         env:
           EXTENSION_ID: ${{ matrix.id }}
@@ -70,7 +70,7 @@ jobs:
               apt-get update
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3.12 libstdc++6 libatomic1 ca-certificates
               if command -v node; then echo "unexpected global Node" >&2; exit 1; fi
-              python3.12 scripts/build_language_extensions.py --verify-clean --id "$EXTENSION_ID" --output /artifacts
+              python3.12 .github/scripts/build_language_extensions.py --verify-clean --id "$EXTENSION_ID" --output /artifacts
             '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -95,7 +95,7 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Validate all seven artifacts and generate manifest
-        run: python3 scripts/build_language_extensions.py --manifest --output dist
+        run: python3 .github/scripts/build_language_extensions.py --manifest --output dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: language-extensions-verified

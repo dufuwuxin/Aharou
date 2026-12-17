@@ -15,18 +15,18 @@ on:
       - '.github/actions/**'
       - '.github/actionlint.yml'
       - '.github/actionlint.yaml'
-      - 'scripts/test_ci_layers.py'
-      - 'scripts/test_beta_artifact_only.py'
-      - 'scripts/test_ci_reporting.py'
-      - 'scripts/ci_test_groups.py'
-      - 'scripts/build_language_extensions.py'
-      - 'scripts/vendor_language_extensions.py'
-      - 'scripts/test_language_extension_ci.py'
-      - 'scripts/test_vendor_language_extensions.py'
-      - 'scripts/test_project_extension_integration.py'
-      - 'scripts/test_void_toolchain.py'
-      - 'extensions/language-servers/**'
-      - 'app/src/main/assets/language-extensions/catalog.json'
+      - '.github/scripts/test_ci_layers.py'
+      - '.github/scripts/test_beta_artifact_only.py'
+      - '.github/scripts/test_ci_reporting.py'
+      - '.github/scripts/ci_test_groups.py'
+      - '.github/scripts/build_language_extensions.py'
+      - '.github/scripts/vendor_language_extensions.py'
+      - '.github/scripts/test_language_extension_ci.py'
+      - '.github/scripts/test_vendor_language_extensions.py'
+      - '.github/scripts/test_project_extension_integration.py'
+      - '.github/scripts/test_void_toolchain.py'
+      - 'resources/extensions/language-servers/**'
+      - 'app/android/src/main/assets/language-extensions/catalog.json'
   pull_request:
     branches: [main]
     paths: *workflow_paths
@@ -61,12 +61,13 @@ jobs:
           ruby -ryaml -e 'ARGV.each { |path| YAML.load_file(path, aliases: true) }' .github/actions/*/action.yml
       - name: Test CI and release contracts
         run: |
-          python3 scripts/test_ci_layers.py
-          python3 scripts/test_beta_artifact_only.py
-          python3 scripts/test_ci_reporting.py
-          python3 scripts/test_void_toolchain.py
-          python3 -m unittest discover -s scripts -p 'test*language_extension*.py'
-          python3 scripts/test_project_extension_integration.py
+          python3 .github/scripts/test_repository_layout.py
+          python3 .github/scripts/test_ci_layers.py
+          python3 .github/scripts/test_beta_artifact_only.py
+          python3 .github/scripts/test_ci_reporting.py
+          python3 .github/scripts/test_void_toolchain.py
+          python3 -m unittest discover -s .github/scripts -p 'test*language_extension*.py'
+          python3 .github/scripts/test_project_extension_integration.py
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

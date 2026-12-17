@@ -75,7 +75,8 @@ jobs:
                   if archive == "feature-group-results":
                       module = "app"
                   elif archive in ("failed-combined-results", "unit-test-results") and parts:
-                      module = parts[0]
+                      module_parts = parts[1:] if parts[0] == "app" else parts
+                      module = "app" if module_parts[0] == "android" else module_parts[0]
                   try:
                       root = ET.parse(xf).getroot()
                   except ET.ParseError:

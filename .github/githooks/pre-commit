@@ -1,0 +1,9 @@
+#!/bin/sh
+# 提交前校验任务清单，列出未完成项；验证提交不代表完成或发布。
+# 最终交付仍须运行默认严格检查，清单没勾完就不允许汇报「全部完成」。
+root=$(git rev-parse --show-toplevel) || exit 1
+python3 "$root/.github/scripts/check_task_list.py" --checkpoint || {
+  echo "" >&2
+  echo "提交被拒绝：任务清单检查失败。请修复读取或执行错误后再提交。" >&2
+  exit 1
+}

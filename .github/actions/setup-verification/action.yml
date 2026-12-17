@@ -16,7 +16,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.m2/repository/org/robolectric
-        key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
+        key: robolectric-${{ runner.os }}-${{ hashFiles('app/android/build.gradle.kts') }}
         restore-keys: |
           robolectric-${{ runner.os }}-
     - name: Prepare Gradle wrapper
@@ -24,5 +24,5 @@ runs:
       run: |
         # API 推送会丢文件执行位；不关掉 fileMode，chmod 会让 git 判定工作区脏，
         # 版本号被挂上 -dirty，装上去之后会一直提示有新版。
-        chmod +x ./gradlew
+        chmod +x ./app/gradlew
         git config core.fileMode false

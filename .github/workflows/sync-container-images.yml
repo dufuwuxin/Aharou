@@ -31,23 +31,23 @@ jobs:
           python-version: '3.15.3'
 
       - name: Test image sync without network or uploads
-        run: python3 scripts/test_container_image_sync.py
+        run: python3 .github/scripts/test_container_image_sync.py
 
       # 先跑一次 dry-run 把差异打进日志：真出问题时能一眼看出「本该同步什么」。
       - name: Detect upstream updates (dry run)
-        run: python3 scripts/sync-container-images.py
+        run: python3 .github/scripts/sync-container-images.py
 
       # 有新版本才真的下载与上传；无变化时这一步几乎不耗时。
       - name: Download, verify and upload to cnb
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
-        run: python3 scripts/sync-container-images.py --apply
+        run: python3 .github/scripts/sync-container-images.py --apply
 
       - name: Commit manifest if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/src/main/assets/container-images.json data/container-images.json
+          git add app/android/src/main/assets/container-images.json resources/data/container-images.json
           if git diff --cached --quiet; then
             echo "清单无变化，跳过提交"
           else

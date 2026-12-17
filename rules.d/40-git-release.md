@@ -2,7 +2,7 @@
 
 ## Git 提交规范
 
-Conventional Commits，格式 `<type>(<scope>): <subject>`，正文空行隔开。校验脚本在 `.githooks/commit-msg`，但 **hook 需要先启用才生效**：`git config core.hooksPath .githooks`（新 clone 后不会自动启用，没配就相当于没有校验）。`.githooks/pre-commit` 调用 `python3 scripts/check_task_list.py --checkpoint`，完整列出未完成项并标明「仅验证提交，非完成/非发布」，允许供云 CI 验证的中间提交；读取或执行异常仍拒绝提交。提交检查与最终验收分离：`python3 scripts/check_task_list.py` 仍是最终交付的严格闸门，有未完成项即失败，禁止把 checkpoint 的零退出码当作任务完成、据此勾选清单或发布。
+Conventional Commits，格式 `<type>(<scope>): <subject>`，正文空行隔开。校验脚本在 `.github/githooks/commit-msg`，但 **hook 需要先启用才生效**：`git config core.hooksPath .github/githooks`（新 clone 后不会自动启用，没配就相当于没有校验）。`.github/githooks/pre-commit` 调用 `python3 .github/scripts/check_task_list.py --checkpoint`，完整列出未完成项并标明「仅验证提交，非完成/非发布」，允许供云 CI 验证的中间提交；读取或执行异常仍拒绝提交。提交检查与最终验收分离：`python3 .github/scripts/check_task_list.py` 仍是最终交付的严格闸门，有未完成项即失败，禁止把 checkpoint 的零退出码当作任务完成、据此勾选清单或发布。
 
 - **type** ∈ `feat | fix | refactor | docs | style | chore | ci | build | perf | test`
 - **scope** 可选，用功能模块：`agent | settings | terminal | workspace | git | ui | mcp | db | core | docs | build | deps`
@@ -26,12 +26,12 @@ Tag 驱动发版，平时 `main` 上的提交不影响发布包。
 1. **摸状态**：`git fetch origin` → `gh pr view <N> --json state,mergeable,mergeStateStatus,headRefName,changedFiles` + `gh pr checks <N>` → `git rev-list --left-right --count origin/main...main`。fork 来的 PR 的 Vercel 必报 `Authorization required to deploy`（`mergeStateStatus` 随之 `UNSTABLE`），属正常，只看 `Build & Test` 是否 pass。
 2. **拉到本地**：`git fetch origin pull/<N>/head:pr-<N>`。勿用 `gh pr checkout`，它会改当前分支的跟踪关系。
 3. **审查**：`gh pr diff <N> > /tmp/pr<N>.diff` 通读。**PR 描述与 CodeRabbit 结论都不算证据**，逐项落地核实：
-   - 新引入的库在 `app/build.gradle.kts` 里是否已有
+   - 新引入的库在 `app/android/build.gradle.kts` 里是否已有
    - 新用的 `R.string.xxx` 在中文 `values/strings.xml` 里是否都存在
    - 调用的既有组件签名是否匹配；被改了签名的组件用 `rg` 找出全部调用点确认都改到
    - 新交互是否复用既有实现（例：供应商拖拽排序对照 `ProviderLibrarySection.kt` 的手柄写法）
    - 安全面：可疑网络请求、凭据外发、命令拼接
-   - `30-assets-sync.md` 各项；含数据库迁移的 PR 必须跑 `python3 scripts/check_migrations.py` 对账（编号连续、与已发布 tag 无冲突）
+   - `30-assets-sync.md` 各项；含数据库迁移的 PR 必须跑 `python3 .github/scripts/check_migrations.py` 对账（编号连续、与已发布 tag 无冲突）
    - 超出 PR 标题范围的改动记下来交用户定夺
 4. **预演冲突**：`git merge-tree --write-tree --name-only main pr-<N>`。只输出一个 tree hash = 可干净合并；列出文件名 = 有冲突。
 5. **临时分支合并**：`git switch -c merge/pr-<N> main` → `git merge --no-ff pr-<N> -m "Merge pull request #<N> from <owner>/<head-branch>" -m "<PR 标题>"`。
@@ -51,9 +51,9 @@ Tag 驱动发版，平时 `main` 上的提交不影响发布包。
 
 ### 步骤
 
-0. **更新内置模型数据（发版前跑，但不单独成笔提交）**：`python3 scripts/update-models-dev-assets.py` 从 models.dev 刷新 `app/src/main/assets/api.official.json`（只保留内置 12 个官方 provider、不引入新 provider，现有 provider 下可扩充模型与单价）。**流程照旧每版跑**，但跑完要把快照改动 squash 进本版最近的实质提交（在功能提交上 `git commit --amend`，或 `fixup` + `rebase --autosquash`），**不要单独出一笔 `chore(build): 更新内置模型数据`，也不在发版记录 / 版本说明里列条目**——它在 Release changelog 里只会是噪音（2026-10-20 主人定）。**失败时脚本非零退出且不改快照——直接跳过发版此步，不要重试或手改文件**。
+0. **更新内置模型数据（发版前跑，但不单独成笔提交）**：`python3 .github/scripts/update-models-dev-assets.py` 从 models.dev 刷新 `app/android/src/main/assets/api.official.json`（只保留内置 12 个官方 provider、不引入新 provider，现有 provider 下可扩充模型与单价）。**流程照旧每版跑**，但跑完要把快照改动 squash 进本版最近的实质提交（在功能提交上 `git commit --amend`，或 `fixup` + `rebase --autosquash`），**不要单独出一笔 `chore(build): 更新内置模型数据`，也不在发版记录 / 版本说明里列条目**——它在 Release changelog 里只会是噪音（2026-10-20 主人定）。**失败时脚本非零退出且不改快照——直接跳过发版此步，不要重试或手改文件**。
 1. **在 `main` 最新提交上打 Tag 并推送**：`git tag v1.7.0-rc1 && git push fork v1.7.0-rc1`。**发版推送走 `fork` 远端（dufuwuxin/Aharou）**：`origin` 是上游仓库，本账号无写权限（403），推 main/tag 到 origin 必失败。**严禁在 `feat/*` / `refactor/*` 上打 Tag 发版**，必须先合入 `main`。
-   - **推送失败不许停手（硬规则）**：分支或 Tag 的 `git push` 报 GnuTLS、连接超时、443 不通这类网络错误时，最多再重试 1 次；仍不通**立刻改用 API 推送**——分支 `python3 scripts/push/gh_api_push.py main`，Tag `python3 scripts/push/push_tag.py <tag>`（均指 fork 远端），只改少量文件时 `python3 scripts/push/push_paths.py <文件...> --branch main`（都不碰 tag）。推完按脚本提示 `git fetch origin && git reset --hard origin/<分支>` 对齐本地（API 建的 commit sha 与本地不同）。**推上去之前不许结束本轮、不许以「等网络恢复」收尾**；脚本本身报错就照记忆 `gh_api_push_script` 的流程现写，不许撂手。
+   - **推送失败不许停手（硬规则）**：分支或 Tag 的 `git push` 报 GnuTLS、连接超时、443 不通这类网络错误时，最多再重试 1 次；仍不通**立刻改用 API 推送**——分支 `python3 .github/scripts/push/gh_api_push.py main`，Tag `python3 .github/scripts/push/push_tag.py <tag>`（均指 fork 远端），只改少量文件时 `python3 .github/scripts/push/push_paths.py <文件...> --branch main`（都不碰 tag）。推完按脚本提示 `git fetch origin && git reset --hard origin/<分支>` 对齐本地（API 建的 commit sha 与本地不同）。**推上去之前不许结束本轮、不许以「等网络恢复」收尾**；脚本本身报错就照记忆 `gh_api_push_script` 的流程现写，不许撂手。
 2. CI 捕获 `v*` Tag 后自动推导版本、构建 APK、发布 Release。
 3. **真机装包**，至少跑通 AI 对话、终端、容器启动三条主线。
 4. **有问题**：从该 RC Tag 拉 `hotfix/xxx` 修复（**勿从最新 `main` 或功能分支拉**，否则会把已合入的未发版功能带进修复包）→ 升 rc 序号打 Tag 重发 → 修复合回 `main` 并推送 → 删 hotfix 分支。这是允许在非 `main` 分支打 Tag 的唯一例外。**无问题**：直接打正式 Tag（`v1.7.0`）转正。
