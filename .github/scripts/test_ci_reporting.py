@@ -35,7 +35,15 @@ class CiReportingTest(unittest.TestCase):
 
     def test_ci_reporting_is_summary_only_and_reports_do_not_overlap(self):
         text = self.workflow("ci.yml")
-        read_only(self, text)
+        producers = re.findall(r"(?ms)^  dependency-submission:\n.*?(?=^  [\w-]+:\n|\Z)", text)
+        self.assertEqual(len(producers), 1)
+        producer = producers[0]
+        self.assertIn("    if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n", producer)
+        self.assertEqual(
+            re.findall(r"(?ms)^    permissions:\n(.*?)(?=^    \S|\Z)", producer),
+            ["      contents: write\n"],
+        )
+        read_only(self, text.replace(producer, "", 1))
         reports = [step for step in steps(text) if "dorny/test-reporter@" in step]
         self.assertTrue(reports, "JUnit reporting missing")
         for step in reports:

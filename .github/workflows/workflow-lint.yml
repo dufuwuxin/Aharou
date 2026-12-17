@@ -18,6 +18,7 @@ on:
       - '.github/scripts/test_ci_layers.py'
       - '.github/scripts/test_beta_artifact_only.py'
       - '.github/scripts/test_ci_reporting.py'
+      - '.github/scripts/test_semgrep_no_account.py'
       - '.github/scripts/ci_test_groups.py'
       - '.github/scripts/build_language_extensions.py'
       - '.github/scripts/vendor_language_extensions.py'
@@ -65,6 +66,7 @@ jobs:
           python3 .github/scripts/test_ci_layers.py
           python3 .github/scripts/test_beta_artifact_only.py
           python3 .github/scripts/test_ci_reporting.py
+          python3 .github/scripts/test_semgrep_no_account.py
           python3 .github/scripts/test_void_toolchain.py
           python3 -m unittest discover -s .github/scripts -p 'test*language_extension*.py'
           python3 .github/scripts/test_project_extension_integration.py

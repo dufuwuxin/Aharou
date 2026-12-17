@@ -3,8 +3,8 @@
 # separate terms of service, privacy policy, and support
 # documentation.
 
-# This workflow file requires a free account on Semgrep.dev to
-# manage rules, file ignores, notifications, and more.
+# Public p/ci rules scan without a Semgrep App account.
+# App-managed rules and findings management are not used.
 #
 # See https://semgrep.dev/docs
 
@@ -34,10 +34,10 @@ jobs:
       # Checkout project source
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Scan code using project's configuration on https://semgrep.dev/manage
+      # Scan code with public registry rules; no Semgrep App token is required.
       - uses: returntocorp/semgrep-action@fcd5ab7459e8d91cb1777481980d1b18b4fc6735
         with:
-          publishToken: ${{ secrets.SEMGREP_APP_TOKEN }}
+          config: p/ci
           generateSarif: "1"
 
       # Upload SARIF file generated in previous step
