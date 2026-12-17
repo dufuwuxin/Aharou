@@ -50,6 +50,11 @@ dependencies {
     implementation("androidx.test.espresso:espresso-core:3.6.1")
     implementation("androidx.test.uiautomator:uiautomator:2.3.0")
     implementation("androidx.benchmark:benchmark-macro-junit4:1.5.0")
+
+    constraints {
+        implementation("com.squareup.wire:wire-runtime:6.4.5")
+        implementation("com.squareup.wire:wire-runtime-jvm:6.4.5")
+    }
 }
 
 baselineProfile {

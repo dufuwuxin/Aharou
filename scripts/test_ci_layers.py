@@ -198,6 +198,60 @@ class CiLayersTest(unittest.TestCase):
                 self.assertEqual(result.returncode, expected, result.stderr)
                 self.assertEqual(event_file.read_text(), events)
 
+    def test_dependency_graph_reports_are_archived_before_build_and_fail_closed(self):
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        record = text[text.index("      - name: Record Android release runtime dependencies\n"):
+                      text.index("      - name: Upload Android release runtime dependencies\n")]
+        upload = text[text.index("      - name: Upload Android release runtime dependencies\n"):
+                      text.index("      - name: Build armsolo debug (smoke)\n")]
+        reports = [
+            (":app:dependencies --configuration armsoloReleaseRuntimeClasspath --console=plain",
+             "release-runtime-dependencies.txt"),
+            ("buildEnvironment --console=plain", "buildscript-dependencies.txt"),
+            (":benchmark:dependencies --configuration benchmarkRuntimeClasspath --console=plain",
+             "benchmark-runtime-dependencies.txt"),
+        ]
+        self.assertEqual(re.findall(r"(?m)^          \./gradlew (.+) > (\S+)$", record), reports)
+        self.assertEqual(re.findall(r"(?m)^            (\S+\.txt)$", upload),
+                         [name for _, name in reports])
+        self.assertIn("          name: release-runtime-dependencies\n", upload)
+        for step in (record, upload):
+            self.assertEqual(step.count("      - name:"), 1)
+            self.assertNotRegex(step, r"(?m)^        (?:if|continue-on-error):")
+        for _, name in reports:
+            self.assertIn(f"test -s {name}", record)
+        body = record.split("        run: |\n", 1)[1]
+        command = "\n".join(line[10:] for line in body.splitlines())
+        # Replace only the executable with a shell function, never the real Gradle wrapper.
+        command = command.replace("./gradlew ", "gradlew ")
+        stub = "gradlew() {\n  case \"$*\" in\n" + "\n".join(
+            f'    "{task}") report={name} ;;' for task, name in reports
+        ) + (
+            '\n    *) return 97 ;;\n  esac\n'
+            '  if [ "$report" = "$TARGET_REPORT" ]; then\n'
+            '    case "$REPORT_MODE" in\n'
+            '      nonzero) return 6 ;;\n'
+            '      empty) return 0 ;;\n'
+            '      unresolved) printf "%s\\n" "dependency FAILED"; return 0 ;;\n'
+            '    esac\n  fi\n'
+            '  printf "%s\\n" resolved\n}\n'
+        )
+        cases = [("", "ok", 0)] + [
+            (name, mode, status) for _, name in reports
+            for mode, status in (("nonzero", 6), ("empty", 1), ("unresolved", 1))
+        ]
+        for target, mode, expected in cases:
+            with self.subTest(target=target, mode=mode):
+                result = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", stub + command],
+                    cwd=self.root, capture_output=True, text=True, check=False,
+                    env={"PATH": os.defpath, "TARGET_REPORT": target, "REPORT_MODE": mode},
+                )
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                if expected == 0:
+                    for _, name in reports:
+                        self.assertEqual((self.root / name).read_text(), "resolved\n")
+
     def test_release_checks_raw_reports_before_packaging(self):
         text = (ROOT / ".github/workflows/android-release.yml").read_text()
         step = text[text.index("      - name: Run unit tests\n"):
