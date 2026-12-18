@@ -44,7 +44,7 @@ import javax.inject.Inject
 @javax.inject.Singleton
 class TaskTool @Inject constructor(
     private val sessionUseCase: SessionUseCase,
-    private val chatSessionDao: ChatSessionDao,
+    chatSessionDao: ChatSessionDao,
     private val messagePersistenceUseCase: MessagePersistenceUseCase,
     private val eventBus: SubAgentEventBus,
     private val agentDefinitionRepository: AgentDefinitionRepository,

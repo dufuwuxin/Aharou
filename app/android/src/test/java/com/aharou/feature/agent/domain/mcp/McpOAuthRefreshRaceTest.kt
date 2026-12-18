@@ -87,7 +87,7 @@ class McpOAuthRefreshRaceTest {
         val originalOAuth = requireNotNull(fixture.entry.server.oauth)
         val refresh = async { fixture.client.bearerProvider(serverName).refreshAfterUnauthorized() }
         fixture.refreshCallback.await()
-        val latestServer = fixture.entry.server.copy(enabled = false, disabledTools = listOf("disabled-tool"))
+        val latestServer = fixture.entry.server.copy(enabled = false, disabledTools = setOf("disabled-tool"))
         fixture.entry = fixture.entry.copy(server = latestServer)
 
         fixture.completeRefresh("""{"access_token":"new-access","token_type":"Bearer","expires_in":3600}""")
@@ -185,7 +185,7 @@ class McpOAuthRefreshRaceTest {
             every { builder.build() } returns noRedirectClient
             every { noRedirectClient.newCall(any()) } answers {
                 tokenRequest = firstArg()
-                call
+                this@RefreshFixture.call
             }
             every { call.enqueue(any()) } answers { refreshCallback.complete(firstArg()) }
             every { repository.currentWorkspacePath() } answers { workspacePath }

@@ -1763,7 +1763,7 @@ class StatefulAgentWorkflowTest {
             every { provider.completeStream(any(), any(), any(), any()) } answers {
                 val round = ++providerRequests
                 flow {
-                    if (round == 1) emit(AIStreamChunk.Final(AIResponse("", listOf(call))))
+                    if (round == 1) emit(AIStreamChunk.Final(AIResponse("", listOf(this@DurabilityTurn.call))))
                     else awaitCancellation()
                 }
             }

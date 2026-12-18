@@ -98,7 +98,7 @@ class SandboxPathResolverDescriptorTest {
     @Test
     fun rejectsNonRegularDescriptorAfterNonBlockingOpen() {
         val (_, workspace, context) = sessionWorkspace()
-        val fifo = File(workspace, "pipe").apply { writeText("") }
+        File(workspace, "pipe").apply { writeText("") }
         val resolved = requireNotNull(
             SandboxPathResolver.resolveSessionHostPath("session-1", "/root/workspace/pipe", context),
         )

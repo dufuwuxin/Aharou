@@ -713,7 +713,9 @@ class SkillMarketRepositoryTest {
 
             val communitySource = taixuSource.copy(repo = "owner/community")
             every { catalog.load() } returns SkillMarketData(mapOf("community" to communitySource))
-            val (ordinaryClient, ordinaryRequests) = clientFor("""{"truncated":true,"tree":[{"type":"blob","path":"skills/demo/SKILL.md"}]}""")
+            val (ordinaryClient, ordinaryRequests) = clientFor(
+                """{"truncated":true,"tree":[{"type":"blob","path":"skills/demo/SKILL.md"}]}"""
+            )
             val ordinary = repositoryFor(ordinaryClient).listSkills("community")
             assertEquals(listOf("demo"), ordinary.skills.map { it.name })
             assertFalse(ordinary.failed)
@@ -721,7 +723,9 @@ class SkillMarketRepositoryTest {
 
             val cached = """[{"sourceId":"other","repo":"owner/other","branch":"main","isDirectory":true,"dir":"cached","name":"cached","description":""}]"""
             java.io.File(cacheDir, "other.json").writeText(cached)
-            every { catalog.load() } returns SkillMarketData(mapOf("other" to communitySource.copy(repo = "owner/other")))
+            every { catalog.load() } returns SkillMarketData(
+                mapOf("other" to communitySource.copy(repo = "owner/other"))
+            )
             val (hitClient, hitRequests) = clientFor("")
             val hit = repositoryFor(hitClient).listSkills("other")
             assertEquals(listOf("cached"), hit.skills.map { it.name })

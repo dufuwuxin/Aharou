@@ -31,7 +31,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class ConfigAppearanceFields @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+    @param:ApplicationContext context: Context,
     private val themeSettings: ThemeSettingsRepository,
     private val backgroundSettings: BackgroundSettingsRepository,
     private val editorSettings: EditorSettingsRepository,

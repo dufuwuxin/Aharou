@@ -24,7 +24,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class ConfigNetworkFields @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+    @param:ApplicationContext context: Context,
     private val proxySettings: ProxySettingsRepository,
 ) {
 

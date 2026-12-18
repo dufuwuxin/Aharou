@@ -80,7 +80,7 @@ jobs:
           set -euo pipefail
           mkdir -p reports/dependencies
           ./app/gradlew -p app :app:resolvableConfigurations :buildEnvironment :app:buildEnvironment \
-            --no-configuration-cache --console=plain 2>&1 | tee reports/dependencies/tool-configuration-origins.txt
+            --no-configuration-cache --console=plain --continue --stacktrace 2>&1 | tee reports/dependencies/tool-configuration-origins.txt
       - name: Trace lint dependency origin
         shell: bash
         run: |

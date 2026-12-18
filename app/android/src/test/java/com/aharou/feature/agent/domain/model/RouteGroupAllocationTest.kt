@@ -189,7 +189,11 @@ class RouteGroupAllocationTest {
     }
 
     @Test fun `concurrent request reservations share one group cursor`() = runTest {
-        for (strategy in listOf(ModelRouteStrategy.ROTATE, ModelRouteStrategy.ROUND_ROBIN, ModelRouteStrategy.WEIGHTED)) {
+        for (strategy in listOf(
+            ModelRouteStrategy.ROTATE,
+            ModelRouteStrategy.ROUND_ROBIN,
+            ModelRouteStrategy.WEIGHTED
+        )) {
             val allocation = RouteGroupAllocation(null)
             val route = group.copy(strategy = strategy, models = group.models.take(2))
             val configs = route.models.associate { member ->

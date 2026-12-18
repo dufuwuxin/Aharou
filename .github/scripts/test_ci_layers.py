@@ -326,7 +326,7 @@ class CiLayersTest(unittest.TestCase):
         command = textwrap.dedent(step.split("        run: |\n", 1)[1])
         self.assertIn("set -euo pipefail", command)
         self.assertIn("./app/gradlew -p app :app:resolvableConfigurations :buildEnvironment :app:buildEnvironment", command)
-        self.assertIn("--no-configuration-cache --console=plain 2>&1 | tee reports/dependencies/tool-configuration-origins.txt", command)
+        self.assertIn("--no-configuration-cache --console=plain --continue --stacktrace 2>&1 | tee reports/dependencies/tool-configuration-origins.txt", command)
         self.assertNotIn("continue-on-error", step)
         command = command.replace("./app/gradlew -p app ", "gradlew ")
         report = self.root / "reports/dependencies/tool-configuration-origins.txt"

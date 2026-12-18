@@ -88,7 +88,11 @@ class RequestRouteProviderFactoryTest {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun reservationsShareAcrossRecipientsWithoutHoldingTheNetworkLock() = runTest {
         val expectedResults = mapOf("p1" to "p1/m1", "p2" to "p2/m2")
-        for (strategy in listOf(ModelRouteStrategy.ROTATE, ModelRouteStrategy.ROUND_ROBIN, ModelRouteStrategy.WEIGHTED)) {
+        for (strategy in listOf(
+            ModelRouteStrategy.ROTATE,
+            ModelRouteStrategy.ROUND_ROBIN,
+            ModelRouteStrategy.WEIGHTED
+        )) {
             val fixture = Fixture(strategy)
             val firstProviderId = if (strategy == ModelRouteStrategy.WEIGHTED) "p2" else "p1"
             val secondProviderId = if (firstProviderId == "p1") "p2" else "p1"
@@ -115,7 +119,11 @@ class RequestRouteProviderFactoryTest {
 
     @Test fun cancelledRequestKeepsItsReservedSlotAcrossRecipients() = runTest {
         val expectedResults = mapOf("p1" to "p1/m1", "p2" to "p2/m2")
-        for (strategy in listOf(ModelRouteStrategy.ROTATE, ModelRouteStrategy.ROUND_ROBIN, ModelRouteStrategy.WEIGHTED)) {
+        for (strategy in listOf(
+            ModelRouteStrategy.ROTATE,
+            ModelRouteStrategy.ROUND_ROBIN,
+            ModelRouteStrategy.WEIGHTED
+        )) {
             val fixture = Fixture(strategy)
             val firstProviderId = if (strategy == ModelRouteStrategy.WEIGHTED) "p2" else "p1"
             val secondProviderId = if (firstProviderId == "p1") "p2" else "p1"
