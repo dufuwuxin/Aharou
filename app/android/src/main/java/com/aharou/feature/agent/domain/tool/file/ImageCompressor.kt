@@ -71,12 +71,13 @@ object ImageCompressor {
                     val nextWidth = (scaled.width * reduction).toInt().coerceAtLeast(1)
                     val nextHeight = (scaled.height * reduction).toInt().coerceAtLeast(1)
                     val resized = if (nextWidth == scaled.width && nextHeight == scaled.height) {
+                        require((scaled.width >= scaled.height && scaled.width > 1) || scaled.height > 1) {
+                            "无法将图片压至目标大小: ${file.name}"
+                        }
                         if (scaled.width >= scaled.height && scaled.width > 1) {
                             Bitmap.createScaledBitmap(scaled, scaled.width - 1, scaled.height, true)
-                        } else if (scaled.height > 1) {
-                            Bitmap.createScaledBitmap(scaled, scaled.width, scaled.height - 1, true)
                         } else {
-                            throw IllegalArgumentException("无法将图片压至目标大小: ${file.name}")
+                            Bitmap.createScaledBitmap(scaled, scaled.width, scaled.height - 1, true)
                         }
                     } else {
                         Bitmap.createScaledBitmap(scaled, nextWidth, nextHeight, true)

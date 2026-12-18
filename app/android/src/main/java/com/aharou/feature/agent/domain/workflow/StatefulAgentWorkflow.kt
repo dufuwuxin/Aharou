@@ -703,6 +703,7 @@ class StatefulAgentWorkflow @Inject constructor(
         val responseMessageId = UUID.randomUUID().toString()
         var assistantSnapshot: AgentEvent.AssistantText? = null
         var snapshotSent = false
+        var pendingResponse: AgentAction.LlmResponse? = null
         var persistedImages = emptyList<AgentImage>()
         suspend fun captureSnapshot(): AgentEvent.AssistantText {
             assistantSnapshot?.let { return it }
@@ -897,14 +898,9 @@ class StatefulAgentWorkflow @Inject constructor(
             budget.baselineUsage = aiResponse.inputTokens
             emit(AgentEvent.ContextUsage(if (budget.baselineUsage > 0) budget.baselineUsage else requestEstimate,
                     inputBudget, budget.baselineUsage <= 0))
-            val responseWithReasoning = aiResponse.copy(reasoning = snapshot.reasoning)
             if (snapshot.hasSnapshotData()) publishSnapshot()
-            actionQueue.addLast(
-                AgentAction.LlmResponse(
-                    if (persistedImages.isNotEmpty()) responseWithReasoning.copy(images = persistedImages)
-                    else responseWithReasoning, messageId = responseMessageId
-                )
-            )
+            pendingResponse = AgentAction.LlmResponse(aiResponse.copy(reasoning = snapshot.reasoning,
+                images = persistedImages.ifEmpty { aiResponse.images }), messageId = responseMessageId)
         } catch (e: CancellationException) {
             flushMaskTail(); throw e
         } catch (e: Exception) {
@@ -999,6 +995,9 @@ class StatefulAgentWorkflow @Inject constructor(
                 runCatching { FileLogger.w(TAG, "收尾落库异常: " + t.javaClass.simpleName) }
             }
         }
+        if (pendingResponse != null && currentContext.sessionId != null)
+            assistantSnapshot?.takeIf { it.hasSnapshotData() }?.persisted?.await()
+        pendingResponse?.let { actionQueue.addLast(it) }
         return state
     }
 
@@ -1214,7 +1213,8 @@ class StatefulAgentWorkflow @Inject constructor(
             val persisted = kotlinx.coroutines.CompletableDeferred<Unit>()
             emit(AgentEvent.ToolCallFinished(br.id, br.toolName, br.result, br.isError,
                 attachments = br.attachments, persisted = persisted))
-            withTimeoutOrNull(PERSIST_WAIT_MS) { persisted.await() }
+            if (currentContext.sessionId != null) persisted.await()
+            else withTimeoutOrNull(PERSIST_WAIT_MS) { persisted.await() }
         }
         if (notifySessionId != null && notifications.isNotEmpty()) {
             agentNotificationCenter.ack(notifySessionId, notifications.map { it.seq })

@@ -79,7 +79,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p reports/dependencies
-          ./app/gradlew -p app :app:resolvableConfigurations :buildEnvironment :app:buildEnvironment \
+          ./app/gradlew -p app :app:toolConfigurationOrigins :buildEnvironment :app:buildEnvironment \
+            --init-script "$PWD/.github/scripts/gradle-tool-configurations.init.gradle" \
             --no-configuration-cache --console=plain --continue --stacktrace 2>&1 | tee reports/dependencies/tool-configuration-origins.txt
       - name: Trace lint dependency origin
         shell: bash
@@ -423,22 +424,39 @@ jobs:
       # and AI tools see, not buried under thousands of passing-test lines.
       - name: Extract test failures for AI
         if: always()
+        env:
+          COMBINED_REGRESSION_OUTCOME: ${{ steps.combined_regression.outcome }}
         run: |
           python3 - <<'PYEOF'
           import io, json, os
           from pathlib import Path
           from xml.etree import ElementTree as ET
           failures = []
+          junit_files = 0
+          testcase_count = 0
           groups = Path("app/android/build/test-results/ciGroups")
           combined = Path("app/android/build/test-results/testArmsoloDebugUnitTest")
+          core_agent = Path("app/core-agent/build/test-results/test")
+          app_junit_files = 0
+          app_testcase_count = 0
+          app_executed_testcase_count = 0
           group_failures = set()
-          for base in [groups, combined, Path("app/core-agent/build/test-results/test")]:
+          for base in [groups, combined, core_agent]:
               if not base.exists():
                   continue
               for xf in sorted(base.rglob("TEST-*.xml")):
                   try: root = ET.parse(xf).getroot()
-                  except ET.ParseError: continue
+                  except ET.ParseError as exc:
+                      raise SystemExit(f"Invalid JUnit XML: {xf}: {exc}") from exc
+                  junit_files += 1
+                  if base != core_agent:
+                      app_junit_files += 1
                   for tc in root.iter("testcase"):
+                      testcase_count += 1
+                      if base != core_agent:
+                          app_testcase_count += 1
+                          if tc.find("skipped") is None:
+                              app_executed_testcase_count += 1
                       el = tc.find("failure")
                       if el is None:
                           el = tc.find("error")
@@ -451,10 +469,30 @@ jobs:
                           failures.append({"class": tc.get("classname",""), "test": tc.get("name",""),
                               "message": (el.get("message") or "")[:500], "type": el.get("type",""),
                               "stacktrace": (el.text or "")[:2000]})
-          Path("failure-report.json").write_text(json.dumps(
-              {"total_failures": len(failures), "failures": failures}, indent=2, ensure_ascii=False))
+          report = {
+              "status": "real_test_results" if app_executed_testcase_count else "no_junit_evidence",
+              "test_step_outcome": os.environ.get("COMBINED_REGRESSION_OUTCOME", "unknown"),
+              "junit_files": junit_files,
+              "app_junit_files": app_junit_files,
+              "testcases": testcase_count,
+              "app_testcases": app_testcase_count,
+              "app_executed_testcases": app_executed_testcase_count,
+              "app_skipped_testcases": app_testcase_count - app_executed_testcase_count,
+              "total_failures": len(failures),
+              "failures": failures,
+          }
+          Path("failure-report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
+          if not app_executed_testcase_count:
+              outcome = report["test_step_outcome"]
+              print(f"No JUnit test evidence for app domains; combined regression step outcome: {outcome}")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+                  out.write(f"\n## No JUnit test evidence\n\nApp domain testcases: {app_testcase_count}; executed: 0; skipped: {app_testcase_count - app_executed_testcase_count}. Combined regression step outcome: `{outcome}`.\n")
+              if not failures:
+                  raise SystemExit(0)
           if not failures:
               print("No test failures in JUnit XML")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+                  out.write(f"\n## 0 test failures\n\nJUnit evidence: {junit_files} file(s), {testcase_count} testcase(s).\n")
               raise SystemExit(0)
           with io.StringIO() as f:
               f.write(f"\n## {len(failures)} Test Failure(s) — Structured for AI\n\n")

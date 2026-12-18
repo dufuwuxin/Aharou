@@ -1,6 +1,7 @@
 """Offline reporting contracts; no Gradle, network, or YAML dependency."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -122,6 +123,75 @@ class CiReportingTest(unittest.TestCase):
                                env=env, check=True, stdout=subprocess.DEVNULL, timeout=10)
                 result = json.loads((top / "failure-report.json").read_text())
                 self.assertEqual([f["test"] for f in result["failures"]], ["combined"])
+
+    def test_app_report_distinguishes_missing_junit_from_real_zero_failures(self):
+        pattern = r"(?ms)python3 - <<'PYEOF'\n(.*?)^          PYEOF$"
+        _, app = re.findall(pattern, self.workflow("ci.yml"))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            env = dict(os.environ, GITHUB_STEP_SUMMARY="summary", COMBINED_REGRESSION_OUTCOME="failure")
+            subprocess.run([sys.executable, "-IB", "-c", textwrap.dedent(app)], cwd=root,
+                           env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+            report = json.loads((root / "failure-report.json").read_text())
+            self.assertEqual(report["status"], "no_junit_evidence")
+            self.assertEqual(report["total_failures"], 0)
+            self.assertEqual(report["failures"], [])
+            self.assertEqual(report["test_step_outcome"], "failure")
+            self.assertIn("No JUnit test evidence", (root / "summary").read_text())
+            self.assertNotIn("0 test failures", (root / "summary").read_text())
+
+            core = root / "app/core-agent/build/test-results/test/TEST-core.xml"
+            core.parent.mkdir(parents=True)
+            core.write_text('<testsuite tests="1"><testcase classname="Core" name="ok"/></testsuite>', encoding="utf-8")
+            (root / "summary").write_text("")
+            subprocess.run([sys.executable, "-IB", "-c", textwrap.dedent(app)], cwd=root,
+                           env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+            report = json.loads((root / "failure-report.json").read_text())
+            self.assertEqual(report["status"], "no_junit_evidence")
+            self.assertEqual(report["app_testcases"], 0)
+            self.assertEqual(report["testcases"], 1)
+            self.assertNotIn("0 test failures", (root / "summary").read_text())
+
+            xml = root / "app/android/build/test-results/testArmsoloDebugUnitTest/TEST-fixture.xml"
+            xml.parent.mkdir(parents=True)
+            xml.write_text('<testsuite tests="1" skipped="1"><testcase classname="App" name="skip"><skipped/></testcase></testsuite>', encoding="utf-8")
+            (root / "summary").write_text("")
+            subprocess.run([sys.executable, "-IB", "-c", textwrap.dedent(app)], cwd=root,
+                           env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+            report = json.loads((root / "failure-report.json").read_text())
+            self.assertEqual(report["status"], "no_junit_evidence")
+            self.assertEqual(report["app_testcases"], 1)
+            self.assertEqual(report["app_executed_testcases"], 0)
+            self.assertEqual(report["app_skipped_testcases"], 1)
+            self.assertNotIn("0 test failures", (root / "summary").read_text())
+
+            xml.write_text('<testsuite tests="1"><testcase classname="Core" name="ok"/></testsuite>', encoding="utf-8")
+            env["COMBINED_REGRESSION_OUTCOME"] = "success"
+            (root / "summary").write_text("")
+            subprocess.run([sys.executable, "-IB", "-c", textwrap.dedent(app)], cwd=root,
+                           env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+            report = json.loads((root / "failure-report.json").read_text())
+            self.assertEqual(report["status"], "real_test_results")
+            self.assertEqual(report["total_failures"], 0)
+            self.assertEqual(report["failures"], [])
+            self.assertEqual(report["test_step_outcome"], "success")
+            self.assertIn("0 test failures", (root / "summary").read_text())
+
+            xml.write_text('<testsuite tests="1"><testcase classname="Core" name="broken"><failure message="broken"/></testcase></testsuite>', encoding="utf-8")
+            env["COMBINED_REGRESSION_OUTCOME"] = "failure"
+            (root / "summary").write_text("")
+            subprocess.run([sys.executable, "-IB", "-c", textwrap.dedent(app)], cwd=root,
+                           env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+            report = json.loads((root / "failure-report.json").read_text())
+            self.assertEqual(report["status"], "real_test_results")
+            self.assertEqual(report["total_failures"], 1)
+            self.assertEqual([item["test"] for item in report["failures"]], ["broken"])
+
+            xml.write_text("<testsuite>", encoding="utf-8")
+            malformed = subprocess.run([sys.executable, "-IB", "-c", textwrap.dedent(app)], cwd=root,
+                                       env=env, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+            self.assertNotEqual(malformed.returncode, 0)
+            self.assertIn("Invalid JUnit XML", malformed.stderr.decode())
 
     def test_docs_is_independent_read_only_and_retains_failures(self):
         text = self.workflow("docs-quality.yml")

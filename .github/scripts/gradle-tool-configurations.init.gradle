@@ -1,0 +1,27 @@
+gradle.projectsEvaluated {
+    def target = gradle.rootProject.project(':app')
+    target.tasks.register('toolConfigurationOrigins') {
+        doLast {
+            def configurations = target.configurations
+            def realized = [:]
+            // Lazy realization and parent providers can register more names before the snapshot settles.
+            while (true) {
+                def pending = configurations.names.toList().sort().findAll { !realized.containsKey(it) }
+                if (pending.isEmpty()) {
+                    break
+                }
+                pending.each { name ->
+                    def configuration = configurations.getByName(name)
+                    realized[name] = [
+                        canBeResolved: configuration.canBeResolved,
+                        extendsFrom: configuration.extendsFrom.collect { it.name }.sort()
+                    ]
+                }
+            }
+            println "project=${target.path}: configuration metadata only; use :app:dependencyInsight --configuration <name> --dependency <group:name> for dependency parents."
+            realized.sort().each { name, metadata ->
+                println "project=${target.path} configuration=${name} canBeResolved=${metadata.canBeResolved} extendsFrom=${metadata.extendsFrom}"
+            }
+        }
+    }
+}

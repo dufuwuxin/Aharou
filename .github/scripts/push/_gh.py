@@ -309,7 +309,7 @@ def blob_payload(content):
         try:
             return {"content": content.decode("utf-8"), "encoding": "utf-8"}
         except UnicodeDecodeError:
-            pass
+            return {"content": base64.b64encode(content).decode("ascii"), "encoding": "base64"}
     return {"content": base64.b64encode(content).decode("ascii"), "encoding": "base64"}
 
 

@@ -325,20 +325,58 @@ class CiLayersTest(unittest.TestCase):
         step = step.split("      - name:", 1)[0]
         command = textwrap.dedent(step.split("        run: |\n", 1)[1])
         self.assertIn("set -euo pipefail", command)
-        self.assertIn("./app/gradlew -p app :app:resolvableConfigurations :buildEnvironment :app:buildEnvironment", command)
+        self.assertIn("./app/gradlew -p app :app:toolConfigurationOrigins :buildEnvironment :app:buildEnvironment", command)
         self.assertIn("--no-configuration-cache --console=plain --continue --stacktrace 2>&1 | tee reports/dependencies/tool-configuration-origins.txt", command)
         self.assertNotIn("continue-on-error", step)
         command = command.replace("./app/gradlew -p app ", "gradlew ")
         report = self.root / "reports/dependencies/tool-configuration-origins.txt"
         for status in (0, 6):
             with self.subTest(gradle_exit=status):
-                stub = f"gradlew() {{ printf '%s\\n' 'tool configurations'; return {status}; }}\n"
+                stub = (
+                    "gradlew() { printf '%s\\n' \"$@\" > gradle-arguments.txt; "
+                    f"printf '%s\\n' 'tool configurations'; return {status}; }}\n"
+                )
                 result = subprocess.run(
                     ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", stub + command],
                     cwd=self.root, capture_output=True, text=True, check=False,
                 )
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertEqual(report.read_text(encoding="utf-8"), "tool configurations\n")
+                self.assertEqual((self.root / "gradle-arguments.txt").read_text(encoding="utf-8").splitlines(), [
+                    ":app:toolConfigurationOrigins", ":buildEnvironment", ":app:buildEnvironment",
+                    "--init-script", str(self.root / ".github/scripts/gradle-tool-configurations.init.gradle"),
+                    "--no-configuration-cache", "--console=plain", "--continue", "--stacktrace",
+                ])
+
+    def test_tool_configuration_origin_uses_stable_real_names(self):
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        step = text.split("      - name: Trace Gradle tool configuration origins\n", 1)[1]
+        step = step.split("      - name:", 1)[0]
+        self.assertIn('--init-script "$PWD/.github/scripts/gradle-tool-configurations.init.gradle"', step)
+        self.assertIn(":app:toolConfigurationOrigins :buildEnvironment :app:buildEnvironment", step)
+        self.assertNotIn(":app:resolvableConfigurations", step)
+        script = (ROOT / ".github/scripts/gradle-tool-configurations.init.gradle").read_text(encoding="utf-8")
+        self.assertIn("gradle.projectsEvaluated {", script)
+        self.assertIn("gradle.rootProject.project(':app')", script)
+        self.assertIn("tasks.register('toolConfigurationOrigins')", script)
+        self.assertIn("while (true)", script)
+        self.assertIn("def pending = configurations.names.toList().sort().findAll { !realized.containsKey(it) }", script)
+        self.assertIn("if (pending.isEmpty())", script)
+        sampling = re.search(r"(?ms)^                pending\.each \{ name ->\n(.*?)^                \}", script).group(1)
+        self.assertIn("def configuration = configurations.getByName(name)", sampling)
+        self.assertIn("realized[name] = [", sampling)
+        self.assertIn("canBeResolved: configuration.canBeResolved", sampling)
+        self.assertIn("extendsFrom: configuration.extendsFrom.collect { it.name }.sort()", sampling)
+        self.assertEqual(re.findall(r"getByName\(([^)]*)\)", script), ["name"])
+        self.assertNotRegex(script, r"configurations\s*\.\s*(?:each|all|iterator|collect|forEach)\b")
+        output = script.split('            println "project=${target.path}:', 1)[1]
+        self.assertIn("realized.sort().each { name, metadata ->", output)
+        self.assertIn("configuration=${name}", output)
+        self.assertIn("canBeResolved=${metadata.canBeResolved}", output)
+        self.assertIn("extendsFrom=${metadata.extendsFrom}", output)
+        self.assertNotIn("configuration.", output)
+        self.assertIn("metadata only", script)
+        self.assertIn(":app:dependencyInsight --configuration <name> --dependency <group:name>", script)
 
     def test_lint_dependency_origin_probe_preserves_failures_and_reports(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

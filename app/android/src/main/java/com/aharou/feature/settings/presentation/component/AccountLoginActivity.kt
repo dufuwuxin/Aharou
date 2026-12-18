@@ -265,7 +265,9 @@ class AccountLoginActivity : Activity() {
         }
         val token = try {
             val parsed = com.google.gson.JsonParser.parseString(raw)
-            if (!parsed.isJsonPrimitive || !parsed.asJsonPrimitive.isString) throw IllegalArgumentException()
+            require(parsed.isJsonPrimitive && parsed.asJsonPrimitive.isString) {
+                "DeepSeek token script result must be a JSON string"
+            }
             com.aharou.feature.settings.data.account.DeepSeekAccountProtocol.requireToken(parsed.asString)
         } catch (_: RuntimeException) {
             feedback(R.string.account_login_missing_web_token); return
