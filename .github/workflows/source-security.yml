@@ -93,8 +93,18 @@ jobs:
           python-version: '3.13'
       - name: Install Precaution
         run: python -m pip install --disable-pip-version-check precli==0.8.6
+      - name: Verify Precaution native report channels
+        run: python3 .github/scripts/test_ci_layers.py --precaution-native
       - name: Scan with Precaution
-        run: precli --json -r . > results.sarif
+        run: |
+          # 0.8.6 --quiet leaves progress on stdout; keep Rich's console off SARIF.
+          python3 -I -c '
+          import rich
+          from precli.cli.main import main
+
+          rich.reconfigure(stderr=True)
+          main()
+          ' --json -r . > results.sarif
       - name: Require Precaution report
         if: always()
         run: |

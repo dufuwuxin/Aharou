@@ -18,8 +18,11 @@ import com.aharou.feature.agent.domain.provider.AIStreamChunk
 import com.aharou.feature.agent.domain.provider.ProviderFailoverCoordinator
 import com.aharou.feature.agent.domain.provider.PluginAIProvider
 import com.aharou.feature.agent.domain.provider.PluginModelCapabilities
+import com.aharou.feature.agent.domain.runner.AgentTurnRequest
+import com.aharou.feature.agent.domain.runner.AgentTurnRunner
 import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aharou.feature.agent.domain.session.SessionUseCase
+import com.aharou.feature.agent.domain.task.ProjectTaskExecutionCoordinator
 import com.aharou.feature.agent.domain.subagent.AgentDefinition
 import com.aharou.feature.localmodel.runtime.LocalLlmEngine
 import com.aharou.feature.agent.domain.tool.AgentTool
@@ -47,19 +50,28 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -1108,6 +1120,77 @@ class StatefulAgentWorkflowTest {
             any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun failedIntentFallbackNeverExecutesToolBeforeCommit() = runTest {
+        withWorkflowTestDispatchers(StandardTestDispatcher(testScheduler)) {
+            val turn = DurabilityTurn()
+            val writeStarted = CompletableDeferred<Unit>()
+            val releaseWrite = CompletableDeferred<Unit>()
+            var writes = 0
+            var fallbackFailed = false
+            turn.beforeIntentWrite = {
+                if (++writes == 1) {
+                    writeStarted.complete(Unit)
+                    releaseWrite.await()
+                } else {
+                    fallbackFailed = true
+                    error("intent store failed")
+                }
+            }
+            val job = launch { turn.runner.run(turn.request).collect {} }
+            try {
+                runCurrent()
+                assertTrue("the runner must block before the intent write", writeStarted.isCompleted)
+                assertFalse("intentCommitted", turn.intentCommitted)
+                assertEquals(1, turn.providerRequests)
+                assertEquals(0, turn.tool.executions.size)
+
+                advanceTimeBy(15_001)
+                runCurrent()
+
+                assertTrue("the synchronous fallback must attempt and fail its write", fallbackFailed)
+                assertFalse("intentCommitted", turn.intentCommitted)
+                assertEquals("an uncommitted intent must not execute a tool", 0, turn.tool.executions.size)
+            } finally {
+                job.cancelAndJoin()
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun uncommittedToolResultPreventsNextProviderRequestWithoutReexecution() = runTest {
+        withWorkflowTestDispatchers(StandardTestDispatcher(testScheduler)) {
+            val turn = DurabilityTurn()
+            val writeStarted = CompletableDeferred<Unit>()
+            val releaseWrite = CompletableDeferred<Unit>()
+            turn.beforeResultWrite = {
+                writeStarted.complete(Unit)
+                releaseWrite.await()
+            }
+            val job = launch { turn.runner.run(turn.request).collect {} }
+            try {
+                runCurrent()
+                assertTrue("the intent must be stored before tool execution", turn.intentCommitted)
+                assertTrue("the runner must block before the result write", writeStarted.isCompleted)
+                assertFalse("resultCommitted", turn.resultCommitted)
+                assertEquals(1, turn.tool.executions.size)
+                assertEquals(1, turn.providerRequests)
+
+                advanceTimeBy(15_001)
+                runCurrent()
+
+                assertTrue("intentCommitted", turn.intentCommitted)
+                assertFalse("resultCommitted", turn.resultCommitted)
+                assertEquals("waiting for a commit must not repeat the tool", 1, turn.tool.executions.size)
+                assertEquals("an uncommitted result must not reach the next provider request", 1, turn.providerRequests)
+            } finally {
+                job.cancelAndJoin()
+            }
+        }
+    }
+
     @Test
     fun partialStreamFailurePreservesTextAndReasoning() = runTest {
         prepare(flow {
@@ -1642,6 +1725,85 @@ class StatefulAgentWorkflowTest {
         }
         assertEquals("用例应恰好跑两轮 LLM 调用", 2, sentMessages.size)
         return ToolBatchTurn(finished, sentMessages[1], schemas)
+    }
+
+    private suspend fun withWorkflowTestDispatchers(dispatcher: CoroutineDispatcher, block: suspend () -> Unit) {
+        // IO 与 Default 同归虚拟时钟，免提交屏障断言早于后台任务。
+        mockkStatic(Dispatchers::class)
+        try {
+            every { Dispatchers.IO } returns dispatcher
+            every { Dispatchers.Default } returns dispatcher
+            block()
+        } finally {
+            unmockkStatic(Dispatchers::class)
+        }
+    }
+
+    private inner class DurabilityTurn {
+        val tool = FakeEchoTool()
+        private val call = ToolCall("durable-call", tool.name, emptyMap())
+        private val assistantRows = mutableMapOf<String, List<ToolCall>>()
+        private val resultRows = mutableMapOf<String, String>()
+        val intentCommitted: Boolean get() = assistantRows.values.any { call in it }
+        val resultCommitted: Boolean get() = call.id in resultRows
+        var providerRequests = 0
+            private set
+        var beforeIntentWrite: suspend () -> Unit = {}
+        var beforeResultWrite: suspend () -> Unit = {}
+        val request = AgentTurnRequest("session", "request", projectRoot = "/workspace", skipTitleUpdate = true)
+        val runner: AgentTurnRunner
+
+        init {
+            prepare(flow {})
+            coEvery { policyEngine.evaluate(any(), any(), any(), any(), any(), any()) } returns
+                ToolPermissionPolicyEngine.EvalResult(ToolPermissionPolicyEngine.Verdict.ALLOW, emptyList())
+            coEvery { metadata.resolve(any(), any(), any()) } returns
+                ModelMetadata("model", contextTokens = 100_000, supportsTools = true)
+            every { outputStore.process(any(), any(), any()) } answers { arg<ToolResult>(2) }
+            every { provider.completeStream(any(), any(), any(), any()) } answers {
+                val round = ++providerRequests
+                flow {
+                    if (round == 1) emit(AIStreamChunk.Final(AIResponse("", listOf(call))))
+                    else awaitCancellation()
+                }
+            }
+            coEvery { sessions.touch(any(), any()) } returns Unit
+            coEvery { persistence.buildHistory("session", any()) } returns emptyList()
+            coEvery {
+                persistence.persist("session", MessageRole.ASSISTANT, any(), id = any(), toolCalls = any(),
+                    reasoning = any(), signature = any(), thinkingBlocksJson = any(), attachments = any(),
+                    inputTokens = any(), outputTokens = any(), cachedInputTokens = any())
+            } coAnswers {
+                beforeIntentWrite()
+                assistantRows[arg(3)] = arg(4)
+            }
+            coEvery {
+                persistence.persist("session", MessageRole.TOOL, any(), id = any(), toolCallId = any(),
+                    toolName = any(), toolArgs = any(), isError = any(), attachments = any())
+            } coAnswers {
+                beforeResultWrite()
+                resultRows[arg(5)] = arg(2)
+            }
+            runner = AgentTurnRunner(
+                workflow,
+                mockk { every { getAvailableTools(any()) } returns listOf(tool) },
+                mockk(relaxed = true), defaultModelSettingsRepository, mockk(relaxed = true), sessions,
+                ProjectTaskExecutionCoordinator(), mockk(relaxed = true), persistence,
+                mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+                mockk { every { pathsFor("session") } returns null },
+                mockk {
+                    every { current } returns MutableStateFlow(null)
+                    every { workspaces } returns MutableStateFlow(emptyList())
+                },
+                mockk { coEvery { takeAnswered("session") } returns emptyList() },
+                mockk {
+                    coEvery { snapshotForProject(any()) } returns
+                        com.aharou.feature.agent.domain.tool.custom.ToolSettingsStore.Snapshot()
+                    every { visible(any(), any(), any()) } answers { firstArg() }
+                },
+                mockk(relaxed = true)
+            )
+        }
     }
 
     private class ToolBatchTurn(

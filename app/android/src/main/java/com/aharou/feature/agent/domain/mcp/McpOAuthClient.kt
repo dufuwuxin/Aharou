@@ -3,6 +3,7 @@ package com.aharou.feature.agent.domain.mcp
 import android.net.Uri
 import com.aharou.core.security.KeystoreCipher
 import com.aharou.core.util.FileLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -115,7 +116,8 @@ class McpOAuthClient @Inject constructor(
         val base: McpOAuthConfig,
         val codeVerifier: String,
         val state: String,
-        val scope: McpScope
+        val scope: McpScope,
+        val workspacePath: String
     )
 
     private data class TokenResponse(
@@ -185,6 +187,7 @@ class McpOAuthClient @Inject constructor(
         clientSecret: String,
         redirectUri: String
     ): BeginResult = withContext(Dispatchers.IO) {
+        val workspacePath = configRepository.currentWorkspacePath()
         val discovery = discover(serverUrl)
         if (!isSecureOAuthEndpoint(discovery.authorizationEndpoint)) {
             throw McpOAuthFlowException(McpOAuthErrorKind.DISCOVERY_FAILED, "授权端点必须使用 HTTPS 或本机回环地址")
@@ -198,7 +201,9 @@ class McpOAuthClient @Inject constructor(
             cid = registered.first
             secret = registered.second
         }
-        val existing = configRepository.findEntry(serverName)?.server?.oauth
+        val entry = findScopedServer(serverName, scope, workspacePath)
+            ?: throw McpOAuthFlowException(McpOAuthErrorKind.INVALID_RESPONSE, "MCP server '$serverName' 不存在")
+        val existing = entry.oauth
         val base = McpOAuthConfig(
             clientId = cid,
             clientSecret = encryptSecret(secret),
@@ -210,16 +215,21 @@ class McpOAuthClient @Inject constructor(
             resource = discovery.resource,
             authorizationServer = discovery.authorizationServer,
             // 重新授权失败时保留旧令牌，别把已授权状态清掉。
-            accessToken = existing?.accessToken.orEmpty(),
-            refreshToken = existing?.refreshToken.orEmpty(),
+            // 先统一为落盘密文，避免旧明文配置令回调的条件比较误判。
+            accessToken = existing?.accessToken.orEmpty().let {
+                if (KeystoreCipher.isEncryptedString(it)) it else encryptSecret(it)
+            },
+            refreshToken = existing?.refreshToken.orEmpty().let {
+                if (KeystoreCipher.isEncryptedString(it)) it else encryptSecret(it)
+            },
             tokenType = existing?.tokenType ?: "Bearer",
             expiresAt = existing?.expiresAt ?: 0L
         )
         val verifier = McpPkce.newCodeVerifier()
         val stateValue = McpPkce.newState()
-        pending[serverName] = PendingAuth(base, verifier, stateValue, scope)
         // 先落盘 clientId 与各端点：中途关页面/失败后重试不必重新注册。
-        saveOAuth(serverName, scope, base)
+        saveOAuth(serverName, scope, workspacePath, existing, base)
+        pending[serverName] = PendingAuth(base, verifier, stateValue, scope, workspacePath)
         BeginResult.AuthUrl(buildAuthorizationUrl(base, McpPkce.codeChallengeS256(verifier), stateValue))
     }
 
@@ -317,7 +327,7 @@ class McpOAuthClient @Inject constructor(
                 .build()
             val tokens = postToken(p.base.tokenEndpoint, form)
             val updated = applyTokens(p.base, tokens)
-            saveOAuth(serverName, p.scope, updated)
+            saveOAuth(serverName, p.scope, p.workspacePath, p.base, updated)
             updated
         }
 
@@ -376,15 +386,53 @@ class McpOAuthClient @Inject constructor(
     suspend fun currentOAuth(serverName: String): McpOAuthConfig? =
         configRepository.findEntry(serverName)?.server?.oauth
 
-    private suspend fun saveOAuth(serverName: String, scope: McpScope, oauth: McpOAuthConfig?) {
-        configRepository.updateServerOAuth(serverName, scope, oauth)
+    private suspend fun findScopedServer(
+        serverName: String,
+        scope: McpScope,
+        workspacePath: String
+    ): McpServerConfig? {
+        val servers = if (scope == McpScope.GLOBAL) configRepository.getGlobalServers()
+        else configRepository.getProjectServers(workspacePath)
+        return servers.firstOrNull { it.name == serverName }
+    }
+
+    private suspend fun saveOAuth(
+        serverName: String,
+        scope: McpScope,
+        workspacePath: String,
+        expected: McpOAuthConfig?,
+        oauth: McpOAuthConfig
+    ) {
+        // 网络响应可能晚于撤销或重新授权；只向仍持有原授权的条目提交。
+        val outcome = configRepository.updateEntryAtomically(serverName, scope, workspacePath) { current ->
+            if (current.oauth == expected) current.copy(oauth = oauth) else null
+        }
+        when (outcome) {
+            McpUpdateOutcome.OK -> Unit
+            McpUpdateOutcome.NOT_FOUND -> throw McpOAuthFlowException(
+                McpOAuthErrorKind.INVALID_RESPONSE, "MCP server '$serverName' 不存在"
+            )
+            McpUpdateOutcome.NO_CHANGE -> throw McpOAuthFlowException(
+                McpOAuthErrorKind.INVALID_RESPONSE, "OAuth 授权状态已变化，请重试"
+            )
+            McpUpdateOutcome.WRITE_FAILED -> throw McpOAuthFlowException(
+                McpOAuthErrorKind.TOKEN_EXCHANGE_FAILED, "OAuth 配置写入失败，改动未生效"
+            )
+        }
     }
 
     /** 撤销授权：清空令牌但保留 clientId 与端点，方便重新授权。 */
     suspend fun revoke(serverName: String, scope: McpScope) {
-        val current = configRepository.findEntry(serverName)?.server?.oauth ?: return
-        saveOAuth(serverName, scope, current.copy(accessToken = "", refreshToken = "", expiresAt = 0L))
-        pending.remove(serverName)
+        val workspacePath = configRepository.currentWorkspacePath()
+        val current = findScopedServer(serverName, scope, workspacePath)?.oauth ?: return
+        val authorization = pending[serverName]
+        saveOAuth(
+            serverName, scope, workspacePath, current,
+            current.copy(accessToken = "", refreshToken = "", expiresAt = 0L)
+        )
+        if (authorization != null && authorization.scope == scope && authorization.workspacePath == workspacePath) {
+            pending.remove(serverName, authorization)
+        }
     }
 
     // ───────────────────────── 传输层令牌提供者 ─────────────────────────
@@ -400,7 +448,8 @@ class McpOAuthClient @Inject constructor(
     }
 
     private suspend fun resolve(serverName: String, forceRefresh: Boolean): String {
-        val entry = configRepository.findEntry(serverName)
+        val workspacePath = configRepository.currentWorkspacePath()
+        val entry = configRepository.getEffectiveEntriesFor(workspacePath).firstOrNull { it.server.name == serverName }
             ?: throw McpException(message = "MCP server '$serverName' 不存在，无法获取 OAuth 令牌")
         val oauth = entry.server.oauth
             ?: throw McpException(message = "MCP server '$serverName' 未配置 OAuth 授权")
@@ -413,11 +462,14 @@ class McpOAuthClient @Inject constructor(
                 throw McpException(message = "MCP server '$serverName' 的 OAuth 授权已失效，请在设置中重新授权")
             }
             val refreshed = try {
-                refreshTokens(oauth)
+                val updated = refreshTokens(oauth)
+                saveOAuth(serverName, entry.scope, workspacePath, oauth, updated)
+                updated
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 throw McpException(message = "MCP server '$serverName' 的 OAuth 令牌刷新失败：${e.message}", cause = e)
             }
-            saveOAuth(serverName, entry.scope, refreshed)
             FileLogger.i(TAG, "[$serverName] OAuth 令牌已刷新")
             return decrypt(refreshed.accessToken)
         }
