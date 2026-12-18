@@ -85,10 +85,28 @@ jobs:
             org.bouncycastle:bcprov-jdk18on \
             org.bouncycastle:bcpkix-jdk18on \
             org.apache.commons:commons-lang3; do
-            printf '\n=== project=:app configuration=lintClassPath dependency=%s ===\n' "$dependency" | tee -a reports/dependencies/lint-dependency-origin.txt
-            ./app/gradlew -p app :app:dependencyInsight \
-              --configuration lintClassPath --dependency "$dependency" \
-              --no-configuration-cache --console=plain 2>&1 | tee -a reports/dependencies/lint-dependency-origin.txt
+            printf '\n=== project=:app configuration=armsoloReleaseLintChecksClasspath dependency=%s ===\n' "$dependency" | tee -a reports/dependencies/lint-dependency-origin.txt
+            output=$(./app/gradlew -p app :app:dependencyInsight \
+              --configuration armsoloReleaseLintChecksClasspath --dependency "$dependency" \
+              --no-configuration-cache --console=plain 2>&1 | tee -a reports/dependencies/lint-dependency-origin.txt) || {
+              status=$?
+              printf 'status=error exit=%s\n' "$status" | tee -a reports/dependencies/lint-dependency-origin.txt
+              exit "$status"
+            }
+            if [[ -z "${output//[[:space:]]/}" ]]; then
+              printf 'status=empty-invalid\n' | tee -a reports/dependencies/lint-dependency-origin.txt
+              exit 1
+            elif grep -Fq 'No dependencies matching given input' <<< "$output"; then
+              printf 'status=not_present\n' | tee -a reports/dependencies/lint-dependency-origin.txt
+            elif grep -Eq '(^|[[:space:]])FAILED([[:space:]]|$)|Could not resolve' <<< "$output"; then
+              printf 'status=dependency_failure\n' | tee -a reports/dependencies/lint-dependency-origin.txt
+              exit 1
+            elif grep -Fq "$dependency" <<< "$output"; then
+              printf 'status=resolved\n' | tee -a reports/dependencies/lint-dependency-origin.txt
+            else
+              printf 'status=unclassified\n' | tee -a reports/dependencies/lint-dependency-origin.txt
+              exit 1
+            fi
           done
       - name: Upload lint dependency origin
         if: always()

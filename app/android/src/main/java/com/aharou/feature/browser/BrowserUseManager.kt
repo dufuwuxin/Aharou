@@ -554,24 +554,27 @@ class BrowserUseManager(
             } else {
                 SandboxPathResolver.resolveHostPath(linuxPath)
             }
-            if (localFile == null || !localFile.exists() || !localFile.isFile) {
+            val openedFile = if (localFile != null && ctx != null) {
+                SandboxPathResolver.openResolvedHostFile(localFile, ctx, sessionId)
+            } else null
+            if (openedFile == null) {
                 return android.webkit.WebResourceResponse("text/plain", "UTF-8", HTTP_STATUS_NOT_FOUND, "Not Found",
                     emptyMap(), "File not found: $host$path".byteInputStream())
             }
-            val mimeType = guessMimeType(localFile.name)
+            val mimeType = guessMimeType(openedFile.name)
             // For HTML mainframe responses, inject a `<meta viewport>` matching
             // the agent's session viewport when the page doesn't declare one.
             // Without this, Android WebView falls back to a hardcoded 980 CSS
             // px width regardless of the WebView's measured size, making
             // `set_viewport` look like a no-op for `minis://` HTML pages.
             val stream = if (mimeType == "text/html" && lastAppliedViewport != null) {
-                ensureMetaViewport(localFile.readBytes(), lastAppliedViewport!!.first)
+                val html = openedFile.inputStream.use { it.readBytes() }
+                ensureMetaViewport(html, lastAppliedViewport!!.first)
             } else {
-                localFile.inputStream()
+                openedFile.inputStream
             }
             return android.webkit.WebResourceResponse(mimeType, "UTF-8", HTTP_STATUS_OK, "OK",
-                mapOf("Access-Control-Allow-Origin" to "*"),
-                stream)
+                emptyMap(), stream)
         } catch (e: Exception) {
             Log.w(TAG, "minis:// intercept error (${e.javaClass.simpleName})")
             return null

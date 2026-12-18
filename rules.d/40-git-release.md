@@ -43,6 +43,8 @@ Tag 驱动发版，平时 `main` 上的提交不影响发布包。
 
 ## 发版
 
+**用户要求持续推进至 release-ready（硬规则）**：任务跨轮保持未结，以 `.aharou/task-list.md` 为续跑清单。逐项完成所有适用且可执行事项；阶段复盘、CI 中间态、局部检查或 APK 产出均不构成停工条件。遇真实外部阻塞时先继续其它已授权事项，并记录阻塞证据、缺少条件与下一步。只有所有适用待办和发布门槛均有最终 SHA 证据，或剩余事项确被不可绕过的外部约束阻断，才可结束并交接。release-ready 仅表示可提交发布，不自动授权 push、tag 或 publish；执行这些对外动作仍须单独满足授权。
+
 **版本号唯一事实源是 Git Tag / Commit，无需手写。** `versionName` 由 `gitVersionName()` 解析（tag `v1.7.0` → `1.7.0`，非 Tag 提交 → `1.7.0-dev.N+<hash>`）；`versionCode` 由 `gitCommitCount()` 递增。
 
 ### 发版节奏（本项目实际流程，以此为准）

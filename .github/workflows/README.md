@@ -1,6 +1,6 @@
 # Aharou CI and release signing
 
-[`ci.yml`](ci.yml) builds the ARM64 debug APK. [`android-release.yml`](android-release.yml) builds, signs and publishes releases. See [release signing](../../docs/release-signing.md) for artifact verification.
+[`ci.yml`](ci.yml) builds the ARM64 debug APK. [`android-release.yml`](android-release.yml) builds, signs and publishes releases. See [release signing](../docs/release-signing.md) for artifact verification.
 
 ## Shared build toolchain
 

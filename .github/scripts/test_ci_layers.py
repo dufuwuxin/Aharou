@@ -1,9 +1,12 @@
 """Offline contract tests; never execute Gradle or contact an Android device."""
 
+import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -261,12 +264,14 @@ class CiLayersTest(unittest.TestCase):
         self.assertIn("        shell: bash\n", trace)
         self.assertIn("          set -euo pipefail\n", trace)
         self.assertIn("          mkdir -p reports/dependencies\n", trace)
-        self.assertEqual(re.findall(r"(?m)^            \./app/gradlew (.+)$", trace),
+        self.assertEqual(re.findall(r"(?m)^            output=\$\(\./app/gradlew (.+)$", trace),
                          ["-p app :app:dependencyInsight \\"])
-        self.assertIn('              --configuration lintClassPath --dependency "$dependency" \\\n', trace)
+        self.assertIn('              --configuration armsoloReleaseLintChecksClasspath --dependency "$dependency" \\\n', trace)
         report = "reports/dependencies/lint-dependency-origin.txt"
-        self.assertIn(f"              --no-configuration-cache --console=plain 2>&1 | tee -a {report}\n", trace)
-        self.assertNotRegex(trace, r"\|\||set \+|\bcontinue\b")
+        for marker in ("status=error", "status=dependency_failure", "status=empty-invalid", "status=not_present", "status=resolved", "status=unclassified"):
+            self.assertIn(marker, trace)
+        self.assertIn(f"              --no-configuration-cache --console=plain 2>&1 | tee -a {report}) || {{\n", trace)
+        self.assertNotRegex(trace, r"set \+|\bcontinue\b")
         self.assertNotRegex(trace, r"(?m)^        (?:if|env|continue-on-error):")
         self.assertNotIn("continue-on-error", job)
         self.assertIn("        if: always()\n", upload)
@@ -282,12 +287,27 @@ class CiLayersTest(unittest.TestCase):
         stub = (
             'gradlew() {\n'
             '  printf "%s\\n" "$*" >> calls.txt\n'
-            '  printf "resolved %s\\n" "$*"\n'
-            '  if [ "$*" = ":app:dependencyInsight --configuration lintClassPath '
+            '  if [ "$*" = ":app:dependencyInsight --configuration armsoloReleaseLintChecksClasspath '
             '--dependency $FAIL_DEPENDENCY --no-configuration-cache --console=plain" ]; then\n'
             '    printf "insight failed\\n" >&2\n'
             '    return 7\n'
             '  fi\n'
+            '  requested="$5"\n'
+            '  requested="${requested%% *}"\n'
+            '  if [ -n "$NO_MATCH_DEPENDENCY" ] && [ "$requested" = "$NO_MATCH_DEPENDENCY" ]; then\n'
+            '    printf "No dependencies matching given input were found\\n"\n'
+            '    return 0\n'
+            '  fi\n'
+            '  if [ -n "$FAILED_DEPENDENCY" ] && [ "$requested" = "$FAILED_DEPENDENCY" ]; then\n'
+            '    printf "%s:1.0 FAILED\\n" "$requested"\n'
+            '    return 0\n'
+            '  fi\n'
+            '  if [ -n "$EMPTY_DEPENDENCY" ] && [ "$requested" = "$EMPTY_DEPENDENCY" ]; then return 0; fi\n'
+            '  if [ -n "$UNKNOWN_DEPENDENCY" ] && [ "$requested" = "$UNKNOWN_DEPENDENCY" ]; then\n'
+            '    printf "opaque output\\n"\n'
+            '    return 0\n'
+            '  fi\n'
+            '  printf "resolved %s\\n" "$*"\n'
             '  return 0\n'
             '}\n'
         )
@@ -296,18 +316,56 @@ class CiLayersTest(unittest.TestCase):
                 result = subprocess.run(
                     ["bash", "--noprofile", "--norc", "-c", stub + command],
                     cwd=directory, capture_output=True, text=True, check=False,
-                    env={"PATH": os.defpath, "FAIL_DEPENDENCY": failed},
+                    env={"PATH": os.defpath, "FAIL_DEPENDENCY": failed,
+                         "NO_MATCH_DEPENDENCY": "", "FAILED_DEPENDENCY": "",
+                         "EMPTY_DEPENDENCY": "", "UNKNOWN_DEPENDENCY": ""},
                 )
                 self.assertEqual(result.returncode, 7 if failed else 0, result.stdout + result.stderr)
                 expected = dependencies[:dependencies.index(failed) + 1] if failed else dependencies
-                calls = [f":app:dependencyInsight --configuration lintClassPath --dependency {dependency} "
+                calls = [f":app:dependencyInsight --configuration armsoloReleaseLintChecksClasspath --dependency {dependency} "
                          "--no-configuration-cache --console=plain" for dependency in expected]
                 self.assertEqual((Path(directory) / "calls.txt").read_text().splitlines(), calls)
                 output = (Path(directory) / report).read_text()
-                for call in calls:
-                    self.assertIn(f"resolved {call}\n", output)
+                for dependency in expected:
+                    if dependency == failed:
+                        break
+                    call = f":app:dependencyInsight --configuration armsoloReleaseLintChecksClasspath --dependency {dependency} "
+                    self.assertIn(f"resolved {call}--no-configuration-cache --console=plain\nstatus=resolved\n", output)
                 if failed:
-                    self.assertIn("insight failed\n", output)
+                    self.assertIn("insight failed\nstatus=error exit=7\n", output)
+
+        scenarios = {
+            "NO_MATCH_DEPENDENCY": ("status=not_present", 0, True),
+            "FAILED_DEPENDENCY": ("status=dependency_failure", 1, False),
+            "EMPTY_DEPENDENCY": ("status=empty-invalid", 1, False),
+            "UNKNOWN_DEPENDENCY": ("status=unclassified", 1, False),
+        }
+        for variable, (status, exit_code, completes_all) in scenarios.items():
+            with self.subTest(variable=variable), tempfile.TemporaryDirectory(dir=self.root) as directory:
+                env = {"PATH": os.defpath, "FAIL_DEPENDENCY": "",
+                       "NO_MATCH_DEPENDENCY": "", "FAILED_DEPENDENCY": "",
+                       "EMPTY_DEPENDENCY": "", "UNKNOWN_DEPENDENCY": ""}
+                env[variable] = dependencies[0]
+                result = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-c", stub + command],
+                    cwd=directory, capture_output=True, text=True, check=False, env=env,
+                )
+                self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
+                expected = dependencies if completes_all else dependencies[:1]
+                self.assertEqual(len((Path(directory) / "calls.txt").read_text().splitlines()), len(expected))
+                output = (Path(directory) / report).read_text()
+                self.assertIn(f"{status}\n", output)
+                if completes_all:
+                    self.assertEqual(output.count("status=resolved\n"), len(dependencies) - 1)
+                else:
+                    self.assertNotIn("status=resolved\n", output)
+    def test_lint_dependency_origin_uses_variant_lint_checks_configuration(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        start = workflow.index("      - name: Trace lint dependency origin\n")
+        end = workflow.index("      - name: Upload lint dependency origin\n", start)
+        trace = workflow[start:end]
+        self.assertIn("--configuration armsoloReleaseLintChecksClasspath", trace)
+        self.assertNotIn("armsoloReleaseRuntimeClasspath", trace)
 
     def test_dependency_graph_reports_are_archived_before_build_and_fail_closed(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -364,6 +422,160 @@ class CiLayersTest(unittest.TestCase):
                 if expected == 0:
                     for _, name in reports:
                         self.assertEqual((self.root / name).read_text(), "resolved\n")
+
+    def test_detekt_cli_uses_checked_in_configuration(self):
+        workflow = (ROOT / ".github/workflows/detekt.yml").read_text(encoding="utf-8")
+        self.assertTrue((ROOT / "app/detekt.yml").is_file())
+        self.assertIn('--config "$GITHUB_WORKSPACE/app/detekt.yml"', workflow)
+        self.assertNotIn('--config "$GITHUB_WORKSPACE/detekt.yml"', workflow)
+
+    def test_xanitizer_always_uploads_plugin_patrol_diagnostics(self):
+        workflow = (ROOT / ".github/workflows/xanitizer.yml").read_text(encoding="utf-8")
+        build = (ROOT / "app/android/build.gradle.kts").read_text(encoding="utf-8")
+        runner_path = ROOT / "app/android/src/test/java/com/aharou/feature/plugin/PluginPatrolRunner.kt"
+        runner = runner_path.read_text(encoding="utf-8")
+        name = "      - name: Upload plugin patrol diagnostics\n"
+        start = workflow.index(name)
+        end = workflow.find("\n      - ", start + len(name))
+        step = workflow[start:end if end >= 0 else None]
+
+        self.assertIn('layout.buildDirectory.dir("test-results/pluginPatrolTest")', build)
+        self.assertIn('StreamResult(File(directory, "TEST-${suite.name}.xml"))', runner)
+        self.assertIn("if: always()", step)
+        self.assertIn(
+            "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+            step,
+        )
+        self.assertIn("app/android/build/test-results/pluginPatrolTest/TEST-*.xml", step)
+        self.assertIn("if-no-files-found: error", step)
+        self.assertNotIn("latest.json", step)
+        self.assertLess(
+            workflow.index("Build Android app with project Gradle toolchain"),
+            start,
+        )
+
+    def test_precaution_stdout_sarif_is_strict_and_keeps_scanner_exit(self):
+        workflow = (ROOT / ".github/workflows/source-security.yml").read_text(encoding="utf-8")
+
+        def step(name):
+            marker = f"      - name: {name}" + chr(10)
+            start = workflow.index(marker)
+            end = workflow.find(chr(10) + "      - ", start + len(marker))
+            return workflow[start:end if end >= 0 else None]
+
+        def command(name):
+            block = step(name)
+            run_line = next((line for line in block.splitlines() if line.startswith("        run: ")), None)
+            self.assertIsNotNone(run_line, f"{name} must execute a shell command")
+            value = run_line[len("        run: "):]
+            if value != "|":
+                return value
+            lines = []
+            after_run = block.split(run_line, 1)[1].splitlines()[1:]
+            for line in after_run:
+                if line.startswith("          "):
+                    lines.append(line[10:])
+                elif not line:
+                    lines.append("")
+                else:
+                    break
+            return textwrap.dedent(chr(10).join(lines))
+
+        scan = command("Scan with Precaution")
+        validate = command("Require Precaution report")
+        code_scanning = step("Upload Precaution to code scanning")
+        artifact = step("Upload Precaution report")
+        self.assertIn("if: always()", step("Require Precaution report"))
+        self.assertIn("github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c", code_scanning)
+        self.assertIn("sarif_file: results.sarif", code_scanning)
+        self.assertIn("if: always()", code_scanning)
+        self.assertIn("if: always()", artifact)
+        self.assertIn("uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", artifact)
+        self.assertLess(workflow.index("Scan with Precaution"), workflow.index("Require Precaution report"))
+        self.assertLess(workflow.index("Require Precaution report"), workflow.index("Upload Precaution to code scanning"))
+        self.assertLess(workflow.index("Upload Precaution to code scanning"), workflow.index("Upload Precaution report"))
+        self.assertNotIn("raw_decode", validate)
+
+        fixture = {
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {"driver": {"name": "Precaution", "rules": [{"id": "PY017"}]}},
+                "results": [{
+                    "ruleId": "PY017",
+                    "level": "warning",
+                    "locations": [{"physicalLocation": {
+                        "artifactLocation": {"uri": "check.py"},
+                        "region": {"startLine": 2, "startColumn": 11},
+                    }}],
+                }],
+            }],
+        }
+        output = json.dumps(fixture, separators=(",", ":"))
+        binaries = self.root / "precaution-bin"
+        binaries.mkdir()
+        (binaries / "precli").write_text(
+            """#!/bin/sh
+printf '%s\\n' "$@" > "$PRECLI_ARGS"
+printf '%s' "$PRECLI_OUTPUT"
+printf '%s\\n' 'controlled diagnostic' >&2
+exit "$PRECLI_EXIT"
+""",
+            encoding="utf-8",
+        )
+        (binaries / "precli").chmod(0o755)
+        (binaries / "python3").symlink_to(sys.executable)
+        args = self.root / "precli-args"
+        env = {
+            "PATH": str(binaries),
+            "HOME": str(self.root),
+            "PRECLI_ARGS": str(args),
+            "PRECLI_OUTPUT": output,
+            "PRECLI_EXIT": "0",
+            "PYTHONNOUSERSITE": "1",
+        }
+        for status in (0, 1, 2):
+            with self.subTest(scanner_exit=status):
+                env["PRECLI_EXIT"] = str(status)
+                result = subprocess.run(
+                    ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", scan],
+                    cwd=self.root, capture_output=True, text=True, check=False, env=env,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(args.read_text(encoding="utf-8").splitlines(), ["--json", "-r", "."])
+                self.assertEqual((self.root / "results.sarif").read_text(encoding="utf-8"), output)
+                self.assertIn("controlled diagnostic", result.stderr)
+                checked = subprocess.run(
+                    ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", validate],
+                    cwd=self.root, capture_output=True, text=True, check=False, env=env,
+                )
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+
+        empty_results = json.loads(output)
+        del empty_results["runs"][0]["results"]
+        (self.root / "results.sarif").write_text(json.dumps(empty_results), encoding="utf-8")
+        checked = subprocess.run(
+            ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", validate],
+            cwd=self.root, capture_output=True, text=True, check=False, env=env,
+        )
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+
+        failed_invocation = json.loads(output)
+        failed_invocation["runs"][0]["invocations"] = [{"executionSuccessful": False}]
+        rejected = (
+            output + chr(10) + "Output written to file: results.sarif" + chr(10),
+            output[:-1], "", '{"version":"2.1.0","runs":[]}',
+            '{"version":"1.0.0","runs":[]}',
+            '{"version":"2.1.0","runs":[{}]}',
+            json.dumps(failed_invocation, separators=(",", ":")),
+        )
+        for invalid in rejected:
+            with self.subTest(invalid=invalid[:48]):
+                (self.root / "results.sarif").write_text(invalid, encoding="utf-8")
+                checked = subprocess.run(
+                    ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", validate],
+                    cwd=self.root, capture_output=True, text=True, check=False, env=env,
+                )
+                self.assertNotEqual(checked.returncode, 0, checked.stdout)
 
     def test_release_checks_raw_reports_before_packaging(self):
         text = (ROOT / ".github/workflows/android-release.yml").read_text()

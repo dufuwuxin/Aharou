@@ -3,9 +3,9 @@
 module.exports = [
   {
     ignores: [
-      'app/src/main/assets/translation/transformers.min.js',
-      'app/src/main/assets/scripts/eruda.min.js',
-      'app/src/main/assets/markdown/*.min.js',
+      'app/android/src/main/assets/translation/transformers.min.js',
+      'app/android/src/main/assets/scripts/eruda.min.js',
+      'app/android/src/main/assets/markdown/*.min.js',
     ],
   },
   require('@eslint/js').configs.recommended,

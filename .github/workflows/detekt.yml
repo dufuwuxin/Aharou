@@ -62,7 +62,7 @@ jobs:
           --input "$GITHUB_WORKSPACE" \
           --base-path "$GITHUB_WORKSPACE" \
           --build-upon-default-config \
-          --config "$GITHUB_WORKSPACE/detekt.yml" \
+          --config "$GITHUB_WORKSPACE/app/detekt.yml" \
           --report "sarif:$GITHUB_WORKSPACE/detekt.sarif.json"
 
     # Uploads results to GitHub repository using the upload-sarif action

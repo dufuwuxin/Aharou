@@ -36,7 +36,7 @@ Aharou 特有的部分是：子代理交付后只做只读核实（读文件、�
 
 - **别用聚合任务做日常验证**：`assembleDebug` / `assembleRelease` / `test` / `build` 可能包含多个 buildType；日常验证应明确选用 ArmsoloDebug。
 - **别用 `--rerun-tasks` 强制全量重编**：它与 dex 增量缓存冲突，会在 `dexBuilderArmsoloDebug` 上报 `NoSuchFileException` 并让后续编译停在 `UP-TO-DATE`（日志照样写 SUCCESSFUL，但 APK 不更新）。真要强制重编就删中间产物。
-- 产物：冒烟编译出 `app/android/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk`；Release先构建 unsigned `app/android/build/outputs/apk/armsolo/release/app-armsolo-release-unsigned.apk`，由独立签名任务产出 `Aharou-arm64-<版本>.apk` 与校验清单。
+- 产物：冒烟编译出 `app/android/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk`；Release先构建 unsigned `app/android/build/outputs/apk/armsolo/release/app-armsolo-release-unsigned.apk`，由独立签名任务产出 `Codebench-arm64-<版本>.apk` 与校验清单。
 - 唯一 flavor 为 `armsolo`（ARMv8 / `arm64-v8a`）；不再构建或发布 x86、x86-64 或 32 位 ARM 变体。
 - buildType 三个：`debug`（applicationId 后缀 `.debug`）、`beta`（后缀 `.beta`，与 release 同配置同签名，CI 用它出测试包）、`release`。三者可与正式版同机共存，日常验证用 `.debug` 即可。
 - 独立签名任务沿用仓库的四个 `AICODE_*` 密钥。CI 构建 job 不接触这些密钥，发布 job 单独获得 `contents: write`。本地签名仍用 `app/android/keystore.properties` 与 `app/android/aicode.jks`（均不入库）。

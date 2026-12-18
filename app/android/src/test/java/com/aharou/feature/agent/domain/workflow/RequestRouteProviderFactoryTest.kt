@@ -24,6 +24,7 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -98,9 +101,11 @@ class RequestRouteProviderFactoryTest {
             val second = async { fixture.request(two) }
             runCurrent()
 
+            val secondResult = withContext(Dispatchers.Default) {
+                withTimeout(10_000L) { second.await() }
+            }
             assertEquals(false, first.isCompleted)
-            assertEquals(true, second.isCompleted)
-            assertEquals(expectedResults.getValue(secondProviderId), second.await())
+            assertEquals(expectedResults.getValue(secondProviderId), secondResult)
             release.complete(Unit)
             assertEquals(expectedResults.getValue(firstProviderId), first.await())
             assertEquals("p1/m1", fixture.request(one))

@@ -44,6 +44,13 @@
 
 明确禁止：用「排期里、待办中、下个版本」代替完成；只报做过的部分让用户自己发现漏项。
 
+## 跨轮持续交付与代理执行（硬规则）
+
+- 用户明确要求持续推进到 release-ready 时，该任务跨轮保持未结；以 `.aharou/task-list.md` 续接，逐项完成可执行工作，不因阶段总结、计划或子代理自述停下。遇外部授权或真实环境阻塞，先继续其它已授权事项，再记录精确阻塞与可复验条件。
+- 只有全部适用发布门槛有同一最终提交的证据，或剩余事项确被不可绕过的外部约束阻断，才可结束本轮并交接。不得把静态检查、局部 CI、 APK 产出或子代理 `DELIVERED` 单独当成 release-ready。
+- release-ready 不等于获准 push、tag 或 publish；这些对外动作仍须单独满足授权。
+- 子代理应承担边界清楚且完整的工作单元。不得人为设置工具调用次数或 token 上限，持续执行到验收完成或真实平台/权限/安全硬限制；不得因次数、token 用量或暂时无日志提前停工。任务边界、写权限与独立验收不变；不得为省调用拆成无用代理，也不得换代理重置真实失败重试/熔断。
+
 ## 基本约定
 
 - Android 应用：Kotlin + Compose + Hilt + Coroutines/Flow，模块 `:app` / `:terminal-emulator` / `:terminal-view` / `:benchmark`。中间两个是 Termux 终端组件（包名 `com.termux.terminal` / `com.termux.view`），改终端功能优先动 `feature/terminal/`；`:benchmark` 是 Macrobenchmark，只在真机上用 `./app/gradlew -p app :benchmark:connectedCheck` 生成 `app/android/src/main/baseline-prof.txt`，日常不碰。

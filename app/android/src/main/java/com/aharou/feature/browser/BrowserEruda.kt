@@ -27,9 +27,8 @@ object BrowserEruda {
     fun setEnabled(context: Context, enabled: Boolean, webViews: List<WebView>) {
         context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
             .edit().putBoolean(PREF_KEY, enabled).apply()
+        runCatching { WebView.setWebContentsDebuggingEnabled(enabled) }
         if (enabled) {
-            // 同时打开远程调试，便于开发者工具里的元素审查行为与 Chrome 一致。
-            runCatching { WebView.setWebContentsDebuggingEnabled(true) }
             webViews.forEach { inject(it, autoShow = true) }
         } else {
             webViews.forEach { remove(it) }
@@ -38,7 +37,9 @@ object BrowserEruda {
 
     /** onPageFinished 钩子：开启状态下把 eruda 重新注入当前页面。 */
     fun onPageFinished(webView: WebView) {
-        if (isEnabled(webView.context)) inject(webView, autoShow = false)
+        val enabled = isEnabled(webView.context)
+        runCatching { WebView.setWebContentsDebuggingEnabled(enabled) }
+        if (enabled) inject(webView, autoShow = false)
     }
 
     private fun loadScript(context: Context): String {

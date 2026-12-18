@@ -1,7 +1,12 @@
 package com.aharou.feature.browser
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * 沙箱路径解析（Aharou 容器版）。
@@ -24,6 +29,70 @@ import java.io.File
  * ```
  */
 object SandboxPathResolver {
+    internal data class OpenedHostFile(val name: String, val inputStream: InputStream)
+
+    // 在返回描述符前复核实际目标，防止映射后文件被符号链接替换。
+    internal fun openResolvedHostFile(file: File, context: Context, sessionId: String?): OpenedHostFile? {
+        val filesDir = try {
+            context.filesDir.canonicalFile
+        } catch (_: Exception) {
+            return null
+        }
+        val roots = listOfNotNull(
+            sessionId?.takeIf(::isSafeSessionId)?.let {
+                File(filesDir, "aharou-sessions/$it/workspace")
+            },
+            File(filesDir, "aharou-global/memory"),
+            File(filesDir, "aharou"),
+            File(filesDir, "aharou-global/shared"),
+            File(filesDir, "rootfs/root"),
+        )
+        val candidate = file.absoluteFile
+        val root = roots.firstOrNull {
+            candidate.path == it.absolutePath || candidate.path.startsWith(it.absolutePath + File.separator)
+        } ?: return null
+        val canonicalRoot = try {
+            root.canonicalFile
+        } catch (_: Exception) {
+            return null
+        }
+        if (canonicalRoot != root.absoluteFile) return null
+
+        val rawDescriptor = try {
+            Os.open(
+                candidate.path,
+                OsConstants.O_RDONLY or OsConstants.O_NONBLOCK or OsConstants.O_NOFOLLOW,
+                0,
+            )
+        } catch (_: Exception) {
+            return null
+        }
+        try {
+            if (!OsConstants.S_ISREG(Os.fstat(rawDescriptor).st_mode)) return null
+            val descriptor = ParcelFileDescriptor.dup(rawDescriptor)
+            var streamOwnsDescriptor = false
+            try {
+                val openedPath = Os.readlink("/proc/self/fd/${descriptor.fd}")
+                if (openedPath != canonicalRoot.path &&
+                    !openedPath.startsWith(canonicalRoot.path + File.separator)
+                ) return null
+                val opened = OpenedHostFile(
+                    file.name,
+                    ParcelFileDescriptor.AutoCloseInputStream(descriptor),
+                )
+                streamOwnsDescriptor = true
+                return opened
+            } catch (_: Exception) {
+                return null
+            } finally {
+                if (!streamOwnsDescriptor) runCatching { descriptor.close() }
+            }
+        } catch (_: Exception) {
+            return null
+        } finally {
+            runCatching { Os.close(rawDescriptor) }
+        }
+    }
 
     /**
      * 解析当前会话内的容器路径到宿主文件。
@@ -36,15 +105,11 @@ object SandboxPathResolver {
      */
     fun resolveSessionHostPath(sessionId: String, linuxPath: String, context: Context): File? {
         val canonical = toCanonical(linuxPath) ?: return null
+        if (!isSafeSessionId(sessionId)) return null
         // /root/workspace 及其子路径 → session-scoped workspace 目录
         val workspaceRelative = stripPrefix(canonical, "/root/workspace")
         return if (workspaceRelative != null) {
-            val sessionWorkspace = File(
-                File(File(context.filesDir, "aharou-sessions"), sessionId),
-                "workspace"
-            )
-            if (workspaceRelative.isEmpty()) sessionWorkspace
-            else File(sessionWorkspace, workspaceRelative)
+            resolveUnder(context.filesDir, "aharou-sessions/$sessionId/workspace", workspaceRelative)
         } else resolveGlobalHostPath(canonical, context)
     }
 
@@ -109,39 +174,59 @@ object SandboxPathResolver {
 
         // bind mount：/root/.aharou/memory → filesDir/aharou-global/memory
         stripPrefix(canonical, "/root/.aharou/memory")?.let { rel ->
-            val base = File(File(filesDir, "aharou-global"), "memory")
-            return if (rel.isEmpty()) base else File(base, rel)
+            return resolveUnder(filesDir, "aharou-global/memory", rel)
         }
 
         // bind mount：/root/.aharou → filesDir/aharou
         stripPrefix(canonical, "/root/.aharou")?.let { rel ->
-            val base = File(filesDir, "aharou")
-            return if (rel.isEmpty()) base else File(base, rel)
+            return resolveUnder(filesDir, "aharou", rel)
         }
 
         // bind mount：/root/shared → filesDir/aharou-global/shared
         stripPrefix(canonical, "/root/shared")?.let { rel ->
-            val base = File(File(filesDir, "aharou-global"), "shared")
-            return if (rel.isEmpty()) base else File(base, rel)
+            return resolveUnder(filesDir, "aharou-global/shared", rel)
         }
 
         // 其余 /root/… → rootfs/root/…（含 /root/workspace 的 rootfs 副本）
         stripPrefix(canonical, "/root")?.let { rel ->
-            val base = File(File(filesDir, "rootfs"), "root")
-            return if (rel.isEmpty()) base else File(base, rel)
+            return resolveUnder(filesDir, "rootfs/root", rel)
         }
 
         return null
     }
 
+    private fun isSafeSessionId(sessionId: String): Boolean =
+        sessionId.isNotBlank() &&
+            sessionId != "." &&
+            sessionId != ".." &&
+            !sessionId.contains('/') &&
+            !sessionId.contains('\\') &&
+            !sessionId.contains('\u0000') &&
+            !File(sessionId).isAbsolute
+
+    private fun resolveUnder(filesDir: File, basePath: String, relativePath: String): File? {
+        return try {
+            val base = File(filesDir.canonicalFile, basePath)
+            val canonicalBase = base.canonicalFile
+            if (canonicalBase != base.absoluteFile) return null
+
+            val candidate = File(base, relativePath).canonicalFile
+            if (candidate.path == canonicalBase.path ||
+                candidate.path.startsWith(canonicalBase.path + File.separator)
+            ) candidate else null
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     /**
-     * 若 [path] 以 [prefix] 开头（完整路径段，不截断），返回剩余部分（含前导 `/`，
-     * 若为精确匹配则返回空字符串）；否则返回 null。
+     * 若 [path] 以 [prefix] 开头（完整路径段，不截断），返回无前导 `/` 的剩余部分；
+     * 若为精确匹配则返回空字符串，否则返回 null。
      */
     private fun stripPrefix(path: String, prefix: String): String? {
         if (!path.startsWith(prefix)) return null
         val rest = path.removePrefix(prefix)
         // 必须是路径边界：剩余为空、或以 / 开头（不允许 /root.foo 匹配 /root）
-        return if (rest.isEmpty() || rest.startsWith('/')) rest else null
+        return if (rest.isEmpty() || rest.startsWith('/')) rest.trimStart('/') else null
     }
 }

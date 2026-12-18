@@ -45,6 +45,66 @@ class CodeStructureTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(data["error"], "NAME_REQUIRED")
 
+    def test_kotlin_non_declarations_finish_before_timeout(self):
+        for label, prefix in (("spaces", " " * 4096), ("annotation", "@Marker" + " " * 4096)):
+            with self.subTest(source=label):
+                source = prefix + "!\nclass Holder {\n" + prefix + "!\n}\n"
+                (self.work / "slow.kt").write_text(source)
+                result = subprocess.run(
+                    [sys.executable, "-I", str(QUERY), "symbols", "--path", "slow.kt"],
+                    cwd=self.work, capture_output=True, text=True, timeout=1.0)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                data = json.loads(result.stdout)
+                self.assertFalse(data["partial"], data["errors"])
+                self.assertEqual(data["scanned_files"], 1)
+                self.assertEqual([(item["name"], item["kind"], item["line"])
+                                  for item in data["results"]], [("Holder", "class", 2)])
+
+    def test_kotlin_declaration_details_survive_prefixes(self):
+        lines = [
+            "@Marker public open class Outer<T> {",
+            "    @Marker private inner class Inner {",
+            '        @Deprecated("old") protected override suspend fun <T> String.convert(',
+            "            value: T",
+            "        ): T {",
+            "            return value",
+            "        }",
+            '        @Deprecated("old") internal override lateinit var payload: String',
+            '        val text = "class Phantom {}"',
+            "        // fun hidden() {}",
+            "    }",
+            "    @Marker private companion object {",
+            "        const val answer = 42",
+            "    }",
+            "}",
+            "@Marker public sealed interface Contract {",
+            "    fun invoke(): Int",
+            "}",
+            "internal typealias Alias = Outer<String>",
+            '@Deprecated("old") private inline fun <T> String.extension(value: T): T = value',
+            "object Singleton {",
+            "    val value = 1",
+            "}",
+            "annotation class Marker",
+        ]
+        expected = [
+            ("Outer", "class", 1, None), ("Inner", "class", 2, "Outer"),
+            ("convert", "method", 3, "Inner"), ("payload", "field", 8, "Inner"),
+            ("text", "field", 9, "Inner"), ("Companion", "object", 12, "Outer"),
+            ("answer", "field", 13, "Companion"), ("Contract", "interface", 16, None),
+            ("invoke", "method", 17, "Contract"), ("Alias", "type", 19, None),
+            ("extension", "fn", 20, None), ("Singleton", "object", 21, None),
+            ("value", "field", 22, "Singleton"), ("Marker", "class", 24, None),
+        ]
+        (self.work / "details.kt").write_text("\n".join(lines) + "\n")
+        result, data = self.run_query("symbols", "--path", "details.kt")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(data["partial"], data["errors"])
+        self.assertEqual(
+            [(item["name"], item["kind"], item["line"], item["container"], item["signature"])
+             for item in data["results"]],
+            [(*symbol, lines[symbol[2] - 1].strip()[:120]) for symbol in expected])
+
     def test_escape_and_symlink_are_rejected(self):
         outside = self.root / "outside.py"
         outside.write_text('def secret(): pass\n')
