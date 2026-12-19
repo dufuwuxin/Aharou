@@ -189,7 +189,6 @@ internal fun ContainerSection(
             ContainerHealthSection()
         }
     }
-
     if (showAddSheet) {
         ProfileEditSheet(
             initial = null,
@@ -200,7 +199,8 @@ internal fun ContainerSection(
             },
             onConfirm = { profile, setDefault ->
                 val id = "custom-${System.currentTimeMillis()}"
-                val final = profile.copy(id = id, name = profile.name.ifBlank { context.getString(R.string.container_custom_image) })
+                val final = profile.copy(id = id,
+                    name = profile.name.ifBlank { context.getString(R.string.container_custom_image) })
                 onSaveCustom(final)
                 if (setDefault) onSetDefaultContainer(final.id)
                 showAddSheetInternal = false
@@ -208,7 +208,6 @@ internal fun ContainerSection(
             }
         )
     }
-
     editingProfile?.let { editing ->
         ProfileEditSheet(
             initial = editing,
@@ -229,12 +228,12 @@ internal fun ContainerSection(
             }
         )
     }
-
     deletingProfile?.let { deleting ->
         AlertDialog(
             onDismissRequest = { deletingProfile = null },
             title = { Text(stringResource(R.string.container_delete_config)) },
-            text = { Text(stringResource(R.string.container_delete_confirm, deleting.name, deleteHint(context, deleting))) },
+            text = { Text(stringResource(R.string.container_delete_confirm,
+                deleting.name, deleteHint(context, deleting))) },
             confirmButton = {
                 TextButton(onClick = {
                     deleteImageCopy(deleting)
@@ -242,10 +241,10 @@ internal fun ContainerSection(
                     deletingProfile = null
                 }) { Text(stringResource(R.string.common_delete)) }
             },
-            dismissButton = { TextButton(onClick = { deletingProfile = null }) { Text(stringResource(R.string.common_cancel)) } }
+            dismissButton = {
+                TextButton(onClick = { deletingProfile = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
-
     pendingSwitch?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingSwitch = null },
@@ -258,10 +257,10 @@ internal fun ContainerSection(
                     pendingSwitch = null
                 }) { Text(stringResource(R.string.common_switch)) }
             },
-            dismissButton = { TextButton(onClick = { pendingSwitch = null }) { Text(stringResource(R.string.common_cancel)) } }
+            dismissButton = {
+                TextButton(onClick = { pendingSwitch = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
-
     pendingReset?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingReset = null },
@@ -274,10 +273,10 @@ internal fun ContainerSection(
                     if (editingProfile?.id == target.id) editingProfile = null
                 }) { Text(stringResource(R.string.container_reset)) }
             },
-            dismissButton = { TextButton(onClick = { pendingReset = null }) { Text(stringResource(R.string.common_cancel)) } }
+            dismissButton = {
+                TextButton(onClick = { pendingReset = null }) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
-
     // 大容器删一遍要几十秒：删完前用不可取消的进度框占住界面，避免用户以为卡住或重复点。
     resetState?.let { state ->
         AlertDialog(
@@ -562,7 +561,8 @@ internal fun ProfileEditSheet(
             ) {
                 Spacer(modifier = Modifier.size(36.dp))
                 Text(
-                    text = if (initial == null) stringResource(R.string.container_add_image) else stringResource(R.string.container_edit_image),
+                    text = if (initial == null) stringResource(R.string.container_add_image)
+                        else stringResource(R.string.container_edit_image),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
@@ -586,7 +586,6 @@ internal fun ProfileEditSheet(
                     Spacer(modifier = Modifier.size(36.dp))
                 }
             }
-
             // 中间可滚动表单区域：通过 weight(1f) 撑满剩余高度，杜绝左右 tab 切换时高度跳动
             Box(
                 modifier = Modifier
@@ -676,7 +675,8 @@ internal fun ProfileEditSheet(
                                         text = pickedName
                                             ?: if (pickedUri != null) stringResource(R.string.container_file_selected)
                                             else stringResource(R.string.container_select_image_file),
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.Medium),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -684,7 +684,6 @@ internal fun ProfileEditSheet(
                                 }
                             }
                         }
-
                         // 设为默认容器：远程工作区模式下本地 MCP 等服务的运行容器
                         Row(
                             modifier = Modifier
@@ -778,7 +777,6 @@ internal fun ProfileEditSheet(
         }
     }
 }
-
 /** 字符串列表编辑器：标题 + 逐项卡片（输入框 + 删除）+ 底部「添加」按钮，样式对齐 MCP 弹窗的参数编辑。 */
 @Composable
 private fun StringListEditor(
@@ -804,7 +802,8 @@ private fun StringListEditor(
         items.forEachIndexed { index, value ->
             Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -904,7 +903,8 @@ private fun MountListEditor(
         items.forEachIndexed { index, (local, container) ->
             Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -983,7 +983,6 @@ private fun MountListEditor(
         }
     }
 }
-
 /** 键值对列表编辑器：每项卡片含「变量名 + 变量值」与删除按钮，样式对齐 MCP 弹窗的环境变量编辑。 */
 @Composable
 private fun PairListEditor(
@@ -1011,7 +1010,8 @@ private fun PairListEditor(
         items.forEachIndexed { index, (k, v) ->
             Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(

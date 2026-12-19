@@ -139,7 +139,10 @@ class PluginAIProvider(
         reasoningEffort: String?,
     ): Flow<AIStreamChunk> = flow {
         currentCoroutineContext().ensureActive()
-        val request = buildRequest(systemPrompt, messages, tools, reasoningEffort)
+        val requestModel = model
+        val origin = privateStateOrigin(providerRef, pluginEndpoint(), requestModel, "plugin")
+        val request = buildRequest(systemPrompt, messages.forPrivateStateOrigin(origin), tools, reasoningEffort,
+            requestModel)
         val contextJson = Json.encodeToString(request.context)
         var sawFinal = false
         streamRequest(providerRef, Json.encodeToString(request), contextJson).collect { raw ->
@@ -166,7 +169,7 @@ class PluginAIProvider(
                 )
                 "final" -> {
                     val payload = requireNotNull(event.response) { "Provider final event is missing response" }
-                    emit(AIStreamChunk.Final(decodeResponse(Json.encodeToString(payload), tools)))
+                    emit(AIStreamChunk.Final(decodeResponse(Json.encodeToString(payload), tools, origin)))
                     sawFinal = true
                 }
                 "error" -> throw IllegalStateException(event.message ?: "Plugin provider failed")
@@ -177,10 +180,10 @@ class PluginAIProvider(
     }
 
     private fun buildRequest(systemPrompt: String, messages: List<AgentMessage>, tools: List<AgentTool>,
-        reasoningEffort: String?) =
+        reasoningEffort: String?, requestModel: String) =
         PluginProviderRequest(
             providerId = providerRef,
-            model = model,
+            model = requestModel,
             systemPrompt = systemPrompt,
             messages = messages.map(::toPluginMessage),
             tools = tools.map { tool -> PluginProviderTool(tool.name, tool.description,
@@ -192,7 +195,7 @@ class PluginAIProvider(
                 sessionMode),
         )
 
-    private fun decodeResponse(json: String, tools: List<AgentTool>): AIResponse {
+    private fun decodeResponse(json: String, tools: List<AgentTool>, origin: String?): AIResponse {
         val wire = Json.decodeFromString<PluginProviderWireResponse>(json)
         require(wire.inputTokens >= 0 && wire.outputTokens >= 0 && wire.cacheCreationTokens >= 0 &&
             (wire.cachedInputTokens == -1 || wire.cachedInputTokens >= 0)) { "Invalid plugin provider token usage" }
@@ -210,8 +213,11 @@ class PluginAIProvider(
         ) { "Plugin provider returned an undeclared tool call" }
         return AIResponse(wire.content, wire.toolCalls, wire.stopReason, wire.stopDetail, wire.reasoning,
             wire.signature, wire.thinkingBlocksJson, wire.inputTokens, wire.outputTokens,
-            wire.cachedInputTokens, wire.cacheCreationTokens, images = wire.images)
+            wire.cachedInputTokens, wire.cacheCreationTokens, images = wire.images,
+            privateStateOrigin = origin)
     }
+
+    private fun pluginEndpoint(): String = baseUrl.ifBlank { "plugin://aharou" }
 
     private fun toPluginMessage(message: AgentMessage): PluginProviderMessage = when (message) {
         is UserMessage -> PluginProviderMessage(message.id, "user", message.content, images = message.images)

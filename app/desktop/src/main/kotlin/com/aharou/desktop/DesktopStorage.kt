@@ -68,7 +68,8 @@ object DesktopStorage {
             reasoning = message.reasoning.ifBlank { null },
             signature = message.signature.ifBlank { null },
             thinkingBlocksJson = message.thinkingBlocksJson.ifBlank { null },
-            inputTokens = message.inputTokens
+            inputTokens = message.inputTokens,
+            privateStateOrigin = message.privateStateOrigin
         )
         database.agentMessageDao().insert(entity)
         touch(sessionId)

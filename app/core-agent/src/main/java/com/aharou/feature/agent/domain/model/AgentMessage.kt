@@ -30,7 +30,8 @@ sealed class AgentMessage {
          * 回放时按 path 重建 base64 喂模型；落库只存附件路径不存 base64（见 [MessagePersistenceUseCase]）。
          */
         val images: List<AgentImage> = emptyList(),
-        val inputTokens: Int = 0
+        val inputTokens: Int = 0,
+        val privateStateOrigin: String? = null
     ) : AgentMessage()
 
     @Serializable

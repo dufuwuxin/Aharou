@@ -52,6 +52,7 @@ internal fun parseResponsesOutput(output: JsonArray?): ResponsesOutput {
                         ResponsesPart.OUTPUT_TEXT -> text.append(part.str("text").orEmpty())
                         // 拒答说明在 refusal 字段，不归入则整个回复为空白
                         ResponsesPart.REFUSAL -> text.append(part.str("refusal").orEmpty())
+                        else -> Unit
                     }
                 }
 
@@ -97,8 +98,10 @@ internal fun parseResponsesOutput(output: JsonArray?): ResponsesOutput {
                         thinkingBlocksSnapshot = snapshot.toString()
                     }
                 }
+
+                else -> Unit
             }
-        }
+        }.getOrNull()
     }
     return ResponsesOutput(text.toString(), reasoning.toString(), toolCalls, images, thinkingBlocksSnapshot)
 }

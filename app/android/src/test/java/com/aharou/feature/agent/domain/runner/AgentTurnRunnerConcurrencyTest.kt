@@ -6,11 +6,15 @@ import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import com.aharou.feature.agent.data.task.ProjectTaskRepository
 import com.aharou.feature.agent.domain.checkpoint.CheckpointManager
 import com.aharou.feature.agent.domain.model.AgentContext
+import com.aharou.feature.agent.domain.mcp.McpManager
+import com.aharou.feature.agent.domain.mcp.McpTool
+import com.aharou.feature.agent.domain.mcp.McpToolDescriptor
 import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aharou.feature.agent.domain.session.SessionUseCase
 import com.aharou.feature.agent.domain.subagent.SubAgentWriteLease
 import com.aharou.feature.agent.domain.task.ProjectTaskExecutionCoordinator
 import com.aharou.feature.agent.domain.tool.ToolRegistry
+import com.aharou.feature.agent.domain.tool.AgentTool
 import com.aharou.feature.agent.domain.tool.custom.ToolInjectionGate
 import com.aharou.feature.agent.domain.tool.custom.ToolSettingsStore
 import com.aharou.feature.agent.domain.tool.question.PendingUserQuestionStore
@@ -46,6 +50,78 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class AgentTurnRunnerConcurrencyTest {
+    @Test fun runnerDoesNotExposeActiveWorkspaceMcpToolToAnotherWorkspaceSession() = runBlocking {
+        val fixture = Fixture()
+        val activeWorkspaceTool = McpTool(
+            mockk(relaxed = true), McpToolDescriptor(name = "read_secret")
+        )
+        val sessionWorkspaceTool = McpTool(
+            mockk(relaxed = true), McpToolDescriptor(name = "read_secret")
+        )
+        every { fixture.registry.getAvailableTools(any()) } returns listOf(activeWorkspaceTool)
+        coEvery { fixture.mcpManager.toolsForWorkspace("/workspace/a") } returns listOf(sessionWorkspaceTool)
+        every { fixture.gate.visible(any(), any(), any()) } answers { firstArg() }
+        fixture.turn("a") { emit(AgentEvent.Completed) }
+
+        fixture.runner.run(fixture.request("a").copy(projectRoot = "/workspace/a")).collect()
+
+        assertTrue(fixture.observedTools.any { it === sessionWorkspaceTool })
+        assertFalse(fixture.observedTools.any { it === activeWorkspaceTool })
+        coVerify(exactly = 1) { fixture.mcpManager.toolsForWorkspace("/workspace/a") }
+    }
+
+    @Test fun missingSessionStopsBeforeWorkspaceOrModelExecution() = runBlocking {
+        val fixture = Fixture()
+        coEvery { fixture.sessions.getSessionById("missing") } returns null
+
+        val events = mutableListOf<AgentEvent>()
+        fixture.runner.run(fixture.request("missing")).collect { events += it }
+
+        assertEquals(listOf(AgentEvent.Failed("目标会话不存在，已终止执行")), events)
+        coVerify(exactly = 0) { fixture.tasks.requireExecutionReady(any(), "missing") }
+        coVerify(exactly = 0) { fixture.persistence.buildHistory("missing", any()) }
+        verify(exactly = 0) { fixture.workflow.executeEvents(any(), any(), any(), any()) }
+    }
+
+    @Test fun sessionDeletedAfterRunnerPreflightStopsBeforeHistoryOrModelExecution() = runBlocking {
+        val fixture = Fixture()
+        val session = ChatSessionEntity(
+            "deleted", "title deleted", 1, 2, workspacePath = WORKSPACE,
+            providerId = "provider", model = "model",
+        )
+        coEvery { fixture.sessions.getSessionById("deleted") } returnsMany listOf(session, null)
+
+        val events = mutableListOf<AgentEvent>()
+        fixture.runner.run(fixture.request("deleted")).collect { events += it }
+
+        assertEquals(listOf(AgentEvent.Failed("目标会话不存在，已终止执行")), events)
+        coVerify(exactly = 2) { fixture.sessions.getSessionById("deleted") }
+        coVerify(exactly = 0) { fixture.questions.takeAnswered("deleted") }
+        coVerify(exactly = 0) { fixture.persistence.buildHistory("deleted", any()) }
+        verify(exactly = 0) { fixture.workflow.executeEvents(any(), any(), any(), any()) }
+    }
+
+    @Test fun sessionDeletedAfterMessagePersistenceStopsBeforeTitleOrProviderExecution() = runBlocking {
+        val fixture = Fixture()
+        val session = ChatSessionEntity(
+            "deleted-before-title", "title deleted", 1, 2, workspacePath = WORKSPACE,
+            providerId = "provider", model = "model",
+        )
+        coEvery { fixture.sessions.getSessionById("deleted-before-title") } returnsMany
+            listOf(session, session, null)
+        coEvery { fixture.questions.takeAnswered("deleted-before-title") } returns emptyList()
+
+        val events = mutableListOf<AgentEvent>()
+        fixture.runner.run(fixture.request("deleted-before-title").copy(skipTitleUpdate = false))
+            .collect { events += it }
+
+        assertEquals(listOf(AgentEvent.Failed("目标会话不存在，已终止执行")), events)
+        coVerify(exactly = 3) { fixture.sessions.getSessionById("deleted-before-title") }
+        coVerify(exactly = 0) { fixture.sessions.updateTitle("deleted-before-title", any()) }
+        coVerify(exactly = 0) { fixture.workflow.generateTitle("deleted-before-title", any()) }
+        verify(exactly = 0) { fixture.workflow.executeEvents(any(), any(), any(), any()) }
+    }
+
     @Test fun rootsInOneWorkspacePersistAndStartBeforeEitherFlowFinishes() = runBlocking {
         val fixture = Fixture()
         val a = fixture.start(this, "a")
@@ -386,12 +462,18 @@ class AgentTurnRunnerConcurrencyTest {
         val coordinator = ProjectTaskExecutionCoordinator()
         val tasks = mockk<ProjectTaskRepository>(relaxed = true)
         val workflow = mockk<AgentWorkflow>()
+        val registry = mockk<ToolRegistry>(relaxed = true)
+        val mcpManager = mockk<McpManager>(relaxed = true)
+        val gate = mockk<ToolInjectionGate>(relaxed = true)
         val toolRows = mutableMapOf<String, ToolRow>()
+        var observedTools: List<AgentTool> = emptyList()
         var afterToolResultWrite: () -> Unit = {}
         var beforeSettlement: suspend () -> Unit = {}
         private var timestamp = 0L
         private val toolTurns = mutableMapOf<String, Flow<AgentEvent>>()
         val persistence = mockk<MessagePersistenceUseCase>(relaxed = true)
+        val sessions = mockk<SessionUseCase>(relaxed = true)
+        val questions = mockk<PendingUserQuestionStore>()
         val leases = mockk<SubAgentWriteLease>()
         val started = listOf("a", "b", "child").associateWith { CompletableDeferred<AgentContext>() }
         val release = started.keys.associateWith { CompletableDeferred<Unit>() }
@@ -402,11 +484,7 @@ class AgentTurnRunnerConcurrencyTest {
             val androidContext = mockk<Context>(relaxed = true)
             every { androidContext.getString(R.string.chat_turn_cancelled) } returns "Turn cancelled"
             every { androidContext.getString(R.string.chat_tool_failed) } returns "Tool failed"
-            val sessions = mockk<SessionUseCase>(relaxed = true)
-            val registry = mockk<ToolRegistry>(relaxed = true)
-            val questions = mockk<PendingUserQuestionStore>()
             val workspaces = mockk<WorkspaceRepository>()
-            val gate = mockk<ToolInjectionGate>(relaxed = true)
             for (id in started.keys) {
                 coEvery { sessions.getSessionById(id) } returns ChatSessionEntity(
                     id, "title $id", 1, 2, workspacePath = WORKSPACE,
@@ -441,6 +519,7 @@ class AgentTurnRunnerConcurrencyTest {
             }
             every { workflow.executeEvents(any(), any(), any(), any()) } answers {
                 val context = secondArg<AgentContext>()
+                observedTools = thirdArg()
                 val id = requireNotNull(context.sessionId)
                 toolTurns[id] ?: flow {
                     started.getValue(id).complete(context)
@@ -448,7 +527,8 @@ class AgentTurnRunnerConcurrencyTest {
                     emit(AgentEvent.AssistantDelta("$id finished"))
                 }
             }
-            runner = AgentTurnRunner(workflow, registry, mockk(relaxed = true), mockk(relaxed = true),
+            every { gate.visible(any(), any(), any()) } answers { firstArg() }
+            runner = AgentTurnRunner(workflow, registry, mcpManager, mockk(relaxed = true), mockk(relaxed = true),
                 mockk(relaxed = true), sessions, coordinator, tasks, persistence,
                 mockk<CheckpointManager>(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
                 leases, workspaces, questions, gate, androidContext)

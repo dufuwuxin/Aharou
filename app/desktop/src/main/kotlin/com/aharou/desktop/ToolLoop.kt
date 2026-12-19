@@ -97,5 +97,6 @@ private fun AIResponse.toAssistantMessage(streamed: StringBuilder): AgentMessage
         reasoning = reasoning ?: "",
         signature = signature ?: "",
         thinkingBlocksJson = thinkingBlocksJson ?: "",
-        inputTokens = inputTokens
+        inputTokens = inputTokens,
+        privateStateOrigin = privateStateOrigin
     )

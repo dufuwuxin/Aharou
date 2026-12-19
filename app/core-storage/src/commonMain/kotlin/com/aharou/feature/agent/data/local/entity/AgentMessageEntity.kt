@@ -62,5 +62,7 @@ data class AgentMessageEntity(
     val variantGroupId: String? = null,
     /** 变体组内的版本序号（0 起）。只能追加在末尾（备份 DTO 按位置映射）。 */
     @ColumnInfo(defaultValue = "0")
-    val variantIndex: Int = 0
+    val variantIndex: Int = 0,
+    /** Opaque leaf-request identity for private reasoning state; null for legacy rows. */
+    val privateStateOrigin: String? = null
 )

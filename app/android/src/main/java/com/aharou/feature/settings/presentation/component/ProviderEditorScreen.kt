@@ -161,13 +161,19 @@ fun ProviderEditorScreen(
     onOnboardingDismissFetchDialog: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val pluginViewModel: com.aharou.feature.plugin.presentation.PluginViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val pluginViewModel: com.aharou.feature.plugin.presentation.PluginViewModel =
+        androidx.hilt.navigation.compose.hiltViewModel()
     val pluginProviders by pluginViewModel.providers.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val accountManager = rememberAccountProviderManager()
-    val providerId = androidx.compose.runtime.saveable.rememberSaveable { initialProvider?.id ?: System.currentTimeMillis().toString() }
-    val languageSettings = remember(context) { com.aharou.core.translation.ProviderLanguageSettings(context.applicationContext) }
-    var languageValue by androidx.compose.runtime.saveable.rememberSaveable(providerId) { mutableStateOf(languageSettings.get(providerId).wireValue) }
+    val providerId = androidx.compose.runtime.saveable.rememberSaveable {
+        initialProvider?.id ?: System.currentTimeMillis().toString()
+    }
+    val languageSettings =
+        remember(context) { com.aharou.core.translation.ProviderLanguageSettings(context.applicationContext) }
+    var languageValue by androidx.compose.runtime.saveable.rememberSaveable(providerId) {
+        mutableStateOf(languageSettings.get(providerId).wireValue)
+    }
     var lastSubmittedLanguage by remember(providerId) { mutableStateOf(languageValue) }
     val accountPreset = presetPrefill?.id?.takeIf { it.startsWith("account-") }?.removePrefix("account-")
         ?.let { com.aharou.feature.settings.data.account.AccountProviderKind.fromWireId(it) }
@@ -178,16 +184,21 @@ fun ProviderEditorScreen(
     var apiKey by remember { mutableStateOf(initialProvider?.apiKey ?: "") }
     var apiKeyVisible by remember { mutableStateOf(false) }
     var multiKeyEnabled by remember { mutableStateOf(initialProvider?.multiKeyEnabled ?: false) }
-    val apiKeys = remember { mutableStateListOf<ProviderKey>().apply { addAll(initialProvider?.apiKeys ?: emptyList()) } }
-    var keyRotationStrategy by remember { mutableStateOf(initialProvider?.keyRotationStrategy ?: KeyRotationStrategy.SEQUENTIAL) }
+    val apiKeys =
+        remember { mutableStateListOf<ProviderKey>().apply { addAll(initialProvider?.apiKeys ?: emptyList()) } }
+    var keyRotationStrategy by
+        remember { mutableStateOf(initialProvider?.keyRotationStrategy ?: KeyRotationStrategy.SEQUENTIAL) }
     var keyCooldownMinutes by remember { mutableIntStateOf(initialProvider?.keyCooldownMinutes ?: 5) }
-    var keySwitchStatusCodes by remember { mutableStateOf(initialProvider?.keySwitchStatusCodes?.joinToString(",") ?: "") }
+    var keySwitchStatusCodes by
+        remember { mutableStateOf(initialProvider?.keySwitchStatusCodes?.joinToString(",") ?: "") }
     var baseUrl by remember {
-        mutableStateOf(initialProvider?.baseUrl ?: accountPreset?.let { accountManager.baseUrl(it, providerId) } ?: presetPrefill?.baseUrl ?: "")
+        mutableStateOf(initialProvider?.baseUrl ?: accountPreset?.let { accountManager.baseUrl(it, providerId) }
+            ?: presetPrefill?.baseUrl ?: "")
     }
     val accountKind = accountManager.kind(baseUrl)
     var useFullUrl by remember { mutableStateOf(initialProvider?.useFullUrl ?: false) }
-    var useResponseApi by remember { mutableStateOf(initialProvider?.useResponseApi ?: presetPrefill?.useResponseApi ?: false) }
+    var useResponseApi by
+        remember { mutableStateOf(initialProvider?.useResponseApi ?: presetPrefill?.useResponseApi ?: false) }
     var anthropicCacheBreakpoints by remember { mutableStateOf(initialProvider?.anthropicCacheBreakpoints ?: true) }
     var openaiChatCacheKey by remember { mutableStateOf(initialProvider?.openaiChatCacheKey ?: false) }
     var maxConcurrentRequests by remember { mutableIntStateOf(initialProvider?.maxConcurrentRequests ?: 0) }
@@ -222,7 +233,9 @@ fun ProviderEditorScreen(
     }
     var showFallbackSheet by remember { mutableStateOf(false) }
     var showIconDialog by remember { mutableStateOf(false) }
-    val models = remember { mutableStateListOf<String>().apply { addAll(initialProvider?.models ?: presetPrefill?.models ?: emptyList()) } }
+    val models = remember {
+        mutableStateListOf<String>().apply { addAll(initialProvider?.models ?: presetPrefill?.models ?: emptyList()) }
+    }
     val customMetadataStore = remember { CustomModelMetadataStore(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var customMetadata by remember { mutableStateOf<Map<String, ModelMetadata>>(emptyMap()) }
@@ -269,14 +282,13 @@ fun ProviderEditorScreen(
         }
     }
     var showKeySettings by rememberSaveable(providerId) { mutableStateOf(false) }
-    var providerOptionsExpanded by androidx.compose.runtime.saveable.rememberSaveable(providerId) { mutableStateOf(false) }
+    var providerOptionsExpanded by
+        androidx.compose.runtime.saveable.rememberSaveable(providerId) { mutableStateOf(false) }
     var showHeadersSheet by remember { mutableStateOf(false) }
     var showScriptParamsSheet by remember { mutableStateOf(false) }
     var fetchDialogKey by remember { mutableIntStateOf(0) }
     val modelsListState = rememberLazyListState()
-    LaunchedEffect(initialTab) {
-        if (initialTab == 1) modelsListState.animateScrollToItem(1)
-    }
+    LaunchedEffect(initialTab) { if (initialTab == 1) modelsListState.animateScrollToItem(1) }
     var modelsOrderDirty by remember { mutableStateOf(false) }
     val rawFetchState by viewModel.fetchState.collectAsStateWithLifecycle()
     val fetchState = remember(rawFetchState, providerId) { rawFetchState.forProvider(providerId) }
@@ -288,9 +300,7 @@ fun ProviderEditorScreen(
     val dashboardTestState by viewModel.dashboardTestState.collectAsStateWithLifecycle()
     val dashboardScripts by viewModel.dashboardScripts.collectAsStateWithLifecycle()
     val modelMetadata by viewModel.modelMetadata.collectAsStateWithLifecycle()
-    val modelIdSet by remember {
-        derivedStateOf { models.toSet() }
-    }
+    val modelIdSet by remember { derivedStateOf { models.toSet() } }
     DisposableEffect(providerId) {
         viewModel.resetFetchState()
         viewModel.clearTestResults()
@@ -301,18 +311,14 @@ fun ProviderEditorScreen(
             viewModel.clearDashboardTestState()
         }
     }
-    LaunchedEffect(type, modelIdSet) {
-        viewModel.resolveModelMetadata(providerId, type, models.toList())
-    }
+    LaunchedEffect(type, modelIdSet) { viewModel.resolveModelMetadata(providerId, type, models.toList()) }
     LaunchedEffect(onboardingStep) {
         if (onboardingStep == OnboardingStep.SIMULATE_FETCH_DIALOG) {
             fetchDialogKey++
             showFetchDialog = true
         }
     }
-    LaunchedEffect(providerId) {
-        customMetadata = customMetadataStore.all()
-    }
+    LaunchedEffect(providerId) { customMetadata = customMetadataStore.all() }
     fun currentConfig() = accountManager.normalizeConfig(AIProviderConfig(
         id = providerId,
         name = name.ifEmpty { context.getString(R.string.provider_new) },
@@ -329,13 +335,15 @@ fun ProviderEditorScreen(
         defaultModel = if (pluginProviderRef != null || accountKind != null) {
             initialProvider?.defaultModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
         } else initialProvider?.defaultModel?.let { selected ->
-            selected.takeIf { it in models } ?: selected.takeIf { it.isNotBlank() }?.let { models.firstOrNull() }.orEmpty()
+            selected.takeIf { it in models }
+                ?: selected.takeIf { it.isNotBlank() }?.let { models.firstOrNull() }.orEmpty()
         }.orEmpty(),
         models = models.toList(),
         selectedModel = if (pluginProviderRef != null || accountKind != null) {
             initialProvider?.selectedModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
         } else initialProvider?.selectedModel?.let { selected ->
-            selected.takeIf { it in models } ?: selected.takeIf { it.isNotBlank() }?.let { models.firstOrNull() }.orEmpty()
+            selected.takeIf { it in models }
+                ?: selected.takeIf { it.isNotBlank() }?.let { models.firstOrNull() }.orEmpty()
         }.orEmpty(),
         useResponseApi = useResponseApi,
         anthropicCacheBreakpoints = anthropicCacheBreakpoints,
@@ -373,9 +381,7 @@ fun ProviderEditorScreen(
             customHeaders.any { it.first.isNotBlank() } ||
             models.isNotEmpty()
     // 与上次提交内容完全相同则跳过保存（改了又改回原值、或原样返回都不应触发 DB 写入）；编辑场景以进入时配置为基线，新建场景为 null 保证首次填写必存。
-    var lastSubmittedConfig by remember {
-        mutableStateOf(if (initialProvider != null) currentConfig() else null)
-    }
+    var lastSubmittedConfig by remember { mutableStateOf(if (initialProvider != null) currentConfig() else null) }
     fun saveCurrent() {
         if (!hasSubstantiveInput()) return
         val config = currentConfig()
@@ -398,7 +404,8 @@ fun ProviderEditorScreen(
     LaunchedEffect(fetchState, showFetchDialog, autoRemoveStaleModels) {
         if (!autoRemoveStaleModels) return@LaunchedEffect
         val state = fetchState
-        if (!showFetchDialog || state !is FetchState.Success || !state.owner.belongsTo(providerId)) return@LaunchedEffect
+        if (!showFetchDialog || state !is FetchState.Success ||
+            !state.owner.belongsTo(providerId)) return@LaunchedEffect
         val remote = state.models.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         if (remote.isEmpty()) return@LaunchedEffect
         val stale = models.filterNot { it in remote }
@@ -438,7 +445,8 @@ fun ProviderEditorScreen(
         containerColor = settingsPageBackground(),
         topBar = {
             TopAppBar(
-                title = { Text(if (initialProvider == null) stringResource(R.string.provider_add) else stringResource(R.string.provider_edit)) },
+                title = { Text(if (initialProvider == null) stringResource(R.string.provider_add) else
+                    stringResource(R.string.provider_edit)) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = settingsPageBackground(),
                     titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -448,37 +456,31 @@ fun ProviderEditorScreen(
                         if (modelSelection.selectionMode) modelSelection.exit() else {
                             modelsOrderDirty = false; saveCurrent(); onNavigateBack()
                         }
-                    }) {
-                        Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
-                    }
+                    }) { Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back)) }
                 },
                 actions = {
                     if (models.isNotEmpty()) {
                         IconButton(onClick = {
-                            if (modelSelection.selectionMode) modelSelection.exit() else modelSelection.enterSelectionMode()
+                            if (modelSelection.selectionMode) modelSelection.exit() else
+                                modelSelection.enterSelectionMode()
                         }) {
                             Icon(
                                 FeatherIcons.CheckSquare,
                                 contentDescription = stringResource(R.string.provider_models_select),
-                                tint = if (modelSelection.selectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = if (modelSelection.selectionMode) MaterialTheme.colorScheme.primary else
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                     IconButton(onClick = {
                         scope.launch { modelsListState.animateScrollToItem(1) }
                         showAddModelSheet = true
-                    }) {
-                        Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.provider_add_model))
-                    }
+                    }) { Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.provider_add_model)) }
                 }
             )
         },
     ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             LazyColumn(
                 state = modelsListState,
                 modifier = Modifier.fillMaxSize().imePadding().testTag("provider_editor_content"),
@@ -530,7 +532,8 @@ fun ProviderEditorScreen(
                             strategy = keyRotationStrategy,
                             onEnabledChange = { enabled ->
                                 multiKeyEnabled = enabled
-                                if (enabled && apiKeys.isEmpty() && apiKey.isNotBlank()) apiKeys.add(ProviderKey(apiKey))
+                                if (enabled && apiKeys.isEmpty() && apiKey.isNotBlank())
+                                    apiKeys.add(ProviderKey(apiKey))
                                 if (!enabled) showKeySettings = false
                             },
                             onManage = { showKeySettings = !showKeySettings }
@@ -563,7 +566,8 @@ fun ProviderEditorScreen(
                             title = stringResource(R.string.provider_fallback_title),
                             subtitle = fallbackChain
                                 .takeIf { it.isNotEmpty() }
-                                ?.let { chain -> fallbackChainSummary(chain) { id -> allProviders.firstOrNull { it.id == id }?.name ?: id } }
+                                ?.let { chain -> fallbackChainSummary(chain) { id ->
+                                        allProviders.firstOrNull { it.id == id }?.name ?: id } }
                                 ?: stringResource(R.string.provider_fallback_hint),
                             onClick = { showFallbackSheet = true }
                         )
@@ -578,9 +582,12 @@ fun ProviderEditorScreen(
                                             selected = languageValue == policy.wireValue,
                                             onClick = { languageValue = policy.wireValue; saveCurrent() },
                                             label = { Text(stringResource(when (policy) {
-                                                com.aharou.core.translation.ProviderLanguagePolicy.NATIVE -> R.string.provider_language_native
-                                                com.aharou.core.translation.ProviderLanguagePolicy.CHINESE -> R.string.provider_language_zh
-                                                com.aharou.core.translation.ProviderLanguagePolicy.ENGLISH -> R.string.provider_language_en
+                                                com.aharou.core.translation.ProviderLanguagePolicy.NATIVE ->
+                                                    R.string.provider_language_native
+                                                com.aharou.core.translation.ProviderLanguagePolicy.CHINESE ->
+                                                    R.string.provider_language_zh
+                                                com.aharou.core.translation.ProviderLanguagePolicy.ENGLISH ->
+                                                    R.string.provider_language_en
                                             })) },
                                         )
                                     }
@@ -595,7 +602,9 @@ fun ProviderEditorScreen(
                     ) {
                         SettingsRow(
                             title = stringResource(R.string.provider_request_support_title, providerTypeLabel(type)),
-                            subtitle = stringResource(if (accountKind != null) R.string.provider_support_account else if (pluginProviderRef != null) R.string.provider_support_plugin else R.string.provider_support_protocol)
+                            subtitle = stringResource(if (accountKind != null) R.string.provider_support_account
+                                else if (pluginProviderRef != null) R.string.provider_support_plugin
+                                else R.string.provider_support_protocol)
                         )
                         SettingsDivider()
                         // 端侧模型不走 HTTP：完整 URL、新版端点、缓存这些开关对它们没有意义。
@@ -607,7 +616,8 @@ fun ProviderEditorScreen(
                             onCheckedChange = { useFullUrl = it }
                         )
                         }
-                        if (accountKind == null) ProviderServiceTierRow(type, customHeaders, useResponseApi) { useResponseApi = it }
+                        if (accountKind == null)
+                            ProviderServiceTierRow(type, customHeaders, useResponseApi) { useResponseApi = it }
                         ProviderConcurrencyLimitSection(providerId, maxConcurrentRequests) {
                             maxConcurrentRequests = it
                             saveCurrent()
@@ -637,7 +647,8 @@ fun ProviderEditorScreen(
                             )
                         }
                         if (type != ProviderType.OPENAI && type != ProviderType.ANTHROPIC) {
-                            SettingsRow(title = stringResource(R.string.provider_cache_automatic), subtitle = stringResource(R.string.provider_cache_automatic_hint))
+                            SettingsRow(title = stringResource(R.string.provider_cache_automatic),
+                                subtitle = stringResource(R.string.provider_cache_automatic_hint))
                         }
                         }
                     ProviderMiddlewareOptionsGroup(
@@ -732,7 +743,8 @@ fun ProviderEditorScreen(
                             modifier = Modifier.padding(top = Spacing.sm, bottom = Spacing.xs),
                             actions = ProviderModelSelectionActions(
                                 pluginProviderSelected = pluginProviderRef != null,
-                                onBatchTest = { modelSelection.selectedIds.forEach { model -> viewModel.testModel(currentConfig(), model) } },
+                                onBatchTest = { modelSelection.selectedIds.forEach { model ->
+                                    viewModel.testModel(currentConfig(), model) } },
                                 onBatchDelete = { showBatchDeleteConfirm = true },
                             )
                         )
@@ -756,7 +768,8 @@ fun ProviderEditorScreen(
                                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 ) {
-                                    Icon(FeatherIcons.CheckSquare, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Icon(FeatherIcons.CheckSquare, contentDescription = null,
+                                        modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(Spacing.xs))
                                     Text(stringResource(R.string.provider_models_select))
                                 }
@@ -839,7 +852,9 @@ fun ProviderEditorScreen(
                                     ) {
                                         ProviderModelRow(
                                             model = model,
-                                            metadata = mergeModelMetadata(model, modelMetadata[modelMetadataKey(providerId, model)], customMetadata[modelMetadataKey(providerId, model)]),
+                                            metadata = mergeModelMetadata(model,
+                                                modelMetadata[modelMetadataKey(providerId, model)],
+                                                customMetadata[modelMetadataKey(providerId, model)]),
                                             // 别名没动过（等于系统原名或未设置）就显示模型名称；改过才显示别名。
                                             alias = customMetadata[modelMetadataKey(providerId, model)]?.let { meta ->
                                                 val isCustom = meta.customName
@@ -866,9 +881,11 @@ fun ProviderEditorScreen(
                                             selectionMode = modelSelection.selectionMode,
                                             selected = modelSelection.isSelected(model),
                                             onToggleSelect = { modelSelection.toggle(model) },
-                                            dragModifier = if (modelSelection.selectionMode) Modifier else Modifier.longPressDraggableHandle(
+                                            dragModifier = if (modelSelection.selectionMode) Modifier else
+                                                Modifier.longPressDraggableHandle(
                                                 onDragStarted = {
-                                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                                    hapticFeedback.performHapticFeedback(
+                                                        HapticFeedbackType.GestureThresholdActivate)
                                                 },
                                                 onDragStopped = {
                                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.GestureEnd)
@@ -904,11 +921,7 @@ fun ProviderEditorScreen(
         }
     )
     if (showTypeSheet) {
-        ProviderTypeSelectionSheet(
-            selected = type,
-            onSelected = { type = it },
-            onDismiss = { showTypeSheet = false }
-        )
+        ProviderTypeSelectionSheet(selected = type, onSelected = { type = it }, onDismiss = { showTypeSheet = false })
     }
     if (showScriptPickerSheet) {
         ScriptPickerBottomSheet(
@@ -947,21 +960,12 @@ fun ProviderEditorScreen(
             onDismiss = { showScriptPickerSheet = false }
         )
     }
-
     if (showHeadersSheet) {
-        ProviderHeadersSheet(
-            headers = customHeaders,
-            onDismiss = { showHeadersSheet = false }
-        )
+        ProviderHeadersSheet(headers = customHeaders, onDismiss = { showHeadersSheet = false })
     }
-
     if (showScriptParamsSheet) {
-        ProviderScriptParamsSheet(
-            params = scriptParams,
-            onDismiss = { showScriptParamsSheet = false }
-        )
+        ProviderScriptParamsSheet(params = scriptParams, onDismiss = { showScriptParamsSheet = false })
     }
-
     if (showAddModelSheet) {
         key(editingModel) {
             AddModelSheet(
@@ -976,7 +980,8 @@ fun ProviderEditorScreen(
                 } else {
                     stringResource(R.string.common_add)
                 },
-                initial = editingModel?.let { mergeModelMetadata(it, modelMetadata[modelMetadataKey(providerId, it)], customMetadata[modelMetadataKey(providerId, it)]) },
+                initial = editingModel?.let { mergeModelMetadata(it, modelMetadata[modelMetadataKey(providerId, it)],
+                    customMetadata[modelMetadataKey(providerId, it)]) },
                 defaultAlias = editingModel?.let { model ->
                     modelMetadata[modelMetadataKey(providerId, model)]?.displayName
                         ?.takeIf { it.isNotBlank() && it != model }
@@ -1069,9 +1074,7 @@ fun ProviderEditorScreen(
             currentIcon = customIcon,
             onPickGallery = {
                 showIconDialog = false
-                iconPickLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+                iconPickLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
             onConfirmLink = { link ->
                 applyIcon(link)
@@ -1128,10 +1131,7 @@ private fun ProviderSwitchRow(
                 )
             }
         }
-        AppSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange
-        )
+        AppSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

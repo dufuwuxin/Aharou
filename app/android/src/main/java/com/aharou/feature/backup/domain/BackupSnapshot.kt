@@ -246,7 +246,9 @@ data class AgentMessageDto(
     val error: String? = null,
     /** 消息变体分组 id 与组内版本序号（见 [com.aharou.feature.agent.data.local.entity.AgentMessageEntity]）。 */
     val variantGroupId: String? = null,
-    val variantIndex: Int = 0
+    val variantIndex: Int = 0,
+    /** Opaque source identity for private reasoning state; absent in legacy backups. */
+    val privateStateOrigin: String? = null
 )
 
 @Serializable

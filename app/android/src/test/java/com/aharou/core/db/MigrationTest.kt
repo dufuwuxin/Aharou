@@ -7,6 +7,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aharou.feature.agent.data.local.database.AgentDatabase
+import com.aharou.feature.agent.data.local.entity.AgentMessageEntity
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -225,6 +227,56 @@ class MigrationTest {
             .build()
         db.openHelper.writableDatabase
         assertEquals(0, readCachedInputTokens(db.openHelper.readableDatabase, "unknown-boundary"))
+        db.close()
+    }
+
+    @Test
+    fun private_state_origin_round_trips_in_current_database() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AgentDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val message = AgentMessageEntity(
+            id = "private-state-round-trip",
+            sessionId = "s1",
+            role = "ASSISTANT",
+            content = "visible answer",
+            timestamp = 1L,
+            reasoning = "private reasoning",
+            signature = "private signature",
+            thinkingBlocksJson = "[{}]",
+            privateStateOrigin = "pso:v1:opaque"
+        )
+        db.agentMessageDao().insert(message)
+
+        val restored = db.agentMessageDao().getMessagesBySessionOnce("s1").single()
+
+        assertEquals(message.reasoning, restored.reasoning)
+        assertEquals(message.signature, restored.signature)
+        assertEquals(message.thinkingBlocksJson, restored.thinkingBlocksJson)
+        assertEquals(message.privateStateOrigin, restored.privateStateOrigin)
+        db.close()
+    }
+
+    @Test
+    fun migrate_86_to_87_preserves_legacy_messages_with_null_private_origin() {
+        helper.createDatabase(dbName, 86).apply {
+            insertMessage(this, "legacy-private-state", 1_999L, 7)
+            close()
+        }
+
+        val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
+            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .build()
+        db.openHelper.writableDatabase
+        db.openHelper.readableDatabase.query(
+            "SELECT id, content, privateStateOrigin FROM agent_messages WHERE id = ?",
+            arrayOf("legacy-private-state")
+        ).use { cursor ->
+            assertTrue("upgrade should preserve legacy message", cursor.moveToFirst())
+            assertEquals("legacy-private-state", cursor.getString(0))
+            assertEquals("ok", cursor.getString(1))
+            assertTrue("legacy private source must remain unknown", cursor.isNull(2))
+        }
         db.close()
     }
 

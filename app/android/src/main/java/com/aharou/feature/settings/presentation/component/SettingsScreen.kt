@@ -253,17 +253,15 @@ fun SettingsScreen(
     val terminalSettings by viewModel.terminalSettings.collectAsStateWithLifecycle()
     val proxyConfig by viewModel.proxyConfig.collectAsStateWithLifecycle()
     val proxyTestState by viewModel.proxyTestState.collectAsStateWithLifecycle()
-
     val context = LocalContext.current
     val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-
-
     var sectionHistory by rememberSaveable(standaloneSection) {
         mutableStateOf(standaloneSection?.let(::listOf) ?: listOf(SettingsSection.Menu))
     }
     var section: SettingsSection by remember<kotlin.properties.ReadWriteProperty<Any?, SettingsSection>> {
         object : kotlin.properties.ReadWriteProperty<Any?, SettingsSection> {
-            override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): SettingsSection = sectionHistory.last()
+            override fun getValue(thisRef: Any?,
+                property: kotlin.reflect.KProperty<*>): SettingsSection = sectionHistory.last()
             override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: SettingsSection) {
                 sectionHistory = com.aharou.feature.settings.presentation.settingsNavigationPath(sectionHistory, value)
             }
@@ -281,7 +279,6 @@ fun SettingsScreen(
     var createToolRequested by remember { mutableStateOf(false) }
     var showMcpImportSheet by remember { mutableStateOf(false) }
     var showMcpExportSheet by remember { mutableStateOf(false) }
-
     LaunchedEffect(onboardingStep) {
         when (onboardingStep) {
             OnboardingStep.CONFIG_PROVIDER -> {
@@ -471,7 +468,6 @@ fun SettingsScreen(
         }
         viewModel.clearSkillMoveResult()
     }
-
     // 编辑保存后回详情页：等列表刷新出新快照再换，避免详情页停在保存前的旧值（改名时按新名找）。
     LaunchedEffect(subAgents, pendingSubAgentName) {
         val target = pendingSubAgentName ?: return@LaunchedEffect
@@ -480,15 +476,13 @@ fun SettingsScreen(
             pendingSubAgentName = null
         }
     }
-
     // 首次（或公告内容更新后）进入「容器与镜像」页自动弹出使用说明；哈希比对在 ViewModel 完成。
     LaunchedEffect(section, containerAnnouncementOutdated) {
-        if (section == SettingsSection.Container && containerAnnouncementOutdated && containerAnnouncementText.isNotBlank()) {
+        if (section == SettingsSection.Container && containerAnnouncementOutdated &&
+            containerAnnouncementText.isNotBlank()) {
             showContainerAnnouncement = true
         }
     }
-
-
     // 分区入口：进日志页前刷新一次，并把返回目标指回「更多」分组
     val openSection: (SettingsSection) -> Unit = { target ->
         if (target == SettingsSection.Connectors) connectorsReturnSection = section
@@ -498,7 +492,6 @@ fun SettingsScreen(
         }
         section = target
     }
-
     // 菜单内容：窄窗当首页用，大屏当常驻左栏用，共用同一份。滚动位置必须提到 AnimatedContent 之外持有，
     // 否则菜单页被切走时 dispose 掉的 rememberScrollState 会让返回时跳回顶部。
     val menuScrollState = rememberScrollState()
@@ -533,7 +526,6 @@ fun SettingsScreen(
             }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
-
         // 过渡期间退场页会向左移出自身区域（sizeTransform 为 null 时 AnimatedContent 不裁剪），
         // 不夹住就会画到大屏左侧常驻菜单上。
         Box(modifier = Modifier.weight(1f).clipToBounds()) {
@@ -561,7 +553,8 @@ fun SettingsScreen(
                 viewModel = viewModel,
                 initialProvider = editingProvider,
                 presetPrefill = providerPresetPrefill,
-                initialTab = if (onboardingStep == OnboardingStep.PROVIDER_FETCH_MODELS || onboardingStep == OnboardingStep.SIMULATE_FETCH_DIALOG) 1 else 0,
+                initialTab = if (onboardingStep == OnboardingStep.PROVIDER_FETCH_MODELS ||
+                    onboardingStep == OnboardingStep.SIMULATE_FETCH_DIALOG) 1 else 0,
                 onboardingStep = onboardingStep,
                 onOnboardingModelAdded = onOnboardingModelAdded,
                 onOnboardingDismissFetchDialog = onOnboardingDismissFetchDialog,
@@ -573,7 +566,6 @@ fun SettingsScreen(
                     viewModel.saveProvider(provider)
                 }
             )
-
             current == SettingsSection.SkillEditor -> SkillEditorScreen(
                 initial = editingSkill,
                 saveState = skillSaveState,
@@ -682,14 +674,16 @@ fun SettingsScreen(
                                 )
                             }
                             IconButton(onClick = { showContainerAddSheet = true }) {
-                                Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.container_add_image))
+                                Icon(FeatherIcons.Plus,
+                                    contentDescription = stringResource(R.string.container_add_image))
                             }
                         }
                         SettingsSection.ContainerDownloads -> {
                             IconButton(onClick = { showImageSourceSheet = true }) {
                                 Icon(
                                     FeatherIcons.Globe,
-                                    contentDescription = stringResource(R.string.container_download_current_source_title),
+                                    contentDescription =
+                                        stringResource(R.string.container_download_current_source_title),
                                     tint = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -780,7 +774,8 @@ fun SettingsScreen(
                         }
                         SettingsSection.Log -> {
                             IconButton(onClick = { viewModel.refreshLogs() }) {
-                                Icon(FeatherIcons.RefreshCw, contentDescription = stringResource(R.string.settings_refresh_logs))
+                                Icon(FeatherIcons.RefreshCw,
+                                    contentDescription = stringResource(R.string.settings_refresh_logs))
                             }
                         }
                         SettingsSection.TokenStats -> {
@@ -864,7 +859,8 @@ fun SettingsScreen(
                         section = SettingsSection.ProviderEditor
                     },
                     onDelete = { viewModel.deleteProvider(it.id) },
-                    onAdd = { preset -> editingProviderId = null; providerPresetPrefill = preset; section = SettingsSection.ProviderEditor },
+                    onAdd = { preset -> editingProviderId = null; providerPresetPrefill = preset;
+                        section = SettingsSection.ProviderEditor },
                     onReorder = { fromIndex, toIndex ->
                         viewModel.reorderProviders(fromIndex, toIndex)
                     }
@@ -973,7 +969,8 @@ fun SettingsScreen(
                         onExport = { viewModel.exportSkill(entry) },
                         exporting = skillExportState is SkillExportState.Running,
                         members = subAgents, bindingSaveState = skillBindingSaveState,
-                        onSetMemberBinding = { member, bound -> viewModel.setSubAgentSkillBinding(member, entry.name, bound) },
+                        onSetMemberBinding = { member, bound ->
+                            viewModel.setSubAgentSkillBinding(member, entry.name, bound) },
                         onOpenMember = { member ->
                             editingSubAgent = member
                             subAgentEditorReturn = SettingsSection.SubAgents
@@ -1004,7 +1001,9 @@ fun SettingsScreen(
                             selectedSubAgent = card
                             section = SettingsSection.SubAgentDetail
                         } else {
-                            android.widget.Toast.makeText(context, context.getString(R.string.team_role_card_missing, name), android.widget.Toast.LENGTH_LONG).show()
+                            android.widget.Toast.makeText(context,
+                                context.getString(R.string.team_role_card_missing, name),
+                                android.widget.Toast.LENGTH_LONG).show()
                         }
                     })
                 SettingsSection.Tools -> ToolManagementSection(
@@ -1443,7 +1442,8 @@ private fun SkillImportResultDialog(state: SkillImportState, onDismiss: () -> Un
                             report.diagnostics.forEach { diagnostic ->
                                 Text(
                                     text = if (diagnostic.line != null && diagnostic.column != null) {
-                                        stringResource(R.string.skills_import_frontmatter_warning, diagnostic.line, diagnostic.column)
+                                        stringResource(R.string.skills_import_frontmatter_warning,
+                                            diagnostic.line, diagnostic.column)
                                     } else {
                                         stringResource(R.string.skills_import_frontmatter_warning_unknown)
                                     },

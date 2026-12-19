@@ -68,6 +68,7 @@ fun parseInteractionSteps(steps: JsonArray?): InteractionsOutput {
                     when (content.str("type")) {
                         InteractionContent.TEXT -> text.append(content.str("text").orEmpty())
                         InteractionContent.IMAGE -> content.toAgentImage()?.let { images.add(it) }
+                        else -> Unit
                     }
                 }
 
@@ -89,8 +90,10 @@ fun parseInteractionSteps(steps: JsonArray?): InteractionsOutput {
                         )
                     )
                 }
+
+                else -> Unit
             }
-        }
+        }.getOrNull()
     }
     return InteractionsOutput(
         text = text.toString(),

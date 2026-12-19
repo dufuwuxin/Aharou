@@ -40,7 +40,8 @@ internal fun StatefulAgentWorkflow.reduce(
                 signature = action.response.signature ?: "",
                 thinkingBlocksJson = action.response.thinkingBlocksJson ?: "",
                 images = action.response.images,
-                inputTokens = action.response.inputTokens
+                inputTokens = action.response.inputTokens,
+                privateStateOrigin = action.response.privateStateOrigin
             )
             newState = state.copy(
                 messages = state.messages + assistantMsg,

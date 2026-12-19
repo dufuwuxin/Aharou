@@ -28,6 +28,7 @@ data class HistoryRow(
     val isContextSummary: Boolean,
     val isCompactionMarker: Boolean,
     val isError: Boolean = false,
+    val privateStateOrigin: String? = null,
 )
 
 /** 测试与内存态（幽灵消息）转投影，让两条来源走同一套回放逻辑。 */
@@ -50,6 +51,7 @@ fun AgentMessageEntity.toHistoryRow(): HistoryRow = HistoryRow(
     isContextSummary = isContextSummary,
     isCompactionMarker = isCompactionMarker,
     isError = isError,
+    privateStateOrigin = privateStateOrigin,
 )
 
 /** 投影还原成实体：未投影的列（toolArgs / 输出用量）在回放里不参与判断，取默认值。 */
@@ -72,4 +74,5 @@ fun HistoryRow.toEntity(): AgentMessageEntity = AgentMessageEntity(
     isContextSummary = isContextSummary,
     isCompactionMarker = isCompactionMarker,
     isError = isError,
+    privateStateOrigin = privateStateOrigin,
 )

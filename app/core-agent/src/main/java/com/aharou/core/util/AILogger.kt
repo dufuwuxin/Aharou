@@ -243,7 +243,11 @@ object AILogger {
             }.onFailure { errorSink("清空 AI 会话日志失败", it) }
             latch.countDown()
         }
-        runCatching { latch.await(FLUSH_SECONDS, java.util.concurrent.TimeUnit.SECONDS) }
+        try {
+            latch.await(FLUSH_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Throwable) {
+            // Flush is best effort; return bytes removed even when caller times out.
+        }
         return freed.get()
     }
 
@@ -332,9 +336,21 @@ object AILogger {
                     // 不再整文件清零，超出上限的历史仍可回溯（原文件改名后，后续 append 会新建空文件）。
                     for (index in MAX_ARCHIVE_FILES downTo 1) {
                         val target = File(dir, "session-$safeId.log.$index")
-                        if (index == MAX_ARCHIVE_FILES) runCatching { target.delete() }
+                        if (index == MAX_ARCHIVE_FILES) {
+                            try {
+                                target.delete()
+                            } catch (_: Throwable) {
+                                // Best-effort archive cleanup.
+                            }
+                        }
                         val source = if (index == 1) file else File(dir, "session-$safeId.log.${index - 1}")
-                        if (source.exists()) runCatching { source.renameTo(target) }
+                        if (source.exists()) {
+                            try {
+                                source.renameTo(target)
+                            } catch (_: Throwable) {
+                                // Best-effort archive rotation.
+                            }
+                        }
                     }
                 }
                 BufferedWriter(OutputStreamWriter(FileOutputStream(file, true), Charsets.UTF_8)).use { w ->
@@ -350,7 +366,13 @@ object AILogger {
         val cutoff = System.currentTimeMillis() - MAX_AGE_DAYS * HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE *
             MILLIS_PER_SECOND
         dir.listFiles { f -> f.isFile && f.name.startsWith("session-") }?.forEach { file ->
-            if (file.lastModified() < cutoff) runCatching { file.delete() }
+            if (file.lastModified() < cutoff) {
+                try {
+                    file.delete()
+                } catch (_: Throwable) {
+                    // Best-effort age cleanup.
+                }
+            }
         }
     }
 

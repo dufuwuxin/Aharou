@@ -54,7 +54,9 @@ data class AIResponse(
      * 本轮模型直接输出的图片（Gemini Nano Banana 图像模型走 Interactions 时产出）。
      * 元素带 base64 数据；工作流负责落盘并构造 UI 附件。其他 provider / 模型恒为空。
      */
-    val images: List<AgentImage> = emptyList()
+    val images: List<AgentImage> = emptyList(),
+    /** Opaque identity frozen by the leaf that produced private reasoning state. */
+    val privateStateOrigin: String? = null
 ) {
     val isTruncated: Boolean
         get() = stopReason in TRUNCATION_STOP_REASONS

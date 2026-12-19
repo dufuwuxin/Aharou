@@ -59,9 +59,13 @@ class GeminiAdapter @Inject constructor(
      * 模型名在请求体里（故没有「baseUrl 末尾是模型名」那种特例），流式与非流式**同一个端点**，
      * 靠 `?alt=sse` + 请求体 `stream: true` 切换。useFullUrl 时直接用用户填的完整 baseUrl。
      */
-    private fun resolveInteractionsUrl(stream: Boolean): String {
-        if (useFullUrl) return baseUrl
-        val url = joinUrl(baseUrl, "v1beta/interactions")
+    private fun resolveInteractionsUrl(
+        stream: Boolean,
+        requestBaseUrl: String,
+        requestUseFullUrl: Boolean,
+    ): String {
+        if (requestUseFullUrl) return requestBaseUrl
+        val url = joinUrl(requestBaseUrl, "v1beta/interactions")
         return if (stream) "$url?alt=sse" else url
     }
 
@@ -75,19 +79,24 @@ class GeminiAdapter @Inject constructor(
             return completeViaInteractions(systemPrompt, messages, tools, reasoningEffort)
         }
 
-        val request = buildRequestBody(systemPrompt, messages, tools, reasoningEffort)
-
-        val url = if (useFullUrl) {
-            baseUrl
+        val requestBaseUrl = baseUrl
+        val requestUseFullUrl = useFullUrl
+        val requestModel = model
+        val url = if (requestUseFullUrl) {
+            requestBaseUrl
         } else {
-            val path = if (baseUrl.trimEnd('/').endsWith(model)) {
-                baseUrl.trimEnd('/') + ":generateContent"
+            val path = if (requestBaseUrl.trimEnd('/').endsWith(requestModel)) {
+                requestBaseUrl.trimEnd('/') + ":generateContent"
             } else {
-                joinUrl(baseUrl, "v1beta/models/$model:generateContent")
+                joinUrl(requestBaseUrl, "v1beta/models/$requestModel:generateContent")
             }
             path
         }
-        val seq = AILogger.logRequest(logSessionId, "Gemini", model, "POST", url, request)
+        val origin = privateStateOrigin(providerId, url, requestModel, "gemini.generateContent")
+        val request = buildRequestBody(
+            systemPrompt, messages.forPrivateStateOrigin(origin), tools, reasoningEffort, requestModel
+        )
+        val seq = AILogger.logRequest(logSessionId, "Gemini", requestModel, "POST", url, request)
 
         val triedKeys = mutableSetOf(apiKey)
         val response = try {
@@ -182,7 +191,7 @@ class GeminiAdapter @Inject constructor(
             inputTokens = inputTokens,
             outputTokens = outputTokens,
             cachedInputTokens = cachedInputTokens,
-            images = images
+            images = images, privateStateOrigin = origin
         ))
     }
 
@@ -200,20 +209,25 @@ class GeminiAdapter @Inject constructor(
             return@channelFlow
         }
 
-        val request = buildRequestBody(systemPrompt, messages, tools, reasoningEffort)
-
-        val url = if (useFullUrl) {
-            baseUrl
+        val requestBaseUrl = baseUrl
+        val requestUseFullUrl = useFullUrl
+        val requestModel = model
+        val url = if (requestUseFullUrl) {
+            requestBaseUrl
         } else {
-            val path = if (baseUrl.trimEnd('/').endsWith(model)) {
-                baseUrl.trimEnd('/') + ":streamGenerateContent?alt=sse"
+            val path = if (requestBaseUrl.trimEnd('/').endsWith(requestModel)) {
+                requestBaseUrl.trimEnd('/') + ":streamGenerateContent?alt=sse"
             } else {
-                joinUrl(baseUrl, "v1beta/models/$model:streamGenerateContent?alt=sse")
+                joinUrl(requestBaseUrl, "v1beta/models/$requestModel:streamGenerateContent?alt=sse")
             }
             path
         }
         
-        val seq = AILogger.logRequest(logSessionId, "Gemini", model, "POST", url, request)
+        val origin = privateStateOrigin(providerId, url, requestModel, "gemini.generateContent")
+        val request = buildRequestBody(
+            systemPrompt, messages.forPrivateStateOrigin(origin), tools, reasoningEffort, requestModel
+        )
+        val seq = AILogger.logRequest(logSessionId, "Gemini", requestModel, "POST", url, request)
         val sseLog = AILogger.beginRawSse(logSessionId, "Gemini", seq)
 
         try {
@@ -255,7 +269,7 @@ class GeminiAdapter @Inject constructor(
                     firstContent.attach { rb.close() }
                     val idleWatchdog = launchStreamIdleWatchdog(streamIdleTimeoutMs) { firstContent.closeBody() }
                     val closeHandle = coroutineContext[Job]?.invokeOnCompletion {
-                        runCatching { rb.close() }
+                        runCatching { rb.close() }.getOrNull()
                     }
                     try {
                         val reader = rb.charStream().buffered()
@@ -378,7 +392,7 @@ class GeminiAdapter @Inject constructor(
                                 inputTokens = streamInputTokens,
                                 outputTokens = streamOutputTokens,
                                 cachedInputTokens = streamCachedInputTokens,
-                                images = images
+                                images = images, privateStateOrigin = origin
                             )
                         )
                     )
@@ -415,10 +429,11 @@ class GeminiAdapter @Inject constructor(
         messages: List<AgentMessage>,
         tools: List<AgentTool>,
         reasoningEffort: String?,
-        stream: Boolean
+        stream: Boolean,
+        requestModel: String
     ): Map<String, Any?> {
         val request = mutableMapOf<String, Any?>(
-            "model" to model,
+            "model" to requestModel,
             "input" to buildInteractionsInput(messages),
             "store" to false
         )
@@ -456,9 +471,18 @@ class GeminiAdapter @Inject constructor(
         tools: List<AgentTool>,
         reasoningEffort: String?
     ): AIResponse {
-        val url = resolveInteractionsUrl(stream = false)
-        val request = buildInteractionsRequest(systemPrompt, messages, tools, reasoningEffort, stream = false)
-        val seq = AILogger.logRequest(logSessionId, "Gemini", model, "POST", url, request)
+        val requestBaseUrl = baseUrl
+        val requestUseFullUrl = useFullUrl
+        val requestModel = model
+        val url = resolveInteractionsUrl(
+            stream = false,
+            requestBaseUrl = requestBaseUrl,
+            requestUseFullUrl = requestUseFullUrl,
+        )
+        val origin = privateStateOrigin(providerId, url, requestModel, "gemini.interactions")
+        val request = buildInteractionsRequest(systemPrompt, messages.forPrivateStateOrigin(origin), tools,
+            reasoningEffort, stream = false, requestModel = requestModel)
+        val seq = AILogger.logRequest(logSessionId, "Gemini", requestModel, "POST", url, request)
 
         val triedKeys = mutableSetOf(apiKey)
         val response = try {
@@ -502,7 +526,7 @@ class GeminiAdapter @Inject constructor(
             inputTokens = usage.inputTokens,
             outputTokens = usage.outputTokens,
             cachedInputTokens = usage.cachedInputTokens,
-            images = parsed.images
+            images = parsed.images, privateStateOrigin = origin
         ))
     }
 
@@ -517,9 +541,18 @@ class GeminiAdapter @Inject constructor(
         tools: List<AgentTool>,
         reasoningEffort: String?
     ) {
-        val url = resolveInteractionsUrl(stream = true)
-        val request = buildInteractionsRequest(systemPrompt, messages, tools, reasoningEffort, stream = true)
-        val seq = AILogger.logRequest(logSessionId, "Gemini", model, "POST", url, request)
+        val requestBaseUrl = baseUrl
+        val requestUseFullUrl = useFullUrl
+        val requestModel = model
+        val url = resolveInteractionsUrl(
+            stream = true,
+            requestBaseUrl = requestBaseUrl,
+            requestUseFullUrl = requestUseFullUrl,
+        )
+        val origin = privateStateOrigin(providerId, url, requestModel, "gemini.interactions")
+        val request = buildInteractionsRequest(systemPrompt, messages.forPrivateStateOrigin(origin), tools,
+            reasoningEffort, stream = true, requestModel = requestModel)
+        val seq = AILogger.logRequest(logSessionId, "Gemini", requestModel, "POST", url, request)
         // 原始 SSE 分批落盘（见 AILogger.beginRawSse），本轮结束在 finally 收尾。
         val sseLog = AILogger.beginRawSse(logSessionId, "Gemini", seq)
         try {
@@ -548,7 +581,7 @@ class GeminiAdapter @Inject constructor(
                         firstContent.attach { rb.close() }
                         val idleWatchdog = launchStreamIdleWatchdog(streamIdleTimeoutMs) { firstContent.closeBody() }
                         val closeHandle = coroutineContext[Job]?.invokeOnCompletion {
-                            runCatching { rb.close() }
+                            runCatching { rb.close() }.getOrNull()
                         }
                         try {
                             val reader = rb.charStream().buffered()
@@ -608,7 +641,7 @@ class GeminiAdapter @Inject constructor(
                         }
                     }
 
-                    send(AIStreamChunk.Final(sanitizeTruncatedToolCalls(acc.toResponse())))
+                    send(AIStreamChunk.Final(sanitizeTruncatedToolCalls(acc.toResponse().copy(privateStateOrigin = origin))))
                     }
                 },
                 onRetry = { attempt, max, error -> send(AIStreamChunk.Retrying(attempt, max, error)) }
@@ -633,7 +666,8 @@ class GeminiAdapter @Inject constructor(
         systemPrompt: String,
         messages: List<AgentMessage>,
         tools: List<AgentTool>,
-        reasoningEffort: String?
+        reasoningEffort: String?,
+        requestModel: String,
     ): MutableMap<String, Any> {
         val request = mutableMapOf<String, Any>(
             "contents" to convertToGeminiContents(messages)
@@ -653,7 +687,7 @@ class GeminiAdapter @Inject constructor(
         }?.let { request["tools"] = listOf(mapOf("functionDeclarations" to it)) }
 
         val generationConfig = mutableMapOf<String, Any>()
-        buildThinkingConfig(reasoningEffort)?.let { generationConfig["thinkingConfig"] = it }
+        buildThinkingConfig(reasoningEffort, requestModel)?.let { generationConfig["thinkingConfig"] = it }
         maxOutputTokens?.takeIf { it > 0 }?.let { generationConfig["maxOutputTokens"] = it }
         topP?.let { generationConfig["topP"] = it }
         if (generationConfig.isNotEmpty()) request["generationConfig"] = generationConfig
@@ -729,9 +763,12 @@ class GeminiAdapter @Inject constructor(
 
     /** 思考强度 → Gemini thinkingConfig。模型名含 gemini-3 用 thinkingLevel，否则用 thinkingBudget（2.5 系）。显式带上 includeThoughts
      * 以返回思考内容。 */
-    private fun buildThinkingConfig(reasoningEffort: String?): Map<String, Any>? {
+    private fun buildThinkingConfig(
+        reasoningEffort: String?,
+        requestModel: String,
+    ): Map<String, Any>? {
         if (reasoningEffort == null) return null
-        return if (model.contains("gemini-3")) {
+        return if (requestModel.contains("gemini-3")) {
             // thinkingLevel 仅支持 minimal/low/medium/high；none 跳过（不发 thinking），xhigh/max 归一到 high
             val level = when (reasoningEffort) {
                 "none" -> return null
@@ -788,6 +825,7 @@ class GeminiAdapter @Inject constructor(
                         continue
                     }
                     val parts = mutableListOf<Map<String, Any>>()
+                    parts.addAll(message.images.map { it.toGeminiInlineDataPart() })
                     if (message.content.isNotEmpty()) {
                         parts.add(mapOf("text" to message.content))
                     }
@@ -795,6 +833,7 @@ class GeminiAdapter @Inject constructor(
                         parts.add(
                             mapOf(
                                 "functionCall" to mapOf(
+                                    "id" to toolCall.id,
                                     "name" to toolCall.name,
                                     "args" to toolCall.arguments
                                 )

@@ -58,7 +58,7 @@ interface ScheduledTaskDao {
      */
     @Query(
         "UPDATE scheduled_tasks SET nextRunAt = :nextRunAt, lastRunAt = :now, runCount = runCount + 1, " +
-            "updatedAt = :now WHERE id = :id AND nextRunAt = :expectedNextRunAt"
+            "updatedAt = :now WHERE id = :id AND enabled = 1 AND nextRunAt = :expectedNextRunAt"
     )
     suspend fun claim(id: String, expectedNextRunAt: Long, nextRunAt: Long, now: Long): Int
 
@@ -76,18 +76,22 @@ interface ScheduledTaskDao {
     /** 已挂起、还没被捡走的任务（会话层启动时扫一遍）。 */
     @Query(
         "SELECT * FROM scheduled_tasks WHERE pendingRunPrompt IS NOT NULL AND pendingRunPrompt != '' " +
-            "AND enabled = 1 ORDER BY updatedAt ASC"
+            "AND (enabled = 1 OR scheduleType = 'once') ORDER BY updatedAt ASC"
     )
     suspend fun pendingRuns(): List<ScheduledTaskEntity>
 
-    /** 捡走：清掉挂起标记，避免下次启动再跑一遍。 */
-    @Query("UPDATE scheduled_tasks SET pendingRunPrompt = NULL, updatedAt = :now WHERE id = :id")
-    suspend fun clearPendingRun(id: String, now: Long): Int
+    /** 捡走：清掉挂起标记，避免下次启动再跑一遍。仅消费仍可运行的原快照，避免覆盖新挂起值。 */
+    @Query(
+        "UPDATE scheduled_tasks SET pendingRunPrompt = NULL, updatedAt = :now " +
+            "WHERE id = :id AND pendingRunPrompt = :expectedPendingRunPrompt " +
+            "AND (enabled = 1 OR scheduleType = 'once')"
+    )
+    suspend fun clearPendingRun(id: String, expectedPendingRunPrompt: String, now: Long): Int
 
     /** 还有多少挂起任务（日志观测用）。 */
     @Query(
         "SELECT COUNT(*) FROM scheduled_tasks WHERE pendingRunPrompt IS NOT NULL AND " +
-            "pendingRunPrompt != '' AND enabled = 1"
+            "pendingRunPrompt != '' AND (enabled = 1 OR scheduleType = 'once')"
     )
     suspend fun pendingRunsCount(): Int
 }

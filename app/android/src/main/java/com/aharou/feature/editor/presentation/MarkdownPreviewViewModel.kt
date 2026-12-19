@@ -110,9 +110,24 @@ class MarkdownPreviewViewModel @Inject constructor(
         return "$WS_ROOT/$trimmed"
     }
 
+    fun shouldOverrideUrlLoading(url: Uri, currentUrl: String?): Boolean {
+        if (!isAssetOrigin(url)) return true
+        // 页内锚点：只有去掉 fragment 后与当前页面 URL 完全一致才交给 WebView 滚动
+        if (url.fragment != null && currentUrl != null &&
+            url.buildUpon().fragment(null).build() == Uri.parse(currentUrl).buildUpon().fragment(null).build()
+        ) return false
+        // 指向工作区的文件链接放行；SVG 仅允许作为图片子资源，不能成为可执行顶层文档。
+        val workspacePath = containerPathForUrl(url) ?: return true
+        return workspacePath.endsWith(".svg", ignoreCase = true)
+    }
+
+    private fun isAssetOrigin(url: Uri): Boolean =
+        url.scheme == "https" && url.host == ASSET_HOST && url.userInfo == null &&
+            (url.port == -1 || url.port == 443)
+
     /** 预览页内某个 URL 指向工作区文件时返回其容器路径；非本地 URL 返回 null。 */
     fun containerPathForUrl(url: Uri): String? {
-        if (url.host != ASSET_HOST) return null
+        if (!isAssetOrigin(url)) return null
         val path = url.path ?: return null
         if (!path.startsWith(LOCAL_PREFIX)) return null
         return containerPathOf(path.removePrefix(LOCAL_PREFIX))

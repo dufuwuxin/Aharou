@@ -280,16 +280,24 @@ class OpenAIAdapterTest {
     fun complete_buildsRequestWithSystemPromptToolsAndDefaults() = runTest {
         val api = api()
         val reqSlot = slot<ChatCompletionRequest>()
-        coEvery { api.createChatCompletion(any(), any(), any(), capture(reqSlot)) } returns response()
+        lateinit var configuredAdapter: OpenAIAdapter
+        coEvery {
+            api.createChatCompletion(any(), any(), any(), capture(reqSlot))
+        } coAnswers {
+            configuredAdapter.model = "changed-model"
+            configuredAdapter.baseUrl = "https://changed.example/"
+            configuredAdapter.providerId = "changed-profile"
+            response()
+        }
 
         val tool = mockk<AgentTool>(relaxed = true)
         every { tool.name } returns "readFile"
         every { tool.description } returns "读取文件"
         every { tool.toJsonSchema() } returns mapOf("type" to "object", "properties" to emptyMap<String, Any>())
 
-        val adapter = adapter(api)
-        adapter.temperature = null
-        val result = adapter.complete(
+        configuredAdapter = adapter(api).apply { providerId = "test-profile" }
+        configuredAdapter.temperature = null
+        val result = configuredAdapter.complete(
             "你是助手",
             listOf(AgentMessage.UserMessage(content = "你好")),
             tools = listOf(tool)
@@ -308,6 +316,15 @@ class OpenAIAdapterTest {
         assertEquals(false, req.stream)
         assertNull(req.promptCacheKey) // 默认关闭
         assertEquals("ok", result.content)
+        assertEquals(
+            privateStateOrigin(
+                "test-profile",
+                "https://api.openai.com/v1/chat/completions",
+                "gpt-4-turbo",
+                "openai.chat"
+            ),
+            result.privateStateOrigin
+        )
         assertEquals("stop", result.stopReason)
         assertEquals(10, result.inputTokens)
         assertEquals(5, result.outputTokens)
@@ -530,14 +547,24 @@ class OpenAIAdapterTest {
         val api = api()
         val reqSlot = slot<ChatCompletionRequest>()
         coEvery { api.createChatCompletion(any(), any(), any(), capture(reqSlot)) } returns response()
+        val origin = privateStateOrigin(
+            "test-profile",
+            "https://api.openai.com/v1/chat/completions",
+            "deepseek-chat",
+            "openai.chat"
+        )
 
-        adapter(api).apply { model = "deepseek-chat" }.complete(
+        adapter(api).apply {
+            model = "deepseek-chat"
+            providerId = "test-profile"
+        }.complete(
             "",
             listOf(
                 AgentMessage.AssistantMessage(
                     content = "准备调用",
                     toolCalls = listOf(ToolCall("call_1", "readFile", JsonObject(emptyMap()))),
-                    reasoning = "上一轮思考"
+                    reasoning = "上一轮思考",
+                    privateStateOrigin = origin
                 ),
                 AgentMessage.ToolResultMessage(id = "call_1", toolName = "readFile", result = "内容")
             )
@@ -658,7 +685,10 @@ class OpenAIAdapterTest {
             })
         }
 
-        val adapter = adapter(api).apply { useResponseApi = true }
+        val adapter = adapter(api).apply {
+            useResponseApi = true
+            providerId = "test-profile"
+        }
         val result = adapter.complete(
             "系统提示",
             listOf(AgentMessage.UserMessage(content = "hi")),
@@ -674,6 +704,15 @@ class OpenAIAdapterTest {
         assertEquals("auto", reasoning["summary"])
 
         assertEquals("回复内容", result.content)
+        assertEquals(
+            privateStateOrigin(
+                "test-profile",
+                "https://api.openai.com/v1/responses",
+                "gpt-4-turbo",
+                "openai.responses"
+            ),
+            result.privateStateOrigin
+        )
         assertEquals(1, result.toolCalls.size)
         assertEquals("fc_1", result.toolCalls[0].id)
         assertEquals("readFile", result.toolCalls[0].name)

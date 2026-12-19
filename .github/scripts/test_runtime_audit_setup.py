@@ -112,7 +112,7 @@ pkg_add() {{ fixture-add "$@"; }}
         result = self.shell('printf "%s\\n" "$SCENARIO_IDS"; scenario_name security_audit')
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
-        self.assertEqual(lines[0].split(), ["common", "python", "node", "android", "flutter", "java", "go", "rust", "php", "base", "security_audit"])
+        self.assertEqual(lines[0].split(), ["common", "python", "node", "android", "flutter", "java", "go", "rust", "php", "cpp", "base", "security_audit"])
         self.assertIn("授权离线逆向分析", lines[1])
         shell_version = re.search(r'PROVISION_VERSION="([^"]+)"', (LIB.parent / "provision.sh").read_text())
         engine = ROOT / "app/android/src/main/java/com/aharou/feature/agent/domain/container/LinuxContainerEngine.kt"
@@ -128,11 +128,11 @@ pkg_add() {{ fixture-add "$@"; }}
         menu_function = provision[start:end]
         result = self.shell(
             f"PMGR=apk; plog() {{ :; }}; {menu_function}\nenv_install_menu",
-            "11\ny\nn\nn\n",
+            "12\ny\nn\nn\n",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         menu_text = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
-        self.assertIn("11. 授权离线逆向分析", menu_text)
+        self.assertIn("12. 授权离线逆向分析", menu_text)
         self.assertIn(f"ADD|{PACKAGES['apk']}", self.receipts())
         self.assertIn("基础离线分析工具已就绪", result.stdout)
 

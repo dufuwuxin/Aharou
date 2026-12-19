@@ -53,6 +53,29 @@ class RouteAIProviderTest {
         assertEquals(3, slot)
     }
 
+    @Test fun raceWinnerKeepsLeafPrivateStateOrigin() = runBlocking {
+        val primary = fake("route-primary") {
+            kotlinx.coroutines.delay(100)
+            emit(AIStreamChunk.Final(AIResponse("late", privateStateOrigin = "origin-primary")))
+        }
+        val backup = fake("actual-leaf") {
+            emit(AIStreamChunk.Final(AIResponse("winner", privateStateOrigin = "origin-leaf")))
+        }
+        val provider = RouteAIProvider(
+            primary = primary,
+            alternatives = listOf(backup),
+            raceAll = true,
+            retryAlternativesOnRetry = false
+        )
+
+        val response = provider.completeStream("", emptyList(), emptyList(), null).toList()
+            .filterIsInstance<AIStreamChunk.Final>().single().response
+
+        assertEquals("winner", response.content)
+        assertEquals("origin-leaf", response.privateStateOrigin)
+        assertEquals("actual-leaf", provider.providerId)
+    }
+
     @Test fun failureCancellationAndAbortDoNotCommit() = runBlocking {
         for (finish in listOf("failure", "failed", "cancellation")) {
             var commits = 0
@@ -64,7 +87,7 @@ class RouteAIProviderTest {
                 }
             }
             val provider = RequestRoutingAIProvider(member) { RequestRoute(member) { commits++ } }
-            runCatching { provider.completeStream("", emptyList(), emptyList(), null).toList() }
+            runCatching { provider.completeStream("", emptyList(), emptyList(), null).toList() }.getOrNull()
             assertEquals(finish, 0, commits)
         }
     }

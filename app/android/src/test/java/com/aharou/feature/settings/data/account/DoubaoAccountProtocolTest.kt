@@ -936,6 +936,8 @@ class DoubaoAccountProtocolTest {
             val streamed = mutableListOf<com.aharou.feature.agent.domain.provider.AIStreamChunk>()
             provider.completeStream("Reply in Chinese", history, tools, "high").collect { streamed += it }
             assertTrue(streamed.any { it is com.aharou.feature.agent.domain.provider.AIStreamChunk.Final })
+            assertEquals("Earlier reasoning",
+                (history.first() as com.aharou.feature.agent.domain.model.AgentMessage.AssistantMessage).reasoning)
             val recorded = generateSequence { server.takeRequest(100, TimeUnit.MILLISECONDS) }.toList()
             val completions = recorded.filter { it.requestUrl!!.encodedPath == DoubaoAccountProtocol.CHAT }
             assertEquals(2, completions.size)
@@ -944,7 +946,9 @@ class DoubaoAccountProtocolTest {
                 assertFalse(body.has("tools"))
                 val transcript = body.array("messages").first().asJsonObject.array("content_block").first().asJsonObject
                     .obj("content")!!.obj("text_block")!!.text("text")!!
-                assertTrue(transcript.contains("Earlier reasoning"))
+                assertTrue(transcript.contains("Earlier reply"))
+                assertTrue(transcript.contains("Hello"))
+                assertFalse(body.toString().contains("Earlier reasoning"))
             }
         }
     }

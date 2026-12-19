@@ -16,8 +16,10 @@ import com.aharou.MainActivity
 import com.aharou.R
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.data.local.dao.ScheduledTaskDao
+import com.aharou.feature.agent.data.local.entity.ScheduledTaskEntity
 import com.aharou.feature.agent.domain.runner.AgentTurnRequest
 import com.aharou.feature.agent.domain.runner.AgentTurnRunner
+import com.aharou.feature.agent.domain.session.SessionUseCase
 import com.aharou.feature.agent.domain.workflow.AgentEvent
 import com.aharou.feature.agent.domain.workflow.AgentTurnTrigger
 import dagger.hilt.android.AndroidEntryPoint
@@ -47,6 +49,9 @@ class ScheduledTaskExecutionService : Service() {
     lateinit var agentTurnRunner: AgentTurnRunner
 
     @Inject
+    lateinit var sessionUseCase: SessionUseCase
+
+    @Inject
     lateinit var scheduledTaskDao: ScheduledTaskDao
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -70,14 +75,25 @@ class ScheduledTaskExecutionService : Service() {
             return START_NOT_STICKY
         }
         val taskName = intent.getStringExtra(EXTRA_TASK_NAME) ?: taskId
-        val prompt = intent.getStringExtra(EXTRA_PROMPT).orEmpty()
-        val workspacePath = intent.getStringExtra(EXTRA_WORKSPACE_PATH)
-        val targetSessionId = intent.getStringExtra(EXTRA_TARGET_SESSION_ID)
+        val renderedPrompt = intent.getStringExtra(EXTRA_RENDERED_PROMPT)
+        val expectedRunCount = intent.getIntExtra(EXTRA_EXPECTED_RUN_COUNT, -1)
+        val requestSnapshotProvided = intent.getBooleanExtra(EXTRA_REQUEST_SNAPSHOT, false)
+        val requestTargetSessionId = intent.getStringExtra(EXTRA_TARGET_SESSION_ID)
+            ?.takeIf { it.isNotBlank() }
+        val requestWorkspacePath = intent.getStringExtra(EXTRA_WORKSPACE_PATH)
 
         startForegroundWithNotification(taskName)
         serviceScope.launch {
             try {
-                runTask(taskId, taskName, prompt, workspacePath, targetSessionId)
+                runTask(
+                    taskId,
+                    taskName,
+                    renderedPrompt,
+                    expectedRunCount,
+                    requestSnapshotProvided,
+                    requestTargetSessionId,
+                    requestWorkspacePath,
+                )
             } finally {
                 runs.finished(startId)?.let { stopSelfResult(it) }
             }
@@ -87,21 +103,67 @@ class ScheduledTaskExecutionService : Service() {
 
     private suspend fun runTask(
         taskId: String,
-        taskName: String,
-        prompt: String,
-        workspacePath: String?,
-        targetSessionId: String?,
+        taskNameHint: String,
+        renderedPrompt: String?,
+        expectedRunCount: Int,
+        requestSnapshotProvided: Boolean,
+        requestTargetSessionId: String?,
+        requestWorkspacePath: String?,
     ) {
         val terminal = ScheduledTaskTerminalState()
+        var taskName = taskNameHint
+        var shouldRecordOutcome = true
         try {
-            val sessionId = targetSessionId?.takeIf { it.isNotBlank() }
-                ?: agentTurnRunner.ensureSession(workspacePath.orEmpty())
-            // 定时任务在既有会话里跑时，以会话自己的工作区为准（与主界面同一口径）。
-            val effectiveRoot = workspacePath.orEmpty()
+            val task = scheduledTaskDao.getById(taskId)
+            val runCountMatches = task?.let {
+                expectedRunCount > 0 && it.runCount == expectedRunCount
+            } == true
+            if (
+                task == null || task.lastRunAt == null || !runCountMatches ||
+                (!task.enabled && task.scheduleType != ScheduledTaskEntity.TYPE_ONCE)
+            ) {
+                shouldRecordOutcome = false
+                FileLogger.i(TAG, "自动化任务已删除、停用或过期，忽略旧Intent: $taskId")
+                return
+            }
+            taskName = task.name
+            val selectedSessionId = if (requestSnapshotProvided) {
+                requestTargetSessionId
+            } else {
+                task.targetSessionId?.takeIf { it.isNotBlank() }
+            }
+            val selectedSession = selectedSessionId?.let { sessionUseCase.getSessionById(it) }
+            if (selectedSessionId != null && selectedSession == null) {
+                terminal.failed()
+                FileLogger.w(TAG, "自动化任务目标会话不存在，终止执行: $taskName")
+                return
+            }
+            val requestedWorkspacePath = if (requestSnapshotProvided) {
+                requestWorkspacePath
+            } else {
+                task.workspacePath
+            }
+            if (
+                requestSnapshotProvided && selectedSession != null &&
+                selectedSession.workspacePath != requestedWorkspacePath
+            ) {
+                terminal.failed()
+                FileLogger.w(TAG, "自动化任务目标会话工作区已变化，忽略旧快照: $taskName")
+                return
+            }
+            val workspacePath = selectedSession?.workspacePath ?: requestedWorkspacePath
+            if (workspacePath.isNullOrBlank()) {
+                terminal.failed()
+                FileLogger.w(TAG, "Scheduled task workspace is missing: $taskName")
+                return
+            }
+            val sessionId = selectedSessionId
+                ?: agentTurnRunner.ensureSession(workspacePath)
+            val effectiveRoot = workspacePath
             agentTurnRunner.run(
                 AgentTurnRequest(
                     sessionId = sessionId,
-                    text = prompt,
+                    text = renderedPrompt ?: task.prompt,
                     projectRoot = effectiveRoot,
                     isAutoTrigger = true,
                     trigger = AgentTurnTrigger.SCHEDULED_TASK,
@@ -121,10 +183,12 @@ class ScheduledTaskExecutionService : Service() {
             terminal.failed()
             FileLogger.e(TAG, "自动化任务服务执行异常: $taskName", e)
         } finally {
-            withContext(NonCancellable) {
-                runCatching {
-                    scheduledTaskDao.recordOutcome(taskId, terminal.outcome, System.currentTimeMillis())
-                }.onFailure { FileLogger.w(TAG, "回写自动化任务结果失败: $taskName", it) }
+            if (shouldRecordOutcome) {
+                withContext(NonCancellable) {
+                    runCatching {
+                        scheduledTaskDao.recordOutcome(taskId, terminal.outcome, System.currentTimeMillis())
+                    }.onFailure { FileLogger.w(TAG, "回写自动化任务结果失败: $taskName", it) }
+                }
             }
         }
     }
@@ -193,25 +257,26 @@ class ScheduledTaskExecutionService : Service() {
         const val ACTION_STOP = "com.aharou.agent.action.SCHEDULED_TASK_STOP"
         const val EXTRA_TASK_ID = "task_id"
         const val EXTRA_TASK_NAME = "task_name"
-        const val EXTRA_PROMPT = "prompt"
-        const val EXTRA_WORKSPACE_PATH = "workspace_path"
+        const val EXTRA_RENDERED_PROMPT = "rendered_prompt"
+        const val EXTRA_EXPECTED_RUN_COUNT = "expected_run_count"
+        const val EXTRA_REQUEST_SNAPSHOT = "request_snapshot"
         const val EXTRA_TARGET_SESSION_ID = "target_session_id"
+        const val EXTRA_WORKSPACE_PATH = "workspace_path"
 
-        /** Worker 投递失败时启动本服务；Android 8+ 必须走 startForegroundService。 */
+        /** Worker 投递失败时启动本服务；Android 8+ 必须走 startForegroundService. */
         fun start(
             context: Context,
-            taskId: String,
-            taskName: String,
-            prompt: String,
-            workspacePath: String?,
-            targetSessionId: String?
+            request: ScheduledRunRequest,
+            expectedRunCount: Int,
         ) {
             val intent = Intent(context, ScheduledTaskExecutionService::class.java).apply {
-                putExtra(EXTRA_TASK_ID, taskId)
-                putExtra(EXTRA_TASK_NAME, taskName)
-                putExtra(EXTRA_PROMPT, prompt)
-                putExtra(EXTRA_WORKSPACE_PATH, workspacePath)
-                putExtra(EXTRA_TARGET_SESSION_ID, targetSessionId)
+                putExtra(EXTRA_TASK_ID, request.taskId)
+                putExtra(EXTRA_TASK_NAME, request.taskName)
+                putExtra(EXTRA_RENDERED_PROMPT, request.prompt)
+                putExtra(EXTRA_EXPECTED_RUN_COUNT, expectedRunCount)
+                putExtra(EXTRA_REQUEST_SNAPSHOT, true)
+                putExtra(EXTRA_TARGET_SESSION_ID, request.targetSessionId)
+                putExtra(EXTRA_WORKSPACE_PATH, request.workspacePath)
             }
             ContextCompat.startForegroundService(context, intent)
         }

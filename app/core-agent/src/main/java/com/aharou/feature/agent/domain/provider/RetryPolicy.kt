@@ -92,8 +92,8 @@ class FirstContentGuard {
 
     fun closeBody() {
         closed = true
-        runCatching { cancelCall?.invoke() }
-        runCatching { close?.invoke() }
+        runCatching { cancelCall?.invoke() }.getOrNull()
+        runCatching { close?.invoke() }.getOrNull()
     }
 }
 
@@ -164,7 +164,7 @@ class StreamIdleWatchdog(
         timer?.cancel()
         timer = scope.launch {
             delay(timeoutMs)
-            runCatching { close() }
+            runCatching { close() }.getOrNull()
         }
     }
 

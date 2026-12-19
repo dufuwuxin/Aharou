@@ -317,7 +317,7 @@ class DotoResolutionTest(unittest.TestCase):
         self.assertFalse(self.allowed())
 
     def test_workflow_has_isolated_scan_and_per_issue_resolution_groups(self) -> None:
-        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/doto-bot.yml"
+        workflow = Path(__file__).resolve().parents[2] / ".github/workflows/doto-bot.yml"
         text = workflow.read_text(encoding="utf-8")
         self.assertNotRegex(text, r"(?m)^concurrency:")
         self.assertEqual(text.count("group: doto-bot-scan-${{ github.repository }}"), 1)

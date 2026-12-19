@@ -78,7 +78,10 @@ class AnthropicAdapter @Inject constructor(
         tools: List<AgentTool>,
         reasoningEffort: String?
     ): AIResponse {
-        val anthropicMessages = convertToAnthropicMessages(messages, cacheBreakpointsEnabled)
+        val url = if (useFullUrl) baseUrl else joinUrl(baseUrl, defaultProviderApiPath(ProviderType.ANTHROPIC))
+        val requestModel = model
+        val origin = privateStateOrigin(providerId, url, requestModel, "anthropic.messages")
+        val anthropicMessages = convertToAnthropicMessages(messages.forPrivateStateOrigin(origin), cacheBreakpointsEnabled)
 
         val toolDefs = tools.takeIf { it.isNotEmpty() }?.mapIndexed { index, tool ->
             AnthropicToolDefinition(
@@ -90,10 +93,9 @@ class AnthropicAdapter @Inject constructor(
             )
         }
 
-        val url = if (useFullUrl) baseUrl else joinUrl(baseUrl, defaultProviderApiPath(ProviderType.ANTHROPIC))
-        val (thinking, outputConfig) = buildThinkingConfig(reasoningEffort)
+        val (thinking, outputConfig) = buildThinkingConfig(reasoningEffort, requestModel)
         val request = AnthropicMessageRequest(
-            model = model,
+            model = requestModel,
             messages = anthropicMessages,
             system = buildSystemPayload(systemPrompt),
             maxTokens = resolveMaxTokens(thinking),
@@ -104,7 +106,7 @@ class AnthropicAdapter @Inject constructor(
             tools = toolDefs,
             stream = false
         )
-        val seq = AILogger.logRequest(logSessionId, "Anthropic", model, "POST", url, request)
+        val seq = AILogger.logRequest(logSessionId, "Anthropic", requestModel, "POST", url, request)
 
         val triedKeys = mutableSetOf(apiKey)
         val response = try {
@@ -165,7 +167,7 @@ class AnthropicAdapter @Inject constructor(
             inputTokens = totalInputTokens(response.usage.inputTokens, response.usage.cacheReadInputTokens,
             response.usage.cacheCreationInputTokens), outputTokens = response.usage.outputTokens,
             cachedInputTokens = response.usage.cacheReadInputTokens ?: -1,
-            cacheCreationTokens = response.usage.cacheCreationInputTokens ?: 0))
+            cacheCreationTokens = response.usage.cacheCreationInputTokens ?: 0, privateStateOrigin = origin))
     }
 
     override fun completeStream(
@@ -177,7 +179,10 @@ class AnthropicAdapter @Inject constructor(
     // 取消信号可能落在挂起的 emit 上；flow{} 里恢复后再次 emit（如 Retrying/KeySwitched）会触发
     // Flow 异常透明性违规（IllegalStateException），channel 的 send 不受该检查约束。
     ): Flow<AIStreamChunk> = channelFlow {
-        val anthropicMessages = convertToAnthropicMessages(messages, cacheBreakpointsEnabled)
+        val url = if (useFullUrl) baseUrl else joinUrl(baseUrl, defaultProviderApiPath(ProviderType.ANTHROPIC))
+        val requestModel = model
+        val origin = privateStateOrigin(providerId, url, requestModel, "anthropic.messages")
+        val anthropicMessages = convertToAnthropicMessages(messages.forPrivateStateOrigin(origin), cacheBreakpointsEnabled)
         val toolDefs = tools.takeIf { it.isNotEmpty() }?.mapIndexed { index, tool ->
             AnthropicToolDefinition(
                 name = tool.name,
@@ -187,10 +192,9 @@ class AnthropicAdapter @Inject constructor(
             )
         }
 
-        val url = if (useFullUrl) baseUrl else joinUrl(baseUrl, defaultProviderApiPath(ProviderType.ANTHROPIC))
-        val (thinking, outputConfig) = buildThinkingConfig(reasoningEffort)
+        val (thinking, outputConfig) = buildThinkingConfig(reasoningEffort, requestModel)
         val request = AnthropicMessageRequest(
-            model = model,
+            model = requestModel,
             messages = anthropicMessages,
             system = buildSystemPayload(systemPrompt),
             maxTokens = resolveMaxTokens(thinking),
@@ -201,7 +205,7 @@ class AnthropicAdapter @Inject constructor(
             tools = toolDefs,
             stream = true
         )
-        val seq = AILogger.logRequest(logSessionId, "Anthropic", model, "POST", url, request)
+        val seq = AILogger.logRequest(logSessionId, "Anthropic", requestModel, "POST", url, request)
         // 原始 SSE 分批落盘（见 AILogger.beginRawSse），本轮结束在 finally 收尾。
         val sseLog = AILogger.beginRawSse(logSessionId, "Anthropic", seq)
 
@@ -249,7 +253,7 @@ class AnthropicAdapter @Inject constructor(
                 firstContent.attach { rb.close() }
                 val idleWatchdog = launchStreamIdleWatchdog(streamIdleTimeoutMs) { firstContent.closeBody() }
                 val closeHandle = coroutineContext[Job]?.invokeOnCompletion {
-                    runCatching { rb.close() }
+                    runCatching { rb.close() }.getOrNull()
                 }
                 try {
                     val reader = rb.charStream().buffered()
@@ -424,7 +428,7 @@ class AnthropicAdapter @Inject constructor(
                 thinkingBlocksJson = encodeThinkingBlocks(thinkingBlocks.values.map { it.toBlock() }),
                 inputTokens = totalInputTokens(streamInputTokens, streamCachedInputTokens, streamCacheCreationTokens),
                 outputTokens = streamOutputTokens, cachedInputTokens = streamCachedInputTokens,
-                cacheCreationTokens = streamCacheCreationTokens))))
+                cacheCreationTokens = streamCacheCreationTokens, privateStateOrigin = origin))))
                     }
                 },
                 onRetry = { attempt, max, error -> send(AIStreamChunk.Retrying(attempt, max, error)) }
@@ -490,9 +494,12 @@ class AnthropicAdapter @Inject constructor(
      * - 旧模型（4.5 及更早，仅 budget_tokens）：low/medium/high 映射 1024/4096/8192（须小于 max_tokens），
      *   xhigh/max 归一到 high。
      */
-    private fun buildThinkingConfig(reasoningEffort: String?): Pair<AnthropicThinkingConfig?, AnthropicOutputConfig?> {
+    private fun buildThinkingConfig(
+        reasoningEffort: String?,
+        requestModel: String,
+    ): Pair<AnthropicThinkingConfig?, AnthropicOutputConfig?> {
         if (reasoningEffort == null) return null to null
-        if (supportsAdaptiveThinking()) {
+        if (supportsAdaptiveThinking(requestModel)) {
             if (reasoningEffort == "none") {
                 return AnthropicThinkingConfig(type = "disabled") to null
             }
@@ -509,8 +516,8 @@ class AnthropicAdapter @Inject constructor(
     }
 
     /** 是否支持 adaptive thinking：4.6+ 及 5 系（claude-<family>-4-6/4-7/4-8 或主版本 5）。 */
-    private fun supportsAdaptiveThinking(): Boolean {
-        val m = Regex("claude-(?:opus|sonnet|haiku|fable|mythos)-(\\d+)(?:-(\\d+))?").find(model)
+    private fun supportsAdaptiveThinking(requestModel: String): Boolean {
+        val m = Regex("claude-(?:opus|sonnet|haiku|fable|mythos)-(\\d+)(?:-(\\d+))?").find(requestModel)
         val major = m?.groupValues?.get(1)?.toIntOrNull() ?: return false
         val minor = m.groupValues.get(2).toIntOrNull()
         return major >= NEXT_MAJOR || (major == OPUS_MAJOR && (minor ?: 0) >= ADAPTIVE_MINOR)

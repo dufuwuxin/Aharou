@@ -29,6 +29,7 @@ class PluginProviderFactory @Inject constructor(
             val (owner, id) = ref.split(':', limit = 2)
             pluginManager.streamHostProvider(owner, id, requestJson, contextJson)
         }).also {
+            it.providerId = reference
             it.workspacePath = session?.workspacePath.orEmpty()
             it.sessionMode = session?.mode ?: com.aharou.feature.agent.domain.model.AgentMode.AUTO.name
         }

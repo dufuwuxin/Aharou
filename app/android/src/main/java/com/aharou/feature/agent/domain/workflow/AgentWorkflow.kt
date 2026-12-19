@@ -44,7 +44,9 @@ sealed class AgentEvent {
         val attachments: List<com.aharou.feature.agent.presentation.AgentAttachment> = emptyList(),
         /** 本条助手消息落库时使用的 id；由 workflow 生成，ViewModel 据此把思考耗时与落库消息关联。 */
         val messageId: String = "",
-        val persisted: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        val persisted: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
+        /** Opaque source identity frozen by the leaf request that produced this snapshot. */
+        val privateStateOrigin: String? = null
     ) : AgentEvent()
 
     /** 流式过程中模型逐字吐出的文字（[accumulated] 为本轮已累积的完整文本，用于 UI 实时渲染，不落库）。 */

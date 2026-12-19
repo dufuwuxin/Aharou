@@ -2,13 +2,13 @@ package com.aharou.feature.agent.domain.runner
 
 import android.content.Context
 import com.aharou.R
+import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.data.local.dao.ChatSessionDao
 import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import com.aharou.feature.agent.domain.checkpoint.CheckpointManager
 import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.model.AgentImage
 import com.aharou.feature.agent.domain.model.AgentMessage
-import com.aharou.feature.agent.domain.model.AgentMode
 import com.aharou.feature.agent.domain.model.ModelIdentity
 import com.aharou.feature.agent.domain.model.ReasoningEffort
 import com.aharou.feature.agent.domain.model.WorkspaceRef
@@ -21,6 +21,7 @@ import com.aharou.feature.agent.domain.subagent.SubAgentEventBus
 import com.aharou.feature.agent.domain.subagent.SubAgentWriteLease
 import com.aharou.feature.agent.domain.subagent.SubAgentEventType
 import com.aharou.feature.agent.domain.subagent.SubAgentResultInspector
+import com.aharou.feature.agent.domain.mcp.McpManager
 import com.aharou.feature.agent.domain.tool.custom.ToolInjectionGate
 import com.aharou.feature.agent.domain.tool.ToolRegistry
 import com.aharou.feature.agent.domain.tool.question.PendingUserQuestionStore
@@ -109,6 +110,7 @@ internal class AgentTurnToolRows {
 class AgentTurnRunner @Inject constructor(
     private val agentWorkflow: AgentWorkflow,
     private val toolRegistry: ToolRegistry,
+    private val mcpManager: McpManager,
     private val chatSessionDao: ChatSessionDao,
     private val defaultModelSettingsRepository: DefaultModelSettingsRepository,
     private val modelReasoningEffortRepository: ModelReasoningEffortRepository,
@@ -145,6 +147,7 @@ class AgentTurnRunner @Inject constructor(
     private val lastWorkspaceBySession = ConcurrentHashMap<String, WorkspaceRef>()
 
     private companion object {
+        const val TAG = "AgentTurnRunner"
         /** 会话→工作区记录的条数上限：超过就整体清空，仅防长期累积；正常会话数远小于此。 */
         const val MAX_TRACKED_WORKSPACES = 256
     }
@@ -214,12 +217,16 @@ class AgentTurnRunner @Inject constructor(
 
     internal fun run(turn: AgentTurnRequest, toolRows: AgentTurnToolRows?): Flow<AgentEvent> = flow {
         val session = sessionUseCase.getSessionById(turn.sessionId)
+        if (session == null) {
+            emit(AgentEvent.Failed("目标会话不存在，已终止执行"))
+            return@flow
+        }
         val workspace = projectExecution.executionWorkspace(
             turn.projectRoot,
-            session?.workspacePath,
+            session.workspacePath,
             currentWorkspacePath()
         )
-        if (session?.parentId == null) {
+        if (session.parentId == null) {
             projectExecution.withWorkspace(workspace) {
                 projectTasks.requireExecutionReady(workspace, turn.sessionId)
             }
@@ -234,9 +241,11 @@ class AgentTurnRunner @Inject constructor(
         // 兼容历史会话：尚未绑定 provider/model 的会话，发消息时固化下来，
         // 免得之后默认模型变动把已有会话带偏。
         val currentSession = sessionUseCase.getSessionById(sessionId)
-        if (currentSession != null &&
-            (currentSession.providerId.isNullOrBlank() || currentSession.model.isNullOrBlank())
-        ) {
+        if (currentSession == null) {
+            emit(AgentEvent.Failed("目标会话不存在，已终止执行"))
+            return@flow
+        }
+        if (currentSession.providerId.isNullOrBlank() || currentSession.model.isNullOrBlank()) {
             val defaultProviderId = defaultModelSettingsRepository.getDefaultProviderId().takeIf { it.isNotBlank() }
             val defaultModel = defaultModelSettingsRepository.getDefaultModel().takeIf { it.isNotBlank() }
             if (defaultProviderId != null && defaultModel != null) {
@@ -266,13 +275,6 @@ class AgentTurnRunner @Inject constructor(
                 attachments = turn.inputAttachments,
             )
             checkpointManager.createCheckpoint(sessionId, userMsgId, turn.text)
-            if (isFirst && !turn.skipTitleUpdate) {
-                sessionUseCase.updateTitle(sessionId, sessionUseCase.deriveTitle(turn.text))
-                // 后台异步用 LLM 生成更贴切的标题替换临时标题；失败或取不到时保留临时标题
-                scope.launch {
-                    agentWorkflow.generateTitle(sessionId, turn.text)?.let { sessionUseCase.updateTitle(sessionId, it) }
-                }
-            }
         } else if (turn.persistUserMessage) {
             // 落用户可见文本（如 `/技能名 参数`）而非 modelRequest：技能正文只喂模型，不进聊天/历史。
             messagePersistenceUseCase.persist(
@@ -287,24 +289,35 @@ class AgentTurnRunner @Inject constructor(
         sessionUseCase.touch(sessionId, messagePersistenceUseCase.nextTimestamp())
 
         val sessionEntity = sessionUseCase.getSessionById(sessionId)
-        val sessionDomain = sessionEntity?.toDomain()
-        val mode = sessionDomain?.mode ?: AgentMode.BUILD
+        if (sessionEntity == null) {
+            emit(AgentEvent.Failed("目标会话不存在，已终止执行"))
+            return@flow
+        }
+        if (!turn.isAutoTrigger && isFirst && !turn.skipTitleUpdate) {
+            sessionUseCase.updateTitle(sessionId, sessionUseCase.deriveTitle(turn.text))
+            // 后台异步用 LLM 生成更贴切的标题替换临时标题；失败或取不到时保留临时标题
+            scope.launch {
+                agentWorkflow.generateTitle(sessionId, turn.text)?.let { sessionUseCase.updateTitle(sessionId, it) }
+            }
+        }
+        val sessionDomain = sessionEntity.toDomain()
+        val mode = sessionDomain.mode
         // 子会话的 subagentType 存的是自定义 agent 名；能查到定义时提示词与工具集都按它组装。
         // 子会话的 subagentType 存的是自定义 agent 名；能查到定义时提示词与工具集都按它组装。
         // 定义来自目录扫描（远程模式经 SFTP），故切到 IO，避免阻塞主线程。
         val agentDefinition = withContext(Dispatchers.IO) {
-            sessionEntity?.takeIf { it.parentId != null }
+            sessionEntity.takeIf { it.parentId != null }
                 ?.subagentType
                 ?.let { agentDefinitionRepository.findIncludingDisabled(it) }
         }
-        val isSub = sessionEntity?.parentId != null
+        val isSub = sessionEntity.parentId != null
 
         // 工作区：名称 + 路径一起给模型——`~/workspace` 是每个工作区都有的别名，光看它认不出是哪个仓库。
         // 调用方没给 projectRoot 时回退到会话绑定的工作区、再回退全局当前值：
         // ask_ai 这类投递不带 projectRoot，而工具执行用的是全局当前工作区，两边不一致会让
         // 系统提示说「未选择工作区」、命令却落在远程容器里。
         val effectiveProjectRoot = turn.projectRoot.takeIf { it.isNotBlank() }
-            ?: sessionDomain?.workspacePath?.takeIf { it.isNotBlank() }
+            ?: sessionDomain.workspacePath.takeIf { it.isNotBlank() }
             ?: workspaceRepository.current.value?.path.orEmpty()
         val workspace = effectiveProjectRoot.takeIf { it.isNotBlank() }?.let(::workspaceRef)
         val previousWorkspace = workspace?.let { lastWorkspaceBySession.put(sessionId, it) }
@@ -333,22 +346,23 @@ class AgentTurnRunner @Inject constructor(
             inputImages = turn.inputImages,
             sessionId = sessionId,
             inputMessageId = userMsgId,
-            lastInputTokens = sessionEntity?.lastInputTokens ?: 0,
+            lastInputTokens = sessionEntity.lastInputTokens,
             mode = mode,
-            modeBeforePlan = sessionDomain?.modeBeforePlan,
-            reasoningEffort = sessionDomain?.reasoningEffort?.apiValue,
+            modeBeforePlan = sessionDomain.modeBeforePlan,
+            reasoningEffort = sessionDomain.reasoningEffort.apiValue,
             agentDefinition = agentDefinition,
             writePaths = subAgentWriteLease.pathsFor(sessionId),
             workspaceName = workspace?.name,
             workspaceSwitchedFrom = switchedFrom,
             selectedWorkspace = selectedWorkspace,
             // 模型身份：会话上就存着 provider / model，顺手带进上下文，供系统提示词注入。
-            modelIdentity = sessionEntity?.model?.takeIf { it.isNotBlank() }
+            modelIdentity = sessionEntity.model?.takeIf { it.isNotBlank() }
                 ?.let { ModelIdentity(modelId = it, providerId = sessionEntity.providerId) },
         )
 
         val toolSnapshot = toolInjectionGate.snapshotForProject(effectiveProjectRoot)
         val allTools = toolRegistry.getAvailableTools(toolSnapshot)
+            .filterNot { it.name.startsWith("mcp__") } + mcpManager.toolsForWorkspace(effectiveProjectRoot)
         val permittedTools = when {
             agentDefinition != null -> {
                 val allowed = agentDefinition.filterToolNames(allTools.map { it.name }).toSet()
@@ -412,15 +426,19 @@ class AgentTurnRunner @Inject constructor(
                         inputTokens = event.inputTokens,
                         outputTokens = event.outputTokens,
                         cachedInputTokens = event.cachedInputTokens,
+                        privateStateOrigin = event.privateStateOrigin,
                     )
                     if (event.inputTokens > 0 || event.outputTokens > 0) {
                         // 同步写库：工具循环下一轮 CallLlm 前会重读 lastInputTokens 判断压缩，
                         // 异步写库可能读到压缩前的旧大值导致重复触发压缩。
-                        runCatching {
+                        val tokenUsageResult = runCatching {
                             chatSessionDao.addTokenUsage(sessionId, event.inputTokens, event.outputTokens)
                             if (event.inputTokens > 0) {
                                 chatSessionDao.updateLastInputTokens(sessionId, event.inputTokens)
                             }
+                        }
+                        tokenUsageResult.exceptionOrNull()?.let {
+                            FileLogger.w(TAG, "同步写入 token 用量失败", it)
                         }
                     }
                     event.persisted?.complete(Unit)

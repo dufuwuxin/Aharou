@@ -239,7 +239,11 @@ object FileLogger {
             }.onFailure { platformLogSink(LogLevel.ERROR, TAG, "清空日志失败", it) }
             latch.countDown()
         }
-        runCatching { latch.await(FLUSH_SECONDS, java.util.concurrent.TimeUnit.SECONDS) }
+        try {
+            latch.await(FLUSH_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Throwable) {
+            // Flush is best effort; return bytes removed even when caller times out.
+        }
         return freed.get()
     }
 
@@ -284,7 +288,13 @@ object FileLogger {
                     flushWriter()
                 } else if (!flushScheduled) {
                     flushScheduled = true
-                    ioExecutor.schedule({ runCatching { flushWriter() } }, FLUSH_DELAY_MS, TimeUnit.MILLISECONDS)
+                    ioExecutor.schedule({
+                        try {
+                            flushWriter()
+                        } catch (_: Throwable) {
+                            // Scheduled flush is best effort; next write retries.
+                        }
+                    }, FLUSH_DELAY_MS, TimeUnit.MILLISECONDS)
                 }
             }.onFailure {
                 platformLogSink(LogLevel.ERROR, TAG, "写入日志失败", it)
@@ -302,12 +312,20 @@ object FileLogger {
             flushWriter()
             latch.countDown()
         }
-        runCatching { latch.await(2, java.util.concurrent.TimeUnit.SECONDS) }
+        try {
+            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Throwable) {
+            // Crash-path flush is bounded best effort.
+        }
     }
 
     /** 把缓冲日志推到底层文件。只允许在 [ioExecutor] 单线程上调用。 */
     private fun flushWriter() {
-        runCatching { writer?.flush() }
+        try {
+            writer?.flush()
+        } catch (_: Throwable) {
+            // Flush failure is reported by the next write or shutdown path.
+        }
         flushScheduled = false
     }
 
@@ -323,7 +341,11 @@ object FileLogger {
             MILLIS_PER_SECOND
         dir.listFiles { f -> f.isFile && f.name.startsWith("log-") }?.forEach { file ->
             if (file.lastModified() < cutoff) {
-                runCatching { file.delete() }
+                try {
+                    file.delete()
+                } catch (_: Throwable) {
+                    // Best-effort age cleanup.
+                }
             }
         }
     }

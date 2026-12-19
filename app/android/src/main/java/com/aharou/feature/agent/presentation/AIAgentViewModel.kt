@@ -1558,24 +1558,26 @@ class AIAgentViewModel @Inject constructor(
     }
 
     /**
-     * 跑一轮定时任务：目标会话存在就在它里面跑；没有目标会话就按任务记的工作区新建一个。
+     * 跑一轮定时任务：目标会话存在就在它里面跑；无目标会话 ID 时按任务记的工作区新建一个，目标会话缺失则跳过。
      * 标题用任务名，并跳过首条消息的标题推导，免得被指令内容覆盖。
      */
     private suspend fun runScheduledTask(request: ScheduledRunRequest) {
-        val existing = request.targetSessionId?.let { sessionUseCase.getSessionById(it) }
-        val sessionId = existing?.id ?: run {
-            val root = request.workspacePath?.takeIf { it.isNotBlank() }
-            if (root == null) {
-                FileLogger.w(TAG, "定时任务缺少工作区且无目标会话，跳过: ${request.taskName}")
+        var outcome = ScheduledTaskOutcome.FAILED
+        try {
+            val existing = request.targetSessionId?.takeIf { it.isNotBlank() }?.let { sessionUseCase.getSessionById(it) }
+            if (!request.targetSessionId.isNullOrBlank() && existing == null) {
+                FileLogger.w(TAG, "定时任务目标会话不存在，跳过: ${request.taskName}")
                 return
             }
-            val created = sessionUseCase.newSessionEntity(workspacePath = root).copy(title = request.taskName)
-            sessionUseCase.upsertSession(created)
-            created.id
-        }
-        val workspacePath = sessionUseCase.getSessionById(sessionId)?.workspacePath.orEmpty()
-        FileLogger.i(TAG, "定时任务开始运行: ${request.taskName} -> session=$sessionId")
-        val succeeded = try {
+            val workspacePath = request.workspacePath
+            if (workspacePath.isNullOrBlank() || (existing != null && existing.workspacePath != workspacePath)) {
+                FileLogger.w(TAG, "Scheduled task workspace is missing or changed: ${request.taskName}")
+                return
+            }
+            val sessionId = existing?.id ?: sessionUseCase
+                .newSessionEntity(workspacePath = workspacePath).copy(title = request.taskName)
+                .also { sessionUseCase.upsertSession(it) }.id
+            FileLogger.i(TAG, "定时任务开始运行: ${request.taskName} -> session=$sessionId")
             executeAgentRequestStream(
                 request = request.prompt,
                 projectRoot = workspacePath,
@@ -1583,21 +1585,19 @@ class AIAgentViewModel @Inject constructor(
                 isAutoTrigger = true,
                 skipTitleUpdate = true
             )
-            true
+            outcome = ScheduledTaskOutcome.COMPLETED
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             FileLogger.w(TAG, "定时任务执行失败: ${request.taskName}", e)
-            false
+        } finally {
+            // 把真实执行结果回写到任务行：Worker 只记「已投递」，跑没跑成只有这里知道。
+            withContext(NonCancellable) {
+                runCatching {
+                    scheduledTaskDao.recordOutcome(request.taskId, outcome, System.currentTimeMillis())
+                }.onFailure { if (it is CancellationException) throw it; FileLogger.w(TAG, "回写定时任务结果失败: ${request.taskName}", it) }
+            }
         }
-        // 把真实执行结果回写到任务行：Worker 只记「已投递」，跑没跑成只有这里知道。
-        runCatching {
-            scheduledTaskDao.recordOutcome(
-                request.taskId,
-                if (succeeded) ScheduledTaskOutcome.COMPLETED else ScheduledTaskOutcome.FAILED,
-                System.currentTimeMillis()
-            )
-        }.onFailure { FileLogger.w(TAG, "回写定时任务结果失败: ${request.taskName}", it) }
     }
 
     /**

@@ -2,6 +2,7 @@ package com.aharou.feature.agent.domain.mcp
 
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.domain.container.LinuxContainerEngine
+import com.aharou.feature.agent.domain.tool.AgentTool
 import com.aharou.feature.agent.domain.tool.ToolRegistry
 import com.aharou.feature.agent.domain.container.ContainerProfileResolver
 import com.aharou.feature.settings.data.repository.ContainerSettingsRepository
@@ -138,6 +139,9 @@ class McpManager @Inject constructor(
     private class WorkspaceRuntime(val path: String) {
         val clients = mutableMapOf<String, McpClient>()
         var statuses: List<McpServerStatus> = emptyList()
+        var configRevision = 0L
+        /** 项目文件监听仅覆盖当前工作区；切回时需按此快照识别后台路径的外部改动。 */
+        var serverConfigs: Map<String, McpServerConfig> = emptyMap()
 
         /** 每个 server 最后一次被调用的时间：空闲回收按它判定，工作区切换不重置。 */
         val lastUsed = mutableMapOf<String, Long>()
@@ -156,6 +160,8 @@ class McpManager @Inject constructor(
 
     /** 当前活动工作区：只有它的工具会挂到全局工具表上。 */
     private var activeWorkspace: String = ""
+    /** 任一配置重载都会使其它工作区的后台连接缓存过期。 */
+    private var configRevision = 0L
 
     /** server → 已注册的命名空间工具名（`mcp__server__tool`）；只反映活动工作区。 */
     private val registeredToolNames = mutableMapOf<String, List<String>>()
@@ -236,26 +242,64 @@ class McpManager @Inject constructor(
         val now = System.currentTimeMillis()
         synchronized(runtimes) { runtime.clients.keys.forEach { runtime.lastUsed[it] = now } }
         // 工具表的差异替换交给 registerToolsLocked：这里不再先全摘，否则共用 server 会空窗。
-        if (runtime.statuses.isEmpty()) {
-            loadWorkspaceLocked(path)
+        val servers = configRepository.getEffectiveServersFor(path)
+        if (
+            runtime.statuses.isEmpty() ||
+            runtime.configRevision != configRevision ||
+            runtime.serverConfigs != servers.associateBy { it.name }
+        ) {
+            loadWorkspaceLocked(path, servers)
         } else {
             registerToolsLocked(path)
             _statuses.value = runtime.statuses
         }
     }
 
+    /** 返回指定工作区自己的 MCP 工具，不依赖当前活动工作区。 */
+    suspend fun toolsForWorkspace(path: String): List<AgentTool> = reloadMutex.withLock {
+        val servers = configRepository.getEffectiveServersFor(path)
+        val configs = servers.associateBy { it.name }
+        val runtimeIsCurrent = synchronized(runtimes) {
+            runtimes[path]?.let {
+                it.configRevision == configRevision && it.serverConfigs == configs
+            } == true
+        }
+        if (!runtimeIsCurrent) loadWorkspaceLocked(path, servers)
+        val connected = synchronized(runtimes) {
+            val runtime = runtimes[path] ?: return@withLock emptyList()
+            runtime.statuses.asSequence()
+                .filter { it.state == McpServerStatus.State.CONNECTED }
+                .mapNotNull { status ->
+                    val client = runtime.clients[status.name]?.takeIf { it.isAlive } ?: return@mapNotNull null
+                    val config = configs[status.name]?.takeIf { it.enabled } ?: return@mapNotNull null
+                    Triple(status.name, client, config.disabledTools)
+                }
+                .toList()
+        }
+        connected.flatMap { (name, client, disabledTools) ->
+            client.tools.filterNot { it.name in disabledTools }
+                .map { newTool(client, it, path, name) }
+        }
+    }
+
     /** 重载**活动工作区**（设置页手动重连、配置变更）。 */
     suspend fun reload() = reloadMutex.withLock {
+        configRevision++
         if (activeWorkspace.isBlank()) return@withLock
         loadWorkspaceLocked(activeWorkspace)
     }
 
     /** 加载指定工作区的全部 server（先拆该工作区旧连接）。调用方必须已持锁。 */
     private suspend fun loadWorkspaceLocked(path: String) {
-        val servers = configRepository.getEffectiveServersFor(path)
+        loadWorkspaceLocked(path, configRepository.getEffectiveServersFor(path))
+    }
+
+    private suspend fun loadWorkspaceLocked(path: String, servers: List<McpServerConfig>) {
         FileLogger.i(TAG, "[$path] 重新加载 MCP 配置，共 ${servers.size} 个 server")
         teardownWorkspaceLocked(path)
         val runtime = runtimes.getOrPut(path) { WorkspaceRuntime(path) }
+        runtime.configRevision = configRevision
+        runtime.serverConfigs = servers.associateBy { it.name }
         if (servers.isEmpty()) {
             runtime.statuses = emptyList()
             if (path == activeWorkspace) _statuses.value = emptyList()
@@ -344,7 +388,7 @@ class McpManager @Inject constructor(
                 // 由连接阶段报告错误，便于用户定位缺失凭据。
                 val endpoint = vault.resolve(cfg.url.orEmpty(), strict = false)
                 val headers = cfg.headers.mapValues { (_, value) -> vault.resolve(value, strict = false) }
-                val authProvider = if (cfg.oauth != null) oauthClient.bearerProvider(cfg.name) else null
+                val authProvider = if (cfg.oauth != null) oauthClient.bearerProvider(cfg.name, workspacePath) else null
                 when (cfg.httpTransport) {
                     McpHttpTransport.STREAMABLE_HTTP -> StreamableHttpTransport(
                         endpoint = endpoint,
@@ -395,10 +439,10 @@ class McpManager @Inject constructor(
             McpServerStatus(cfg.name, McpServerStatus.State.CONNECTED, toolCount = enabledTools.size)
         } catch (e: CancellationException) {
             // 取消不是失败：先收掉半开连接再原样抛出，别让 stdio 子进程与并发名额跟着泄漏。
-            runCatching { created?.close() ?: transport?.close() }
+            closeQuietly { created?.close() ?: transport?.close() }
             throw e
         } catch (e: Exception) {
-            runCatching { created?.close() ?: transport?.close() }
+            closeQuietly { created?.close() ?: transport?.close() }
             reconnectAttempts.remove(retryKey(workspacePath, cfg.name))
             FileLogger.e(TAG, "[${cfg.name}] 连接失败（${System.currentTimeMillis() - t0}ms）", e)
             McpServerStatus(cfg.name, McpServerStatus.State.FAILED, error = e.message)
@@ -413,14 +457,31 @@ class McpManager @Inject constructor(
 
     /** 仅重连活动工作区的单个 server（保存/启用开关/编辑刷新用）。 */
     suspend fun reloadServer(name: String) = reloadMutex.withLock {
+        configRevision++
         val path = activeWorkspace.ifBlank { return@withLock }
-        val cfg = configRepository.getEffectiveServersFor(path).firstOrNull { it.name == name } ?: return@withLock
+        val cfg = configRepository.getEffectiveServersFor(path).firstOrNull { it.name == name }
+        if (cfg == null) {
+            loadWorkspaceLocked(path)
+            return@withLock
+        }
         withContext(Dispatchers.IO) { teardownServerLocked(path, name) }
         if (!cfg.enabled) {
             updateStatus(path, McpServerStatus(name, McpServerStatus.State.DISABLED))
+            synchronized(runtimes) {
+                runtimes[path]?.let {
+                    it.configRevision = configRevision
+                    it.serverConfigs = it.serverConfigs + (name to cfg)
+                }
+            }
             return@withLock
         }
         reconnectOne(cfg, path)
+        synchronized(runtimes) {
+            runtimes[path]?.let {
+                it.configRevision = configRevision
+                it.serverConfigs = it.serverConfigs + (name to cfg)
+            }
+        }
     }
 
     /** 仅重连活动工作区里未连接的 server（新会话兜底）。 */
@@ -489,6 +550,14 @@ class McpManager @Inject constructor(
      * 下次被调用时会重连并继续用。不保留就成死锁——工具被注销→不在会话工具清单→模型调不到→
      * 永远触发不了重连，用户只能重启 App 才恢复（2026-10-28 实测踩到）。
      */
+    private fun closeQuietly(close: () -> Unit) {
+        try {
+            close()
+        } catch (error: Throwable) {
+            FileLogger.w(TAG, "关闭 MCP 连接失败", error)
+        }
+    }
+
     private fun teardownServerLocked(path: String, name: String, keepTools: Boolean = false) {
         val client = synchronized(runtimes) { runtimes[path]?.clients?.remove(name) }
         if (!keepTools) {
@@ -500,7 +569,7 @@ class McpManager @Inject constructor(
                 }
             }
         }
-        runCatching { client?.close() }
+        closeQuietly { client?.close() }
     }
 
     /** 构造带「重连 + 使用登记」回调的 MCP 工具。 */
@@ -535,7 +604,7 @@ class McpManager @Inject constructor(
                 registeredToolOwner.remove(server)
             }
         }
-        clients.forEach { runCatching { it.close() } }
+        clients.forEach { client -> closeQuietly { client.close() } }
         if (path == activeWorkspace) _statuses.value = emptyList()
     }
 
@@ -565,7 +634,7 @@ class McpManager @Inject constructor(
                     try {
                         // Keep the closed client and its descriptors so switching back can restore tools.
                         val client = synchronized(runtimes) { runtimes[path]?.clients?.get(name) }
-                        runCatching { client?.close() }
+                        closeQuietly { client?.close() }
                     } finally {
                         synchronized(runtimes) {
                             runtimes[path]?.callEvictionGate?.finishEviction(name)
@@ -606,7 +675,7 @@ class McpManager @Inject constructor(
             val cfg = runCatching { configRepository.getEffectiveServersFor(workspacePath) }
                 .getOrNull()?.firstOrNull { it.name == serverName && it.enabled }
                 ?: return@withLock null
-            runCatching { connectOne(cfg, workspacePath) }
+            connectOne(cfg, workspacePath)
             synchronized(runtimes) { runtimes[workspacePath]?.clients?.get(serverName) }
         }
 

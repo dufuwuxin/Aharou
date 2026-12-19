@@ -8,6 +8,7 @@ import com.aharou.feature.agent.data.remote.anthropic.AnthropicMessageResponse
 import com.aharou.feature.agent.data.remote.anthropic.AnthropicStopDetails
 import com.aharou.feature.agent.data.remote.anthropic.AnthropicUsage
 import com.aharou.feature.agent.domain.model.AgentMessage
+import com.aharou.feature.agent.domain.model.AgentImage
 import com.aharou.feature.agent.domain.tool.ToolCall
 import kotlinx.coroutines.test.runTest
 import io.mockk.every
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.JsonObject
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,6 +75,7 @@ class AnthropicAdapterTest {
     private fun adapter(api: FakeApi, maxOutput: Int? = null): AnthropicAdapter =
         AnthropicAdapter(api).apply {
             apiKey = "k"
+            providerId = "test-provider"
             maxOutputTokens = maxOutput
         }
 
@@ -230,7 +233,11 @@ class AnthropicAdapterTest {
                     content = "上轮回答",
                     reasoning = "上轮思考",
                     signature = "sig-a",
-                    thinkingBlocksJson = snapshot
+                    thinkingBlocksJson = snapshot,
+                    privateStateOrigin = privateStateOrigin(
+                        "test-provider", "https://api.anthropic.com/v1/messages",
+                        "claude-3-5-sonnet-20241022", "anthropic.messages"
+                    )
                 )
             )
         )
@@ -239,6 +246,110 @@ class AnthropicAdapterTest {
         assertEquals(listOf("thinking", "redacted_thinking", "text"), blocks.map { it.type })
         assertEquals("opaque-blob", blocks[1].data)
         assertEquals("sig-a", blocks[0].signature)
+    }
+
+    @Test
+    fun assistant_history_from_another_model_does_not_replay_private_snapshot() = runTest {
+        val sourceApi = FakeApi(
+            response(
+                content = listOf(
+                    AnthropicContentBlock(type = "thinking", thinking = "模型 A 私有推理", signature = "sig-a"),
+                    AnthropicContentBlock(type = "redacted_thinking", data = "opaque-a"),
+                    AnthropicContentBlock(type = "text", text = "模型 A 正文"),
+                    AnthropicContentBlock(
+                        type = "tool_use",
+                        id = "call-a",
+                        name = "readFile",
+                        input = mapOf("path" to "a.txt")
+                    )
+                ),
+                stopReason = "tool_use"
+            )
+        )
+        val source = adapter(sourceApi).apply { model = "model-a" }
+            .complete("sys", listOf(AgentMessage.UserMessage(content = "hi")))
+        assertEquals("model-a", sourceApi.lastRequest?.model)
+        val assistant = AgentMessage.AssistantMessage(
+            content = source.content,
+            toolCalls = source.toolCalls,
+            reasoning = source.reasoning.orEmpty(),
+            signature = source.signature.orEmpty(),
+            thinkingBlocksJson = source.thinkingBlocksJson.orEmpty(),
+            privateStateOrigin = source.privateStateOrigin
+        )
+        val history = listOf(
+            AgentMessage.UserMessage(content = "hi"),
+            assistant,
+            AgentMessage.ToolResultMessage(id = "call-a", toolName = "readFile", result = "工具结果")
+        )
+
+        val sameModelApi = FakeApi(response())
+        adapter(sameModelApi).apply { model = "model-a" }.complete("sys", history)
+        val sameModelBlocks = blocksOf(sameModelApi.lastRequest, "assistant")
+        assertEquals(listOf("thinking", "redacted_thinking", "text", "tool_use"), sameModelBlocks.map { it.type })
+        assertEquals("模型 A 正文", sameModelBlocks[2].text)
+        assertEquals("call-a", sameModelBlocks[3].id)
+        assertEquals("sig-a", sameModelBlocks[0].signature)
+        assertEquals("opaque-a", sameModelBlocks[1].data)
+
+        val targetApi = FakeApi(response())
+        adapter(targetApi).apply { model = "model-b" }.complete("sys", history)
+        assertEquals("model-b", targetApi.lastRequest?.model)
+        val targetBlocks = blocksOf(targetApi.lastRequest, "assistant")
+        assertEquals("模型 A 正文", targetBlocks.first { it.type == "text" }.text)
+        assertEquals("call-a", targetBlocks.single { it.type == "tool_use" }.id)
+        @Suppress("UNCHECKED_CAST")
+        val resultBlocks = targetApi.lastRequest!!.messages.last().content as List<AnthropicContentBlock>
+        assertEquals("call-a", resultBlocks.single { it.type == "tool_result" }.toolUseId)
+        assertEquals("工具结果", resultBlocks.single { it.type == "tool_result" }.content)
+        assertEquals("模型 A 正文", assistant.content)
+        assertEquals("call-a", assistant.toolCalls.single().id)
+        assertEquals(source.thinkingBlocksJson, assistant.thinkingBlocksJson)
+        assertFalse(targetBlocks.any { it.type == "thinking" || it.type == "redacted_thinking" })
+    }
+
+    @Test
+    fun private_state_origin_binds_leaf_identity_but_not_credentials() {
+        val endpointA = "https://user-a:pass-a@gateway.example/v1/messages?" +
+            "key=secret-a&Authorization=bearer-a&X-Api-Key=x-api-a&client_secret=client-a&tenant=blue&signature=sig-a"
+        val endpointB = "https://user-b:pass-b@gateway.example/v1/messages?" +
+            "key=secret-b&Authorization=bearer-b&X-Api-Key=x-api-b&client_secret=client-b&tenant=blue&signature=sig-b"
+        val origin = requireNotNull(
+            privateStateOrigin("profile-a", endpointA, "model-a", "anthropic.messages")
+        )
+        assertEquals(
+            origin,
+            privateStateOrigin("profile-a", endpointB, "model-a", "anthropic.messages")
+        )
+        assertFalse(origin.contains("gateway.example") || origin.contains("secret"))
+        assertFalse(origin == privateStateOrigin("profile-b", "https://gateway.example/v1/messages?tenant=blue", "model-a", "anthropic.messages"))
+        assertFalse(origin == privateStateOrigin("profile-a", "https://gateway.example/v2/messages?tenant=blue", "model-a", "anthropic.messages"))
+        assertFalse(origin == privateStateOrigin("profile-a", "https://gateway.example/v1/messages?tenant=blue", "model-b", "anthropic.messages"))
+        assertFalse(origin == privateStateOrigin("profile-a", "https://gateway.example/v1/messages?tenant=blue", "model-a", "anthropic.responses"))
+
+        val history = listOf(
+            AgentMessage.AssistantMessage(
+                id = "assistant-1",
+                content = "public answer",
+                toolCalls = listOf(toolCall("call-1")),
+                reasoning = "private reasoning",
+                signature = "private signature",
+                thinkingBlocksJson = "private snapshot",
+                images = listOf(AgentImage("image/png", "aGVsbG8=", "image.png")),
+                privateStateOrigin = origin
+            )
+        )
+        assertEquals(history, history.forPrivateStateOrigin(origin))
+        val projected = (history.forPrivateStateOrigin("pso:v1:other").single() as AgentMessage.AssistantMessage)
+        assertEquals("assistant-1", projected.id)
+        assertEquals("public answer", projected.content)
+        assertEquals("call-1", projected.toolCalls.single().id)
+        assertEquals(history.single().images, projected.images)
+        assertEquals("", projected.reasoning)
+        assertEquals("", projected.signature)
+        assertEquals("", projected.thinkingBlocksJson)
+        assertNull(projected.privateStateOrigin)
+        assertEquals("private snapshot", (history.single() as AgentMessage.AssistantMessage).thinkingBlocksJson)
     }
 
     @Test
@@ -252,7 +363,11 @@ class AnthropicAdapterTest {
                 AgentMessage.AssistantMessage(
                     content = "上轮回答",
                     reasoning = "上轮思考",
-                    signature = "sig-a"
+                    signature = "sig-a",
+                    privateStateOrigin = privateStateOrigin(
+                        "test-provider", "https://api.anthropic.com/v1/messages",
+                        "claude-3-5-sonnet-20241022", "anthropic.messages"
+                    )
                 )
             )
         )

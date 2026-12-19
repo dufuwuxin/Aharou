@@ -9,6 +9,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -233,6 +234,24 @@ class CiLayersTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "multiple groups"):
             groups.verify_all(self.root, {"editor": ["Example"], "core": ["Example"]})
 
+    def test_native_asset_integrity_runs_in_ci(self):
+        text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = re.search(r"(?ms)^  asset-integrity:\n.*?(?=^  [\w-]+:\n|\Z)", text)
+        self.assertIsNotNone(job)
+        job = job.group()
+        self.assertIn("name: Verify native ARM64 assets", job)
+        self.assertIn("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", job)
+        for command in (
+            "python3 .github/scripts/check_proot_assets.py",
+            "python3 .github/scripts/check_tawcroot_assets.py",
+            "python3 -m unittest discover -s .github/scripts -p test_check_tawcroot_assets.py",
+            "python3 .github/scripts/check_builtin_container.py",
+            "python3 .github/scripts/test_builtin_ubuntu.py",
+            "python3 -m unittest discover -s .github/scripts -p test_container_image_sync.py",
+        ):
+            self.assertIn(command, job)
+        self.assertNotIn("continue-on-error", job)
+
     def test_combined_same_jvm_regression_runs_before_final_artifact_acceptance(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("./app/gradlew -p app :app:testArmsoloDebugUnitTest :core-agent:test --console=plain", text)
@@ -391,6 +410,7 @@ class CiLayersTest(unittest.TestCase):
             "- name: Upload lint dependency origin",
         ])
         trace, upload = steps[4:6]
+        configurations = ["armsoloReleaseLintChecksClasspath", "androidLintTool"]
         dependencies = [
             "org.apache.httpcomponents:httpclient",
             "com.google.guava:guava",
@@ -398,18 +418,18 @@ class CiLayersTest(unittest.TestCase):
             "org.bouncycastle:bcpkix-jdk18on",
             "org.apache.commons:commons-lang3",
         ]
-        loop = trace.split("          for dependency in \\\n", 1)[1].split("; do\n", 1)[0]
+        probes = [(configuration, dependency) for configuration in configurations for dependency in dependencies]
+        loop = trace.split("for dependency in \\\n", 1)[1].split("; do\n", 1)[0]
         self.assertEqual(loop.replace("\\\n", "").split(), dependencies)
         self.assertIn("        shell: bash\n", trace)
         self.assertIn("          set -euo pipefail\n", trace)
         self.assertIn("          mkdir -p reports/dependencies\n", trace)
-        self.assertEqual(re.findall(r"(?m)^            output=\$\(\./app/gradlew (.+)$", trace),
+        self.assertEqual(re.findall(r"(?m)^ +output=\$\(\./app/gradlew (.+)$", trace),
                          ["-p app :app:dependencyInsight \\"])
-        self.assertIn('              --configuration armsoloReleaseLintChecksClasspath --dependency "$dependency" \\\n', trace)
         report = "reports/dependencies/lint-dependency-origin.txt"
         for marker in ("status=error", "status=dependency_failure", "status=empty-invalid", "status=not_present", "status=resolved", "status=unclassified"):
             self.assertIn(marker, trace)
-        self.assertIn(f"              --no-configuration-cache --console=plain 2>&1 | tee -a {report}) || {{\n", trace)
+        self.assertIn(f"--no-configuration-cache --console=plain 2> >(tee -a {report} >&2) | tee -a {report}) || {{\n", trace)
         self.assertNotRegex(trace, r"set \+|\bcontinue\b")
         self.assertNotRegex(trace, r"(?m)^        (?:if|env|continue-on-error):")
         self.assertNotIn("continue-on-error", job)
@@ -426,50 +446,57 @@ class CiLayersTest(unittest.TestCase):
         stub = (
             'gradlew() {\n'
             '  printf "%s\\n" "$*" >> calls.txt\n'
-            '  if [ "$*" = ":app:dependencyInsight --configuration armsoloReleaseLintChecksClasspath '
+            '  if [ "$*" = ":app:dependencyInsight --configuration $PROBE_CONFIGURATION '
             '--dependency $FAIL_DEPENDENCY --no-configuration-cache --console=plain" ]; then\n'
             '    printf "insight failed\\n" >&2\n'
             '    return 7\n'
             '  fi\n'
             '  requested="$5"\n'
             '  requested="${requested%% *}"\n'
-            '  if [ -n "$NO_MATCH_DEPENDENCY" ] && [ "$requested" = "$NO_MATCH_DEPENDENCY" ]; then\n'
+            '  if [ "$3" = "$PROBE_CONFIGURATION" ] && [ -n "$NO_MATCH_DEPENDENCY" ] && [ "$requested" = "$NO_MATCH_DEPENDENCY" ]; then\n'
             '    printf "No dependencies matching given input were found\\n"\n'
             '    return 0\n'
             '  fi\n'
-            '  if [ -n "$FAILED_DEPENDENCY" ] && [ "$requested" = "$FAILED_DEPENDENCY" ]; then\n'
+            '  if [ "$3" = "$PROBE_CONFIGURATION" ] && [ -n "$FAILED_DEPENDENCY" ] && [ "$requested" = "$FAILED_DEPENDENCY" ]; then\n'
             '    printf "%s:1.0 FAILED\\n" "$requested"\n'
             '    return 0\n'
             '  fi\n'
-            '  if [ -n "$EMPTY_DEPENDENCY" ] && [ "$requested" = "$EMPTY_DEPENDENCY" ]; then return 0; fi\n'
-            '  if [ -n "$UNKNOWN_DEPENDENCY" ] && [ "$requested" = "$UNKNOWN_DEPENDENCY" ]; then\n'
+            '  if [ "$3" = "$PROBE_CONFIGURATION" ] && [ -n "$EMPTY_DEPENDENCY" ] && [ "$requested" = "$EMPTY_DEPENDENCY" ]; then return 0; fi\n'
+            '  if [ "$3" = "$PROBE_CONFIGURATION" ] && [ -n "$UNKNOWN_DEPENDENCY" ] && [ "$requested" = "$UNKNOWN_DEPENDENCY" ]; then\n'
             '    printf "opaque output\\n"\n'
+            '    return 0\n'
+            '  fi\n'
+            '  if [ "$3" = "$PROBE_CONFIGURATION" ] && [ -n "$STDERR_ONLY_DEPENDENCY" ] && [ "$requested" = "$STDERR_ONLY_DEPENDENCY" ]; then\n'
+            '    printf "resolution warning for %s\\n" "$requested" >&2\n'
             '    return 0\n'
             '  fi\n'
             '  printf "resolved %s\\n" "$*"\n'
             '  return 0\n'
             '}\n'
         )
-        for failed in ["", *dependencies]:
+        for failed in [None, *probes]:
             with self.subTest(failed=failed), tempfile.TemporaryDirectory(dir=self.root) as directory:
                 result = subprocess.run(
                     ["bash", "--noprofile", "--norc", "-c", stub + command],
                     cwd=directory, capture_output=True, text=True, check=False,
-                    env={"PATH": os.defpath, "FAIL_DEPENDENCY": failed,
+                    env={"PATH": os.defpath, "PROBE_CONFIGURATION": failed[0] if failed else "",
+                         "FAIL_DEPENDENCY": failed[1] if failed else "",
                          "NO_MATCH_DEPENDENCY": "", "FAILED_DEPENDENCY": "",
-                         "EMPTY_DEPENDENCY": "", "UNKNOWN_DEPENDENCY": ""},
+                         "EMPTY_DEPENDENCY": "", "UNKNOWN_DEPENDENCY": "", "STDERR_ONLY_DEPENDENCY": ""},
                 )
                 self.assertEqual(result.returncode, 7 if failed else 0, result.stdout + result.stderr)
-                expected = dependencies[:dependencies.index(failed) + 1] if failed else dependencies
-                calls = [f":app:dependencyInsight --configuration armsoloReleaseLintChecksClasspath --dependency {dependency} "
-                         "--no-configuration-cache --console=plain" for dependency in expected]
+                expected = probes[:probes.index(failed) + 1] if failed else probes
+                calls = [f":app:dependencyInsight --configuration {configuration} --dependency {dependency} "
+                         "--no-configuration-cache --console=plain" for configuration, dependency in expected]
                 self.assertEqual((Path(directory) / "calls.txt").read_text().splitlines(), calls)
                 output = (Path(directory) / report).read_text()
-                for dependency in expected:
-                    if dependency == failed:
+                self.assertEqual(re.findall(r"(?m)^=== project=:app configuration=(\S+) dependency=(\S+) ===$", output), expected)
+                for configuration, dependency in expected:
+                    if (configuration, dependency) == failed:
                         break
-                    call = f":app:dependencyInsight --configuration armsoloReleaseLintChecksClasspath --dependency {dependency} "
-                    self.assertIn(f"resolved {call}--no-configuration-cache --console=plain\nstatus=resolved\n", output)
+                    header = f"=== project=:app configuration={configuration} dependency={dependency} ===\n"
+                    call = f":app:dependencyInsight --configuration {configuration} --dependency {dependency} "
+                    self.assertIn(f"{header}resolved {call}--no-configuration-cache --console=plain\nstatus=resolved\n", output)
                 if failed:
                     self.assertIn("insight failed\nstatus=error exit=7\n", output)
 
@@ -478,32 +505,44 @@ class CiLayersTest(unittest.TestCase):
             "FAILED_DEPENDENCY": ("status=dependency_failure", 1, False),
             "EMPTY_DEPENDENCY": ("status=empty-invalid", 1, False),
             "UNKNOWN_DEPENDENCY": ("status=unclassified", 1, False),
+            "STDERR_ONLY_DEPENDENCY": ("status=empty-invalid", 1, False),
         }
         for variable, (status, exit_code, completes_all) in scenarios.items():
-            with self.subTest(variable=variable), tempfile.TemporaryDirectory(dir=self.root) as directory:
-                env = {"PATH": os.defpath, "FAIL_DEPENDENCY": "",
-                       "NO_MATCH_DEPENDENCY": "", "FAILED_DEPENDENCY": "",
-                       "EMPTY_DEPENDENCY": "", "UNKNOWN_DEPENDENCY": ""}
-                env[variable] = dependencies[0]
-                result = subprocess.run(
-                    ["bash", "--noprofile", "--norc", "-c", stub + command],
-                    cwd=directory, capture_output=True, text=True, check=False, env=env,
-                )
-                self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
-                expected = dependencies if completes_all else dependencies[:1]
-                self.assertEqual(len((Path(directory) / "calls.txt").read_text().splitlines()), len(expected))
-                output = (Path(directory) / report).read_text()
-                self.assertIn(f"{status}\n", output)
-                if completes_all:
-                    self.assertEqual(output.count("status=resolved\n"), len(dependencies) - 1)
-                else:
-                    self.assertNotIn("status=resolved\n", output)
+            for configuration in configurations:
+                dependency = dependencies[0]
+                with self.subTest(variable=variable, configuration=configuration, dependency=dependency), tempfile.TemporaryDirectory(dir=self.root) as directory:
+                    env = {"PATH": os.defpath, "PROBE_CONFIGURATION": configuration, "FAIL_DEPENDENCY": "",
+                           "NO_MATCH_DEPENDENCY": "", "FAILED_DEPENDENCY": "",
+                           "EMPTY_DEPENDENCY": "", "UNKNOWN_DEPENDENCY": "", "STDERR_ONLY_DEPENDENCY": ""}
+                    env[variable] = dependency
+                    result = subprocess.run(
+                        ["bash", "--noprofile", "--norc", "-c", stub + command],
+                        cwd=directory, capture_output=True, text=True, check=False, env=env,
+                    )
+                    self.assertEqual(result.returncode, exit_code, result.stdout + result.stderr)
+                    expected = probes if completes_all else probes[:probes.index((configuration, dependency)) + 1]
+                    calls = [f":app:dependencyInsight --configuration {probe_configuration} --dependency {probe_dependency} "
+                             "--no-configuration-cache --console=plain" for probe_configuration, probe_dependency in expected]
+                    self.assertEqual((Path(directory) / "calls.txt").read_text().splitlines(), calls)
+                    output = (Path(directory) / report).read_text()
+                    self.assertEqual(re.findall(r"(?m)^=== project=:app configuration=(\S+) dependency=(\S+) ===$", output), expected)
+                    header = f"=== project=:app configuration={configuration} dependency={dependency} ===\n"
+                    target_output = output.split(header, 1)[1].split("\n=== ", 1)[0]
+                    self.assertIn(f"{status}\n", target_output)
+                    self.assertEqual(output.count("status=resolved\n"), len(expected) - 1)
+                    self.assertNotIn("status=resolved\n", target_output)
+                    if variable == "STDERR_ONLY_DEPENDENCY":
+                        self.assertIn(f"resolution warning for {dependency}\n", target_output)
+                        self.assertNotIn("No dependencies matching given input", target_output)
+        self.assertIn('--configuration "$configuration" --dependency "$dependency" \\\n', trace)
     def test_lint_dependency_origin_uses_variant_lint_checks_configuration(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         start = workflow.index("      - name: Trace lint dependency origin\n")
         end = workflow.index("      - name: Upload lint dependency origin\n", start)
         trace = workflow[start:end]
-        self.assertIn("--configuration armsoloReleaseLintChecksClasspath", trace)
+        loop = trace.split("for configuration in ", 1)[1].split("; do\n", 1)[0]
+        self.assertEqual(loop.split(), ["armsoloReleaseLintChecksClasspath", "androidLintTool"])
+        self.assertIn('--configuration "$configuration"', trace)
         self.assertNotIn("armsoloReleaseRuntimeClasspath", trace)
 
     def test_dependency_graph_reports_are_archived_before_build_and_fail_closed(self):
@@ -567,6 +606,50 @@ class CiLayersTest(unittest.TestCase):
         self.assertTrue((ROOT / "app/detekt.yml").is_file())
         self.assertIn('--config "$GITHUB_WORKSPACE/app/detekt.yml"', workflow)
         self.assertNotIn('--config "$GITHUB_WORKSPACE/detekt.yml"', workflow)
+
+    def assert_xanitizer_uses_locked_docs_install(self, workflow):
+        name = "      - name: Install documentation dependencies\n"
+        start = workflow.index(name)
+        end = workflow.find("\n      - ", start + len(name))
+        step = workflow[start:end if end >= 0 else None]
+        relevant = [
+            line for line in step.splitlines()
+            if line.startswith(("        working-directory:", "        run:"))
+        ]
+        self.assertEqual(
+            relevant,
+            ["        working-directory: .github/docs-site", "        run: npm ci"],
+        )
+
+    def test_mobsf_source_manifest_leaves_sdk_to_gradle(self):
+        gradle = (ROOT / "app/android/build.gradle.kts").read_text(encoding="utf-8")
+        for name in ("minSdk", "targetSdk"):
+            self.assertRegex(gradle, rf"(?m)^\s*{name}\s*=\s*\d+\s*$")
+
+        manifest = ET.parse(ROOT / "app/android/src/main/AndroidManifest.xml").getroot()
+        self.assertIsNone(manifest.find("uses-sdk"))
+
+    def test_xanitizer_installs_locked_docs_dependencies(self):
+        workflow = (ROOT / ".github/workflows/xanitizer.yml").read_text(encoding="utf-8")
+
+        self.assertTrue((ROOT / ".github/docs-site/package.json").is_file())
+        self.assertTrue((ROOT / ".github/docs-site/package-lock.json").is_file())
+        self.assert_xanitizer_uses_locked_docs_install(workflow)
+
+    def test_xanitizer_docs_install_contract_rejects_wrong_paths(self):
+        workflow = (ROOT / ".github/workflows/xanitizer.yml").read_text(encoding="utf-8")
+        for old, new in (
+            (
+                "        working-directory: .github/docs-site\n",
+                "        working-directory: .github/docs-site-missing\n",
+            ),
+            ("        run: npm ci\n", "        run: npm ci --prefix docs-site\n"),
+        ):
+            with self.subTest(new=new):
+                mutant = workflow.replace(old, new, 1)
+                self.assertNotEqual(mutant, workflow)
+                with self.assertRaises(AssertionError):
+                    self.assert_xanitizer_uses_locked_docs_install(mutant)
 
     def test_xanitizer_always_uploads_plugin_patrol_diagnostics(self):
         workflow = (ROOT / ".github/workflows/xanitizer.yml").read_text(encoding="utf-8")
@@ -889,10 +972,11 @@ exit "$PRECLI_EXIT"
         self.assertIn("steps.group_manifest.outcome == 'success'", text)
         self.assertEqual(set(re.findall(r"ci_test_groups.py --group (\w+)", text)), set(groups.GROUPS))
         for command in (
-            ":core-agent:test", ":core-storage:jvmJar",
+            ":core-agent:test", ":core-storage:jvmJar :core-storage:jvmTest",
             ":terminal-emulator:compileDebugJavaWithJavac",
             ":terminal-view:compileDebugJavaWithJavac", ":app:assembleArmsoloDebug",
             "check_migrations.py", "test_check_migrations.py", "check_skills.py",
+            "check_proot_assets.py", "check_tawcroot_assets.py", "test_check_tawcroot_assets.py",
             "check_builtin_container.py", "test_builtin_ubuntu.py", "test_container_image_sync.py", "test_cpp_toolchain.py",
             "check_architecture.py --check-ratchet", "test_security_audit.py",
             "test_builtin_team_evidence.py", "test_release_yaml.py", "test_plugin_sdk.py",
@@ -901,6 +985,27 @@ exit "$PRECLI_EXIT"
             "unit-test-results", "plugin-patrol-evidence",
         ):
             self.assertIn(command, text)
+        release = (ROOT / ".github/workflows/android-release.yml").read_text(encoding="utf-8")
+        for command in (
+            "check_proot_assets.py", "check_tawcroot_assets.py", "test_check_tawcroot_assets.py",
+        ):
+            self.assertIn(command, release)
+        for schema in (
+            "app/android/schemas/com.aharou.feature.agent.data.local.database.AgentDatabase/87.json",
+            "app/core-storage/schemas/com.aharou.feature.agent.data.local.database.AgentDatabase/87.json",
+        ):
+            self.assertIn(schema, text)
+        release_gate = release.split("      - name: Verify exact-SHA CI and security checks\n", 1)[1].split(
+            "      # Robolectric", 1
+        )[0]
+        for workflow in ("CI", "CodeQL Advanced", "Source Security", "Workflow lint"):
+            self.assertIn(f'"{workflow}"', release_gate)
+        self.assertIn('run.get("event") == "push"', release_gate)
+        self.assertIn('run.get("head_sha") == sha', release_gate)
+        self.assertIn('state != "completed/success"', release_gate)
+        self.assertIn("has_exact_push_run", release_gate)
+        self.assertIn("if applicable or has_exact_push_run:", release_gate)
+        self.assertIn("    permissions:\n      actions: read\n      contents: read\n", release)
         final = text[text.index("  build:\n"):]
         self.assertIn("name: Build & Test", final)
         self.assertIn("needs: combination", final)

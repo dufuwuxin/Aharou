@@ -62,6 +62,7 @@ class SshHostKeyVerifierTest {
             fail("应抛出 SshHostKeyPendingException")
         } catch (e: SshHostKeyPendingException) {
             // expected
+            assertTrue(SshHostKeyPendingException::class.java.isInstance(e))
         }
         val pending = verifier.consumePending()
         assertEquals("example.com", pending?.host)

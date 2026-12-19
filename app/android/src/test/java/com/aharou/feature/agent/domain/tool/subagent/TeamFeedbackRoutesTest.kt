@@ -142,7 +142,8 @@ class TeamFeedbackRoutesTest {
                 count == 3 -> request("a")
                 count == 4 -> verdict
                 else -> { if (count ==
-                    5) assertTrue(args.getValue("prompt").jsonPrimitive.content.contains("fix-c")); "delivery" }
+                    5) assertTrue(args.getValue("prompt").jsonPrimitive.content.contains("fix-c"))
+                    "delivery" }
             } }
             assertEquals(if (verdict.startsWith("TEAM_REVIEW:")) "done" else "blocked", state(result))
             assertEquals(if (verdict.startsWith("TEAM_REVIEW:")) 5 else 4, seen.size)

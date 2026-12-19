@@ -31,6 +31,7 @@ jobs:
       AHAROU_CI_BUILD: "1"
     timeout-minutes: 60
     permissions:
+      actions: read
       contents: read
 
     steps:
@@ -56,6 +57,90 @@ jobs:
             exit 1
           fi
           echo "✓ $GITHUB_REF 位于 main 历史中"
+
+      - name: Verify exact-SHA CI and security checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          class NoRedirect(urllib.request.HTTPErrorProcessor):
+              def http_response(self, request, response):
+                  return response
+
+              https_response = http_response
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          opener = urllib.request.build_opener(NoRedirect)
+
+          def get_json(path):
+              request = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}{path}",
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                      "User-Agent": "Aharou-release-gate",
+                  },
+              )
+              with opener.open(request, timeout=20) as response:
+                  if response.status != 200:
+                      raise SystemExit(f"GitHub API returned HTTP {response.status} for {path}")
+                  return json.load(response)
+
+          changed = [item["filename"] for item in get_json(f"/commits/{sha}?per_page=300").get("files", [])]
+          source_extensions = (".java", ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+          source_security_changed = any(
+              path.endswith(source_extensions) or path == ".github/workflows/source-security.yml"
+              for path in changed
+          )
+          workflow_lint_paths = (
+              ".github/workflows/", ".github/actions/", ".github/actionlint.yml", ".github/actionlint.yaml",
+              ".github/scripts/test_ci_layers.py", ".github/scripts/test_beta_artifact_only.py",
+              ".github/scripts/test_ci_reporting.py", ".github/scripts/test_semgrep_no_account.py",
+              ".github/scripts/ci_test_groups.py", ".github/scripts/build_language_extensions.py",
+              ".github/scripts/vendor_language_extensions.py", ".github/scripts/test_language_extension_ci.py",
+              ".github/scripts/test_vendor_language_extensions.py", ".github/scripts/test_project_extension_integration.py",
+              ".github/scripts/test_void_toolchain.py", "resources/extensions/language-servers/",
+              "app/android/src/main/assets/language-extensions/catalog.json",
+          )
+          workflow_lint_changed = any(path.startswith(workflow_lint_paths) for path in changed)
+          runs = get_json(f"/actions/runs?head_sha={sha}&per_page=100").get("workflow_runs", [])
+          required = ["CI", "CodeQL Advanced"]
+          for name, applicable in (("Source Security", source_security_changed), ("Workflow lint", workflow_lint_changed)):
+              has_exact_push_run = any(
+                  run.get("name") == name
+                  and run.get("event") == "push"
+                  and run.get("head_sha") == sha
+                  for run in runs
+              )
+              if applicable or has_exact_push_run:
+                  required.append(name)
+
+          failures = []
+          for name in required:
+              matches = [
+                  run for run in runs
+                  if run.get("name") == name
+                  and run.get("event") == "push"
+                  and run.get("head_sha") == sha
+              ]
+              if not matches:
+                  failures.append(f"{name}: missing exact-SHA push run")
+                  continue
+              run = max(matches, key=lambda item: int(item.get("id", 0)))
+              state = f"{run.get('status')}/{run.get('conclusion')}"
+              print(f"{name}: {state} run={run.get('id')} sha={run.get('head_sha')}")
+              if state != "completed/success":
+                  failures.append(f"{name}: {state}")
+
+          if failures:
+              raise SystemExit("Release gate failed: " + "; ".join(failures))
+          PY
 
       # Robolectric 的 android-all-instrumented 运行时（约 190MB）由它自己的 Maven 拉取器下载到
       # ~/.m2/repository，不在 setup-gradle 的缓存范围内。发版包必须过单测，不缓存则每次发版
@@ -118,6 +203,9 @@ jobs:
       # 架构门禁：禁用组件 import、文件行数棘轮、双语 strings 一致性。
       - name: Check native ARM64 Ubuntu builtin asset
         run: |
+          python3 .github/scripts/check_proot_assets.py
+          python3 .github/scripts/check_tawcroot_assets.py
+          python3 -m unittest discover -s .github/scripts -p test_check_tawcroot_assets.py
           python3 .github/scripts/check_builtin_container.py
           python3 .github/scripts/test_builtin_ubuntu.py
           python3 -m unittest discover -s .github/scripts -p test_container_image_sync.py

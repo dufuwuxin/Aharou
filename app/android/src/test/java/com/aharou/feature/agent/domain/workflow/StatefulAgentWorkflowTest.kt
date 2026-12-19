@@ -1787,6 +1787,7 @@ class StatefulAgentWorkflowTest {
             runner = AgentTurnRunner(
                 workflow,
                 mockk { every { getAvailableTools(any()) } returns listOf(tool) },
+                mockk(relaxed = true),
                 mockk(relaxed = true), defaultModelSettingsRepository, mockk(relaxed = true), sessions,
                 ProjectTaskExecutionCoordinator(), mockk(relaxed = true), persistence,
                 mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),

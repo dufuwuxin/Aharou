@@ -52,12 +52,14 @@ class MessagePersistenceArchiveTest {
         val store = MessageArchiveStore(File(temporaryFolder.root, "retry"))
         val original = listOf(
             entity("u", MessageRole.USER, 1).copy(content = "task"),
-            entity("a", MessageRole.ASSISTANT, 2).copy(content = "saved progress",
+            entity("a", MessageRole.ASSISTANT, 2).copy(content = "",
                 toolCallsJson = """[{"id":"call","name":"readFile","arguments":{}}]"""),
             entity("t", MessageRole.TOOL, 3).copy(content = "permission denied", isError = true,
                 toolCallId = "call", toolName = "readFile"))
         coEvery { dao.getHistoryRowsBySessionOnce("session") } returns original.map { it.toHistoryRow() }
         val before = persistence(store).buildHistory("session", "[running]")
+        val assistantCall = before[1] as AgentMessage.AssistantMessage
+        assertEquals("call", assistantCall.toolCalls.single().id)
         repeat(3) { attempt ->
             val errors = (0..attempt).map { entity("err$it", MessageRole.ASSISTANT, 4L + it)
                 .copy(content = "HTTP 503 attempt $it", isError = true) }
@@ -197,14 +199,19 @@ class MessagePersistenceArchiveTest {
     }
 
     @Test
-    fun persistedContentAndReasoningRemainCompleteAfterHistoryReload() = runTest {
+    fun persistedContentReasoningAndOriginRemainCompleteAfterHistoryReload() = runTest {
         val store = MessageArchiveStore(File(temporaryFolder.root, "archive"))
         val saved = slot<AgentMessageEntity>()
         coEvery { dao.insert(capture(saved)) } returns Unit
         val useCase = persistence(store)
         val content = "content".repeat(50_000)
         val reasoning = "reasoning".repeat(50_000)
-        useCase.persist("session", MessageRole.ASSISTANT, content, id = "message", reasoning = reasoning)
+        val origin = "opaque-origin"
+        useCase.persist(
+            "session", MessageRole.ASSISTANT, content,
+            id = "message", reasoning = reasoning, privateStateOrigin = origin
+        )
+        assertEquals(origin, saved.captured.privateStateOrigin)
         assertTrue(saved.captured.content.toByteArray().size <= MessagePersistenceUseCase.MAX_CONTENT_BYTES)
         assertTrue(
             requireNotNull(saved.captured.reasoning).toByteArray().size <= MessagePersistenceUseCase.MAX_CONTENT_BYTES
@@ -216,6 +223,57 @@ class MessagePersistenceArchiveTest {
         val history = reloaded.buildHistory("session", "[running]").single() as AgentMessage.AssistantMessage
         assertEquals(content, history.content)
         assertEquals(reasoning, history.reasoning)
+        assertEquals(origin, history.privateStateOrigin)
+    }
+
+    @Test
+    fun privateStateFieldsAloneKeepAssistantMessagesInHistory() = runTest {
+        val store = MessageArchiveStore(File(temporaryFolder.root, "private-state"))
+        val snapshot = """[{"type":"thinking","thinking":"private thinking"}]"""
+        val rows = listOf(
+            entity("reasoning", MessageRole.ASSISTANT, 1).copy(
+                content = "",
+                reasoning = "private reasoning",
+                privateStateOrigin = "origin-reasoning"
+            ),
+            entity("signature", MessageRole.ASSISTANT, 2).copy(
+                content = "",
+                signature = "private signature",
+                privateStateOrigin = "origin-signature"
+            ),
+            entity("thinking", MessageRole.ASSISTANT, 3).copy(
+                content = "",
+                thinkingBlocksJson = snapshot,
+                privateStateOrigin = "origin-thinking"
+            )
+        )
+        coEvery { dao.getHistoryRowsBySessionOnce("session") } returns rows.map { it.toHistoryRow() }
+
+        val messages = persistence(store).buildHistory("session", "[running]")
+            .filterIsInstance<AgentMessage.AssistantMessage>()
+
+        assertEquals(listOf("reasoning", "signature", "thinking"), messages.map { it.id })
+        assertEquals(listOf("private reasoning", "", ""), messages.map { it.reasoning })
+        assertEquals(listOf("", "private signature", ""), messages.map { it.signature })
+        assertEquals(listOf("", "", snapshot), messages.map { it.thinkingBlocksJson })
+        assertEquals(
+            listOf("origin-reasoning", "origin-signature", "origin-thinking"),
+            messages.map { it.privateStateOrigin }
+        )
+    }
+
+    @Test
+    fun privateStateOriginAloneDoesNotCreateAnAssistantMessage() = runTest {
+        val row = entity("origin-only", MessageRole.ASSISTANT, 1).copy(
+            content = "",
+            privateStateOrigin = "origin-without-state"
+        )
+        coEvery { dao.getHistoryRowsBySessionOnce("session") } returns listOf(row.toHistoryRow())
+
+        val history = persistence(MessageArchiveStore(File(temporaryFolder.root, "origin-only")))
+            .buildHistory("session", "[running]")
+
+        assertTrue(history.isEmpty())
     }
 
     @Test

@@ -52,7 +52,7 @@ class ContinuationRunnerTest {
         val captured = slot<AgentContext>()
         every { workflow.executeEvents(any(), capture(captured), any(), any()) } returns emptyFlow()
         val runner = AgentTurnRunner(workflow, registry, mockk(relaxed = true), mockk(relaxed = true),
-            mockk(relaxed = true), sessions, mockk(relaxed = true), mockk(relaxed = true), persistence,
+            mockk(relaxed = true), mockk(relaxed = true), sessions, mockk(relaxed = true), mockk(relaxed = true), persistence,
             checkpoints, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             workspaces, questions, gate, mockk(relaxed = true))
         runner.run(AgentTurnRequest("s", "", projectRoot = "/project", isAutoTrigger = true,

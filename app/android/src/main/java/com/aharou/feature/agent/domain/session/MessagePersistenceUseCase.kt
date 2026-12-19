@@ -133,7 +133,8 @@ class MessagePersistenceUseCase @Inject constructor(
         outputTokens: Int = 0,
         cachedInputTokens: Int = -1,
         isCompacted: Boolean = false,
-        isContextExcluded: Boolean = false
+        isContextExcluded: Boolean = false,
+        privateStateOrigin: String? = null
     ) {
         val entity = AgentMessageEntity(
             id = id,
@@ -154,7 +155,8 @@ class MessagePersistenceUseCase @Inject constructor(
             outputTokens = outputTokens,
             cachedInputTokens = cachedInputTokens,
             isCompacted = isCompacted,
-            isContextExcluded = isContextExcluded
+            isContextExcluded = isContextExcluded,
+            privateStateOrigin = privateStateOrigin
         )
         storeMessage(entity)
     }
@@ -589,7 +591,14 @@ class MessagePersistenceUseCase @Inject constructor(
                         runCatching { json.decodeFromString<List<AgentAttachment>>(boundedJsonForParse(it)) }
                             .getOrNull()
                     }.orEmpty()
-                    if (e.content.isNotBlank() || toolCalls.isNotEmpty() || imageAttachments.isNotEmpty()) {
+                    if (
+                        e.content.isNotBlank() ||
+                        toolCalls.isNotEmpty() ||
+                        imageAttachments.isNotEmpty() ||
+                        !e.reasoning.isNullOrBlank() ||
+                        !e.signature.isNullOrBlank() ||
+                        !e.thinkingBlocksJson.isNullOrBlank()
+                    ) {
                         val previous = result.lastOrNull()
                         if (
                             e.isContextSummary &&
@@ -607,7 +616,8 @@ class MessagePersistenceUseCase @Inject constructor(
                                 thinkingBlocksJson = e.thinkingBlocksJson ?: "",
                                 inputTokens = e.inputTokens,
                                 // 附件里的图片按路径重建 base64（带缓存），供下一轮上下文回放。
-                                images = imageAttachments.mapNotNull { it.toAgentImage() }
+                                images = imageAttachments.mapNotNull { it.toAgentImage() },
+                                privateStateOrigin = e.privateStateOrigin
                             )
                         )
                     }

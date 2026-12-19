@@ -35,6 +35,25 @@ class McpOAuthRefreshRaceTest {
     }
 
     @Test
+    fun bearerProviderKeepsItsWorkspaceAfterTheCurrentWorkspaceSwitches() = runTest {
+        val fixture = RefreshFixture(McpScope.PROJECT)
+        fixture.entry = fixture.entry.copy(server = fixture.entry.server.copy(oauth =
+            requireNotNull(fixture.entry.server.oauth).copy(
+                accessToken = "workspace-a-access",
+                expiresAt = Long.MAX_VALUE
+            )
+        ))
+        fixture.otherEntry = fixture.entry.copy(server = fixture.entry.server.copy(oauth =
+            requireNotNull(fixture.entry.server.oauth).copy(accessToken = "workspace-b-access")
+        ))
+        val provider = fixture.client.bearerProvider(serverName)
+        fixture.workspacePath = fixture.otherWorkspacePath
+
+        assertEquals("workspace-a-access", provider.accessToken())
+        coVerify(exactly = 1) { fixture.repository.getEffectiveEntriesFor(fixture.targetWorkspacePath) }
+    }
+
+    @Test
     fun revokeWhileRefreshIsInFlight_cannotBeOverwrittenByLateRefresh() = runTest {
         val fixture = RefreshFixture()
         val refresh = async {
@@ -148,6 +167,7 @@ class McpOAuthRefreshRaceTest {
 
     private inner class RefreshFixture(val scope: McpScope = McpScope.GLOBAL) {
         val targetWorkspacePath = "/workspace/original"
+        val otherWorkspacePath = "/workspace/other"
         var workspacePath = targetWorkspacePath
         var entry = McpServerEntry(
             server = McpServerConfig(
@@ -163,6 +183,7 @@ class McpOAuthRefreshRaceTest {
             ),
             scope = scope
         )
+        var otherEntry = entry
         var commitOutcome: McpUpdateOutcome? = null
         val refreshCallback = CompletableDeferred<Callback>()
         val httpClient = mockk<OkHttpClient>()
@@ -189,7 +210,13 @@ class McpOAuthRefreshRaceTest {
             }
             every { call.enqueue(any()) } answers { refreshCallback.complete(firstArg()) }
             every { repository.currentWorkspacePath() } answers { workspacePath }
-            coEvery { repository.getEffectiveEntriesFor(targetWorkspacePath) } coAnswers { listOf(entry) }
+            coEvery { repository.getEffectiveEntriesFor(any()) } coAnswers {
+                when (firstArg<String>()) {
+                    targetWorkspacePath -> listOf(entry)
+                    otherWorkspacePath -> listOf(otherEntry)
+                    else -> emptyList()
+                }
+            }
             coEvery { repository.getGlobalServers() } coAnswers {
                 if (scope == McpScope.GLOBAL) listOf(entry.server) else emptyList()
             }

@@ -36,9 +36,12 @@ class SecretMaskerTest {
 
     @Test
     fun `私钥块整段掩码`() {
-        val key = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----"
+        val key = generateTestPrivateKeyPem()
         val out = SecretMasker.mask("下面这把：\n$key\n结束")
-        assertFalse(out.contains("MIIEowIBAAKCAQEA"))
+        assertFalse(out.contains(key))
+        val bodyLines = key.lineSequence().filter { it.isNotBlank() && !it.startsWith("-----") }.toList()
+        assertTrue(bodyLines.isNotEmpty())
+        bodyLines.forEach { assertFalse(out.contains(it)) }
         assertTrue(out.contains("[已脱敏: 私钥块"))
     }
 

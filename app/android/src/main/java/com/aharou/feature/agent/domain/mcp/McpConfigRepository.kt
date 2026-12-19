@@ -91,7 +91,7 @@ internal fun seedBuiltinMcpServers(
     val merged = mergeBuiltinMcpServers(readConfig(), builtinRaw)
     if (!writePendingReceipt(MCP_SEED_RECEIPT_PENDING)) return false
     if (!writeConfig(merged)) {
-        writePendingReceipt(MCP_SEED_RECEIPT_CONFIG_WRITE_FAILED)
+        if (!writePendingReceipt(MCP_SEED_RECEIPT_CONFIG_WRITE_FAILED)) return false
         return false
     }
     onConfigWritten(merged)
@@ -369,15 +369,18 @@ class McpConfigRepository @Inject constructor(
         }
     }
 
-    suspend fun getGlobalServers(): List<McpServerConfig> {
-        ensureGlobalLoaded()
-        return parse(globalState.value ?: DEFAULT_JSON)
+    suspend fun getGlobalServers(): List<McpServerConfig> = mutex.withLock {
+        val json = withContext(Dispatchers.IO) { load(globalFile) }
+        globalState.value = json
+        parse(json)
     }
 
-    suspend fun getProjectServers(workspacePath: String = workspaceRepository.currentPath()): List<McpServerConfig> {
-        ensureProjectLoaded(workspacePath)
-        return parse(getProjectState(workspacePath).value ?: DEFAULT_JSON)
-    }
+    suspend fun getProjectServers(workspacePath: String = workspaceRepository.currentPath()): List<McpServerConfig> =
+        mutex.withLock {
+            val json = withContext(Dispatchers.IO) { load(projectFileForPath(workspacePath)) }
+            getProjectState(workspacePath).value = json
+            parse(json)
+        }
 
     /**
      * 「读磁盘 → 变换 → 写回」在锁内一气做完：调用方不再拿内存快照去整表覆盖。
@@ -522,23 +525,18 @@ class McpConfigRepository @Inject constructor(
     suspend fun getEffectiveServersFor(workspacePath: String): List<McpServerConfig> =
         getEffectiveEntriesFor(workspacePath).map { it.server }
 
-    suspend fun getEffectiveEntriesFor(workspacePath: String): List<McpServerEntry> {
-        // 直接读磁盘：调用方问的是「文件里现在有什么」。内存快照靠文件监听刷新，
-        // 监听未触发时会落后于外部编辑（实测过：磁盘删了两项，list 仍显示五项）。
-        val global = withContext(Dispatchers.IO) { load(globalFile) }
-        val project = withContext(Dispatchers.IO) { load(projectFileForPath(workspacePath)) }
-        return merge(parse(global), parse(project))
-    }
 
     /** 当前项目生效的合并条目（含来源作用域），供设置页列表标注使用。 */
-    suspend fun getEffectiveEntries(): List<McpServerEntry> {
-        val path = workspaceRepository.currentPath()
-        ensureGlobalLoaded()
-        ensureProjectLoaded(path)
-        return merge(
-            parse(globalState.value ?: DEFAULT_JSON),
-            parse(getProjectState(path).value ?: DEFAULT_JSON)
-        )
+    suspend fun getEffectiveEntries(): List<McpServerEntry> =
+        getEffectiveEntriesFor(workspaceRepository.currentPath())
+
+    /** 按指定工作区读取全局与项目配置，避免连接会话误读当前 UI 工作区。 */
+    suspend fun getEffectiveEntriesFor(workspacePath: String): List<McpServerEntry> = mutex.withLock {
+        val globalJson = withContext(Dispatchers.IO) { load(globalFile) }
+        val projectJson = withContext(Dispatchers.IO) { load(projectFileForPath(workspacePath)) }
+        globalState.value = globalJson
+        getProjectState(workspacePath).value = projectJson
+        merge(parse(globalJson), parse(projectJson))
     }
 
     fun serialize(servers: List<McpServerConfig>): String {
@@ -575,6 +573,8 @@ class McpConfigRepository @Inject constructor(
                                     encryptSecret(oauth.clientSecret))
                                 put("authorizationEndpoint", oauth.authorizationEndpoint)
                                 put("tokenEndpoint", oauth.tokenEndpoint)
+                                if (oauth.revocationEndpoint.isNotBlank()) put("revocationEndpoint",
+                                    oauth.revocationEndpoint)
                                 if (oauth.registrationEndpoint.isNotBlank()) put("registrationEndpoint",
                                     oauth.registrationEndpoint)
                                 put("redirectUri", oauth.redirectUri)
@@ -685,6 +685,7 @@ class McpConfigRepository @Inject constructor(
             clientSecret = str("clientSecret"),
             authorizationEndpoint = str("authorizationEndpoint"),
             tokenEndpoint = str("tokenEndpoint"),
+            revocationEndpoint = str("revocationEndpoint"),
             registrationEndpoint = str("registrationEndpoint"),
             redirectUri = str("redirectUri").ifBlank { MCP_OAUTH_CUSTOM_SCHEME_REDIRECT },
             scope = str("scope"),

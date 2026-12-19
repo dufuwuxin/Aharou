@@ -1,6 +1,5 @@
 package com.aharou.feature.editor.presentation.component
 
-import android.net.Uri
 import android.view.ContextThemeWrapper
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -73,13 +72,7 @@ internal fun MarkdownPreviewWebView(
                     view: WebView,
                     request: WebResourceRequest
                 ): Boolean {
-                    val url = request.url
-                    // 页内锚点（#xxx）：仅 fragment 变化、path 与当前页面一致，放行交给 WebView 滚动
-                    if (url.fragment != null && url.path == view.url?.let { Uri.parse(it).path }) return false
-                    // 指向工作区的文件链接放行，让 WebView 就地导航（Markdown 由 assetLoader 渲染成预览页）
-                    if (viewModel.containerPathForUrl(url) != null) return false
-                    // 其余（外链等）一律拦下
-                    return true
+                    return viewModel.shouldOverrideUrlLoading(request.url, view.url)
                 }
             }
         }

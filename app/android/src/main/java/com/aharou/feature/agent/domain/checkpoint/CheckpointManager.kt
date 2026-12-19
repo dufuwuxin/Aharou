@@ -187,22 +187,33 @@ class CheckpointManager @Inject constructor(
 
                     // 冲突：内容既不是 AI 写下的样子、也不是原始内容，说明被检查点之外的操作动过，跳过不覆盖。
                     // 写入摘要缺失时同样按冲突处理：来历无从判断的文件宁可少还原一个，也不能无声盖掉别人的改动。
-                    val externallyModified = current != null && current != original &&
-                        (snapshot.writtenHash == null || sha256(current) != snapshot.writtenHash)
+                    val externallyModified = current == null || (current != original &&
+                        (snapshot.writtenHash == null || sha256(current) != snapshot.writtenHash))
                     if (externallyModified) {
                         conflicts.add(snapshot.filePath)
-                        val reason = if (snapshot.writtenHash == null) "写入摘要缺失" else "内容与 AI 写入不符"
+                        val reason = when {
+                            current == null -> "文件缺失或不可读"
+                            snapshot.writtenHash == null -> "写入摘要缺失"
+                            else -> "内容与 AI 写入不符"
+                        }
                         FileLogger.w(TAG, "跳过被外部改动的文件（$reason）: ${snapshot.filePath}")
                         continue
                     }
 
-                    undoEntries.add(UndoEntry(snapshot.filePath, current, existed = current != null))
+                    undoEntries.add(UndoEntry(snapshot.filePath, current, existed = true))
                     fileAccess.writeFile(snapshot.filePath, original, overwrite = true)
                     restoredFileCount++
                 } else if (snapshot.changeType == "CREATE") {
                     // 若是原先新建的文件，回滚时安全删除
                     if (fileAccess.exists(snapshot.filePath)) {
                         val current = runCatching { fileAccess.readFile(snapshot.filePath) }.getOrNull()
+                        if (snapshot.writtenHash == null || current == null ||
+                            sha256(current) != snapshot.writtenHash
+                        ) {
+                            conflicts.add(snapshot.filePath)
+                            FileLogger.w(TAG, "跳过被外部改动的新建文件: ${snapshot.filePath}")
+                            continue
+                        }
                         undoEntries.add(UndoEntry(snapshot.filePath, current, existed = true))
                         fileAccess.delete(snapshot.filePath)
                         restoredFileCount++

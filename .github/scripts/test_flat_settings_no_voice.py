@@ -13,7 +13,7 @@ class FlatSettingsNoVoiceTest(unittest.TestCase):
         text = (SETTINGS / "SettingsScreen.kt").read_text()
         for name in ("AharouGroup", "GeneralGroup", "PermissionsGroup", "MoreGroup", "Extensions"):
             self.assertTrue(f"SettingsSection.{name}" not in text, name)
-        self.assertIn("SettingsSection.AiGroup", text)
+        self.assertNotIn("SettingsSection.AiGroup", text)
         for name in ("Plugins", "Connectors"):
             self.assertIn(f"SettingsSection.{name}", text)
         self.assertFalse((SETTINGS / "ExtensionsSection.kt").exists())

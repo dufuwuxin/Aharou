@@ -21,8 +21,10 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import java.io.File
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.zip.GZIPInputStream
@@ -893,9 +895,26 @@ class ContainerInstaller @Inject constructor(
             entry.isSymbolicLink -> {
                 outFile.parentFile?.mkdirs()
                 // symlink 的目标可能是相对/绝对路径，原样创建（在容器内由 proot 解析）
-                if (outFile.exists()) outFile.delete()
-                runCatching { Os.symlink(entry.linkName, outFile.absolutePath) }
-                    .onFailure { FileLogger.w(TAG, "symlink 失败 ${entry.name} -> ${entry.linkName}: ${it.message}") }
+                val temporary = File.createTempFile(".aharou-symlink-", ".tmp", outFile.parentFile)
+                temporary.delete()
+                try {
+                    Os.symlink(entry.linkName, temporary.absolutePath)
+                    try {
+                        Files.move(
+                            temporary.toPath(),
+                            outFile.toPath(),
+                            StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING
+                        )
+                    } catch (_: AtomicMoveNotSupportedException) {
+                        Files.move(temporary.toPath(), outFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                } catch (error: Throwable) {
+                    FileLogger.w(TAG, "symlink 失败 ${entry.name} -> ${entry.linkName}: ${error.message}")
+                    throw error
+                } finally {
+                    temporary.delete()
+                }
             }
 
             entry.isLink -> extractHardLink(destDir, outFile, entry, canonicalRoot, TAG)
@@ -941,47 +960,5 @@ class ContainerInstaller @Inject constructor(
         conf.delete()
         conf.writeText("nameserver 223.5.5.5\nnameserver 223.6.6.6\n")
         FileLogger.i(TAG, "已写入容器 DNS 配置：${conf.absolutePath}")
-    }
-}
-
-private fun extractHardLink(
-    destDir: File,
-    outFile: File,
-    entry: TarArchiveEntry,
-    canonicalRoot: String,
-    tag: String
-) {
-    val target = File(destDir, entry.linkName)
-    val canonicalTarget = target.canonicalFile
-    val rootPrefix = canonicalRoot + File.separator
-    val targetIsSymlink = Files.isSymbolicLink(target.toPath())
-    val targetIsInsideRoot = canonicalTarget.path.startsWith(rootPrefix) ||
-        targetIsSymlink && canonicalTarget.path == canonicalRoot
-    if (!targetIsInsideRoot) {
-        FileLogger.w(tag, "跳过越界硬链接: ${entry.linkName}")
-        return
-    }
-    if (!targetIsSymlink && canonicalTarget.isDirectory) {
-        FileLogger.w(tag, "跳过目录硬链接: ${entry.linkName}")
-        return
-    }
-    val symlinkTarget = if (targetIsSymlink) {
-        // 重建到 canonical target，避免相对 symlink 随硬链接位置变化而越界。
-        val outputParent = (outFile.absoluteFile.parentFile ?: destDir).canonicalFile.toPath()
-        outputParent.relativize(canonicalTarget.toPath()).toString().ifEmpty { "." }
-    } else {
-        null
-    }
-    outFile.parentFile?.mkdirs()
-    if (outFile.exists()) outFile.delete()
-    runCatching {
-        if (symlinkTarget == null) {
-            Os.link(canonicalTarget.absolutePath, outFile.absolutePath)
-        } else {
-            Os.symlink(symlinkTarget, outFile.absolutePath)
-        }
-    }.onFailure {
-        FileLogger.w(tag, "链接失败 ${entry.name} -> ${entry.linkName}: ${it.message}")
-        if (symlinkTarget == null) canonicalTarget.copyTo(outFile, overwrite = true) else throw it
     }
 }

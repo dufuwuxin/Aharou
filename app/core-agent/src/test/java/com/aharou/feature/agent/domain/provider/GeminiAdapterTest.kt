@@ -115,11 +115,21 @@ class GeminiAdapterTest {
     @Test
     fun output_tokens_include_thought_tokens() = runTest {
         val api = FakeApi(textResponse(candidateTokens = 20, thoughtTokens = 30))
-        val result = adapter(api).complete("sys", listOf(user("hi")))
+        val result = adapter(api).apply { providerId = "test-profile" }
+            .complete("sys", listOf(user("hi")))
 
         // 思考按输出价计费，只取 candidatesTokenCount 会少算。
         assertEquals(50, result.outputTokens)
         assertEquals(10, result.inputTokens)
+        assertEquals(
+            privateStateOrigin(
+                "test-profile",
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+                "gemini-1.5-flash",
+                "gemini.generateContent"
+            ),
+            result.privateStateOrigin
+        )
     }
 
     @Test
@@ -214,9 +224,16 @@ class GeminiAdapterTest {
     @Test
     fun assistant_history_replays_parts_snapshot_verbatim() = runTest {
         val api = FakeApi(textResponse())
+        val gemini = adapter(api).apply { providerId = "test-profile" }
+        val origin = privateStateOrigin(
+            "test-profile",
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=k",
+            "gemini-1.5-flash",
+            "gemini.generateContent"
+        )
         val snapshot = """[{"text":"上轮答案","thoughtSignature":"sig-a"},""" +
             """{"functionCall":{"id":"call-1","name":"readFile","args":{"path":"a.txt"}}}]"""
-        adapter(api).complete(
+        gemini.complete(
             "sys",
             listOf(
                 user("hi"),
@@ -229,7 +246,8 @@ class GeminiAdapterTest {
                             arguments = KxJsonObject(emptyMap())
                         )
                     ),
-                    thinkingBlocksJson = snapshot
+                    thinkingBlocksJson = snapshot,
+                    privateStateOrigin = origin
                 ),
                 AgentMessage.ToolResultMessage(id = "call-1", toolName = "readFile", result = "body")
             )
@@ -237,8 +255,12 @@ class GeminiAdapterTest {
 
         val model = contents(api.lastRequest).first { it["role"] == "model" }
         val parts = model["parts"] as com.google.gson.JsonArray
+        assertEquals("上轮答案", parts[0].asJsonObject.get("text").asString)
         assertEquals("sig-a", parts[0].asJsonObject.get("thoughtSignature").asString)
-        assertEquals("call-1", parts[1].asJsonObject.getAsJsonObject("functionCall").get("id").asString)
+        val functionCall = parts[1].asJsonObject.getAsJsonObject("functionCall")
+        assertEquals("call-1", functionCall.get("id").asString)
+        assertEquals("readFile", functionCall.get("name").asString)
+        assertEquals("a.txt", functionCall.getAsJsonObject("args").get("path").asString)
     }
 
     @Test
@@ -393,11 +415,21 @@ class GeminiAdapterTest {
     @Test
     fun interactions_posts_to_the_shared_endpoint_with_model_in_body() = runTest {
         val api = FakeApi(interactionResponse())
-        interactionsAdapter(api).complete("sys", listOf(user("hi")))
+        val result = interactionsAdapter(api).apply { providerId = "test-profile" }
+            .complete("sys", listOf(user("hi")))
 
         // 模型名在请求体里，端点不再带 `models/{model}:generateContent`
         assertEquals("https://generativelanguage.googleapis.com/v1beta/interactions", api.lastUrl)
         assertEquals("gemini-1.5-flash", api.lastRequest?.get("model"))
+        assertEquals(
+            privateStateOrigin(
+                "test-profile",
+                "https://generativelanguage.googleapis.com/v1beta/interactions",
+                "gemini-1.5-flash",
+                "gemini.interactions"
+            ),
+            result.privateStateOrigin
+        )
     }
 
     @Test

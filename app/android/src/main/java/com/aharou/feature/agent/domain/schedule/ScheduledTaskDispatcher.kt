@@ -13,8 +13,10 @@ import com.aharou.feature.agent.domain.schedule.trigger.DeviceStateSnapshot
 import com.aharou.feature.agent.domain.schedule.trigger.EventPayload
 import com.aharou.feature.agent.domain.schedule.trigger.EventTriggerBus
 import com.aharou.feature.agent.domain.schedule.trigger.TriggerType
+import com.aharou.feature.agent.domain.session.SessionUseCase
 import com.aharou.feature.agent.domain.schedule.trigger.renderPrompt
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,6 +37,7 @@ class ScheduledTaskDispatcher @Inject constructor(
     private val eventBus: EventTriggerBus,
     private val deviceStateMonitor: DeviceStateMonitor,
     private val scheduler: ScheduledTaskScheduler,
+    private val sessionUseCase: SessionUseCase,
     @param:ApplicationContext private val context: Context,
 ) {
 
@@ -123,21 +126,42 @@ class ScheduledTaskDispatcher @Inject constructor(
         }
 
         val rendered = renderPrompt(task.prompt, eventPayload(task, now, snapshot))
+        val targetSessionId = task.targetSessionId?.takeIf { it.isNotBlank() }
+        val snapshotWorkspacePath = try {
+            if (targetSessionId == null) task.workspacePath
+            else sessionUseCase.getSessionById(targetSessionId)?.workspacePath
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            FileLogger.w(TAG, "Scheduled task target session lookup failed: ${task.id}", e)
+            dao.recordOutcome(task.id, ScheduledTaskOutcome.FAILED, now)
+            return false
+        }
+        if (snapshotWorkspacePath.isNullOrBlank()) {
+            FileLogger.w(TAG, "Scheduled task target session or workspace is missing: ${task.id}")
+            dao.recordOutcome(task.id, ScheduledTaskOutcome.FAILED, now)
+            return false
+        }
+        val request = ScheduledRunRequest(
+            taskId = task.id,
+            taskName = task.name,
+            prompt = rendered,
+            targetSessionId = targetSessionId,
+            workspacePath = snapshotWorkspacePath,
+        )
         return runCatching {
             ScheduledTaskExecutionService.start(
                 context,
-                task.id,
-                task.name,
-                rendered,
-                task.workspacePath,
-                task.targetSessionId,
+                request,
+                expectedRunCount = task.runCount + 1,
             )
             dao.recordOutcome(task.id, OUTCOME_DISPATCHED, now)
             true
         }.getOrElse { e ->
+            if (e is CancellationException) throw e
             // 前台服务被系统拦（极少数）时落库，App 下次到前台捡跑，不丢任务。
             FileLogger.w(TAG, "自动化任务执行服务启动失败，落库待捡跑: ${task.name} - ${e.message}")
-            dao.markPendingRun(task.id, rendered, now)
+            dao.markPendingRun(task.id, ScheduledRunSnapshot.encode(request), now)
             false
         }
     }

@@ -717,7 +717,7 @@ class StatefulAgentWorkflow @Inject constructor(
                     response.signature.orEmpty(), response.inputTokens,
                 response.outputTokens, response.cachedInputTokens, response.thinkingBlocksJson.orEmpty(),
                 attachments, responseMessageId,
-                    kotlinx.coroutines.CompletableDeferred()).also { assistantSnapshot = it }
+                    kotlinx.coroutines.CompletableDeferred(), response.privateStateOrigin).also { assistantSnapshot = it }
         }
         suspend fun publishSnapshot() {
             val snapshot = captureSnapshot()
@@ -963,7 +963,7 @@ class StatefulAgentWorkflow @Inject constructor(
                                     signature = snapshot.signature, thinkingBlocksJson = snapshot.thinkingBlocksJson,
                                     attachments = snapshot.attachments, inputTokens = snapshot.inputTokens,
                                     outputTokens = snapshot.outputTokens,
-                                        cachedInputTokens = snapshot.cachedInputTokens)
+                                        cachedInputTokens = snapshot.cachedInputTokens, privateStateOrigin = snapshot.privateStateOrigin)
                                 snapshot.persisted?.complete(Unit)
                             }
                         }.onFailure { runCatching { FileLogger.w(TAG, "保存回复快照失败: " + it.javaClass.simpleName) } }

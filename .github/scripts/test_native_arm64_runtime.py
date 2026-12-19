@@ -53,7 +53,8 @@ class NativeRuntimeSourceTest(unittest.TestCase):
         self.assertIn("NOFOLLOW_LINKS", text)
         self.assertIn('".aharou"', text)
         self.assertIn('"shared"', text)
-        self.assertIn("Files.walkFileTree", text)
+        self.assertIn("Files.newDirectoryStream", text)
+        self.assertNotIn("Files.walkFileTree", text)
 
     def test_catalog_sanitizes_all_input_tiers(self):
         text = source("ContainerImageCatalog.kt")

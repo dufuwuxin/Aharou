@@ -1,5 +1,6 @@
 package com.aharou.core.privacy
 
+import com.aharou.core.util.generateTestPrivateKeyPem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,7 +44,7 @@ class OutboundMaskerTest {
             "eyJhbGciOiJIUzI1NiJ9abcdefgh",
             "SuperSecret123",
             "fyhFkIDYtw3mAwAf11c5adCssiF",
-            "MIIEowIBAAKCAQEA",
+            PEM,
             "zhang.san+dev@example.com",
             "110101199003071233",
             "4111 1111 1111 1111",
@@ -164,7 +165,7 @@ class OutboundMaskerTest {
     }
 
     private companion object {
-        const val PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----"
+        val PEM = generateTestPrivateKeyPem()
         val PLACEHOLDER = Regex("""\{\{SECRET_[0-9a-f]{8,16}\}\}""")
     }
 }

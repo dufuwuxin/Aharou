@@ -75,6 +75,7 @@ import compose.icons.feathericons.X
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -97,6 +98,7 @@ data class McpOAuthFlow(
     val entry: McpServerEntry,
     val phase: McpOAuthPhase,
     val authUrl: String? = null,
+    val authState: String? = null,
     val message: McpOAuthFlowMessage? = null,
     val error: McpOAuthErrorKind? = null,
     val errorDetail: String? = null,
@@ -120,7 +122,9 @@ class McpOAuthController @Inject constructor(
 
     /** 打开面板（进入表单阶段）。 */
     fun open(entry: McpServerEntry) {
+        val previous = _state.value
         job?.cancel()
+        cancelPending(previous)
         _state.value = McpOAuthFlow(
             entry = entry,
             phase = McpOAuthPhase.FORM,
@@ -130,15 +134,20 @@ class McpOAuthController @Inject constructor(
     }
 
     fun close() {
+        val flow = _state.value
         job?.cancel()
+        cancelPending(flow)
         _state.value = null
     }
 
     /** 回到表单（错误页「重试」用）。 */
     fun backToForm() {
-        _state.value = _state.value?.copy(
+        val flow = _state.value ?: return
+        cancelPending(flow)
+        _state.value = flow.copy(
             phase = McpOAuthPhase.FORM,
             authUrl = null,
+            authState = null,
             message = null,
             error = null,
             errorDetail = null
@@ -182,9 +191,12 @@ class McpOAuthController @Inject constructor(
                         _state.value = flow.copy(
                             phase = McpOAuthPhase.AUTHORIZING,
                             redirectUri = redirectUri,
-                            authUrl = result.url
+                            authUrl = result.url,
+                            authState = result.state
                         )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: McpOAuthFlowException) {
                 fail(flow, e)
             } catch (e: Exception) {
@@ -206,7 +218,9 @@ class McpOAuthController @Inject constructor(
             try {
                 oauthClient.completeAuthorization(entry.server.name, url)
                 mcpManager.reloadServer(entry.server.name)
-                _state.value = _state.value?.copy(phase = McpOAuthPhase.DONE)
+                _state.value = _state.value?.copy(phase = McpOAuthPhase.DONE, authState = null)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: McpOAuthFlowException) {
                 fail(_state.value ?: working, e)
             } catch (e: Exception) {
@@ -218,10 +232,12 @@ class McpOAuthController @Inject constructor(
     /** 授权页加载失败（WebView 回调）。 */
     fun onWebViewError(detail: String) {
         val flow = _state.value ?: return
+        cancelPending(flow)
         _state.value = flow.copy(
             phase = McpOAuthPhase.ERROR,
             error = McpOAuthErrorKind.NETWORK,
-            errorDetail = detail
+            errorDetail = detail,
+            authState = null
         )
     }
 
@@ -231,15 +247,41 @@ class McpOAuthController @Inject constructor(
         val entry = flow.entry
         job?.cancel()
         job = scope.launch {
-            runCatching { oauthClient.revoke(entry.server.name, entry.scope) }
-            runCatching { mcpManager.reloadServer(entry.server.name) }
-            _state.value = flow.copy(
-                phase = McpOAuthPhase.FORM,
-                message = null,
-                error = null,
-                errorDetail = null,
-                authUrl = null
-            )
+            try {
+                try {
+                    oauthClient.revoke(entry.server.name, entry.scope)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // 保留原有撤销后的本地清理语义；远端撤销失败不阻止本地重置。
+                }
+                try {
+                    mcpManager.reloadServer(entry.server.name)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // 保留原有重载失败容忍语义。
+                }
+                _state.value = flow.copy(
+                    phase = McpOAuthPhase.FORM,
+                    message = null,
+                    error = null,
+                    errorDetail = null,
+                    authUrl = null,
+                    authState = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+    }
+
+    private fun cancelPending(flow: McpOAuthFlow?) {
+        val state = flow?.authState ?: return
+        scope.launch {
+            runCatching {
+                oauthClient.cancelPendingAuthorization(flow.entry.server.name, flow.entry.scope, state)
+            }
         }
     }
 
@@ -263,6 +305,9 @@ internal interface McpOAuthEntryPoint {
  */
 @Composable
 internal fun McpOAuthHost(controller: McpOAuthController) {
+    DisposableEffect(controller) {
+        onDispose { controller.close() }
+    }
     val flow by controller.state.collectAsStateWithLifecycle()
     flow?.let { McpOAuthOverlay(flow = it, controller = controller) }
 }

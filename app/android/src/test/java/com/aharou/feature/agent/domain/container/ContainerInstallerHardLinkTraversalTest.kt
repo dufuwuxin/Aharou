@@ -7,6 +7,7 @@ import com.aharou.core.util.LogLevel
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.archivers.tar.TarConstants
@@ -20,7 +21,9 @@ import org.junit.Test
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.zip.GZIPOutputStream
 
 class ContainerInstallerHardLinkTraversalTest {
@@ -210,10 +213,29 @@ class ContainerInstallerHardLinkTraversalTest {
     }
 
     @Test
-    fun failsExtractionWhenSymlinkCannotBeRebuilt() {
+    fun replacesExistingFileAfterHardLinkFallback() {
         val rootfs = File(root, "rootfs").apply { mkdirs() }
         File(rootfs, "source").writeText("payload")
-        Files.createSymbolicLink(File(rootfs, "alias").toPath(), File("source").toPath())
+        val output = File(rootfs, "copy").apply { writeText("old") }
+        val archive = File(root, "rootfs-copy-replace.tar.gz")
+        TarArchiveOutputStream(GZIPOutputStream(FileOutputStream(archive))).use { tarOut ->
+            val hardLink = TarArchiveEntry("copy", TarConstants.LF_LINK)
+            hardLink.linkName = "source"
+            tarOut.putArchiveEntry(hardLink)
+            tarOut.closeArchiveEntry()
+        }
+        every { Os.link(any(), any()) } throws IOException("link unavailable")
+
+        installer.extractRootfsTo(rootfs, archive.inputStream())
+
+        assertEquals("payload", output.readText())
+        assertNoTemporarySymlink(rootfs)
+    }
+    @Test
+    fun failsExtractionWhenSymlinkCannotBeRebuilt() {
+        val rootfs = File(root, "rootfs").apply { mkdirs() }
+        val alias = File(rootfs, "alias").toPath()
+        Files.createSymbolicLink(alias, File("target").toPath())
         val blockedOutput = File(rootfs, "alias-copy").toPath()
         Files.createSymbolicLink(blockedOutput, File("missing").toPath())
         val archive = File(root, "rootfs-symlink-failure.tar.gz")
@@ -223,11 +245,158 @@ class ContainerInstallerHardLinkTraversalTest {
             tarOut.putArchiveEntry(hardLink)
             tarOut.closeArchiveEntry()
         }
+        every { Os.symlink(any(), any()) } throws IOException("symlink unavailable")
 
         assertThrows(IOException::class.java) {
             installer.extractRootfsTo(rootfs, archive.inputStream())
         }
         assertEquals("missing", Files.readSymbolicLink(blockedOutput).toString())
+        assertNoTemporarySymlink(rootfs)
+    }
+
+    @Test
+    fun fallsBackToNonAtomicMoveForHardLinkReplacement() {
+        val rootfs = File(root, "rootfs").apply { mkdirs() }
+        File(rootfs, "source").writeText("payload")
+        val output = File(rootfs, "nested/copy").apply {
+            parentFile.mkdirs()
+            writeText("old")
+        }
+        val archive = File(root, "rootfs-hardlink-move-fallback.tar.gz")
+        TarArchiveOutputStream(GZIPOutputStream(FileOutputStream(archive))).use { tarOut ->
+            val hardLink = TarArchiveEntry("nested/copy", TarConstants.LF_LINK)
+            hardLink.linkName = "source"
+            tarOut.putArchiveEntry(hardLink)
+            tarOut.closeArchiveEntry()
+        }
+        mockkStatic(Files::class)
+        try {
+            every { Files.createLink(any(), any()) } answers { callOriginal() }
+            every {
+                Files.move(any(), any(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } throws AtomicMoveNotSupportedException("temporary", "output", "unsupported")
+            every { Files.move(any(), any(), StandardCopyOption.REPLACE_EXISTING) } answers { callOriginal() }
+            installer.extractRootfsTo(rootfs, archive.inputStream())
+        } finally {
+            unmockkStatic(Files::class)
+        }
+
+        assertEquals("payload", output.readText())
+        assertNoTemporarySymlink(rootfs)
+    }
+
+    @Test
+    fun failsExtractionWhenDirectSymlinkCannotBeCreated() {
+        val rootfs = File(root, "rootfs").apply { mkdirs() }
+        val blockedOutput = File(rootfs, "blocked").apply { mkdirs() }
+        File(blockedOutput, "keep").writeText("keep")
+        val archive = File(root, "rootfs-direct-symlink-failure.tar.gz")
+        TarArchiveOutputStream(GZIPOutputStream(FileOutputStream(archive))).use { tarOut ->
+            val symlink = TarArchiveEntry("blocked", TarConstants.LF_SYMLINK)
+            symlink.linkName = "target"
+            tarOut.putArchiveEntry(symlink)
+            tarOut.closeArchiveEntry()
+        }
+
+        assertThrows(IOException::class.java) {
+            installer.extractRootfsTo(rootfs, archive.inputStream())
+        }
+        assertTrue(blockedOutput.isDirectory)
+        assertEquals("keep", File(blockedOutput, "keep").readText())
+    }
+
+    @Test
+    fun keepsExistingFileWhenDirectSymlinkCannotBeCreated() {
+        val rootfs = File(root, "rootfs").apply { mkdirs() }
+        val blockedOutput = File(rootfs, "blocked").apply { writeText("keep") }
+        val archive = File(root, "rootfs-direct-symlink-existing-file.tar.gz")
+        TarArchiveOutputStream(GZIPOutputStream(FileOutputStream(archive))).use { tarOut ->
+            val symlink = TarArchiveEntry("blocked", TarConstants.LF_SYMLINK)
+            symlink.linkName = "target"
+            tarOut.putArchiveEntry(symlink)
+            tarOut.closeArchiveEntry()
+        }
+        every { Os.symlink(any(), any()) } throws IOException("symlink unavailable")
+
+        assertThrows(IOException::class.java) {
+            installer.extractRootfsTo(rootfs, archive.inputStream())
+        }
+        assertTrue(blockedOutput.isFile)
+        assertEquals("keep", blockedOutput.readText())
+    }
+
+    @Test
+    fun keepsExistingSymlinkWhenReplacementMoveFails() {
+        val rootfs = File(root, "rootfs").apply { mkdirs() }
+        val output = File(rootfs, "alias").toPath()
+        Files.createSymbolicLink(output, File("old-target").toPath())
+        val archive = createSymlinkArchive("rootfs-move-failure.tar.gz", "alias", "new-target")
+
+        mockkStatic(Files::class)
+        try {
+            every { Files.createSymbolicLink(any(), any()) } answers { callOriginal() }
+            every { Files.move(any(), any(), *anyVararg()) } throws IOException("move unavailable")
+            assertThrows(IOException::class.java) {
+                installer.extractRootfsTo(rootfs, archive.inputStream())
+            }
+        } finally {
+            unmockkStatic(Files::class)
+        }
+
+        verify(exactly = 1) { Os.symlink("new-target", any()) }
+        assertTrue(Files.isSymbolicLink(output))
+        assertEquals("old-target", Files.readSymbolicLink(output).toString())
+        assertNoTemporarySymlink(rootfs)
+    }
+
+    @Test
+    fun replacesExistingSymlinkTarget() {
+        val rootfs = File(root, "rootfs").apply { mkdirs() }
+        val output = File(rootfs, "alias").toPath()
+        Files.createSymbolicLink(output, File("old-target").toPath())
+        val archive = createSymlinkArchive("rootfs-replace-symlink.tar.gz", "alias", "new-target")
+
+        installer.extractRootfsTo(rootfs, archive.inputStream())
+
+        verify(exactly = 1) { Os.symlink("new-target", any()) }
+        assertTrue(Files.isSymbolicLink(output))
+        assertEquals("new-target", Files.readSymbolicLink(output).toString())
+        assertNoTemporarySymlink(rootfs)
+    }
+
+    @Test
+    fun cleansTemporaryLinkWhenSymlinkCreationFails() {
+        val rootfs = File(root, "rootfs").apply { mkdirs() }
+        val output = File(rootfs, "alias").toPath()
+        Files.createSymbolicLink(output, File("old-target").toPath())
+        val archive = createSymlinkArchive("rootfs-symlink-create-failure.tar.gz", "alias", "new-target")
+        every { Os.symlink(any(), any()) } throws IOException("symlink unavailable")
+
+        assertThrows(IOException::class.java) {
+            installer.extractRootfsTo(rootfs, archive.inputStream())
+        }
+
+        verify(exactly = 1) { Os.symlink("new-target", any()) }
+        assertTrue(Files.isSymbolicLink(output))
+        assertEquals("old-target", Files.readSymbolicLink(output).toString())
+        assertNoTemporarySymlink(rootfs)
+    }
+
+    private fun createSymlinkArchive(fileName: String, entryName: String, target: String): File {
+        val archive = File(root, fileName)
+        TarArchiveOutputStream(GZIPOutputStream(FileOutputStream(archive))).use { tarOut ->
+            val symlink = TarArchiveEntry(entryName, TarConstants.LF_SYMLINK)
+            symlink.linkName = target
+            tarOut.putArchiveEntry(symlink)
+            tarOut.closeArchiveEntry()
+        }
+        return archive
+    }
+
+    private fun assertNoTemporarySymlink(rootfs: File) {
+        assertTrue(rootfs.walkTopDown().none {
+            it.name.startsWith(".aharou-symlink-") || it.name.startsWith(".aharou-hardlink-")
+        })
     }
 
     @Test

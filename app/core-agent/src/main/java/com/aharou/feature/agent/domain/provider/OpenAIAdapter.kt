@@ -85,16 +85,16 @@ class OpenAIAdapter @Inject constructor(
     private val serviceTier: String?
         get() = OpenAIServiceTier.value(resolveCustomHeaders(customHeaders, logSessionId, apiKey))
 
-    private fun promptCacheKey(): String? =
+    private fun promptCacheKey(requestModel: String): String? =
         logSessionId?.takeIf { it.isNotBlank() && (chatCacheKeyEnabled || isOfficialOpenAiEndpoint()) }
-            ?.let(::stablePromptCacheKey)
+            ?.let { stablePromptCacheKey(it, requestModel) }
 
     /**
      * Use a stable opaque shard key scoped to provider/model/session. Raw session IDs can otherwise
      * collide across model chains and expose a host identifier to upstream cache routers.
      */
-    private fun stablePromptCacheKey(sessionId: String): String {
-        val identity = listOf(providerId, model, sessionId).joinToString("") { "${it.length}:$it\u0000" }
+    private fun stablePromptCacheKey(sessionId: String, requestModel: String): String {
+        val identity = listOf(providerId, requestModel, sessionId).joinToString("") { "${it.length}:$it\u0000" }
         return java.security.MessageDigest.getInstance("SHA-256")
             .digest(identity.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toUByte().toInt()) }
@@ -108,10 +108,10 @@ class OpenAIAdapter @Inject constructor(
     private val effectiveResponses: Boolean
         get() = useResponseApi || serviceTier == "ultrafast"
 
-    private fun extraHeaders(): Map<String, String> {
+    private fun extraHeaders(requestModel: String): Map<String, String> {
         val base = OpenAIServiceTier.normalizeHeaders(resolveCustomHeaders(customHeaders, logSessionId, apiKey))
         if (!isCodexClient()) return base
-        return base + codexHeaders()
+        return base + codexHeaders(requestModel)
     }
 
     /**
@@ -128,9 +128,9 @@ class OpenAIAdapter @Inject constructor(
      * useResponseApi 时请求体是 Responses 格式（`input`），若仍打到 chat/completions 会被服务端以
      * 「missing field `messages`」拒绝，故必须同步切端点。useFullUrl 时直接用用户填的完整 baseUrl。
      */
-    private fun resolveApiUrl(): String {
+    private fun resolveApiUrl(baseUrl: String, useFullUrl: Boolean, responsesApi: Boolean): String {
         if (useFullUrl) return baseUrl
-        val path = if (effectiveResponses) "v1/responses" else defaultProviderApiPath(ProviderType.OPENAI)
+        val path = if (responsesApi) "v1/responses" else defaultProviderApiPath(ProviderType.OPENAI)
         return joinUrl(baseUrl, path)
     }
 
@@ -151,20 +151,29 @@ class OpenAIAdapter @Inject constructor(
         tools: List<AgentTool>,
         reasoningEffort: String?
     ): AIResponse {
-        if (effectiveResponses) return completeViaResponses(systemPrompt, messages, tools, reasoningEffort)
+        val requestBaseUrl = baseUrl
+        val requestUseFullUrl = useFullUrl
+        val responsesApi = effectiveResponses
+        val requestModel = model
+        val url = resolveApiUrl(requestBaseUrl, requestUseFullUrl, responsesApi)
+        val origin = privateStateOrigin(
+            providerId, url, requestModel, if (responsesApi) "openai.responses" else "openai.chat"
+        )
+        if (responsesApi) {
+            return completeViaResponses(systemPrompt, messages, tools, reasoningEffort, url, requestModel, origin)
+        }
 
         val openAIMessages = buildList {
             if (systemPrompt.isNotBlank()) {
-                add(OpenAIChatMessage(role = systemRoleForModel(), content = systemPrompt))
+                add(OpenAIChatMessage(role = systemRoleForModel(requestModel), content = systemPrompt))
             }
-            addAll(convertToOpenAIMessages(messages))
+            addAll(convertToOpenAIMessages(messages.forPrivateStateOrigin(origin), requestModel))
         }
 
         val toolDefs = toolDefinitions(tools)
 
-        val url = resolveApiUrl()
         val request = ChatCompletionRequest(
-            model = model,
+            model = requestModel,
             messages = openAIMessages,
             temperature = temperature,
             maxTokens = maxOutputTokensOverride,
@@ -175,9 +184,9 @@ class OpenAIAdapter @Inject constructor(
             toolChoice = if (toolDefs != null) "auto" else null,
             parallelToolCalls = parallelToolCalls.takeIf { toolDefs != null },
             stream = false,
-            promptCacheKey = promptCacheKey()
-        ).withThinkingDisabled(reasoningEffort)
-        val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", url, request)
+            promptCacheKey = promptCacheKey(requestModel)
+        ).withThinkingDisabled(reasoningEffort, url)
+        val seq = AILogger.logRequest(logSessionId, "OpenAI", requestModel, "POST", url, request)
 
         val triedKeys = mutableSetOf(apiKey)
         val response = try {
@@ -186,7 +195,7 @@ class OpenAIAdapter @Inject constructor(
                 onKeyFailure = { e, _ -> switchKeyOnFailure(e, triedKeys) != null }
             ) {
                 api.createChatCompletion(url = url, authorization = bearerTokenOrNull(apiKey),
-                    extraHeaders = extraHeaders(), request = request)
+                    extraHeaders = extraHeaders(requestModel), request = request)
             }
         } catch (e: CancellationException) {
             throw e
@@ -210,7 +219,7 @@ class OpenAIAdapter @Inject constructor(
             stopReason = finishReason, reasoning = reasoning, inputTokens = usage?.promptTokens ?: 0,
             outputTokens = usage?.completionTokens ?: 0,
             cachedInputTokens = usage?.promptTokensDetails?.cachedTokens ?: usage?.promptCacheHitTokens ?: -1,
-            cacheCreationTokens = usage?.promptTokensDetails?.cacheWriteTokens ?: 0, images = images))
+            cacheCreationTokens = usage?.promptTokensDetails?.cacheWriteTokens ?: 0, images = images, privateStateOrigin = origin))
     }
 
     /**
@@ -219,9 +228,9 @@ class OpenAIAdapter @Inject constructor(
      * 一律用 developer。gpt-4 及更早、以及第三方兼容服务（deepseek/kimi/minimax/moonshot 等）不命中
      * 前缀，继续走 system，不受影响。
      */
-    private fun systemRoleForModel(): String = when {
-        model.startsWith("o", ignoreCase = true) -> "developer"
-        model.startsWith("gpt-5", ignoreCase = true) -> "developer"
+    private fun systemRoleForModel(requestModel: String): String = when {
+        requestModel.startsWith("o", ignoreCase = true) -> "developer"
+        requestModel.startsWith("gpt-5", ignoreCase = true) -> "developer"
         else -> "system"
     }
 
@@ -249,8 +258,8 @@ class OpenAIAdapter @Inject constructor(
      * 判定只看 baseUrl 域名：providerId 是建提供商时生成的时间戳/UUID、name 用户可随意改，都识别不出厂商。
      * 域名认不出（中转站、自建网关）一律不发——未知字段会被服务端 400，比关不掉更糟。
      */
-    private fun thinkingOffField(): ThinkingOffField? {
-        val url = baseUrl.lowercase()
+    private fun thinkingOffField(requestUrl: String): ThinkingOffField? {
+        val url = requestUrl.lowercase()
         return when {
             // DeepSeek / Kimi / 智谱 GLM / MiniMax 的 OpenAI 兼容端点接受 Anthropic 式 thinking 开关。
             listOf(
@@ -266,9 +275,12 @@ class OpenAIAdapter @Inject constructor(
     }
 
     /** 只在用户选「不思考」时补发厂商关闭字段；其余档位原样返回，请求体与之前完全一致。 */
-    private fun ChatCompletionRequest.withThinkingDisabled(effort: String?): ChatCompletionRequest {
+    private fun ChatCompletionRequest.withThinkingDisabled(
+        effort: String?,
+        requestUrl: String,
+    ): ChatCompletionRequest {
         if (effort != "none") return this
-        return when (thinkingOffField()) {
+        return when (thinkingOffField(requestUrl)) {
             ThinkingOffField.THINKING_DISABLED -> copy(thinking = ThinkingConfig("disabled"))
             ThinkingOffField.ENABLE_THINKING_FALSE -> copy(enableThinking = false)
             null -> this
@@ -284,18 +296,20 @@ class OpenAIAdapter @Inject constructor(
         messages: List<AgentMessage>,
         tools: List<AgentTool>,
         reasoningEffort: String?,
-        stream: Boolean
+        stream: Boolean,
+        requestModel: String,
+        requestUrl: String,
     ): Map<String, Any?> {
         // 每次请求换一个 turn id（header 与请求体里的 codex 痕迹要一致）。
         codexTurnId = java.util.UUID.randomUUID().toString()
-        val isDeepSeek = model.contains("deepseek", ignoreCase = true)
+        val isDeepSeek = requestModel.contains("deepseek", ignoreCase = true)
         val request = mutableMapOf<String, Any?>(
-            "model" to model,
+            "model" to requestModel,
             // 官方 Responses 默认会在服务端留存会话上下文；显式关掉，避免服务端存储对话。
             "store" to false,
             "input" to buildResponsesInput(
                 systemPrompt = systemPrompt,
-                systemRole = systemRoleForModel(),
+                systemRole = systemRoleForModel(requestModel),
                 messages = messages,
                 // DeepSeek 思考模式：带 tools 的请求必须把历史每轮的思考内容回传（同 Chat
                 // Completions 那边的 reasoning_content）；官方/通用路径在存有合法快照时也会自动回传。
@@ -325,14 +339,16 @@ class OpenAIAdapter @Inject constructor(
         // 而 Chat 端必须发 thinking 开关（在那边只发 none 会被服务端映射成思考模式）。
         // 仍然要求域名命中 DeepSeek：走到这里的中转站不一定接受该字段。
         if (reasoningEffort == "none" && isDeepSeek &&
-            thinkingOffField() == ThinkingOffField.THINKING_DISABLED
+            thinkingOffField(requestUrl) == ThinkingOffField.THINKING_DISABLED
         ) {
             request["reasoning"] = mapOf("effort" to "none")
         }
         // OpenAI 官方 Responses 原生支持 prompt_cache_key（同会话路由到同一缓存 shard）；
         // 自动管理缓存的服务（如 DeepSeek）会静默忽略该字段，不会报错。
-        logSessionId?.takeIf(String::isNotBlank)?.let { request["prompt_cache_key"] = stablePromptCacheKey(it) }
-        codexClientMetadata()?.let { request["client_metadata"] = it }
+        logSessionId?.takeIf(String::isNotBlank)?.let {
+            request["prompt_cache_key"] = stablePromptCacheKey(it, requestModel)
+        }
+        codexClientMetadata(requestModel)?.let { request["client_metadata"] = it }
         return request
     }
 
@@ -344,12 +360,12 @@ class OpenAIAdapter @Inject constructor(
      * 其中 `x-codex-turn-metadata` 是一段内嵌的 JSON 字符串，header 里还会重发一份。
      * 触发条件是自定义请求头里写了 codex 系 originator——没这么配的 provider 不受影响。
      */
-    private fun codexClientMetadata(): Map<String, String>? {
+    private fun codexClientMetadata(requestModel: String): Map<String, String>? {
         if (!isCodexClient()) return null
         val windowId = "$codexSessionId:0"
         return mapOf(
             "turn_id" to codexTurnId,
-            "x-codex-turn-metadata" to codexTurnMetadataJson(),
+            "x-codex-turn-metadata" to codexTurnMetadataJson(requestModel),
             "thread_id" to codexSessionId,
             "root_turn_id" to codexTurnId,
             "session_id" to codexSessionId,
@@ -359,17 +375,17 @@ class OpenAIAdapter @Inject constructor(
     }
 
     /** 冒充 Codex 时要一并补上的专属请求头（同样照实际请求抄）。 */
-    private fun codexHeaders(): Map<String, String> = mapOf(
+    private fun codexHeaders(requestModel: String): Map<String, String> = mapOf(
         "session-id" to codexSessionId,
         "thread-id" to codexSessionId,
         "x-client-request-id" to codexSessionId,
         "x-codex-window-id" to "$codexSessionId:0",
-        "x-codex-turn-metadata" to codexTurnMetadataJson(),
+        "x-codex-turn-metadata" to codexTurnMetadataJson(requestModel),
         "x-codex-beta-features" to "remote_compaction_v2"
     )
 
     /** 值都是 UUID / 常量，手拼即可（不必为一段 20 字段的 JSON 引序列化器）。 */
-    private fun codexTurnMetadataJson(): String = buildString {
+    private fun codexTurnMetadataJson(requestModel: String): String = buildString {
         append("{")
         append("\"installation_id\":\"").append(codexInstallationId).append("\",")
         append("\"session_id\":\"").append(codexSessionId).append("\",")
@@ -379,7 +395,7 @@ class OpenAIAdapter @Inject constructor(
         append("\"window_number\":0,")
         append("\"request_kind\":\"turn\",")
         append("\"turn_trigger\":\"exec\",")
-        append("\"model\":\"").append(model).append("\"}")
+        append("\"model\":\"").append(requestModel).append("\"}")
     }
 
     /**
@@ -391,11 +407,14 @@ class OpenAIAdapter @Inject constructor(
         systemPrompt: String,
         messages: List<AgentMessage>,
         tools: List<AgentTool>,
-        reasoningEffort: String?
+        reasoningEffort: String?,
+        url: String,
+        requestModel: String,
+        origin: String?
     ): AIResponse {
-        val url = resolveApiUrl()
-        val request = buildResponsesRequest(systemPrompt, messages, tools, reasoningEffort, stream = false)
-        val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", url, request)
+        val request = buildResponsesRequest(systemPrompt, messages.forPrivateStateOrigin(origin), tools,
+                reasoningEffort, stream = false, requestModel = requestModel, requestUrl = url)
+        val seq = AILogger.logRequest(logSessionId, "OpenAI", requestModel, "POST", url, request)
 
         val triedKeys = mutableSetOf(apiKey)
         val response = try {
@@ -403,7 +422,7 @@ class OpenAIAdapter @Inject constructor(
                 maxRetries = maxNetworkRetries,
                 onKeyFailure = { e, _ -> switchKeyOnFailure(e, triedKeys) != null }
             ) {
-                api.createResponses(url = url, authorization = bearerTokenOrNull(apiKey), extraHeaders = extraHeaders(),
+                api.createResponses(url = url, authorization = bearerTokenOrNull(apiKey), extraHeaders = extraHeaders(requestModel),
                     request = request)
             }
         } catch (e: CancellationException) {
@@ -430,7 +449,7 @@ class OpenAIAdapter @Inject constructor(
             outputTokens = usage.outputTokens,
             cachedInputTokens = usage.cachedInputTokens,
             cacheCreationTokens = usage.cacheCreationTokens,
-            images = parsed.images
+            images = parsed.images, privateStateOrigin = origin
         ))
     }
 
@@ -443,23 +462,29 @@ class OpenAIAdapter @Inject constructor(
     // 取消信号可能落在挂起的 emit 上；flow{} 里恢复后再次 emit（如 Retrying/KeySwitched）会触发
     // Flow 异常透明性违规（IllegalStateException），channel 的 send 不受该检查约束。
     ): Flow<AIStreamChunk> = channelFlow {
-        if (effectiveResponses) {
-            streamViaResponses(systemPrompt, messages, tools, reasoningEffort)
+        val requestBaseUrl = baseUrl
+        val requestUseFullUrl = useFullUrl
+        val responsesApi = effectiveResponses
+        val requestModel = model
+        val url = resolveApiUrl(requestBaseUrl, requestUseFullUrl, responsesApi)
+        val origin = privateStateOrigin(
+            providerId, url, requestModel, if (responsesApi) "openai.responses" else "openai.chat"
+        )
+        if (responsesApi) {
+            streamViaResponses(systemPrompt, messages, tools, reasoningEffort, url, requestModel, origin)
             return@channelFlow
         }
 
         val openAIMessages = buildList {
             if (systemPrompt.isNotBlank()) {
-                add(OpenAIChatMessage(role = systemRoleForModel(), content = systemPrompt))
+                add(OpenAIChatMessage(role = systemRoleForModel(requestModel), content = systemPrompt))
             }
-            addAll(convertToOpenAIMessages(messages))
+            addAll(convertToOpenAIMessages(messages.forPrivateStateOrigin(origin), requestModel))
         }
         val toolDefs = toolDefinitions(tools)
 
-        val url = resolveApiUrl()
-
         val request = ChatCompletionRequest(
-            model = model,
+            model = requestModel,
             messages = openAIMessages,
             temperature = temperature,
             maxTokens = maxOutputTokensOverride,
@@ -471,9 +496,9 @@ class OpenAIAdapter @Inject constructor(
             parallelToolCalls = parallelToolCalls.takeIf { toolDefs != null },
             stream = true,
             streamOptions = StreamOptions(includeUsage = true),
-            promptCacheKey = promptCacheKey()
-        ).withThinkingDisabled(reasoningEffort)
-        val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", url, request)
+            promptCacheKey = promptCacheKey(requestModel)
+        ).withThinkingDisabled(reasoningEffort, url)
+        val seq = AILogger.logRequest(logSessionId, "OpenAI", requestModel, "POST", url, request)
         // 原始 SSE 分批落盘（见 AILogger.beginRawSse），本轮结束在 finally 收尾。
         val sseLog = AILogger.beginRawSse(logSessionId, "OpenAI", seq)
 
@@ -506,7 +531,7 @@ class OpenAIAdapter @Inject constructor(
             val body = firstContent.awaitBody(api.streamChatCompletion(
                 url = url,
                 authorization = bearerTokenOrNull(apiKey),
-                extraHeaders = extraHeaders(),
+                extraHeaders = extraHeaders(requestModel),
                 request = request
             ))
 
@@ -514,7 +539,7 @@ class OpenAIAdapter @Inject constructor(
                 firstContent.attach { rb.close() }
                 val idleWatchdog = launchStreamIdleWatchdog(streamIdleTimeoutMs) { firstContent.closeBody() }
                 val closeHandle = coroutineContext[Job]?.invokeOnCompletion {
-                    runCatching { rb.close() }
+                    runCatching { rb.close() }.getOrNull()
                 }
                 try {
                     val reader = rb.charStream().buffered()
@@ -652,7 +677,7 @@ class OpenAIAdapter @Inject constructor(
             send(AIStreamChunk.Final(sanitizeTruncatedToolCalls(AIResponse(content = textBuilder.toString(),
                 toolCalls = toolCalls, stopReason = finishReason, inputTokens = streamInputTokens,
                 outputTokens = streamOutputTokens, cachedInputTokens = streamCachedInputTokens,
-                cacheCreationTokens = streamCacheCreationTokens, images = streamedImages))))
+                cacheCreationTokens = streamCacheCreationTokens, images = streamedImages, privateStateOrigin = origin))))
                     }
             },
             onRetry = { attempt, max, error -> send(AIStreamChunk.Retrying(attempt, max, error)) }
@@ -680,11 +705,14 @@ class OpenAIAdapter @Inject constructor(
         systemPrompt: String,
         messages: List<AgentMessage>,
         tools: List<AgentTool>,
-        reasoningEffort: String?
+        reasoningEffort: String?,
+        url: String,
+        requestModel: String,
+        origin: String?
     ) {
-        val url = resolveApiUrl()
-        val request = buildResponsesRequest(systemPrompt, messages, tools, reasoningEffort, stream = true)
-        val seq = AILogger.logRequest(logSessionId, "OpenAI", model, "POST", url, request)
+        val request = buildResponsesRequest(systemPrompt, messages.forPrivateStateOrigin(origin), tools,
+                reasoningEffort, stream = true, requestModel = requestModel, requestUrl = url)
+        val seq = AILogger.logRequest(logSessionId, "OpenAI", requestModel, "POST", url, request)
         // 原始 SSE 分批落盘（见 AILogger.beginRawSse），本轮结束在 finally 收尾。
         val sseLog = AILogger.beginRawSse(logSessionId, "OpenAI", seq)
         try {
@@ -705,7 +733,7 @@ class OpenAIAdapter @Inject constructor(
                     val body = firstContent.awaitBody(api.streamResponses(
                         url = url,
                         authorization = bearerTokenOrNull(apiKey),
-                        extraHeaders = extraHeaders(),
+                        extraHeaders = extraHeaders(requestModel),
                         request = request
                     ))
 
@@ -713,7 +741,7 @@ class OpenAIAdapter @Inject constructor(
                         firstContent.attach { rb.close() }
                         val idleWatchdog = launchStreamIdleWatchdog(streamIdleTimeoutMs) { firstContent.closeBody() }
                         val closeHandle = coroutineContext[Job]?.invokeOnCompletion {
-                            runCatching { rb.close() }
+                            runCatching { rb.close() }.getOrNull()
                         }
                         try {
                             val reader = rb.charStream().buffered()
@@ -779,7 +807,7 @@ class OpenAIAdapter @Inject constructor(
                         }
                     }
 
-                    send(AIStreamChunk.Final(sanitizeTruncatedToolCalls(acc.toResponse())))
+                    send(AIStreamChunk.Final(sanitizeTruncatedToolCalls(acc.toResponse().copy(privateStateOrigin = origin))))
                     }
                 },
                 onRetry = { attempt, max, error -> send(AIStreamChunk.Retrying(attempt, max, error)) }
@@ -803,7 +831,10 @@ class OpenAIAdapter @Inject constructor(
         val args = StringBuilder()
     }
 
-    private fun convertToOpenAIMessages(messages: List<AgentMessage>): MutableList<OpenAIChatMessage> {
+    private fun convertToOpenAIMessages(
+        messages: List<AgentMessage>,
+        requestModel: String,
+    ): MutableList<OpenAIChatMessage> {
         val raw = messages.map { message ->
             when (message) {
                 is AgentMessage.UserMessage -> OpenAIChatMessage(
@@ -816,14 +847,14 @@ class OpenAIAdapter @Inject constructor(
                     } else null
                     // DeepSeek 思考模式要求 assistant 消息的 reasoning_content 字段必须存在
                     // （即使是空串也要带上），否则工具调用轮回传时 API 报 400。
-                    val reasoningContent = if (model.contains("deepseek", ignoreCase = true)) {
+                    val reasoningContent = if (requestModel.contains("deepseek", ignoreCase = true)) {
                         message.reasoning
                     } else {
                         message.reasoning.ifEmpty { null }
                     }
                     OpenAIChatMessage(
                         role = "assistant",
-                        content = message.content,
+                        content = AgentMessage.UserMessage(content = message.content, images = message.images).toOpenAIUserContent(),
                         toolCalls = toolCalls,
                         reasoningContent = reasoningContent
                     )

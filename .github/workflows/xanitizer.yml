@@ -81,7 +81,8 @@ jobs:
           node-version: '26.15.0'
 
       - name: Install documentation dependencies
-        run: npm ci --prefix docs-site
+        working-directory: .github/docs-site
+        run: npm ci
 
       # The upstream Xanitizer example uses JDK 11 for its scanner runtime; app compilation above uses JDK 27.
       - name: Set up Xanitizer runtime JDK 11

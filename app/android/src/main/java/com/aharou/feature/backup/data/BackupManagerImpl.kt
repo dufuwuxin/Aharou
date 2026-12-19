@@ -959,7 +959,7 @@ class BackupManagerImpl @Inject constructor(
         id, sessionId, role, content, timestamp, toolCallsJson, toolCallId, toolName, toolArgs,
         isError, reasoning, signature, attachmentsJson, isCompacted, isContextSummary, isCompactionMarker,
             thinkingBlocksJson, isContextExcluded, compactedBySummaryId,
-        error, variantGroupId, variantIndex
+        error, variantGroupId, variantIndex, privateStateOrigin
     )
 
     private fun AgentMessageDto.toEntity(): AgentMessageEntity {
@@ -975,7 +975,8 @@ class BackupManagerImpl @Inject constructor(
             isError, reasoning, signature, attachmentsJson, isCompacted && !excluded, summary, isCompactionMarker,
             thinkingBlocksJson = thinkingBlocksJson, isContextExcluded = excluded,
             compactedBySummaryId = if (excluded) null else compactedBySummaryId,
-            error = error, variantGroupId = variantGroupId, variantIndex = variantIndex
+            error = error, variantGroupId = variantGroupId, variantIndex = variantIndex,
+            privateStateOrigin = privateStateOrigin
         )
     }
 

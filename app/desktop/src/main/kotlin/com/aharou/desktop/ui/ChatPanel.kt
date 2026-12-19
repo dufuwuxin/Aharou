@@ -35,12 +35,15 @@ import com.aharou.desktop.runAgentTurn
 import com.aharou.desktop.tool.DesktopToolbox
 import com.aharou.feature.agent.data.local.entity.AgentMessageEntity
 import com.aharou.feature.agent.domain.model.AgentMessage
+import com.aharou.feature.agent.domain.tool.ToolCall
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import java.io.File
 
 private const val APPROVAL_ARGUMENT_PREVIEW_LENGTH = 800
+private val historyJson = Json { ignoreUnknownKeys = true }
 
 private data class ChatEntry(val role: String, val text: String, val note: String = "")
 
@@ -163,14 +166,24 @@ private fun restoreChatHistory(
         entries += ChatEntry(if (entity.role == "USER") "你" else "Aharou", entity.content)
         when (entity.role) {
             "USER" -> history += AgentMessage.UserMessage(id = entity.id, content = entity.content)
-            "ASSISTANT" -> if (entity.content.isNotBlank()) {
-                history += AgentMessage.AssistantMessage(
-                    id = entity.id,
-                    content = entity.content,
-                    reasoning = entity.reasoning ?: "",
-                    signature = entity.signature ?: ""
-                )
-            }
+            "ASSISTANT" -> history += AgentMessage.AssistantMessage(
+                id = entity.id,
+                content = entity.content,
+                toolCalls = entity.toolCallsJson?.let {
+                    runCatching { historyJson.decodeFromString<List<ToolCall>>(it) }.getOrNull()
+                }.orEmpty(),
+                reasoning = entity.reasoning ?: "",
+                signature = entity.signature ?: "",
+                thinkingBlocksJson = entity.thinkingBlocksJson ?: "",
+                inputTokens = entity.inputTokens,
+                privateStateOrigin = entity.privateStateOrigin
+            )
+            "TOOL" -> history += AgentMessage.ToolResultMessage(
+                id = entity.toolCallId ?: entity.id,
+                toolName = entity.toolName.orEmpty(),
+                result = entity.content,
+                messageId = entity.id
+            )
         }
     }
 }

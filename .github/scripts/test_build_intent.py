@@ -3,17 +3,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
+GRADLEW_PATH = Path(__file__).resolve().parents[2].joinpath('app', 'gradlew')
+
 
 class BuildIntentTest(unittest.TestCase):
     def test_exact_gate_case_recognizes_build_and_rejects_unrelated_permission(self):
-        source = Path(__file__).resolve().parents[1].joinpath('gradlew').read_text()
+        source = GRADLEW_PATH.read_text()
         case = source[source.index('  case "$_quote" in'):source.index('  # commit 绑定')]
         for quote, allowed in [('完成后先构建 ci ，成功后再发布 release', True), ('编译', True), ('可以', False), ('检查项目', False)]:
             result = subprocess.run(['sh', '-c', '_quote="$1"; ' + case, 'fixture', quote], capture_output=True)
             self.assertEqual(allowed, result.returncode == 0, quote)
 
     def test_dynamic_dependency_submission_is_the_only_extra_ci_bypass(self):
-        source = Path(__file__).resolve().parents[1].joinpath('gradlew').read_text()
+        source = GRADLEW_PATH.read_text()
         start = source.index('_deny() {')
         end = source.index('\n#\n# Copyright', start)
         guard = source[start:end]
@@ -60,7 +62,7 @@ class BuildIntentTest(unittest.TestCase):
 
 
     def test_denial_reports_only_set_ci_context_without_shell_expansion(self):
-        source = Path(__file__).resolve().parents[1].joinpath('gradlew').read_text()
+        source = GRADLEW_PATH.read_text()
         start = source.index('_deny() {')
         guard = source[start:source.index('\n#\n# Copyright', start)]
         refusal = source.split("<<'MSG'\n", 1)[1].split('\nMSG', 1)[0] + '\n'

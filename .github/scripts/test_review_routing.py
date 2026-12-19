@@ -11,9 +11,10 @@ class ReviewRoutingTest(unittest.TestCase):
         panel = (JAVA / 'feature/agent/presentation/component/AIChatPanel.kt').read_text()
         self.assertIn('if (!messagesReady || bodyOverride != null) return@LaunchedEffect', panel)
         self.assertNotIn('LaunchedEffect(listState, messagesReady) {', panel)
-        pending = panel[panel.index('// 切换会话 / 打开搜索命中'):]
-        pending = pending[:pending.index('// 展开/收起')]
-        self.assertIn('bodyOverride != null', pending)
+        self.assertGreaterEqual(
+            panel.count('if (!messagesReady || bodyOverride != null) return@LaunchedEffect'),
+            3,
+        )
 
     def test_remote_probe_cannot_publish_stale_root(self):
         manager = (JAVA / 'feature/editor/lsp/EditorLspManager.kt').read_text()

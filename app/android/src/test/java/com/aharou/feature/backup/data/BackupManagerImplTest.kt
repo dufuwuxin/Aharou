@@ -5,22 +5,30 @@ import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.data.local.dao.AgentMessageDao
 import com.aharou.feature.agent.data.local.dao.ChatSessionDao
 import com.aharou.feature.agent.data.local.dao.TodoItemDao
+import com.aharou.feature.agent.domain.session.MessageArchiveStore
+import com.aharou.feature.backup.domain.AgentMessageDto
 import com.aharou.feature.agent.domain.provider.ProviderRequestLimiter
 import com.aharou.feature.settings.data.local.dao.AIProviderDao
 import com.aharou.feature.settings.data.repository.AIProviderRepositoryImpl
 import com.aharou.feature.workspace.data.repository.WorkspaceRepository
 import com.aharou.feature.workspace.domain.model.Workspace
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.slot
 import io.mockk.unmockkObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -35,6 +43,7 @@ class BackupManagerImplTest {
     private lateinit var manager: BackupManagerImpl
     private lateinit var original: File
     private lateinit var cache: File
+    private lateinit var archiveStore: MessageArchiveStore
     private val providers = mockk<AIProviderDao>(relaxed = true)
     private val sessions = mockk<ChatSessionDao>(relaxed = true)
     private val messages = mockk<AgentMessageDao>(relaxed = true)
@@ -45,6 +54,7 @@ class BackupManagerImplTest {
         every { FileLogger.i(any(), any()) } returns Unit
         every { FileLogger.e(any(), any(), any()) } returns Unit
         cache = temporary.newFolder("cache")
+        archiveStore = MessageArchiveStore(File(cache, "message-archive"))
         val workspace = temporary.newFolder("demo")
         original = File(workspace, "keep.txt").apply { writeText("original") }
         val context = mockk<Context>(relaxed = true)
@@ -57,7 +67,7 @@ class BackupManagerImplTest {
             context = context, aiProviderDao = providers,
             providerRepository = AIProviderRepositoryImpl(providers, mockk(), mockk(), ProviderRequestLimiter()),
             remoteConnectionDao = mockk(relaxed = true), chatSessionDao = sessions,
-            agentMessageDao = messages, messageArchiveStore = mockk(relaxed = true), todoItemDao = todos,
+            agentMessageDao = messages, messageArchiveStore = archiveStore, todoItemDao = todos,
             mcpConfigRepository = mockk(relaxed = true), mcpManager = mockk(relaxed = true),
             permissionRulesRepository = mockk(relaxed = true), themeSettingsRepository = mockk(relaxed = true),
             keepaliveSettingsRepository = mockk(relaxed = true), screenOnSettingsRepository = mockk(relaxed = true),
@@ -86,6 +96,50 @@ class BackupManagerImplTest {
         coVerify { sessions.upsertAll(capture(saved)) }
         assertEquals("AUTO", saved.captured.single().mode)
         assertEquals("AUTO", saved.captured.single().modeBeforePlan)
+    }
+
+    @Test fun legacyMessageWithoutOriginImportsAndCanBeReexported() = runTest {
+        val session = """{"id":"legacy","title":"Legacy","createdAt":1,"updatedAt":1,"workspacePath":"","mode":"ALLOW","modeBeforePlan":"ALLOW","reasoningEffort":"MEDIUM"}"""
+        val legacyMessage = """{"id":"legacy-message","sessionId":"legacy","role":"ASSISTANT","content":"legacy content","timestamp":2,"reasoning":"legacy reasoning","signature":"legacy signature","thinkingBlocksJson":"[]"}"""
+        val archive = backupFixture(
+            "metadata.json" to VALID_METADATA,
+            "chatSessions.jsonl" to "$session\n",
+            "messages.jsonl" to "$legacyMessage\n"
+        )
+
+        assertTrue(manager.import(archive.inputStream(), null).isSuccess)
+        val savedSessions = slot<List<com.aharou.feature.agent.data.local.entity.ChatSessionEntity>>()
+        val savedMessages = slot<List<com.aharou.feature.agent.data.local.entity.AgentMessageEntity>>()
+        coVerify { sessions.upsertAll(capture(savedSessions)) }
+        coVerify { messages.insertAll(capture(savedMessages)) }
+        val imported = savedMessages.captured.single()
+        assertEquals("legacy content", imported.content)
+        assertEquals("legacy reasoning", imported.reasoning)
+        assertEquals("legacy signature", imported.signature)
+        assertEquals("[]", imported.thinkingBlocksJson)
+        assertEquals(null, imported.privateStateOrigin)
+
+        coEvery { sessions.getById("legacy") } returns savedSessions.captured.single()
+        coEvery { messages.getPageBySessionAfter("legacy", any(), any(), any()) } returnsMany
+            listOf(listOf(imported), emptyList())
+        coEvery { todos.getBySessionPageAfter(any(), any(), any(), any()) } returns emptyList()
+        val output = ByteArrayOutputStream()
+        manager.exportSession("legacy", output)
+        val exportedJsonl = GzipCompressorInputStream(ByteArrayInputStream(output.toByteArray())).use { gzip ->
+            TarArchiveInputStream(gzip).use { tar ->
+                var entry = tar.nextEntry
+                while (entry != null && entry.name != "messages.jsonl") entry = tar.nextEntry
+                check(entry?.name == "messages.jsonl")
+                tar.readBytes().toString(Charsets.UTF_8).trim()
+            }
+        }
+        val exported = Json { ignoreUnknownKeys = true }
+            .decodeFromString(AgentMessageDto.serializer(), exportedJsonl.lineSequence().first())
+        assertEquals("legacy content", exported.content)
+        assertEquals("legacy reasoning", exported.reasoning)
+        assertEquals("legacy signature", exported.signature)
+        assertEquals("[]", exported.thinkingBlocksJson)
+        assertEquals(null, exported.privateStateOrigin)
     }
 
     @Test fun invalidArchivesFailPreviewAndImportWithoutChangingExistingFile() = runTest {

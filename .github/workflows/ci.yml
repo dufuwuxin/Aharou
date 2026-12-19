@@ -87,34 +87,36 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p reports/dependencies
-          for dependency in \
-            org.apache.httpcomponents:httpclient \
-            com.google.guava:guava \
-            org.bouncycastle:bcprov-jdk18on \
-            org.bouncycastle:bcpkix-jdk18on \
-            org.apache.commons:commons-lang3; do
-            printf '\n=== project=:app configuration=armsoloReleaseLintChecksClasspath dependency=%s ===\n' "$dependency" | tee -a reports/dependencies/lint-dependency-origin.txt
-            output=$(./app/gradlew -p app :app:dependencyInsight \
-              --configuration armsoloReleaseLintChecksClasspath --dependency "$dependency" \
-              --no-configuration-cache --console=plain 2>&1 | tee -a reports/dependencies/lint-dependency-origin.txt) || {
-              status=$?
-              printf 'status=error exit=%s\n' "$status" | tee -a reports/dependencies/lint-dependency-origin.txt
-              exit "$status"
-            }
-            if [[ -z "${output//[[:space:]]/}" ]]; then
-              printf 'status=empty-invalid\n' | tee -a reports/dependencies/lint-dependency-origin.txt
-              exit 1
-            elif grep -Fq 'No dependencies matching given input' <<< "$output"; then
-              printf 'status=not_present\n' | tee -a reports/dependencies/lint-dependency-origin.txt
-            elif grep -Eq '(^|[[:space:]])FAILED([[:space:]]|$)|Could not resolve' <<< "$output"; then
-              printf 'status=dependency_failure\n' | tee -a reports/dependencies/lint-dependency-origin.txt
-              exit 1
-            elif grep -Fq "$dependency" <<< "$output"; then
-              printf 'status=resolved\n' | tee -a reports/dependencies/lint-dependency-origin.txt
-            else
-              printf 'status=unclassified\n' | tee -a reports/dependencies/lint-dependency-origin.txt
-              exit 1
-            fi
+          for configuration in armsoloReleaseLintChecksClasspath androidLintTool; do
+            for dependency in \
+              org.apache.httpcomponents:httpclient \
+              com.google.guava:guava \
+              org.bouncycastle:bcprov-jdk18on \
+              org.bouncycastle:bcpkix-jdk18on \
+              org.apache.commons:commons-lang3; do
+              printf '\n=== project=:app configuration=%s dependency=%s ===\n' "$configuration" "$dependency" | tee -a reports/dependencies/lint-dependency-origin.txt
+              output=$(./app/gradlew -p app :app:dependencyInsight \
+                --configuration "$configuration" --dependency "$dependency" \
+                --no-configuration-cache --console=plain 2> >(tee -a reports/dependencies/lint-dependency-origin.txt >&2) | tee -a reports/dependencies/lint-dependency-origin.txt) || {
+                status=$?
+                printf 'status=error exit=%s\n' "$status" | tee -a reports/dependencies/lint-dependency-origin.txt
+                exit "$status"
+              }
+              if [[ -z "${output//[[:space:]]/}" ]]; then
+                printf 'status=empty-invalid\n' | tee -a reports/dependencies/lint-dependency-origin.txt
+                exit 1
+              elif grep -Fq 'No dependencies matching given input' <<< "$output"; then
+                printf 'status=not_present\n' | tee -a reports/dependencies/lint-dependency-origin.txt
+              elif grep -Eq '(^|[[:space:]])FAILED([[:space:]]|$)|Could not resolve' <<< "$output"; then
+                printf 'status=dependency_failure\n' | tee -a reports/dependencies/lint-dependency-origin.txt
+                exit 1
+              elif grep -Fq "$dependency" <<< "$output"; then
+                printf 'status=resolved\n' | tee -a reports/dependencies/lint-dependency-origin.txt
+              else
+                printf 'status=unclassified\n' | tee -a reports/dependencies/lint-dependency-origin.txt
+                exit 1
+              fi
+            done
           done
       - name: Upload lint dependency origin
         if: always()
@@ -124,8 +126,28 @@ jobs:
           path: reports/dependencies/
           if-no-files-found: error
 
+  asset-integrity:
+    name: Verify native ARM64 assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Check native ARM64 assets
+        run: |
+          python3 .github/scripts/check_proot_assets.py
+          python3 .github/scripts/check_tawcroot_assets.py
+          python3 -m unittest discover -s .github/scripts -p test_check_tawcroot_assets.py
+          python3 .github/scripts/check_builtin_container.py
+          python3 .github/scripts/test_builtin_ubuntu.py
+          python3 -m unittest discover -s .github/scripts -p test_container_image_sync.py
+
   foundation:
-    name: Foundation (${{ matrix.module }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -140,8 +162,8 @@ jobs:
             task: ':core-agent:test'
             report: app/core-agent/build/test-results/test
           - module: core-storage
-            task: ':core-storage:jvmJar'
-            report: ''
+            task: ':core-storage:jvmJar :core-storage:jvmTest'
+            report: app/core-storage/build/test-results/jvmTest
           - module: terminal-emulator
             task: ':terminal-emulator:compileDebugJavaWithJavac :terminal-emulator:testDebugUnitTest'
             report: app/terminal-emulator/build/test-results/testDebugUnitTest
@@ -411,6 +433,22 @@ jobs:
             app/core-agent/build/test-results/test/TEST-*.xml
           retention-days: 7
           if-no-files-found: warn
+      - name: Verify Room schema snapshots
+        if: always()
+        run: |
+          set -euo pipefail
+          test -s app/android/schemas/com.aharou.feature.agent.data.local.database.AgentDatabase/87.json
+          test -s app/core-storage/schemas/com.aharou.feature.agent.data.local.database.AgentDatabase/87.json
+      - name: Upload Room schema snapshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: room-schema-snapshots
+          path: |
+            app/android/schemas/com.aharou.feature.agent.data.local.database.AgentDatabase/87.json
+            app/core-storage/schemas/com.aharou.feature.agent.data.local.database.AgentDatabase/87.json
+          retention-days: 7
+          if-no-files-found: error
       - name: Upload unit test log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -598,6 +636,9 @@ jobs:
       # 架构门禁：禁用组件 import、文件行数棘轮、双语 strings 一致性。
       - name: Check native ARM64 Ubuntu builtin asset
         run: |
+          python3 .github/scripts/check_proot_assets.py
+          python3 .github/scripts/check_tawcroot_assets.py
+          python3 -m unittest discover -s .github/scripts -p test_check_tawcroot_assets.py
           python3 .github/scripts/check_builtin_container.py
           python3 .github/scripts/test_builtin_ubuntu.py
           python3 -m unittest discover -s .github/scripts -p test_container_image_sync.py

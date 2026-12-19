@@ -30,6 +30,7 @@ data class McpOAuthConfig(
     val clientSecret: String = "",
     val authorizationEndpoint: String = "",
     val tokenEndpoint: String = "",
+    val revocationEndpoint: String = "",
     val registrationEndpoint: String = "",
     val redirectUri: String = MCP_OAUTH_CUSTOM_SCHEME_REDIRECT,
     val scope: String = "",

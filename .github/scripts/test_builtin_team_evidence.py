@@ -95,6 +95,8 @@ def run_real_parser() -> None:
     jars = []
     for dependency in dependencies:
         matches = sorted((cache / dependency).glob("*/*.jar"))
+        if dependency.endswith("kotlin-stdlib/2.5.0"):
+            matches = [path for path in matches if not path.name.endswith("-all.jar")] or matches
         if not matches:
             raise RuntimeError(f"unverified: missing cached JVM dependency {dependency}")
         jars.append(str(matches[0]))

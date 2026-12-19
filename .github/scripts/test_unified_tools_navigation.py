@@ -146,7 +146,7 @@ class UnifiedToolsNavigationTest(unittest.TestCase):
 
     def test_script_dynamic_tools_use_real_names_and_are_filtered(self):
         self.assertIn(".definitions.collectAsState", self.unified)
-        self.assertRegex(self.unified, r"\.map\s*\{\s*it\.toolName\s*\}\.toSet\(\)")
+        self.assertRegex(self.unified, r"\.mapTo\(hashSetOf\(\)\)\s*\{\s*it\.toolName\s*\}")
         self.assertIn("excludedNames =", self.unified)
         self.assertRegex(self.tools, r"\w+\.name\s*!in\s*excludedNames")
         self.assertNotRegex(self.unified + self.tools, r'startsWith\(\s*"script_')
@@ -229,7 +229,7 @@ class UnifiedToolsNavigationTest(unittest.TestCase):
         self.assertNotIn("name =", body)
 
     def test_modal_errors_and_busy_dismissal_are_guarded(self):
-        modal = enclosed(self.scripts, "Column(Modifier.imePadding()")
+        modal = self.scripts[self.scripts.index("AdaptiveModalBottomSheet("):]
         self.assertIn("if (error)", modal)
         self.assertIn("sheetGesturesEnabled = !busy", self.scripts)
         self.assertIn("confirmValueChange = { !busyNow }", self.scripts)
