@@ -1005,6 +1005,11 @@ exit "$PRECLI_EXIT"
         self.assertIn('state != "completed/success"', release_gate)
         self.assertIn("has_exact_push_run", release_gate)
         self.assertIn("if applicable or has_exact_push_run:", release_gate)
+        self.assertIn("for page in range(1, 21):", release_gate)
+        self.assertIn("page={page}", release_gate)
+        self.assertIn("total_count", release_gate)
+        self.assertIn("more than 2000 exact-SHA runs", release_gate)
+        self.assertIn("incomplete exact-SHA run pages", release_gate)
         self.assertIn("    permissions:\n      actions: read\n      contents: read\n", release)
         final = text[text.index("  build:\n"):]
         self.assertIn("name: Build & Test", final)
