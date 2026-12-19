@@ -66,6 +66,7 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import re
           import subprocess
           import urllib.request
 
@@ -79,22 +80,35 @@ jobs:
           sha = os.environ["GITHUB_SHA"]
           opener = urllib.request.build_opener(NoRedirect)
 
-          try:
-              previous_tag = subprocess.check_output(
-                  [
-                      "git",
-                      "describe",
-                      "--first-parent",
-                      "--tags",
-                      "--match",
-                      "v[0-9]*",
-                      "--abbrev=0",
-                      f"{sha}^",
-                  ],
-                  text=True,
-                  stderr=subprocess.DEVNULL,
-              ).strip()
-          except subprocess.CalledProcessError:
+          release_tag_pattern = re.compile(
+              r"^v[0-9]+\.[0-9]+\.[0-9]+(?:-(?:rc|dev|beta|alpha)(?:[.]?[0-9]+(?:[.][0-9]+)*)?)?$"
+          )
+          previous_ref = f"{sha}^"
+          previous_tag = None
+          while True:
+              try:
+                  candidate = subprocess.check_output(
+                      [
+                          "git",
+                          "describe",
+                          "--first-parent",
+                          "--tags",
+                          "--match",
+                          "v[0-9]*",
+                          "--abbrev=0",
+                          previous_ref,
+                      ],
+                      text=True,
+                      stderr=subprocess.DEVNULL,
+                  ).strip()
+              except subprocess.CalledProcessError:
+                  break
+              if release_tag_pattern.fullmatch(candidate):
+                  previous_tag = candidate
+                  break
+              previous_ref = f"{candidate}^"
+
+          if previous_tag is None:
               changed = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
           else:
               changed = subprocess.check_output(
