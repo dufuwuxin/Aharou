@@ -23,11 +23,54 @@ SOURCES = (SECTION, ENTRY, REPOSITORY, PROVIDER, CATALOG, CONFIG, TOOL, NAVIGATI
            DOMAIN / "context/ContextLibraryPlanner.kt")
 
 
+def _tokens(text: str):
+    position = 0
+    while position < len(text):
+        if text.startswith("//", position):
+            end = text.find("\n", position + 2)
+            end = len(text) if end < 0 else end
+            yield position, end
+            position = end
+            continue
+        if text.startswith("/*", position):
+            end = text.find("*/", position + 2)
+            end = len(text) if end < 0 else end + 2
+            yield position, end
+            position = end
+            continue
+        if text.startswith('"""', position):
+            end = text.find('"""', position + 3)
+            end = len(text) if end < 0 else end + 3
+            yield position, end
+            position = end
+            continue
+        if text[position] in "\"'":
+            quote = text[position]
+            end = position + 1
+            while end < len(text):
+                if text[end] == "\\":
+                    end = min(end + 2, len(text))
+                elif text[end] == quote:
+                    end += 1
+                    break
+                else:
+                    end += 1
+            yield position, end
+            position = end
+            continue
+        position += 1
+
+
 def without_comments(text: str) -> str:
     # Preserve strings and line numbers so comments cannot satisfy positive contracts.
-    tokens = r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|/\*[\s\S]*?\*/|//[^\n]*'
-    return re.sub(tokens, lambda m: re.sub(r"[^\n]", " ", m[0])
-                  if m[0].startswith(("//", "/*")) else m[0], text)
+    result = list(text)
+    for start, end in _tokens(text):
+        token = text[start:end]
+        if token.startswith(("//", "/*")):
+            for position in range(start, end):
+                if text[position] != "\n":
+                    result[position] = " "
+    return "".join(result)
 
 
 def violations(root: Path) -> list[str]:
@@ -162,7 +205,16 @@ def negative_controls(root: Path) -> None:
         assert without_comments('// ContextLibraryPreview\n/* context_tab_library */').strip() == ""
 
 
+def _redos_controls() -> None:
+    dense = "/*a\n" * 4000
+    if without_comments(dense).strip():
+        raise AssertionError("unclosed comment crossed into executable source")
+    if "ContextLibraryPreview" not in without_comments(dense + "*/\nContextLibraryPreview"):
+        raise AssertionError("closed comment hid following declaration")
+
+
 def main() -> int:
+    _redos_controls()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--negative-controls", action="store_true", help="test isolated executable regressions only")

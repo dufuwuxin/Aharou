@@ -31,9 +31,19 @@ MIN_BODY_LINES = 20
 EVAL_SECTIONS = ("## 应该触发", "## 不该触发", "## 验收点")
 
 
+def _repository_path(path: str) -> str:
+    root = os.path.realpath(ROOT)
+    resolved = os.path.realpath(path)
+    if os.path.commonpath((root, resolved)) != root:
+        raise ValueError("路径超出仓库根目录")
+    return resolved
+
+
 def parse_skill(path: str):
     """返回 (frontmatter 字典, 正文)；没有 frontmatter 时返回 (None, 全文)。"""
-    text = open(path, encoding="utf-8").read()
+    path = _repository_path(path)
+    with open(path, encoding="utf-8") as stream:
+        text = stream.read()
     m = FRONTMATTER_RE.match(text)
     if not m:
         return None, text
@@ -51,10 +61,11 @@ def check_market(errors: list[str]) -> None:
     for path in MARKET_FILES:
         rel = os.path.relpath(path, ROOT)
         try:
-            with open(path, "rb") as stream:
+            safe_path = _repository_path(path)
+            with open(safe_path, "rb") as stream:
                 raw = stream.read()
             blob = json.loads(raw.decode("utf-8"))
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             errors.append(f"无法读取市场配置 {rel}：{exc}")
             continue
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -84,8 +95,14 @@ def main() -> int:
         print("[FAIL] skills/ 下没有任何技能")
         return 1
 
-    docs = open(DOCS_SKILLS, encoding="utf-8").read() if os.path.exists(DOCS_SKILLS) else ""
-    if not docs:
+    docs = ""
+    if os.path.exists(DOCS_SKILLS):
+        try:
+            with open(_repository_path(DOCS_SKILLS), encoding="utf-8") as stream:
+                docs = stream.read()
+        except (OSError, ValueError) as exc:
+            errors.append(f"无法读取技能文档：{exc}")
+    if not docs and not any("无法读取技能文档" in error for error in errors):
         warnings.append(f"读不到 {os.path.relpath(DOCS_SKILLS, ROOT)}，跳过展示名同步检查")
 
     names: list[str] = []
@@ -95,7 +112,11 @@ def main() -> int:
             errors.append(f"skills/{d}/ 里没有 SKILL.md")
             continue
 
-        fm, body = parse_skill(skill_md)
+        try:
+            fm, body = parse_skill(skill_md)
+        except (OSError, ValueError) as exc:
+            errors.append(f"skills/{d}/SKILL.md 路径不可读：{exc}")
+            continue
         if fm is None:
             errors.append(f"skills/{d}/SKILL.md 没有 frontmatter")
             continue
@@ -129,7 +150,12 @@ def main() -> int:
         if not os.path.isfile(eval_path):
             errors.append(f"{d}：缺验收用例 .github/evals/skills/{d}.md")
         else:
-            text = open(eval_path, encoding="utf-8").read()
+            try:
+                with open(_repository_path(eval_path), encoding="utf-8") as stream:
+                    text = stream.read()
+            except (OSError, ValueError) as exc:
+                errors.append(f".github/evals/skills/{d}.md 路径不可读：{exc}")
+                continue
             for section in EVAL_SECTIONS:
                 if section not in text:
                     errors.append(f".github/evals/skills/{d}.md 缺「{section}」小节")

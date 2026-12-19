@@ -179,8 +179,7 @@ public final class VdMain {
             System.out.println("VD_STOPPED");
             System.out.flush();
         } catch (Throwable t) {
-            t.printStackTrace();
-            System.out.println("VD_ERROR " + t);
+            System.out.println("VD_ERROR " + t.getClass().getName());
             System.out.flush();
         }
         // 不等 JVM 自己收尾：哪怕还有漏掉的线程，进程也要立刻消失，系统拿到的是干净的「对端已死」。
@@ -205,7 +204,7 @@ public final class VdMain {
                 reply = "OK\n" + execute(body, displayId);
             } catch (Throwable t) {
                 while (t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null) t = t.getCause();
-                reply = "ERR\n" + t;
+                reply = "ERR\n" + t.getClass().getName();
             }
             f.delete();
             try {
@@ -215,7 +214,7 @@ public final class VdMain {
                 }
                 tmp.renameTo(new File(ctl, "res-" + seq + ".txt"));
             } catch (Throwable t) {
-                System.out.println("VD_CTL_WRITE_FAILED " + t);
+                System.out.println("VD_CTL_WRITE_FAILED " + t.getClass().getName());
             }
         }
     }
@@ -389,7 +388,7 @@ public final class VdMain {
             uiAutomation = uia;
         } catch (Throwable t) {
             Throwable cause = t.getCause() != null ? t.getCause() : t;
-            uiAutomationError = cause.getClass().getSimpleName() + ": " + cause.getMessage();
+            uiAutomationError = cause.getClass().getName();
         }
     }
 
@@ -400,7 +399,7 @@ public final class VdMain {
                 m.setAccessible(true);
                 m.invoke(uiAutomation);
             } catch (Throwable t) {
-                System.out.println("VD_UIA_DISCONNECT_FAILED " + t);
+                System.out.println("VD_UIA_DISCONNECT_FAILED " + t.getClass().getName());
             }
             uiAutomation = null;
         }

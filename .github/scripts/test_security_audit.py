@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import socket
 import struct
 import subprocess
@@ -344,6 +345,94 @@ BOOT_COMPLETED
         code, result = self.cli("inventory", self.root)
         self.assertEqual(code, 2)
         self.assertEqual(result["error"], "regular_file_required")
+
+    def test_parent_symlink_swap_does_not_read_outside_sample(self):
+        parent = self.root / "nested"
+        parent.mkdir()
+        sample = parent / "sample.bin"
+        sample.write_bytes(b"authorized")
+        moved_parent = self.root / "nested-moved"
+        outside_temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_temporary.cleanup)
+        outside = Path(outside_temporary.name)
+        sentinel = outside / "sample.bin"
+        sentinel_bytes = b"external-sentinel-do-not-read-or-report"
+        sentinel.write_bytes(sentinel_bytes)
+        sentinel_stat = sentinel.stat()
+        external_reads = []
+        swapped = False
+        original_open = AUDIT.os.open
+        original_digest = AUDIT.digest
+
+        def swap_parent_before_open(path, flags, *args, **kwargs):
+            nonlocal swapped
+            path_string = os.fspath(path)
+            if not swapped and (path_string == os.fspath(sample)
+                                or (path_string == "nested" and kwargs.get("dir_fd") is not None)):
+                parent.rename(moved_parent)
+                parent.symlink_to(outside, target_is_directory=True)
+                swapped = True
+            return original_open(path, flags, *args, **kwargs)
+
+        def record_external_digest(stream, maximum):
+            info = os.fstat(stream.fileno())
+            if (info.st_dev, info.st_ino) == (sentinel_stat.st_dev, sentinel_stat.st_ino):
+                external_reads.append(True)
+            return original_digest(stream, maximum)
+
+        with patch.object(AUDIT.os, "open", side_effect=swap_parent_before_open), \
+                patch.object(AUDIT, "digest", side_effect=record_external_digest):
+            code, result = self.cli("inventory", sample)
+
+        self.assertTrue(swapped)
+        self.assertEqual(external_reads, [], "external sentinel was read")
+        self.assertEqual(code, 2)
+        self.assertEqual(result["error"], "symlink_not_allowed")
+        self.assertNotIn(hashlib.sha256(sentinel_bytes).hexdigest(), json.dumps(result))
+        self.assertNotIn(sentinel_bytes.decode(), json.dumps(result))
+
+    def test_search_only_parent_allows_readable_sample(self):
+        parent = self.root / "search-only"
+        parent.mkdir()
+        sample = parent / "sample.bin"
+        sample_bytes = b"readable sample"
+        sample.write_bytes(sample_bytes)
+        self.root.chmod(0o711)
+        parent.chmod(0o111)
+        sample.chmod(0o444)
+        expected_sha256 = hashlib.sha256(sample_bytes).hexdigest()
+
+        def audit_sample():
+            try:
+                result = AUDIT.inventory(str(self.root), str(sample))
+            except (AUDIT.AuditError, OSError):
+                return 2
+            return 0 if result["sha256"] == expected_sha256 else 1
+
+        if os.geteuid() == 0:
+            pid = os.fork()
+            if pid == 0:
+                try:
+                    os.setuid(65534)
+                    code = audit_sample()
+                except BaseException:
+                    code = 1
+                os._exit(code)
+            _, status = os.waitpid(pid, 0)
+            self.assertTrue(os.WIFEXITED(status))
+            actual = os.WEXITSTATUS(status)
+        else:
+            actual = audit_sample()
+
+        expected = 0 if hasattr(os, "O_PATH") else 2
+        self.assertEqual(actual, expected)
+
+    def test_missing_o_path_fails_closed(self):
+        path = self.sample(b"sample")
+        with patch.object(AUDIT.os, "O_PATH", None, create=True):
+            code, result = self.cli("inventory", path)
+        self.assertEqual(code, 2)
+        self.assertEqual(result["error"], "unreadable_or_malformed_sample")
 
     def test_size_limit(self):
         path = self.sample(b"12345")

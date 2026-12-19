@@ -11,10 +11,47 @@ MAP = (COMPONENT / "ProjectTaskMap.kt").read_text()
 WORKBENCH_MENU = "DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false })"
 
 
+def _tokens(text):
+    position = 0
+    while position < len(text):
+        if text.startswith("//", position):
+            end = text.find("\n", position + 2)
+            end = len(text) if end < 0 else end
+            yield text[position:end], position, end
+            position = end
+            continue
+        if text.startswith("/*", position):
+            end = text.find("*/", position + 2)
+            end = len(text) if end < 0 else end + 2
+            yield text[position:end], position, end
+            position = end
+            continue
+        if text[position] == '"':
+            end = position + 1
+            while end < len(text):
+                if text[end] == "\\":
+                    end = min(end + 2, len(text))
+                elif text[end] == '"':
+                    end += 1
+                    break
+                else:
+                    end += 1
+            yield text[position:end], position, end
+            position = end
+            continue
+        if text[position].isspace():
+            position += 1
+            continue
+        end = position + 1
+        if text[position].isalnum() or text[position] == "_":
+            while end < len(text) and (text[end].isalnum() or text[end] == "_"):
+                end += 1
+        yield text[position:end], position, end
+        position = end
+
+
 def code_tokens(text):
-    return [token for token in re.findall(
-        r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|\w+|[^\s]', text, re.DOTALL
-    ) if not token.startswith(("//", "/*"))]
+    return [token for token, _, _ in _tokens(text) if not token.startswith(("//", "/*"))]
 
 
 def code(text):
@@ -44,13 +81,13 @@ def region(text, marker, opening="{"):
     start = text.index(opening, match.end())
     closing = {"{": "}", "(": ")"}[opening]
     depth = 0
-    for token in re.finditer(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|[{}()]', text[start:], re.DOTALL):
-        if token.group() == opening:
+    for token, token_start, _ in _tokens(text[start:]):
+        if token == opening:
             depth += 1
-        elif token.group() == closing:
+        elif token == closing:
             depth -= 1
             if depth == 0:
-                return text[start + 1:start + token.start()]
+                return text[start + 1:start + token_start]
     raise AssertionError("Unclosed Kotlin region: " + marker)
 
 
@@ -277,6 +314,13 @@ class ProjectCompactLayoutContract(unittest.TestCase):
         back_route = region(back, 'navController.navigate("projects")')
         self.assert_code('popUpTo("projects") { inclusive = false }', back_route)
         self.assert_code("launchSingleTop = true", back_route)
+
+    def test_dense_unclosed_comments_do_not_cross_code(self):
+        dense = "/*a\n" * 4000
+        self.assertEqual([], code_tokens(dense))
+        self.assertEqual(["keep"], code_tokens(dense + "*/\nkeep"))
+        with self.assertRaises(AssertionError):
+            region("marker{" + dense, "marker")
 
     def test_menu_semantics_use_existing_chinese_resources(self):
         strings = {item.attrib["name"]: "".join(item.itertext()) for item in ET.parse(ROOT / "app/android/src/main/res/values/strings.xml").getroot() if item.tag == "string"}

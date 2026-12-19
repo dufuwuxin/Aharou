@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import math
@@ -80,10 +81,42 @@ def checked_path(root: str, sample: str) -> Path:
 @contextmanager
 def sample_file(root: str, sample: str, maximum: int) -> Iterator[tuple[BinaryIO, os.stat_result]]:
     path = checked_path(root, sample)
-    # O_NONBLOCK prevents a replaced FIFO from blocking before fstat; O_NOFOLLOW
-    # protects the final component. Intermediate-directory races remain a limit.
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    base = Path(os.path.abspath(root))
+    relative = path.relative_to(base)
+    directory_path_flag = getattr(os, "O_PATH", None)
+    if directory_path_flag is None:
+        raise AuditError("unreadable_or_malformed_sample")
+    directory_flags = directory_path_flag | os.O_DIRECTORY | os.O_NOFOLLOW
+    # O_PATH avoids requiring directory read permission; reject O_PATH symlink descriptors.
+    directory_fd = os.open("/", directory_flags)
+    fd = None
     try:
+        component = None
+        try:
+            for part in (*base.parts[1:], *relative.parts[:-1]):
+                component = part
+                next_fd = os.open(part, directory_flags, dir_fd=directory_fd)
+                if stat.S_ISLNK(os.fstat(next_fd).st_mode):
+                    os.close(next_fd)
+                    raise AuditError("symlink_not_allowed")
+                previous_fd = directory_fd
+                directory_fd = next_fd
+                os.close(previous_fd)
+            name = relative.parts[-1] if relative.parts else "."
+            component = name
+            # O_NONBLOCK prevents a replaced FIFO from blocking before fstat.
+            fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory_fd)
+        except OSError as error:
+            if error.errno == errno.ELOOP:
+                raise AuditError("symlink_not_allowed") from None
+            if error.errno == errno.ENOTDIR and component is not None:
+                try:
+                    if stat.S_ISLNK(os.stat(component, dir_fd=directory_fd,
+                                            follow_symlinks=False).st_mode):
+                        raise AuditError("symlink_not_allowed") from None
+                except OSError:
+                    pass
+            raise
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode):
             raise AuditError("regular_file_required")
@@ -96,7 +129,9 @@ def sample_file(root: str, sample: str, maximum: int) -> Iterator[tuple[BinaryIO
                     after.st_size, after.st_mtime_ns, after.st_ino):
                 raise AuditError("sample_changed_during_read")
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
+        os.close(directory_fd)
 
 
 def digest(stream: BinaryIO, maximum: int) -> str:

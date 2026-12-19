@@ -12,10 +12,54 @@ SRC = ROOT / "app/android/src/main/java/com/aharou"
 SETTINGS = SRC / "feature/settings/presentation/component/SettingsScreen.kt"
 
 
+def _tokens(text):
+    position = 0
+    while position < len(text):
+        if text.startswith("//", position):
+            end = text.find("\n", position + 2)
+            end = len(text) if end < 0 else end
+            yield position, end
+            position = end
+            continue
+        if text.startswith("/*", position):
+            end = text.find("*/", position + 2)
+            end = len(text) if end < 0 else end + 2
+            yield position, end
+            position = end
+            continue
+        if text.startswith('"""', position):
+            end = text.find('"""', position + 3)
+            end = len(text) if end < 0 else end + 3
+            yield position, end
+            position = end
+            continue
+        if text[position] == '"':
+            end = position + 1
+            while end < len(text):
+                if text[end] == "\\":
+                    end = min(end + 2, len(text))
+                elif text[end] == '"':
+                    end += 1
+                    break
+                else:
+                    end += 1
+            yield position, end
+            position = end
+            continue
+        position += 1
+
+
+def _masked(text):
+    result = list(text)
+    for start, end in _tokens(text):
+        for position in range(start, end):
+            result[position] = " "
+    return "".join(result)
+
+
 def body(text, marker, opening_char="{", closing_char="}"):
     start = text.index(marker) + len(marker)
-    tokens = re.compile(r'""".*?"""|"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
-    masked = tokens.sub(lambda match: " " * len(match.group()), text)
+    masked = _masked(text)
     opening = masked.index(opening_char, start)
     depth = 1
     for pos in range(opening + 1, len(masked)):
@@ -31,6 +75,11 @@ class SettingsOnboardingTest(unittest.TestCase):
         cls.screen = SETTINGS.read_text()
         cls.activity = (SRC / "AppNavigation.kt").read_text()
         cls.steps = (SRC / "feature/onboarding/domain/OnboardingStep.kt").read_text()
+
+    def test_dense_unclosed_comments_do_not_cross_code(self):
+        dense = "/*a\n" * 4000
+        self.assertEqual("", _masked(dense).strip())
+        self.assertIn("fun keep", _masked(dense + "*/\nfun keep() {}"))
 
     def test_provider_steps_route_to_config(self):
         for step in ("CONFIG_PROVIDER", "PROVIDER_ADD", "PROVIDER_CONFIG_INFO",

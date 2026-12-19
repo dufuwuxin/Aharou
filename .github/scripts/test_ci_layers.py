@@ -1,8 +1,10 @@
 """Offline contract tests; never execute Gradle or contact an Android device."""
 
+import ast
 import json
 import os
 import re
+import runpy
 import shlex
 import subprocess
 import sys
@@ -138,6 +140,26 @@ class CiLayersTest(unittest.TestCase):
         self.assertEqual(groups.discover(self.root)["editor"], [
             "com.aharou.feature.editor.FirstTest", "com.aharou.feature.editor.SecondTest"])
 
+    def test_cross_line_modifier_keeps_test_class_in_partition(self):
+        self.source(name="FirstTest")
+        path = self.root / "app/android/src/test/java/FirstTest.kt"
+        path.write_text(
+            path.read_text() + "public\n    class SecondTest { @Test fun second() {} }\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(groups.discover(self.root)["editor"], [
+            "com.aharou.feature.editor.FirstTest", "com.aharou.feature.editor.SecondTest"])
+
+    def test_indented_nested_test_class_is_not_top_level_partition(self):
+        self.source(name="OuterTest")
+        path = self.root / "app/android/src/test/java/OuterTest.kt"
+        path.write_text(
+            path.read_text() + "    class NestedTest { @Test fun nested() {} }\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(groups.discover(self.root)["editor"], [
+            "com.aharou.feature.editor.OuterTest"])
+
     def test_discovery_uses_package_not_directory(self):
         expected = self.source()
         self.assertEqual(groups.discover(self.root)["editor"], [expected])
@@ -233,6 +255,82 @@ class CiLayersTest(unittest.TestCase):
         self.report(self.root / groups.ARCHIVE / "core", "Example")
         with self.assertRaisesRegex(ValueError, "multiple groups"):
             groups.verify_all(self.root, {"editor": ["Example"], "core": ["Example"]})
+
+    def test_skill_checks_reject_external_symlinks(self):
+        repository = self.root / "repository"
+        catalog = '{"aharou": {"kind": "directory", "path": "resources/skills"}}'
+        files = {
+            ".github/scripts/check_skills.py": (ROOT / ".github/scripts/check_skills.py").read_text(encoding="utf-8"),
+            "resources/skills/safe-skill/SKILL.md": (
+                "---\nname: safe-skill\ndisplay_name: Safe skill\n"
+                "description: A fixture skill with enough detail for validation.\n---\n## Check\n"
+                + "Valid body line.\n" * 19
+            ),
+            ".github/evals/skills/safe-skill.md": "## 应该触发\n## 不该触发\n## 验收点\n",
+            ".github/docs-site/docs/guide/skills.md": "Safe skill\n",
+            "resources/data/skills.json": catalog,
+            "app/android/src/main/assets/skills-market.json": catalog,
+        }
+        for name, content in files.items():
+            path = repository / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        outside = self.root / "repository-outside"
+        outside.mkdir()
+        external_file = outside / "SKILL.md"
+        sentinel = f"external-skill-sentinel-{self.root.name}"
+        external_file.write_text(sentinel, encoding="utf-8")
+        check = runpy.run_path(str(repository / ".github/scripts/check_skills.py"))["main"]
+        skill = repository / "resources/skills/safe-skill/SKILL.md"
+        with patch("builtins.print") as output:
+            self.assertEqual(check(), 0)
+            protected = [
+                repository / ".github/evals/skills/safe-skill.md",
+                repository / ".github/docs-site/docs/guide/skills.md",
+                repository / "resources/data/skills.json",
+                repository / "app/android/src/main/assets/skills-market.json",
+            ]
+            for target in protected:
+                source = target.with_name(target.name + ".source")
+                target.rename(source)
+                target.symlink_to(external_file)
+                with patch("builtins.open", wraps=open) as reads:
+                    result = check()
+                external_reads = sum(
+                    os.path.realpath(call.args[0]) == str(external_file.resolve())
+                    for call in reads.call_args_list
+                )
+                target.unlink()
+                source.rename(target)
+                self.assertEqual(result, 1)
+                self.assertEqual(external_reads, 0, f"{target} opened external fixture")
+
+            source = repository / "skill-source.md"
+            skill.rename(source)
+            skill.symlink_to(source)
+            self.assertEqual(check(), 0)
+            skill.unlink()
+            for kind in ("file", "directory"):
+                with self.subTest(kind=kind):
+                    if kind == "file":
+                        skill.symlink_to(external_file)
+                    else:
+                        skill.parent.rmdir()
+                        skill.parent.symlink_to(outside, target_is_directory=True)
+                    with patch("builtins.open", wraps=open) as reads:
+                        try:
+                            result = check()
+                        except ValueError:
+                            result = 1
+                    external_reads = sum(
+                        os.path.realpath(call.args[0]) == str(external_file.resolve())
+                        for call in reads.call_args_list
+                    )
+                    if kind == "file":
+                        skill.unlink()
+                    self.assertEqual(external_reads, 0, "Skill checker opened the external fixture")
+                    self.assertEqual(result, 1)
+                    self.assertFalse(any(sentinel in str(call) for call in output.call_args_list))
 
     def test_native_asset_integrity_runs_in_ci(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -1017,7 +1115,15 @@ exit "$PRECLI_EXIT"
         self.assertIn('r"^v[0-9]+\\.[0-9]+\\.[0-9]+', release_gate)
         self.assertIn("if release_tag_pattern.fullmatch(candidate):", release_gate)
         self.assertIn('previous_ref = f"{candidate}^"', release_gate)
-        tag_pattern = re.compile(re.search(r'r"([^"\\]+(?:\\.[^"\\]*)*)"', release_gate).group(1))
+        script = release_gate.split("python3 - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
+        tree = ast.parse(textwrap.dedent(script))
+        patterns = [
+            node.value.args[0] for node in ast.walk(tree)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "release_tag_pattern" for target in node.targets)
+        ]
+        self.assertEqual(len(patterns), 1)
+        tag_pattern = re.compile(ast.literal_eval(patterns[0]))
         self.assertIsNotNone(tag_pattern.fullmatch("v2.64.3"))
         self.assertIsNotNone(tag_pattern.fullmatch("v2.64.3-rc.1"))
         self.assertIsNone(tag_pattern.fullmatch("v2.56.0-fork.9"))

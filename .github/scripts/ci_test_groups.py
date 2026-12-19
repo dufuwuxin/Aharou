@@ -17,6 +17,51 @@ RESULTS = Path("app/android/build/test-results/testArmsoloDebugUnitTest")
 ARCHIVE = Path("app/android/build/test-results/ciGroups")
 
 
+def _class_declarations(text: str) -> list[tuple[int, int, str]]:
+    declarations: list[tuple[int, int, str]] = []
+    line_start = 0
+    modifiers = ("public", "internal", "open", "final")
+    while line_start < len(text):
+        cursor = line_start
+        while True:
+            modifier = next(
+                (
+                    keyword
+                    for keyword in modifiers
+                    if text.startswith(keyword, cursor)
+                    and (
+                        cursor + len(keyword) == len(text)
+                        or not (text[cursor + len(keyword)].isalnum() or text[cursor + len(keyword)] == "_")
+                    )
+                ),
+                None,
+            )
+            if modifier is None:
+                break
+            cursor += len(modifier)
+            while cursor < len(text) and text[cursor].isspace():
+                cursor += 1
+        if (
+            text.startswith("class", cursor)
+            and cursor + len("class") < len(text)
+            and text[cursor + len("class")].isspace()
+        ):
+            cursor += len("class")
+            while cursor < len(text) and text[cursor].isspace():
+                cursor += 1
+            name_start = cursor
+            while cursor < len(text) and (text[cursor] == "_" or text[cursor].isalnum()):
+                cursor += 1
+            if cursor > name_start:
+                declarations.append((line_start, cursor, text[name_start:cursor]))
+                next_line = text.find("\n", cursor)
+                line_start = len(text) if next_line < 0 else next_line + 1
+                continue
+        next_line = text.find("\n", cursor if cursor > line_start else line_start)
+        line_start = len(text) if next_line < 0 else next_line + 1
+    return declarations
+
+
 def discover(root: Path, test_root: str = "app/android/src/test") -> dict[str, list[str]]:
     groups: dict[str, list[str]] = {group: [] for group in GROUPS}
     for path in sorted((root / test_root).rglob("*")):
@@ -28,12 +73,12 @@ def discover(root: Path, test_root: str = "app/android/src/test") -> dict[str, l
         package = re.search(r"^package\s+([\w.]+)", text, re.MULTILINE)
         if package is None:
             raise ValueError(f"Unrecognized test package: {path}")
-        declarations = list(re.finditer(r"^(?:(?:public|internal|open|final)\s+)*class\s+(\w+)\b", text, re.MULTILINE))
+        declarations = _class_declarations(text)
         selected = []
         for index, declaration in enumerate(declarations):
-            end = declarations[index + 1].start() if index + 1 < len(declarations) else len(text)
-            if re.search(r"@(?:org\.junit\.)?Test\b", text[declaration.end():end]):
-                selected.append(declaration[1])
+            end = declarations[index + 1][0] if index + 1 < len(declarations) else len(text)
+            if re.search(r"@(?:org\.junit\.)?Test\b", text[declaration[1]:end]):
+                selected.append(declaration[2])
         if not selected:
             raise ValueError(f"Unrecognized test class: {path}")
         parts = package[1].split(".")
@@ -146,7 +191,20 @@ def verify_combined(root: Path, groups: dict[str, list[str]]) -> None:
     print(f"Combined regression verified: {len(expected_app)} app and {len(expected_core)} core-agent classes")
 
 
+def _redos_controls() -> None:
+    dense = "public\n" * 4000
+    if _class_declarations(dense):
+        raise AssertionError("class declaration scanner crossed newlines")
+    classes = _class_declarations("public class\nSecondTest")
+    if [declaration[2] for declaration in classes] != ["SecondTest"]:
+        raise AssertionError("class declaration scanner lost newline-separated names")
+    classes = _class_declarations("public\n    class SecondTest")
+    if [declaration[2] for declaration in classes] != ["SecondTest"]:
+        raise AssertionError("class declaration scanner lost cross-line modifiers")
+
+
 def main() -> int:
+    _redos_controls()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--group", choices=GROUPS)
     parser.add_argument("--verify-all", action="store_true")

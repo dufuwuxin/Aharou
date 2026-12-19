@@ -32,24 +32,93 @@ STEWARD = DOMAIN / "steward/StewardJudge.kt"
 AUXILIARY_PROMPTS = {MOBILE: "run", CROSSCHECK: "review", STEWARD: "judge"}
 REQUIRED = (PROVIDER, RESOLVER, REPOSITORY, BUILTINS, SPEC, TASK, TEAMS,
             RUNNER, SESSIONS, SETTINGS, SIDEBAR, PROJECTS, *AUXILIARY_PROMPTS)
-TOKEN = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|/\*[\s\S]*?\*/|//[^\n]*')
+
+def _tokens(text: str):
+    position = 0
+    while position < len(text):
+        if text.startswith("//", position):
+            end = text.find("\n", position + 2)
+            end = len(text) if end < 0 else end
+            yield "comment", position, end
+            position = end
+            continue
+        if text.startswith("/*", position):
+            end = text.find("*/", position + 2)
+            end = len(text) if end < 0 else end + 2
+            yield "comment", position, end
+            position = end
+            continue
+        if text.startswith('"""', position):
+            end = text.find('"""', position + 3)
+            end = len(text) if end < 0 else end + 3
+            yield "string", position, end
+            position = end
+            continue
+        if text[position] in "\"'":
+            quote = text[position]
+            end = position + 1
+            while end < len(text):
+                if text[end] == "\\":
+                    end = min(end + 2, len(text))
+                elif text[end] == quote:
+                    end += 1
+                    break
+                else:
+                    end += 1
+            yield "string", position, end
+            position = end
+            continue
+        position += 1
+
+
+def _spaces(text: str, start: int, end: int) -> str:
+    return "".join("\n" if text[position] == "\n" else " " for position in range(start, end))
 
 
 def masked(text: str, strings: bool = False) -> str:
     """Keep offsets/newlines stable; comments never satisfy any assertion."""
-    return TOKEN.sub(lambda m: re.sub(r"[^\n]", " ", m[0])
-                     if strings or m[0].startswith(("//", "/*")) else m[0], text)
+    result = list(text)
+    for kind, start, end in _tokens(text):
+        if strings or kind == "comment":
+            for position in range(start, end):
+                if text[position] != "\n":
+                    result[position] = " "
+    return "".join(result)
+
+
+def _mask_all_tokens(text: str) -> str:
+    result = list(text)
+    for _, start, end in _tokens(text):
+        for position in range(start, end):
+            result[position] = " "
+    return "".join(result)
 
 
 def executable(text: str) -> str:
     """Include Kotlin string-template expressions, not inert quoted examples."""
-    def replace(match: re.Match[str]) -> str:
-        token = match[0]
-        if token.startswith(('//', '/*')):
-            return re.sub(r"[^\n]", " ", token)
-        expressions = re.findall(r"\$\{([^}]*)\}", token)
-        return " " + " ".join(expressions) + " "
-    return TOKEN.sub(replace, text)
+    result = []
+    cursor = 0
+    for kind, start, end in _tokens(text):
+        result.append(text[cursor:start])
+        token = text[start:end]
+        if kind == "comment":
+            result.append(_spaces(text, start, end))
+        else:
+            expressions = []
+            expression_start = 0
+            while True:
+                expression_start = token.find("${", expression_start)
+                if expression_start < 0:
+                    break
+                expression_end = token.find("}", expression_start + 2)
+                if expression_end < 0:
+                    break
+                expressions.append(token[expression_start + 2:expression_end])
+                expression_start = expression_end + 1
+            result.append(" " + " ".join(expressions) + " ")
+        cursor = end
+    result.append(text[cursor:])
+    return "".join(result)
 
 
 def balanced(text: str, start: int, left: str, right: str) -> int:
@@ -78,7 +147,10 @@ def bodies(text: str, name: str) -> list[str]:
         else:
             # An expression can contain lambdas, so stop at the next declaration
             # rather than its first newline. This deliberately overapproximates.
-            declaration = re.search(r"\n\s*(?:(?:private|internal|override|suspend)\s+)*fun\s+", code[start:])
+            declaration = re.search(
+                r"\n[^\S\r\n]*(?:(?:private|internal|override|suspend)[^\S\r\n]+)*fun\s+",
+                code[start:],
+            )
             stop = start + declaration.start() if declaration else len(code)
         results.append(text[start:stop])
     return results
@@ -101,7 +173,7 @@ def reachable(text: str, entry: str) -> str:
 
 def initializers(text: str, name: str) -> list[str]:
     """Inspect a local value without treating unrelated resource reads as prompts."""
-    code = TOKEN.sub(lambda match: " " * len(match[0]), text)
+    code = _mask_all_tokens(text)
     results = []
     for match in re.finditer(rf"\b(?:val|var)\s+{re.escape(name)}\s*(?::\s*String\??\s*)?=", code):
         start = match.end()
@@ -270,7 +342,18 @@ def violations(root: Path) -> list[str]:
     return errors
 
 
+def _redos_controls() -> None:
+    dense = "/*a\n" * 4000
+    if masked(dense).strip():
+        raise AssertionError("unclosed comment crossed into executable source")
+    if "fun keep" not in masked(dense + "*/\nfun keep() {}"):
+        raise AssertionError("closed comment hid following declaration")
+    if not bodies("fun target() = 1" + "\n " * 4000, "target"):
+        raise AssertionError("expression body lost at dense whitespace")
+
+
 def main() -> int:
+    _redos_controls()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args()

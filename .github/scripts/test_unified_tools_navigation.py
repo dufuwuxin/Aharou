@@ -9,16 +9,58 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("AHAROU_TEST_ROOT", Path(__file__).resolve().parents[2])).resolve()
 COMPONENTS = ROOT / "app/android/src/main/java/com/aharou/feature/settings/presentation/component"
-TOKENS = re.compile(r'""".*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*.*?\*/', re.S)
+
+
+def _tokens(text: str):
+    position = 0
+    while position < len(text):
+        if text.startswith("//", position):
+            end = text.find("\n", position + 2)
+            end = len(text) if end < 0 else end
+            yield position, end
+            position = end
+            continue
+        if text.startswith("/*", position):
+            end = text.find("*/", position + 2)
+            end = len(text) if end < 0 else end + 2
+            yield position, end
+            position = end
+            continue
+        if text.startswith('"""', position):
+            end = text.find('"""', position + 3)
+            end = len(text) if end < 0 else end + 3
+            yield position, end
+            position = end
+            continue
+        if text[position] in "\"'":
+            quote = text[position]
+            end = position + 1
+            while end < len(text):
+                if text[end] == "\\":
+                    end = min(end + 2, len(text))
+                elif text[end] == quote:
+                    end += 1
+                    break
+                else:
+                    end += 1
+            yield position, end
+            position = end
+            continue
+        position += 1
+
+
+def masked(text: str) -> str:
+    result = list(text)
+    for start, end in _tokens(text):
+        for position in range(start, end):
+            if text[position] != "\n":
+                result[position] = " "
+    return "".join(result)
 
 
 def source(name: str) -> str:
     path = COMPONENTS / f"{name}.kt"
     return path.read_text(encoding="utf-8") if path.is_file() else ""
-
-
-def masked(text: str) -> str:
-    return TOKENS.sub(lambda match: re.sub(r"[^\n]", " ", match.group()), text)
 
 
 def enclosed(text: str, marker: str, opening: str = "{", closing: str = "}") -> str:
@@ -61,6 +103,11 @@ class UnifiedToolsNavigationTest(unittest.TestCase):
         cls.tools = source("ToolsSection")
         cls.scripts = source("ScriptToolsSection")
         cls.tasks = source("ScheduledTasksSection")
+
+    def test_dense_unclosed_comments_do_not_cross_code(self):
+        dense = "/*a\n" * 4000
+        self.assertEqual("", masked(dense).strip())
+        self.assertIn("fun keep", masked(dense + "*/\nfun keep() {}"))
 
     def creation_branch(self, name: str) -> str:
         args = enclosed(self.management, "ToolCreationSheet", "(", ")")

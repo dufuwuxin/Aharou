@@ -1,4 +1,6 @@
 """Source contracts supplement, but do not replace, device interaction tests."""
+import os
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -8,7 +10,57 @@ RUNNER = ROOT / ".github/tools/aharou-vd/VdMain.java"
 
 
 class VdisplayInputContractTest(unittest.TestCase):
-    def test_fallback_shell_failure_is_not_success(self):
+    def test_startup_error_does_not_disclose_exception_paths(self):
+        source = RUNNER.read_text()
+        self.assertNotIn("printStackTrace()", source)
+        self.assertNotIn("getMessage()", source)
+        self.assertNotIn('reply = "ERR\\n" + t;', source)
+        self.assertNotIn('VD_CTL_WRITE_FAILED " + t);', source)
+        self.assertNotIn('VD_UIA_DISCONNECT_FAILED " + t);', source)
+        main = source[source.index("    public static void main(String[] args) {"):source.index("    // -----")]
+        probe = (
+            'class StartupFailureProbe {\npublic static void main(String[] args) {\n'
+            'try { throw new java.io.IOException(args[0], new IllegalStateException(args[0]));\n'
+            + main[main.index("        } catch (Throwable t) {"):]
+            + '\n}\n'
+        )
+        sentinel = "/private/vdisplay-regression/secret-path.txt"
+        # The source launcher needs seekable input without writing a temporary script.
+        fd = os.memfd_create("vdisplay-startup-probe")
+        try:
+            os.write(fd, probe.encode("utf-8"))
+            result = subprocess.run(
+                ["java", "--source", "11", f"/proc/self/fd/{fd}", sentinel],
+                cwd=RUNNER.parent, pass_fds=(fd,), capture_output=True, text=True, timeout=30,
+            )
+        finally:
+            os.close(fd)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        controller = CONTROLLER.read_text()
+        self.assertIn(
+            'if (log.contains("VD_ERROR") || log.contains("VD_FAILED")) {', controller,
+        )
+        template = '影子屏启动失败：${log.take(n = 400)}'
+        self.assertIn(f'error("{template}")', controller)
+        self.assertIn('> $logFile 2>&1', controller)
+        log = result.stdout + result.stderr
+        self.assertIn("VD_ERROR", log)
+        app_error = template.replace("${log.take(n = 400)}", log[:400])
+        for stream, output in (("stdout", result.stdout), ("stderr", result.stderr), ("app_error", app_error)):
+            with self.subTest(stream=stream):
+                self.assertNotIn(sentinel, output)
+        self.assertEqual(result.stdout, "VD_ERROR java.io.IOException\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_uiautomation_fallback_does_not_disclose_exception_messages(self):
+        source = RUNNER.read_text()
+        start = source.index("    private static void connectUiAutomation() {")
+        end = source.index("\n    private static void disconnectUiAutomation()", start)
+        fallback = source[start:end]
+        self.assertIn("uiAutomationError = cause.getClass().getName();", fallback)
+        self.assertNotIn("uiAutomationError = cause.getClass().getSimpleName() +", fallback)
+        self.assertNotIn("cause.getMessage()", fallback)
+
         source = CONTROLLER.read_text()
         start = source.index("private suspend fun execInput(")
         end = source.index("\n    }", start)

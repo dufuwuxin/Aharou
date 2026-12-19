@@ -57,6 +57,53 @@ def _import_hits(text, imp):
     return sorted(hits)
 
 
+def _without_comments(text):
+    result = list(text)
+    position = 0
+    while position < len(text):
+        if text.startswith("//", position):
+            end = text.find("\n", position + 2)
+            end = len(text) if end < 0 else end
+            for index in range(position, end):
+                result[index] = " "
+            position = end
+            continue
+        if text.startswith("/*", position):
+            end = text.find("*/", position + 2)
+            end = len(text) if end < 0 else end + 2
+            for index in range(position, end):
+                if text[index] != "\n":
+                    result[index] = " "
+            position = end
+            continue
+        if text.startswith('"""', position):
+            end = text.find('"""', position + 3)
+            position = len(text) if end < 0 else end + 3
+            continue
+        if text[position] in "\"'":
+            quote = text[position]
+            position += 1
+            while position < len(text):
+                if text[position] == "\\":
+                    position += 2
+                elif text[position] == quote:
+                    position += 1
+                    break
+                else:
+                    position += 1
+            continue
+        position += 1
+    return "".join(result)
+
+
+def _redos_controls():
+    dense = "/*a\n" * 4000
+    if _without_comments(dense).strip() or "R.string.keep" in _without_comments(dense):
+        raise AssertionError("unclosed comment crossed into executable source")
+    if "R.string.keep" not in _without_comments(dense + "*/\nval keep = R.string.keep"):
+        raise AssertionError("closed comment hid following resource reference")
+
+
 def iter_sources(roots):
     """按源码根目录遍历 .kt，产出相对仓库根的 POSIX 路径。"""
     for root in roots:
@@ -173,12 +220,7 @@ def check_chinese_resources(policy, errors):
             refs = re.findall(r"(?<![\\w:])@(string|plurals|array)/([A-Za-z0-9_]+)", text)
         else:
             # 先匹配字符串，避免 URL 中的 // 吞掉后续代码；保留 Kotlin 插值引用。
-            text = re.sub(
-                r'''""".*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*.*?\*/|//[^\n]*''',
-                lambda match: " " if match[0].startswith(("//", "/*")) else match[0],
-                text,
-                flags=re.S,
-            )
+            text = _without_comments(text)
             refs = re.findall(r"(?<![\w.])(?:com\.aharou\.)?R\.(string|plurals|array)\.([A-Za-z0-9_]+)", text)
         for kind, name in sorted(set(refs)):
             if name not in names[kind]:
@@ -257,6 +299,7 @@ def check_ratchet(errors, ref="origin/main"):
 
 
 def main():
+    _redos_controls()
     policy = load_json(POLICY_REL)
     baseline = load_json(BASELINE_REL)
     if "--sync-baseline" in sys.argv:

@@ -34,10 +34,56 @@ class Rule:
         return not found if self.forbidden else found
 
 
+def _tokens(text: str):
+    position = 0
+    while position < len(text):
+        if text.startswith("//", position):
+            end = text.find("\n", position + 2)
+            end = len(text) if end < 0 else end
+            yield text[position:end], position, end
+            position = end
+            continue
+        if text.startswith("/*", position):
+            end = text.find("*/", position + 2)
+            end = len(text) if end < 0 else end + 2
+            yield text[position:end], position, end
+            position = end
+            continue
+        if text.startswith('"""', position):
+            end = text.find('"""', position + 3)
+            end = len(text) if end < 0 else end + 3
+            yield text[position:end], position, end
+            position = end
+            continue
+        if text[position] in "\"'":
+            quote = text[position]
+            end = position + 1
+            while end < len(text):
+                if text[end] == "\\":
+                    end = min(end + 2, len(text))
+                elif text[end] == quote:
+                    end += 1
+                    break
+                else:
+                    end += 1
+            yield text[position:end], position, end
+            position = end
+            continue
+        position += 1
+
+
+def _masked_tokens(text: str, strings: bool = False) -> str:
+    masked = list(text)
+    for token, start, end in _tokens(text):
+        if strings or token.startswith(("//", "/*")):
+            for position in range(start, end):
+                if text[position] != "\n":
+                    masked[position] = " "
+    return "".join(masked)
+
+
 def without_comments(text: str) -> str:
-    tokens = r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|/\*[\s\S]*?\*/|//[^\n]*'
-    return re.sub(tokens, lambda match: re.sub(r"[^\n]", " ", match[0])
-                  if match[0].startswith(("//", "/*")) else match[0], text)
+    return _masked_tokens(text)
 
 
 def function_body(text: str, name: str) -> str:
@@ -45,8 +91,7 @@ def function_body(text: str, name: str) -> str:
     match = re.search(r"\bfun\s+(?:<[^>\n]*>\s*)?" + re.escape(name) + r"\s*\(", text)
     if match is None:
         return ""
-    strings = r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
-    masked = re.sub(strings, lambda item: " " * len(item[0]), text)
+    masked = _masked_tokens(text, strings=True)
     # Skip parameter defaults/lambdas before selecting the implementation.
     depth = 1
     pos = match.end()
@@ -234,6 +279,17 @@ def rules() -> tuple[Rule, ...]:
     return tuple(result)
 
 
+def _redos_controls() -> None:
+    dense = "/*a\n" * 4000
+    if without_comments(dense).strip() or "fun keep" in without_comments(dense):
+        raise AssertionError("unclosed comment crossed into executable source")
+    closed = without_comments(dense + "*/\nfun keep() {}")
+    if "fun keep" not in closed:
+        raise AssertionError("closed comment hid following declaration")
+    if function_body("fun target() {\n" + ('"\\' * 4000), "target"):
+        raise AssertionError("unclosed string changed function boundary")
+
+
 def controls(contracts: tuple[Rule, ...]) -> int:
     for rule in contracts:
         if not rule.accepts(rule.good):
@@ -242,6 +298,7 @@ def controls(contracts: tuple[Rule, ...]) -> int:
             raise AssertionError(f"negative fixture accepted: {rule.name}")
         if not rule.forbidden and rule.accepts("/* " + rule.good + " */"):
             raise AssertionError(f"comment satisfied contract: {rule.name}")
+    _redos_controls()
     return len(contracts)
 
 
