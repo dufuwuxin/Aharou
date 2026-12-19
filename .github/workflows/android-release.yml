@@ -81,7 +81,16 @@ jobs:
 
           try:
               previous_tag = subprocess.check_output(
-                  ["git", "describe", "--tags", "--abbrev=0", f"{sha}^"],
+                  [
+                      "git",
+                      "describe",
+                      "--first-parent",
+                      "--tags",
+                      "--match",
+                      "v[0-9]*",
+                      "--abbrev=0",
+                      f"{sha}^",
+                  ],
                   text=True,
                   stderr=subprocess.DEVNULL,
               ).strip()
