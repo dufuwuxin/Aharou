@@ -1173,6 +1173,25 @@ exit "$PRECLI_EXIT"
             groups._ensure_directory(root, Path("new/agent"))
             self.assertTrue((root / "new/agent").is_dir())
 
+    def test_open_directory_rejects_absolute_relative_path(self):
+        with tempfile.TemporaryDirectory(prefix="ci-report-absolute-open-") as folder:
+            fd = None
+            try:
+                with self.assertRaisesRegex(ValueError, "unsafe report directory"):
+                    fd = groups._open_directory(Path(folder), Path("/etc"))
+            finally:
+                if fd is not None:
+                    os.close(fd)
+
+    def test_ensure_directory_rejects_absolute_relative_path(self):
+        with tempfile.TemporaryDirectory(prefix="ci-report-absolute-mkdir-") as folder:
+            root = Path(folder) / "root"
+            root.mkdir()
+            outside = Path(folder) / "outside" / "child"
+            with self.assertRaisesRegex(ValueError, "unsafe report directory"):
+                groups._ensure_directory(root, outside)
+            self.assertFalse(outside.exists())
+
     def test_report_copy_rejects_root_ancestor_swap_after_resolve(self):
         with tempfile.TemporaryDirectory(prefix="ci-report-root-swap-") as folder:
             base = Path(folder)
@@ -1187,6 +1206,8 @@ exit "$PRECLI_EXIT"
             destination = root / "archive" / "TEST-source.xml"
             moved_top = base / "top-moved"
             original_resolve = Path.resolve
+            original_open = os.open
+            opened_sources = []
             swapped = False
 
             def resolve_then_swap(path, *args, **kwargs):
@@ -1198,10 +1219,17 @@ exit "$PRECLI_EXIT"
                     swapped = True
                 return resolved
 
-            with patch.object(Path, "resolve", new=resolve_then_swap):
-                with self.assertRaises(OSError):
-                    groups._copy_report(root, source, destination)
+            def record_open(path, *args, **kwargs):
+                if path == source.name and kwargs.get("dir_fd") is not None:
+                    opened_sources.append(path)
+                return original_open(path, *args, **kwargs)
+
+            with patch.object(groups.os, "open", side_effect=record_open):
+                with patch.object(Path, "resolve", new=resolve_then_swap):
+                    with self.assertRaises(OSError):
+                        groups._copy_report(root, source, destination)
             self.assertTrue(swapped)
+            self.assertEqual(opened_sources, [])
             self.assertFalse((outside / "repo" / "archive" / "TEST-source.xml").exists())
             self.assertEqual((outside / "repo" / "source.xml").read_text(encoding="utf-8"), "FOREIGN")
 

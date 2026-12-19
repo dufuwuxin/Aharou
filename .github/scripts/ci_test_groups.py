@@ -98,7 +98,7 @@ def discover(root: Path, test_root: str = "app/android/src/test") -> dict[str, l
 
 
 def _open_directory(root: Path, relative: Path) -> int:
-    if any(part in {".", ".."} for part in relative.parts):
+    if relative.is_absolute() or any(part in {".", ".."} for part in relative.parts):
         raise ValueError(f"unsafe report directory: {relative}")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     descriptor = os.open(os.path.sep, flags)
@@ -122,7 +122,7 @@ def _open_directory_path(path: Path) -> int:
 
 
 def _ensure_directory(root: Path, relative: Path) -> None:
-    if any(part in {".", ".."} for part in relative.parts):
+    if relative.is_absolute() or any(part in {".", ".."} for part in relative.parts):
         raise ValueError(f"unsafe report directory: {relative}")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     descriptor = _open_directory_path(root)
