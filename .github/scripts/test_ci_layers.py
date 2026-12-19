@@ -1010,6 +1010,9 @@ exit "$PRECLI_EXIT"
         self.assertIn("total_count", release_gate)
         self.assertIn("more than 2000 exact-SHA runs", release_gate)
         self.assertIn("incomplete exact-SHA run pages", release_gate)
+        self.assertIn('"git", "describe", "--tags", "--abbrev=0"', release_gate)
+        self.assertIn('"git", "diff", "--name-only"', release_gate)
+        self.assertIn('["git", "ls-files"]', release_gate)
         self.assertIn("    permissions:\n      actions: read\n      contents: read\n", release)
         final = text[text.index("  build:\n"):]
         self.assertIn("name: Build & Test", final)

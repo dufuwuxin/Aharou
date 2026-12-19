@@ -66,6 +66,7 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import subprocess
           import urllib.request
 
           class NoRedirect(urllib.request.HTTPErrorProcessor):
@@ -77,6 +78,20 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"]
           sha = os.environ["GITHUB_SHA"]
           opener = urllib.request.build_opener(NoRedirect)
+
+          try:
+              previous_tag = subprocess.check_output(
+                  ["git", "describe", "--tags", "--abbrev=0", f"{sha}^"],
+                  text=True,
+                  stderr=subprocess.DEVNULL,
+              ).strip()
+          except subprocess.CalledProcessError:
+              changed = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          else:
+              changed = subprocess.check_output(
+                  ["git", "diff", "--name-only", f"{previous_tag}..{sha}"],
+                  text=True,
+              ).splitlines()
 
           def get_json(path):
               request = urllib.request.Request(
@@ -92,7 +107,6 @@ jobs:
                       raise SystemExit(f"GitHub API returned HTTP {response.status} for {path}")
                   return json.load(response)
 
-          changed = [item["filename"] for item in get_json(f"/commits/{sha}?per_page=300").get("files", [])]
           source_extensions = (".java", ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
           source_security_changed = any(
               path.endswith(source_extensions) or path == ".github/workflows/source-security.yml"
