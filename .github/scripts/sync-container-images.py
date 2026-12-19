@@ -48,6 +48,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 UA = "aharou-container-sync"
@@ -197,16 +198,67 @@ def verify_arch_signature(archive: str, signature: str) -> bool:
     return False
 
 
+def _open_temp_output(dest: str) -> tuple[int, str, str, int]:
+    directory, name = os.path.split(os.path.abspath(dest))
+    if not name or name in {".", ".."}:
+        raise ValueError(f"invalid output path: {dest!r}")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory_fd = os.open(os.path.sep, flags)
+    try:
+        for part in filter(None, directory.split(os.path.sep)):
+            child_fd = os.open(part, flags, dir_fd=directory_fd)
+            os.close(directory_fd)
+            directory_fd = child_fd
+        for _ in range(10):
+            temp_name = f".{name}.{uuid.uuid4().hex}.tmp"
+            try:
+                fd = os.open(
+                    temp_name,
+                    os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                    dir_fd=directory_fd,
+                )
+            except FileExistsError:
+                continue
+            return directory_fd, temp_name, name, fd
+        raise FileExistsError(f"unable to create temporary output for {dest!r}")
+    except BaseException:
+        os.close(directory_fd)
+        raise
+
+
 def download(url: str, dest: str) -> bool:
     for attempt in range(3):
+        directory_fd = temp_fd = None
+        temp_name = None
         try:
+            directory_fd, temp_name, destination_name, temp_fd = _open_temp_output(dest)
             req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=600) as resp, open(dest, "wb") as f:
-                shutil.copyfileobj(resp, f)
+            with urllib.request.urlopen(req, timeout=600) as resp:
+                with os.fdopen(temp_fd, "wb") as output:
+                    temp_fd = None
+                    shutil.copyfileobj(resp, output)
+            os.replace(
+                temp_name,
+                destination_name,
+                src_dir_fd=directory_fd,
+                dst_dir_fd=directory_fd,
+            )
+            temp_name = None
             return True
         except Exception as e:  # noqa: BLE001
             print(f"    下载失败（第 {attempt + 1} 次）：{e}")
-            time.sleep(2 * (attempt + 1))
+        finally:
+            if temp_fd is not None:
+                os.close(temp_fd)
+            if temp_name is not None and directory_fd is not None:
+                try:
+                    os.unlink(temp_name, dir_fd=directory_fd)
+                except OSError:
+                    pass
+            if directory_fd is not None:
+                os.close(directory_fd)
+        time.sleep(2 * (attempt + 1))
     return False
 
 
@@ -280,9 +332,29 @@ def path_for(entry: dict, version: str) -> str:
     raise RuntimeError(f"未知发行版：{d}")
 
 
+def validate_asset_name(name: str) -> str:
+    if not isinstance(name, str) or not name or name in {".", ".."} or any(c in name for c in ("/", chr(92), chr(0))):
+        raise ValueError(f"unsafe release asset name: {name!r}")
+    return name
+
+
+def safe_asset_path(directory: str, name: str) -> str:
+    name = validate_asset_name(name)
+    root = os.path.realpath(directory)
+    lexical = os.path.join(root, name)
+    resolved = os.path.realpath(lexical)
+    if resolved != lexical or os.path.commonpath((root, resolved)) != root:
+        raise ValueError(f"unsafe release asset path: {name!r}")
+    return lexical
+
+
 def asset_name(entry: dict, abi: str) -> str:
     """cnb 上的资产名（= paths.aharou 替换 {abi}）。"""
-    return entry["paths"]["aharou"].replace("{abi}", entry["abiNames"][abi])
+    template = entry.get("paths", {}).get("aharou")
+    abi_name = entry.get("abiNames", {}).get(abi)
+    if not isinstance(template, str) or not isinstance(abi_name, str):
+        raise ValueError(f"invalid release asset name for {entry.get('id', '<unknown>')!r}")
+    return validate_asset_name(template.replace("{abi}", abi_name))
 
 
 # ---------------------------------------------------------------- 上游探测
@@ -928,6 +1000,8 @@ def slim_rootfs(src_tar: str, dest_tar: str, distro: str = "") -> None:
     体积从 800MB/200MB 级降到 160MB 级，下载与存储都友好。
     """
     work = tempfile.mkdtemp(prefix="slim-rootfs-")
+    output_fd = directory_fd = None
+    output_temp = None
     try:
         # Python 3.11.4+ includes the data filter; never trust archive paths from downloaded rootfs packages.
         with tarfile.open(src_tar, "r:gz") as tf:
@@ -955,10 +1029,24 @@ def slim_rootfs(src_tar: str, dest_tar: str, distro: str = "") -> None:
             for fn in files:
                 if ".l2s." in fn:
                     os.unlink(os.path.join(root, fn))
-        with tarfile.open(dest_tar, "w:gz") as tf:
-            for name in sorted(os.listdir(work)):
-                tf.add(os.path.join(work, name), arcname=name, recursive=True)
+        directory_fd, output_temp, output_name, output_fd = _open_temp_output(dest_tar)
+        with os.fdopen(output_fd, "w+b") as output:
+            output_fd = None
+            with tarfile.open(fileobj=output, mode="w:gz") as tf:
+                for name in sorted(os.listdir(work)):
+                    tf.add(os.path.join(work, name), arcname=name, recursive=True)
+        os.replace(output_temp, output_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+        output_temp = None
     finally:
+        if output_fd is not None:
+            os.close(output_fd)
+        if output_temp is not None and directory_fd is not None:
+            try:
+                os.unlink(output_temp, dir_fd=directory_fd)
+            except OSError:
+                pass
+        if directory_fd is not None:
+            os.close(directory_fd)
         shutil.rmtree(work, ignore_errors=True)
 
 
@@ -988,7 +1076,7 @@ def apply_changes(changes: list) -> tuple:
             try:
                 for abi, url in info["urls"].items():
                     name = names[abi]
-                    dest = os.path.join(tmpdir, name)
+                    dest = safe_asset_path(tmpdir, name)
                     print(f"  下载官方包 {name}（{url}）...")
                     started = time.time()
                     if not download(url, dest):
@@ -997,7 +1085,7 @@ def apply_changes(changes: list) -> tuple:
                         break
                     print(f"  官方包下载完成（{time.time() - started:.0f}s），开始校验...")
                     if entry["distro"] == "arch":
-                        signature = dest + ".sig"
+                        signature = safe_asset_path(tmpdir, name + ".sig")
                         if not download(url + ".sig", signature) or not verify_arch_signature(dest, signature):
                             ok = False
                             break
@@ -1008,7 +1096,7 @@ def apply_changes(changes: list) -> tuple:
                             ok = False
                             break
                     print("  来源校验通过，开始精简...")
-                    slim = os.path.join(tmpdir, "slim-" + name)
+                    slim = safe_asset_path(tmpdir, "slim-" + name)
                     slim_rootfs(dest, slim, entry["distro"])
                     got = sha256_file(slim)
                     old = entry.get("sha256ByAbi", {}).get(abi)
@@ -1061,7 +1149,7 @@ def apply_changes(changes: list) -> tuple:
         try:
             for abi in ABIS:
                 name = names[abi]
-                dest = os.path.join(tmpdir, name)
+                dest = safe_asset_path(tmpdir, name)
                 if entry["distro"] != "void" and assets.get(name) == info["sizes"][abi]:
                     print(f"  [已存在] {name}（体积一致，跳过）")
                     continue

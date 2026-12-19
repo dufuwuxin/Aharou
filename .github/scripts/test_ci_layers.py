@@ -1136,6 +1136,171 @@ exit "$PRECLI_EXIT"
         self.assertIn(":app:assembleArmsoloDebug", final)
         self.assertNotIn(":app:assembleArmsoloDebug", text[:text.index("  build:\n")])
 
+    def test_clear_reports_does_not_follow_symlink_parent(self):
+        with tempfile.TemporaryDirectory(prefix="ci-report-clear-") as folder:
+            root = Path(folder)
+            outside = root / "outside"
+            outside.mkdir()
+            outside_report = outside / "TEST-external.xml"
+            outside_report.write_text("external", encoding="utf-8")
+            parent_link = root / "reports-link"
+            parent_link.symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(OSError):
+                groups._clear_reports(parent_link)
+            self.assertTrue(outside_report.exists())
+
+            reports = root / "reports"
+            reports.mkdir()
+            child_link = reports / "TEST-linked.xml"
+            child_link.symlink_to(outside_report)
+            regular = reports / "TEST-local.xml"
+            regular.write_text("local", encoding="utf-8")
+            groups._clear_reports(reports)
+            self.assertTrue(outside_report.exists())
+            self.assertFalse(child_link.exists())
+            self.assertFalse(regular.exists())
+
+    def test_ensure_directory_does_not_follow_symlink_parent(self):
+        with tempfile.TemporaryDirectory(prefix="ci-report-mkdir-") as folder:
+            root = Path(folder)
+            outside = root / "outside"
+            outside.mkdir()
+            parent_link = root / "ciGroups"
+            parent_link.symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(OSError):
+                groups._ensure_directory(root, Path("ciGroups/agent"))
+            self.assertFalse((outside / "agent").exists())
+            groups._ensure_directory(root, Path("new/agent"))
+            self.assertTrue((root / "new/agent").is_dir())
+
+    def test_report_copy_rejects_root_ancestor_swap_after_resolve(self):
+        with tempfile.TemporaryDirectory(prefix="ci-report-root-swap-") as folder:
+            base = Path(folder)
+            top = base / "top"
+            root = top / "repo"
+            (root / "archive").mkdir(parents=True)
+            outside = base / "outside"
+            (outside / "repo" / "archive").mkdir(parents=True)
+            (outside / "repo" / "source.xml").write_text("FOREIGN", encoding="utf-8")
+            source = root / "source.xml"
+            source.write_text("LOCAL", encoding="utf-8")
+            destination = root / "archive" / "TEST-source.xml"
+            moved_top = base / "top-moved"
+            original_resolve = Path.resolve
+            swapped = False
+
+            def resolve_then_swap(path, *args, **kwargs):
+                nonlocal swapped
+                resolved = original_resolve(path, *args, **kwargs)
+                if path == root and not swapped:
+                    top.rename(moved_top)
+                    top.symlink_to(outside, target_is_directory=True)
+                    swapped = True
+                return resolved
+
+            with patch.object(Path, "resolve", new=resolve_then_swap):
+                with self.assertRaises(OSError):
+                    groups._copy_report(root, source, destination)
+            self.assertTrue(swapped)
+            self.assertFalse((outside / "repo" / "archive" / "TEST-source.xml").exists())
+            self.assertEqual((outside / "repo" / "source.xml").read_text(encoding="utf-8"), "FOREIGN")
+
+    def test_report_copy_rejects_symlink_source_and_destination(self):
+        with tempfile.TemporaryDirectory(prefix="ci-report-copy-") as folder:
+            root = Path(folder)
+            source = root / "source.xml"
+            source.write_text("<testsuite/>", encoding="utf-8")
+            archive = root / "archive"
+            archive.mkdir()
+            destination = archive / "TEST-source.xml"
+            groups._copy_report(root, source, destination)
+            self.assertEqual(destination.read_text(encoding="utf-8"), "<testsuite/>")
+
+            outside = root / "outside.xml"
+            outside.write_text("secret", encoding="utf-8")
+            source_link = root / "source-link.xml"
+            source_link.symlink_to(outside)
+            with self.assertRaises(OSError):
+                groups._copy_report(root, source_link, archive / "TEST-link.xml")
+
+            hardlink_target = root / "hardlink-target.xml"
+            hardlink_target.write_text("secret", encoding="utf-8")
+            source_hardlink = root / "source-hardlink.xml"
+            source_hardlink.hardlink_to(hardlink_target)
+            try:
+                with self.assertRaisesRegex(ValueError, "standalone regular file"):
+                    groups._copy_report(root, source_hardlink, archive / "TEST-hardlink.xml")
+            finally:
+                source_hardlink.unlink(missing_ok=True)
+                hardlink_target.unlink(missing_ok=True)
+            destination_link = archive / "TEST-destination-link.xml"
+            destination_link.symlink_to(outside)
+            with self.assertRaises(OSError):
+                groups._copy_report(root, source, destination_link)
+            destination_hardlink_victim = root / "destination-hardlink-victim.xml"
+            destination_hardlink_victim.write_text("protected", encoding="utf-8")
+            destination_hardlink = archive / "TEST-destination-hardlink.xml"
+            destination_hardlink.hardlink_to(destination_hardlink_victim)
+            try:
+                with self.assertRaises(FileExistsError):
+                    groups._copy_report(root, source, destination_hardlink)
+                self.assertEqual(destination_hardlink_victim.read_text(encoding="utf-8"), "protected")
+            finally:
+                destination_hardlink.unlink(missing_ok=True)
+                destination_hardlink_victim.unlink(missing_ok=True)
+            self.assertEqual(outside.read_text(encoding="utf-8"), "secret")
+            fifo = archive / "TEST-fifo.xml"
+            os.mkfifo(fifo)
+            with self.assertRaises(OSError):
+                groups._copy_report(root, source, fifo)
+            source_fifo = root / "TEST-source-fifo.xml"
+            os.mkfifo(source_fifo)
+            fifo_destination = archive / "TEST-source-fifo.xml"
+            with self.assertRaisesRegex(ValueError, "standalone regular file"):
+                groups._copy_report(root, source_fifo, fifo_destination)
+            self.assertFalse(fifo_destination.exists())
+            with self.assertRaisesRegex(ValueError, "standalone regular file"):
+                groups.report_classes(root)
+            hardlink_reports = root / "hardlink-reports"
+            hardlink_reports.mkdir()
+            valid_external = root / "valid-external.xml"
+            valid_external.write_text(
+                "<testsuite tests='1'><testcase classname='External' name='fake'/></testsuite>",
+                encoding="utf-8",
+            )
+            hardlinked_report = hardlink_reports / "TEST-external.xml"
+            hardlinked_report.hardlink_to(valid_external)
+            try:
+                with self.assertRaisesRegex(ValueError, "standalone regular file"):
+                    groups.report_classes(hardlink_reports)
+            finally:
+                hardlinked_report.unlink(missing_ok=True)
+                valid_external.unlink(missing_ok=True)
+            outside_directory = root / "outside-directory"
+            outside_directory.mkdir()
+            external_report = outside_directory / "TEST-external.xml"
+            external_report.write_text(
+                "<testsuite tests='1'><testcase classname='Fake' name='fake'/></testsuite>",
+                encoding="utf-8",
+            )
+            source_parent_link = root / "report-parent-link"
+            source_parent_link.symlink_to(outside_directory, target_is_directory=True)
+            with self.assertRaises(OSError):
+                groups._copy_report(root, source_parent_link / "TEST-external.xml", archive / "TEST-parent-source.xml")
+            with self.assertRaises(OSError):
+                groups.report_classes(source_parent_link)
+            report_directory = root / "report-directory"
+            report_directory.mkdir()
+            (report_directory / external_report.name).symlink_to(external_report)
+            with self.assertRaises(OSError):
+                groups.report_classes(report_directory)
+            destination_parent_link = root / "archive-parent-link"
+            destination_parent_link.symlink_to(outside_directory, target_is_directory=True)
+            with self.assertRaises(OSError):
+                groups._copy_report(root, source, destination_parent_link / "TEST-parent-destination.xml")
+            self.assertFalse((outside_directory / "TEST-parent-destination.xml").exists())
+            self.assertEqual(outside.read_text(encoding="utf-8"), "secret")
+
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--precaution-native"]:

@@ -104,14 +104,37 @@ def _redos_controls():
         raise AssertionError("closed comment hid following resource reference")
 
 
+def _repository_path(rel):
+    """将仓库配置路径限制在当前仓库内，拒绝绝对路径与 `..` 越界。"""
+    root = Path(ROOT).resolve()
+    if not isinstance(rel, str):
+        raise ValueError("source root escapes repository: %r" % (rel,))
+    relative = Path(rel)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise ValueError("source root escapes repository: %r" % (rel,))
+    candidate = (root / relative).resolve()
+    try:
+        candidate.relative_to(root)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("source root escapes repository: %r" % (rel,)) from exc
+    return candidate
+
+
 def iter_sources(roots):
     """按源码根目录遍历 .kt，产出相对仓库根的 POSIX 路径。"""
+    repository = Path(ROOT).resolve()
     for root in roots:
-        for dirpath, _, filenames in os.walk(os.path.join(ROOT, root)):
+        source_root = _repository_path(root)
+        for dirpath, _, filenames in os.walk(source_root):
             for name in sorted(filenames):
                 if name.endswith(".kt"):
                     abs_path = os.path.join(dirpath, name)
-                    yield os.path.relpath(abs_path, ROOT).replace(os.sep, "/")
+                    try:
+                        Path(abs_path).resolve().relative_to(repository)
+                    except (OSError, ValueError) as exc:
+                        raise ValueError("source file escapes repository: %r" % (abs_path,)) from exc
+                    relative = os.path.relpath(abs_path, source_root)
+                    yield (Path(root) / relative).as_posix()
 
 
 def check_banned_imports(policy, baseline, errors, notes):

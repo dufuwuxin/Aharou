@@ -121,6 +121,38 @@ class ContainerImageSyncTest(unittest.TestCase):
         slim.assert_not_called()
         upload.assert_not_called()
 
+    def test_download_replaces_links_without_following_victim(self):
+        for kind in ("symlink", "hardlink"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory(prefix="download-output-") as temp:
+                root = Path(temp)
+                destination = Path(SYNC.safe_asset_path(str(root), "asset.tar.gz"))
+                victim = root / "victim.txt"
+                victim.write_bytes(b"old")
+                if kind == "symlink":
+                    destination.symlink_to(victim)
+                else:
+                    destination.hardlink_to(victim)
+                response = contextlib.nullcontext(io.BytesIO(self.payload))
+                with (
+                        patch.object(SYNC.urllib.request, "urlopen", return_value=response),
+                        patch.object(SYNC.time, "sleep"),
+                ):
+                    self.assertTrue(SYNC.download("https://fixture.invalid/asset.tar.gz", str(destination)))
+                self.assertEqual(victim.read_bytes(), b"old")
+                self.assertEqual(destination.read_bytes(), self.payload)
+                self.assertFalse(destination.is_symlink())
+
+    def test_temp_output_rejects_symlink_parent(self):
+        with tempfile.TemporaryDirectory(prefix="temp-output-parent-") as temp:
+            root = Path(temp)
+            outside = root / "outside"
+            outside.mkdir()
+            link = root / "linked"
+            link.symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(OSError):
+                SYNC._open_temp_output(str(link / "asset.tar.gz"))
+            self.assertEqual(list(outside.iterdir()), [])
+
     def test_failed_arch_signature_stops_before_extraction_and_upload(self):
         entry = copy.deepcopy(self.entry)
         entry.update({"id": "arch-aarch64", "name": "Arch Linux ARM", "distro": "arch"})
@@ -205,6 +237,29 @@ class ContainerImageSyncTest(unittest.TestCase):
             with tarfile.open(output, "r:gz") as archive:
                 self.assertEqual(archive.extractfile("etc/os-release").read(), payload)
 
+    def test_slim_rootfs_replaces_links_without_following_victim(self):
+        for kind in ("symlink", "hardlink"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory(prefix="slim-rootfs-link-") as temp:
+                root = Path(temp)
+                source = root / "rootfs.tar.gz"
+                payload = b"rootfs"
+                with tarfile.open(source, "w:gz") as archive:
+                    member = tarfile.TarInfo("etc/os-release")
+                    member.size = len(payload)
+                    archive.addfile(member, io.BytesIO(payload))
+
+                victim = root / "victim.tar.gz"
+                victim.write_bytes(b"old")
+                output = root / "slim.tar.gz"
+                if kind == "symlink":
+                    output.symlink_to(victim)
+                else:
+                    output.hardlink_to(victim)
+                SYNC.slim_rootfs(str(source), str(output))
+                self.assertEqual(victim.read_bytes(), b"old")
+                with tarfile.open(output, "r:gz") as archive:
+                    self.assertEqual(archive.extractfile("etc/os-release").read(), payload)
+
     def test_rootfs_filter_rewrites_safe_absolute_symlink_inside_root(self):
         member = tarfile.TarInfo("bin")
         member.type = tarfile.SYMTYPE
@@ -252,6 +307,32 @@ class ContainerImageSyncTest(unittest.TestCase):
             self.assertTrue(safe_symlink.issym())
             self.assertTrue(safe_hardlink.islnk())
             self.assertEqual(safe_hardlink.linkname, "etc/os-release")
+
+    def test_manifest_asset_names_cannot_escape_download_directory(self):
+        for name in ("../outside.tar.xz", "/tmp/outside.tar.xz", "nested/file.tar", "nested\\\\file.tar", ""):
+            entry = copy.deepcopy(self.entry)
+            entry["paths"]["aharou"] = name
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                SYNC.asset_name(entry, "arm64")
+
+        entry = copy.deepcopy(self.entry)
+        entry.update({"distro": "arch", "version": "0"})
+        entry["paths"]["aharou"] = "../outside.tar.xz"
+        info = {"version": "20250202", "urls": {"arm64": "https://fixture.invalid/rootfs.tar.gz"}}
+        with patch.object(SYNC, "ensure_release", return_value={"id": "fixture", "assets": []}), patch.object(SYNC, "download") as download:
+            with self.assertRaises(ValueError):
+                SYNC.apply_changes([{"entry": entry, "info": info}])
+        download.assert_not_called()
+
+    def test_safe_asset_path_rejects_existing_symlink(self):
+        with tempfile.TemporaryDirectory(prefix="asset-path-test-") as temp:
+            root = Path(temp)
+            outside = root / "outside"
+            outside.write_text("secret", encoding="utf-8")
+            link = root / "asset.tar.xz"
+            link.symlink_to(outside)
+            with self.assertRaisesRegex(ValueError, "unsafe release asset path"):
+                SYNC.safe_asset_path(temp, link.name)
 
     def test_cnb_release_asset_names_cannot_escape_download_directory(self):
         path = ROOT / ".github/scripts" / "sync-cnb-releases.py"

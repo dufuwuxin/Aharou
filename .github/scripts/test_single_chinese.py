@@ -61,6 +61,35 @@ class ChineseResourceGateTest(unittest.TestCase):
         self.write("app/android/src/main/java/Test.kt", 'val a = R.string.hello; val b = android.R.string.ok')
         self.assertEqual([], self.errors())
 
+    def test_source_roots_cannot_escape_repository(self):
+        outside = self.root.parent / f"{self.root.name}-outside"
+        outside.mkdir()
+        self.addCleanup(outside.rmdir)
+        (outside / "External.kt").write_text("class External", encoding="utf-8")
+        self.addCleanup((outside / "External.kt").unlink)
+        source = self.root / "src"
+        source.mkdir()
+        (source / "External.kt").symlink_to(outside / "External.kt")
+        real = self.root / "real"
+        real.mkdir()
+        (real / "Probe.kt").write_text("class Probe", encoding="utf-8")
+        (self.root / "alias").symlink_to(real, target_is_directory=True)
+        (self.root / "outside-link").symlink_to(outside, target_is_directory=True)
+        roots = (
+            "../outside",
+            str(self.root),
+            f"../{self.root.name}/src",
+            "outside-link",
+            "src",
+            None,
+        )
+        with patch.object(gate, "ROOT", str(self.root)):
+            for source_root in roots:
+                with self.subTest(source_root=source_root):
+                    with self.assertRaisesRegex(ValueError, "escapes repository"):
+                        list(gate.iter_sources([source_root]))
+            self.assertEqual(["alias/Probe.kt"], list(gate.iter_sources(["alias"])))
+
     def test_foreign_language_in_variant_fails(self):
         self.write("app/android/src/beta/res/values-en/labels.xml", '<resources><string name="hello">Hello</string></resources>')
         self.assertTrue(self.errors())

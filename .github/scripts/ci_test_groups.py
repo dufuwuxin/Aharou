@@ -1,8 +1,10 @@
 """Run disjoint app test domains on the existing, shared Android test variant."""
 
 import argparse
+import os
 import re
 import shutil
+import stat
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -95,37 +97,123 @@ def discover(root: Path, test_root: str = "app/android/src/test") -> dict[str, l
     return groups
 
 
+def _open_directory(root: Path, relative: Path) -> int:
+    if any(part in {".", ".."} for part in relative.parts):
+        raise ValueError(f"unsafe report directory: {relative}")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptor = os.open(os.path.sep, flags)
+    root_parts = Path(os.path.abspath(root)).parts[1:]
+    try:
+        for part in (*root_parts, *relative.parts):
+            if part in {".", ".."}:
+                raise ValueError(f"unsafe report directory: {root}/{relative}")
+            child = os.open(part, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        return descriptor
+    except Exception:
+        os.close(descriptor)
+        raise
+
+
+def _open_directory_path(path: Path) -> int:
+    absolute = Path(os.path.abspath(path))
+    return _open_directory(Path("/"), absolute.relative_to(Path("/")))
+
+
+def _ensure_directory(root: Path, relative: Path) -> None:
+    if any(part in {".", ".."} for part in relative.parts):
+        raise ValueError(f"unsafe report directory: {relative}")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptor = _open_directory_path(root)
+    try:
+        for part in relative.parts:
+            try:
+                os.mkdir(part, 0o755, dir_fd=descriptor)
+            except FileExistsError:
+                pass
+            child = os.open(part, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+    except Exception:
+        os.close(descriptor)
+        raise
+    os.close(descriptor)
+
+
+def _clear_reports(directory: Path) -> None:
+    try:
+        directory_fd = _open_directory_path(directory)
+    except FileNotFoundError:
+        return
+    try:
+        for name in os.listdir(directory_fd):
+            if name.startswith("TEST-") and name.endswith(".xml"):
+                os.unlink(name, dir_fd=directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def report_classes(directory: Path) -> set[str]:
     classes: set[str] = set()
     cases: set[tuple[str, str]] = set()
-    files = list(directory.glob("TEST-*.xml"))
-    if not files:
-        raise ValueError(f"No test reports: {directory}")
-    for path in files:
-        suite = ET.parse(path).getroot()
-        testcases = list(suite.iter("testcase"))
-        if suite.tag != "testsuite" or not testcases:
-            raise ValueError(f"Empty or invalid test suite: {path.name}")
-        for field in ("failures", "errors", "skipped"):
-            if int(suite.get(field, "0")) != 0:
-                raise ValueError(f"Nonzero suite {field}: {path.name}")
-        if "tests" in suite.attrib and int(suite.attrib["tests"]) != len(testcases):
-            raise ValueError(f"Test count mismatch: {path.name}")
-        for case in testcases:
-            if case.find("failure") is not None or case.find("error") is not None:
-                raise ValueError(f"Failed test: {path.name}: {case.get('name')}")
-            if case.find("skipped") is not None:
-                raise ValueError(f"Skipped test: {path.name}: {case.get('name')}")
-            name = case.get("classname", "").split("$")[0]
-            identity = (name, case.get("name", ""))
-            if identity in cases:
-                raise ValueError(f"Duplicate test execution: {identity}")
-            cases.add(identity)
-            # JUnit parameterized runners may append a parameter display name.
-            classes.add(name.split("[")[0])
-    if not classes or "" in classes:
-        raise ValueError(f"Zero executed tests or missing class names: {directory}")
-    return classes
+    try:
+        directory_fd = _open_directory_path(directory)
+    except FileNotFoundError as error:
+        raise ValueError(f"No test reports: {directory}") from error
+    try:
+        files = sorted(
+            name for name in os.listdir(directory_fd)
+            if name.startswith("TEST-") and name.endswith(".xml")
+        )
+        if not files:
+            raise ValueError(f"No test reports: {directory}")
+        for name in files:
+            report_fd = os.open(
+                name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                dir_fd=directory_fd,
+            )
+            try:
+                source_info = os.fstat(report_fd)
+                entry_info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                if (
+                    not stat.S_ISREG(source_info.st_mode)
+                    or not stat.S_ISREG(entry_info.st_mode)
+                    or (source_info.st_dev, source_info.st_ino) != (entry_info.st_dev, entry_info.st_ino)
+                    or entry_info.st_nlink != 1
+                ):
+                    raise ValueError(f"Test report is not a standalone regular file: {name}")
+                with os.fdopen(report_fd, "rb") as report:
+                    report_fd = None
+                    suite = ET.parse(report).getroot()
+            finally:
+                if report_fd is not None:
+                    os.close(report_fd)
+            testcases = list(suite.iter("testcase"))
+            if suite.tag != "testsuite" or not testcases:
+                raise ValueError(f"Empty or invalid test suite: {name}")
+            for field in ("failures", "errors", "skipped"):
+                if int(suite.get(field, "0")) != 0:
+                    raise ValueError(f"Nonzero suite {field}: {name}")
+            if "tests" in suite.attrib and int(suite.attrib["tests"]) != len(testcases):
+                raise ValueError(f"Test count mismatch: {name}")
+            for case in testcases:
+                if case.find("failure") is not None or case.find("error") is not None:
+                    raise ValueError(f"Failed test: {name}: {case.get('name')}")
+                if case.find("skipped") is not None:
+                    raise ValueError(f"Skipped test: {name}: {case.get('name')}")
+                name_class = case.get("classname", "").split("$")[0]
+                identity = (name_class, case.get("name", ""))
+                if identity in cases:
+                    raise ValueError(f"Duplicate test execution: {identity}")
+                cases.add(identity)
+                # JUnit parameterized runners may append a parameter display name.
+                classes.add(name_class.split("[")[0])
+        if not classes or "" in classes:
+            raise ValueError(f"Zero executed tests or missing class names: {directory}")
+        return classes
+    finally:
+        os.close(directory_fd)
 
 
 def verify_report(directory: Path, expected: list[str]) -> set[str]:
@@ -138,25 +226,61 @@ def verify_report(directory: Path, expected: list[str]) -> set[str]:
     return actual
 
 
+def _copy_report(root: Path, source: Path, destination: Path) -> None:
+    root = root.resolve(strict=True)
+    source = Path(os.path.abspath(source))
+    destination = Path(os.path.abspath(destination))
+    source_relative = source.relative_to(root)
+    destination_relative = destination.relative_to(root)
+    source_dir_fd = destination_dir_fd = source_fd = destination_fd = None
+    try:
+        source_dir_fd = _open_directory(root, source_relative.parent)
+        destination_dir_fd = _open_directory(root, destination_relative.parent)
+        source_fd = os.open(
+            source_relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            dir_fd=source_dir_fd,
+        )
+        source_info = os.fstat(source_fd)
+        entry_info = os.stat(source_relative.name, dir_fd=source_dir_fd, follow_symlinks=False)
+        if (
+            not stat.S_ISREG(source_info.st_mode)
+            or not stat.S_ISREG(entry_info.st_mode)
+            or (source_info.st_dev, source_info.st_ino) != (entry_info.st_dev, entry_info.st_ino)
+            or entry_info.st_nlink != 1
+        ):
+            raise ValueError(f"Test report is not a standalone regular file: {source}")
+        destination_fd = os.open(
+            destination_relative.name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,
+            0o644, dir_fd=destination_dir_fd,
+        )
+        if not stat.S_ISREG(os.fstat(destination_fd).st_mode):
+            raise ValueError(f"Report destination is not a regular file: {destination}")
+        with os.fdopen(source_fd, "rb") as src:
+            source_fd = None
+            with os.fdopen(destination_fd, "wb") as dst:
+                destination_fd = None
+                shutil.copyfileobj(src, dst)
+    finally:
+        for descriptor in (source_fd, destination_fd, source_dir_fd, destination_dir_fd):
+            if descriptor is not None:
+                os.close(descriptor)
+
+
 def run_group(root: Path, group: str, members: list[str]) -> int:
     if not members:
         raise ValueError(f"Empty test domain: {group}")
     reports = root / RESULTS
     archive = root / ARCHIVE / group
-    if archive.exists():
-        for path in archive.glob("TEST-*.xml"):
-            path.unlink()
-    # A cached Gradle result is fine, but a stale report must not conceal a failed run.
-    if reports.exists():
-        for path in reports.glob("TEST-*.xml"):
-            path.unlink()
+    _clear_reports(archive)
+    _clear_reports(reports)
     command = ["./app/gradlew", "-p", "app", ":app:testArmsoloDebugUnitTest", "--console=plain"]
     for name in members:
         command.extend(["--tests", name])
     result = subprocess.run(command, cwd=root, check=False)
-    archive.mkdir(parents=True, exist_ok=True)
+    _ensure_directory(root, archive.relative_to(root))
     for path in reports.glob("TEST-*.xml"):
-        shutil.copy2(path, archive / path.name)
+        _copy_report(root, path, archive / path.name)
     if result.returncode:
         return result.returncode
     verify_report(archive, members)
@@ -174,11 +298,12 @@ def verify_all(root: Path, groups: dict[str, list[str]]) -> None:
             raise ValueError(f"Tests executed in multiple groups: {sorted(seen & actual)}")
         seen.update(actual)
     combined = root / RESULTS
-    combined.mkdir(parents=True, exist_ok=True)
+    _clear_reports(combined)
+    _ensure_directory(root, combined.relative_to(root))
     for group in groups:
         directory = root / ARCHIVE / group
         for report in directory.glob("TEST-*.xml"):
-            shutil.copy2(report, combined / report.name)
+            _copy_report(root, report, combined / report.name)
     print(f"Complete app regression: {len(seen)} classes in {len(groups)} disjoint domains")
 
 
