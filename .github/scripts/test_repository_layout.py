@@ -20,8 +20,9 @@ class RepositoryLayoutTest(unittest.TestCase):
     def test_gradle_logical_modules_keep_their_sources(self):
         settings = (ROOT / "app/settings.gradle.kts").read_text()
         modules = re.findall(r'include\(":([\w-]+)"\)', settings)
-        self.assertEqual(set(modules), {"app", "core-agent", "core-storage", "desktop", "terminal-emulator", "terminal-view", "benchmark"})
+        self.assertEqual(set(modules), {"app", "core-agent", "core-storage", "terminal-emulator", "terminal-view", "benchmark"})
         self.assertRegex(settings, r'project\(":app"\)\.projectDir\s*=\s*file\("android"\)')
+        self.assertFalse((ROOT / "app/desktop").exists(), "app/desktop")
         for module in modules:
             path = ROOT / "app" / ("android" if module == "app" else module)
             self.assertTrue((path / "build.gradle.kts").is_file(), module)

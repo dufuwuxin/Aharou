@@ -27,9 +27,9 @@ tasks.withType<Test>().configureEach {
 }
 
 // 本模块只放与运行平台无关的 agent 内核：数据模型、provider 适配、工具契约、提示词。
-// :app 与 :desktop 都依赖它。包名与 :app 保持完全一致，搬过来的代码无需改 import。
+// :app 依赖它。包名与 :app 保持完全一致，搬过来的代码无需改 import。
 dependencies {
-    // api 而非 implementation：调用方（:app / :desktop）直接使用这些库的类型。
+    // api 而非 implementation：调用方（:app）直接使用这些库的类型。
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     api("com.squareup.retrofit2:retrofit:2.11.0")

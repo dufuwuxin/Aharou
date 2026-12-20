@@ -305,7 +305,7 @@ def check_ratchet(errors, ref="origin/main"):
         if rel.startswith("app/src/"):
             return "app/android/src/" + rel[len("app/src/"):]
         module = rel.split("/", 1)[0]
-        if module in ("benchmark", "core-agent", "core-storage", "desktop", "terminal-emulator", "terminal-view"):
+        if module in ("benchmark", "core-agent", "core-storage", "terminal-emulator", "terminal-view"):
             return "app/" + rel
         return rel
 

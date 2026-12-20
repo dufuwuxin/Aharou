@@ -6,8 +6,7 @@
     "app/benchmark/src/main/java",
     "app/core-agent/src/main/java",
     "app/core-storage/src/commonMain/kotlin/com/aharou",
-    "app/core-storage/src/jvmMain/kotlin",
-    "app/desktop/src/main/kotlin/com/aharou"
+    "app/core-storage/src/jvmMain/kotlin"
   ],
   "//maxFileLines": "单文件行数上限，超限文件登记在 .architecture-baseline.json 且只许缩减。",
   "maxFileLines": 1000,
