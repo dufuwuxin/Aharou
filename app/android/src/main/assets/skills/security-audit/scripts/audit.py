@@ -15,6 +15,7 @@ import struct
 import sys
 import zipfile
 from contextlib import contextmanager
+from itertools import chain
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Iterator
 
@@ -93,7 +94,7 @@ def sample_file(root: str, sample: str, maximum: int) -> Iterator[tuple[BinaryIO
     try:
         component = None
         try:
-            for part in (*base.parts[1:], *relative.parts[:-1]):
+            for part in chain(base.parts[1:], relative.parts[:-1]):
                 component = part
                 next_fd = os.open(part, directory_flags, dir_fd=directory_fd)
                 if stat.S_ISLNK(os.fstat(next_fd).st_mode):

@@ -48,7 +48,11 @@ class BuiltinSeedHistoryTest(unittest.TestCase):
             seed_blob = git("rev-parse", "HEAD:app/src/main/assets/agents/a.md")
             unrelated_blob = git("rev-parse", "HEAD:unrelated.txt")
             with patch.object(seeds, "BASE", commit):
-                expected = seeds.history(repo)
+                real_sha1 = seeds.hashlib.sha1
+                with patch.object(seeds.hashlib, "sha1", wraps=real_sha1) as sha1:
+                    expected = seeds.history(repo)
+                self.assertEqual(1, sha1.call_count)
+                self.assertIs(sha1.call_args.kwargs.get("usedforsecurity"), False)
                 self.assertEqual(set(expected["files"]), {"agents/a.md"})
                 (repo / ".git/objects" / unrelated_blob[:2] / unrelated_blob[2:]).unlink()
                 self.assertEqual(seeds.history(repo), expected)

@@ -135,7 +135,7 @@ def collect_history(repo: Path) -> SeedHistory:
                     if stream is None:
                         raise ValueError(f"unreadable archive member: {member.name}")
                     digest = hashlib.sha256()
-                    blob_digest = hashlib.sha1(f"blob {member.size}\0".encode())
+                    blob_digest = hashlib.sha1(f"blob {member.size}\0".encode(), usedforsecurity=False)
                     with stream:
                         for chunk in iter(lambda: stream.read(1 << 20), b""):
                             digest.update(chunk)

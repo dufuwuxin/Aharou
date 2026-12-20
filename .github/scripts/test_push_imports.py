@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import os
 import socket
 import subprocess
@@ -38,6 +39,15 @@ class PushImportsTest(unittest.TestCase):
                     else payload['content'].encode('utf-8')
                 )
                 self.assertEqual(content, restored)
+
+    def test_git_blob_sha_uses_nonsecurity_hash_mode(self):
+        real_sha1 = hashlib.sha1
+        with patch.object(hashlib, "sha1", wraps=real_sha1) as sha1:
+            self.assertEqual(
+                "ce013625030ba8dba906f756967f9e9ca394464a",
+                push_paths._gh.git_blob_sha(b"hello\n"),
+            )
+        self.assertIs(sha1.call_args.kwargs.get("usedforsecurity"), False)
 
     def test_help_from_repo_outside_and_module(self):
         with tempfile.TemporaryDirectory() as outside:
@@ -118,7 +128,7 @@ class PushPathsBoundaryTest(unittest.TestCase):
                 self.assertEqual(str(link), absolute)
                 self.assertEqual(
                     ('120000', target.encode('utf-8', 'surrogateescape')),
-                    push_paths.read_local(absolute),
+                    push_paths.read_local(self.root, rel),
                 )
 
     def test_allows_internal_parent_symlink_and_executable(self):
@@ -131,7 +141,7 @@ class PushPathsBoundaryTest(unittest.TestCase):
         rel, absolute = push_paths.to_repo_path(self.root, self.root / 'alias/run')
         self.assertEqual('alias/run', rel)
         self.assertEqual(str(self.root / 'alias/run'), absolute)
-        self.assertEqual(('100755', b'executable fixture'), push_paths.read_local(absolute))
+        self.assertEqual(('100755', b'executable fixture'), push_paths.read_local(self.root, rel))
         rel, absolute = push_paths.to_repo_path(self.root, self.root / 'alias/missing/removed')
         self.assertEqual('alias/missing/removed', rel)
         self.assertFalse(os.path.lexists(absolute))
@@ -143,7 +153,7 @@ class PushPathsBoundaryTest(unittest.TestCase):
         rel, absolute = push_paths.to_repo_path(root_alias, root_alias / 'plain')
         self.assertEqual('plain', rel)
         self.assertEqual(str(root_alias / 'plain'), absolute)
-        self.assertEqual(('100644', b'root alias fixture'), push_paths.read_local(absolute))
+        self.assertEqual(('100644', b'root alias fixture'), push_paths.read_local(root_alias, rel))
 
     def test_preserves_regular_files_including_dot_prefix(self):
         for name in ('plain', '..foo'):
@@ -153,7 +163,7 @@ class PushPathsBoundaryTest(unittest.TestCase):
                 path.chmod(0o644)
                 rel, absolute = push_paths.to_repo_path(self.root, path)
                 self.assertEqual(name, rel)
-                self.assertEqual(('100644', b'regular fixture'), push_paths.read_local(absolute))
+                self.assertEqual(('100644', b'regular fixture'), push_paths.read_local(self.root, rel))
 
     def test_preserves_missing_paths(self):
         for name in ('removed', 'missing/removed', '..foo'):

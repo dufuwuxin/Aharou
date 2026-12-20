@@ -6,6 +6,7 @@ import os
 import re
 import runpy
 import shlex
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1232,6 +1233,34 @@ exit "$PRECLI_EXIT"
             self.assertEqual(opened_sources, [])
             self.assertFalse((outside / "repo" / "archive" / "TEST-source.xml").exists())
             self.assertEqual((outside / "repo" / "source.xml").read_text(encoding="utf-8"), "FOREIGN")
+
+    def test_ensure_directory_uses_private_permissions(self):
+        with tempfile.TemporaryDirectory(prefix="ci-report-private-mkdir-") as folder:
+            root = Path(folder)
+            old_umask = os.umask(0)
+            try:
+                groups._ensure_directory(root, Path("reports"))
+            finally:
+                os.umask(old_umask)
+            self.assertEqual(stat.S_IMODE((root / "reports").stat().st_mode), 0o700)
+            (root / "reports").chmod(0o755)
+            groups._ensure_directory(root, Path("reports"))
+            self.assertEqual(stat.S_IMODE((root / "reports").stat().st_mode), 0o700)
+
+    def test_report_copy_uses_private_permissions(self):
+        with tempfile.TemporaryDirectory(prefix="ci-report-private-copy-") as folder:
+            root = Path(folder)
+            source = root / "source.xml"
+            source.write_text("<testsuite/>", encoding="utf-8")
+            archive = root / "archive"
+            archive.mkdir(mode=0o700)
+            destination = archive / "TEST-source.xml"
+            old_umask = os.umask(0)
+            try:
+                groups._copy_report(root, source, destination)
+            finally:
+                os.umask(old_umask)
+            self.assertEqual(stat.S_IMODE(destination.stat().st_mode), 0o600)
 
     def test_report_copy_rejects_symlink_source_and_destination(self):
         with tempfile.TemporaryDirectory(prefix="ci-report-copy-") as folder:

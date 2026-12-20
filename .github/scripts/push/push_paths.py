@@ -45,15 +45,52 @@ def to_repo_path(root, path):
     return rel.replace(os.sep, "/"), abs_path
 
 
-def read_local(abs_path):
-    st = os.lstat(abs_path)
-    if stat.S_ISLNK(st.st_mode):
-        return "120000", os.readlink(abs_path).encode("utf-8", "surrogateescape")
-    if stat.S_ISDIR(st.st_mode):
-        _gh.die("%s 是目录；只接受文件路径" % abs_path)
-    mode = "100755" if st.st_mode & stat.S_IXUSR else "100644"
-    with open(abs_path, "rb") as f:
-        return mode, f.read()
+def read_local(root, rel):
+    if os.path.isabs(rel) or any(part in (".", "..") for part in Path(rel).parts):
+        _gh.die("%s 不是仓库内相对路径" % rel)
+    real_root = os.path.realpath(root)
+    real_parent = os.path.realpath(os.path.join(real_root, os.path.dirname(rel)))
+    if os.path.commonpath((real_root, real_parent)) != real_root:
+        _gh.die("%s 不在仓库 %s 内" % (rel, root))
+    parent_rel = os.path.relpath(real_parent, real_root)
+    if os.open not in os.supports_dir_fd or not hasattr(os, "O_DIRECTORY") or not hasattr(os, "O_NOFOLLOW"):
+        _gh.die("当前平台不支持安全的目录相对打开")
+
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent_fd = os.open(os.sep, directory_flags)
+    try:
+        components = Path(real_root).parts[1:]
+        if parent_rel != ".":
+            components += Path(parent_rel).parts
+        for component in components:
+            child_fd = os.open(component, directory_flags, dir_fd=parent_fd)
+            os.close(parent_fd)
+            parent_fd = child_fd
+
+        name = os.path.basename(rel)
+        path_stat = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        if stat.S_ISLNK(path_stat.st_mode):
+            target = os.readlink(name, dir_fd=parent_fd)
+            return "120000", target.encode("utf-8", "surrogateescape")
+        if not stat.S_ISREG(path_stat.st_mode):
+            _gh.die("%s 不是普通文件或符号链接" % rel)
+
+        file_fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent_fd)
+        try:
+            opened_stat = os.fstat(file_fd)
+            if not stat.S_ISREG(opened_stat.st_mode):
+                _gh.die("%s 在读取前变为非普通文件" % rel)
+            if (path_stat.st_dev, path_stat.st_ino) != (opened_stat.st_dev, opened_stat.st_ino):
+                _gh.die("%s 在读取前发生变化" % rel)
+            mode = "100755" if opened_stat.st_mode & stat.S_IXUSR else "100644"
+            with os.fdopen(file_fd, "rb") as source:
+                file_fd = None
+                return mode, source.read()
+        finally:
+            if file_fd is not None:
+                os.close(file_fd)
+    finally:
+        os.close(parent_fd)
 
 
 def main():
@@ -72,7 +109,7 @@ def main():
             continue
         seen.add(rel)
         if os.path.lexists(abs_path):
-            mode, content = read_local(abs_path)
+            mode, content = read_local(root, rel)
             uploads.append((rel, mode, content))
             print("  上传 %s（mode %s，%d 字节）" % (rel, mode, len(content)))
         else:

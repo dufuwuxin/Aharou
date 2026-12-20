@@ -315,7 +315,7 @@ def blob_payload(content):
 
 def git_blob_sha(content):
     import hashlib
-    return hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+    return hashlib.sha1(b"blob %d\0" % len(content) + content, usedforsecurity=False).hexdigest()
 
 
 DRY_SHA = "0" * 40

@@ -7,6 +7,7 @@ import shutil
 import stat
 import subprocess
 import xml.etree.ElementTree as ET
+from itertools import chain
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -104,7 +105,7 @@ def _open_directory(root: Path, relative: Path) -> int:
     descriptor = os.open(os.path.sep, flags)
     root_parts = Path(os.path.abspath(root)).parts[1:]
     try:
-        for part in (*root_parts, *relative.parts):
+        for part in chain(root_parts, relative.parts):
             if part in {".", ".."}:
                 raise ValueError(f"unsafe report directory: {root}/{relative}")
             child = os.open(part, flags, dir_fd=descriptor)
@@ -127,14 +128,16 @@ def _ensure_directory(root: Path, relative: Path) -> None:
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     descriptor = _open_directory_path(root)
     try:
-        for part in relative.parts:
+        for index, part in enumerate(relative.parts):
             try:
-                os.mkdir(part, 0o755, dir_fd=descriptor)
+                os.mkdir(part, 0o700, dir_fd=descriptor)
             except FileExistsError:
                 pass
             child = os.open(part, flags, dir_fd=descriptor)
             os.close(descriptor)
             descriptor = child
+            if index == len(relative.parts) - 1:
+                os.fchmod(descriptor, 0o700)
     except Exception:
         os.close(descriptor)
         raise
@@ -252,7 +255,7 @@ def _copy_report(root: Path, source: Path, destination: Path) -> None:
         destination_fd = os.open(
             destination_relative.name,
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK,
-            0o644, dir_fd=destination_dir_fd,
+            0o600, dir_fd=destination_dir_fd,
         )
         if not stat.S_ISREG(os.fstat(destination_fd).st_mode):
             raise ValueError(f"Report destination is not a regular file: {destination}")

@@ -22,8 +22,10 @@ from check_native_memory_contract import (
     SPEC,
     TASK,
     TEAMS,
+    bodies,
     initializers,
     masked,
+    reachable,
     violations,
 )
 
@@ -173,6 +175,62 @@ class NativeMemoryContractTest(unittest.TestCase):
         self.write(PROVIDER, FIXTURES[PROVIDER] + '\n// definition.prompt\n/* renderStatic() */\nval note = "{ not a body }"')
         self.assertEqual(violations(self.root), [])
         self.assertEqual(masked('// render()\n/* role */').strip(), '')
+
+    def test_bodyless_declarations_do_not_capture_later_bodies(self) -> None:
+        samples = {
+            "next function": "interface I {\n    fun hot()\n    fun other() { forbidden() }\n}\n",
+            "next property": "interface I {\n    fun hot()\n    val other = { forbidden() }\n}\n",
+            "same-line member": "interface I { fun hot(); val other = { forbidden() } }\n",
+        }
+        for kind, source in samples.items():
+            with self.subTest(kind=kind):
+                self.assertEqual(bodies(source, "hot"), [])
+
+    def test_expression_body_stops_at_same_scope_property(self) -> None:
+        source = "fun hot() = run {\n    val inner = 1\n    inner\n}\nval next = 2\n"
+        body = bodies(source, "hot")
+        self.assertEqual(len(body), 1)
+        self.assertIn("val inner", body[0])
+        self.assertNotIn("val next", body[0])
+
+    def test_generic_constraint_parenthesis_does_not_end_signature(self) -> None:
+        source = "abstract fun <T : (Int) -> String> hot(x: Int = 1)\nfun next() { forbidden() }\n"
+        self.assertEqual(bodies(source, "hot"), [])
+
+    def test_generic_helper_reachability(self) -> None:
+        source = "fun hot() { helper<String>() }\nprivate fun <T : Comparable<T>> helper() { forbidden() }\n"
+        self.assertIn("forbidden()", reachable(source, "hot"))
+
+    def test_nested_bodies_do_not_duplicate_suffixes(self) -> None:
+        depth = 64
+        samples = {
+            "expression": "fun hot() = run { " * depth + "0" + "}" * depth,
+            "block": "fun hot() { " * depth + "}" * depth,
+        }
+        for kind, source in samples.items():
+            with self.subTest(kind=kind):
+                self.assertLessEqual(len(reachable(source, "hot")), len(source) * 8)
+
+    def test_many_bodyless_functions_do_not_rescan_source_suffixes(self) -> None:
+        script_directory = Path(__file__).resolve().parent
+        code = "interface I {\n" + "    fun hot()\n" * 16384 + "}\n"
+        script = (
+            "import sys\n"
+            "from check_native_memory_contract import bodies\n"
+            "assert bodies(sys.stdin.read(), 'hot') == []\n"
+        )
+        try:
+            subprocess.run(
+                [sys.executable, "-c", script],
+                cwd=script_directory,
+                input=code,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+        except subprocess.TimeoutExpired:
+            self.fail("bodyless declarations caused repeated suffix scans")
 
     def test_missing_source_fails(self) -> None:
         (self.root / BUILTINS).unlink()

@@ -8,6 +8,7 @@ only. Run isolated controls with .github/scripts/test_native_memory_contract.py.
 
 import argparse
 import re
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
 BASE = Path("app/android/src/main/java/com/aharou/feature")
@@ -135,30 +136,96 @@ def balanced(text: str, start: int, left: str, right: str) -> int:
 
 def bodies(text: str, name: str) -> list[str]:
     code = masked(text, strings=True)
-    results = []
-    for match in re.finditer(rf"\bfun\s+(?:<[^>]+>\s*)?{re.escape(name)}\s*\(", code):
-        end = balanced(code, code.index("(", match.start()), "(", ")")
-        tail = re.search(r"[={]", code[end:])
-        if tail is None:
+    stacks = {"(": [], "{": []}
+    closing = {")": "(", "}": "{"
+    }
+    matching_ends = {}
+    for position, character in enumerate(code):
+        if character in stacks:
+            stacks[character].append(position)
+        elif character in closing:
+            stack = stacks[closing[character]]
+            if stack:
+                matching_ends[stack.pop()] = position + 1
+
+    function_pattern = re.compile(
+        rf"\bfun\s+(?:<[^{{}}\n]*>\s*)?{re.escape(name)}\s*\("
+    )
+    function_matches = list(function_pattern.finditer(code))
+    tail_pattern = re.compile(r"[={]")
+    tail_matches = list(tail_pattern.finditer(code))
+    declaration_pattern = re.compile(
+        r"(?:^|[;\n])[^\S\r\n]*(?:(?:private|internal|override|suspend|abstract|open|final|public|protected|actual|expect|inline|tailrec|operator|infix|external|synchronized|native|const|lateinit|vararg|noinline|crossinline|reified|data|sealed|enum|annotation|value|inner|companion)[^\S\r\n]+)*"
+        r"(?P<keyword>fun|val|var|class|interface|object|typealias|constructor|init)\b"
+    )
+    declarations = list(declaration_pattern.finditer(code))
+    events = sorted(
+        [(match.start(), "function", index) for index, match in enumerate(function_matches)]
+        + [(match.start(), "tail", index) for index, match in enumerate(tail_matches)]
+        + [(match.start("keyword"), "declaration", index)
+           for index, match in enumerate(declarations)]
+    )
+    scopes = {"function": {}, "tail": {}, "declaration": {}}
+    braces = []
+    scanned = 0
+    for position, kind, index in events:
+        while scanned < position:
+            if code[scanned] == "{":
+                braces.append(scanned)
+            elif code[scanned] == "}" and braces:
+                braces.pop()
+            scanned += 1
+        scopes[kind][index] = braces[-1] if braces else -1
+
+    declaration_positions = {}
+    for index, match in enumerate(declarations):
+        scope = scopes["declaration"][index]
+        declaration_positions.setdefault(scope, []).append(match.start("keyword"))
+    tail_starts = [match.start() for match in tail_matches]
+    ranges = []
+    for index, match in enumerate(function_matches):
+        opening = match.end() - 1
+        end = matching_ends.get(opening)
+        if end is None:
+            raise ValueError(f"unbalanced () at offset {opening}")
+        scope = scopes["function"][index]
+        members = declaration_positions.get(scope, [])
+        next_member_index = bisect_right(members, match.start())
+        next_member = members[next_member_index] if next_member_index < len(members) else None
+        tail_index = bisect_left(tail_starts, end)
+        while tail_index < len(tail_starts):
+            start = tail_starts[tail_index]
+            if scopes["tail"][tail_index] == scope and (next_member is None or start < next_member):
+                break
+            tail_index += 1
+        if tail_index == len(tail_starts):
             continue
-        start = end + tail.start()
+        start = tail_starts[tail_index]
         if code[start] == "{":
-            stop = balanced(code, start, "{", "}")
+            stop = matching_ends.get(start)
+            if stop is None:
+                raise ValueError(f"unbalanced {{}} at offset {start}")
         else:
-            # An expression can contain lambdas, so stop at the next declaration
-            # rather than its first newline. This deliberately overapproximates.
-            declaration = re.search(
-                r"\n[^\S\r\n]*(?:(?:private|internal|override|suspend)[^\S\r\n]+)*fun\s+",
-                code[start:],
-            )
-            stop = start + declaration.start() if declaration else len(code)
-        results.append(text[start:stop])
-    return results
+            scope_end = matching_ends.get(scope, len(code))
+            stop = next_member if next_member is not None else scope_end
+        ranges.append((start, stop))
+
+    ranges.sort()
+    merged = []
+    for start, stop in ranges:
+        if merged and start < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], stop))
+        else:
+            merged.append((start, stop))
+    return [text[start:stop] for start, stop in merged]
 
 
 def reachable(text: str, entry: str) -> str:
     pending, seen, parts = [entry], set(), []
-    names = set(re.findall(r"\bfun\s+(\w+)\s*\(", masked(text, strings=True)))
+    names = set(re.findall(
+        r"\bfun\s+(?:<[^{}\n]*>\s*)?(\w+)\s*\(",
+        masked(text, strings=True),
+    ))
     while pending:
         name = pending.pop()
         if name in seen:
@@ -166,7 +233,10 @@ def reachable(text: str, entry: str) -> str:
         seen.add(name)
         for body in bodies(text, name):
             parts.append(body)
-            calls = set(re.findall(r"\b(\w+)\s*\(", masked(body, strings=True)))
+            calls = set(re.findall(
+                r"\b(\w+)\s*(?:<[^{}\n]*>\s*)?\(",
+                masked(body, strings=True),
+            ))
             pending.extend((calls & names) - seen)
     return "\n".join(parts)
 
