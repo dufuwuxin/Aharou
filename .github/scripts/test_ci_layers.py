@@ -656,8 +656,6 @@ class CiLayersTest(unittest.TestCase):
             ("buildEnvironment --console=plain", "buildscript-dependencies.txt"),
             (":benchmark:dependencies --configuration benchmarkBenchmarkRuntimeClasspath --console=plain",
              "benchmark-runtime-dependencies.txt"),
-            (":desktop:dependencies --configuration runtimeClasspath --console=plain",
-             "desktop-runtime-dependencies.txt"),
         ]
         self.assertEqual(re.findall(r"(?m)^          \./app/gradlew -p app (.+) > (\S+)$", record), reports)
         self.assertEqual(re.findall(r"(?m)^            (\S+\.txt)$", upload),
@@ -1053,13 +1051,13 @@ exit "$PRECLI_EXIT"
                 ):
                     self.assertEqual(pin, "536ab0cf61cdc964bbc218ac93b5274e7c297b2c")
 
-    def test_codeql_builds_all_modules_with_unambiguous_benchmark_tasks(self):
+    def test_codeql_builds_android_and_benchmark_with_unambiguous_tasks(self):
         text = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
-        build = text.split("    - name: Build Android, desktop and benchmark sources\n", 1)[1]
+        build = text.split("    - name: Build Android and benchmark sources\n", 1)[1]
         build = build.split("    - name:", 1)[0]
-        tasks = set(re.findall(r":(?:app|desktop|benchmark):\w+", build))
+        tasks = set(re.findall(r":(?:app|benchmark):\w+", build))
         self.assertEqual(tasks, {
-            ":app:assembleArmsoloDebug", ":desktop:classes",
+            ":app:assembleArmsoloDebug",
             ":benchmark:assembleBenchmarkBenchmark", ":benchmark:assembleBenchmarkRelease",
         })
 

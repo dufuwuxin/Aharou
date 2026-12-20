@@ -107,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        path: [app/android/src, app/core-agent/src, app/core-storage/src, app/desktop/src, app/benchmark/src, app/terminal-emulator/src, app/terminal-view/src]
+        path: [app/android/src, app/core-agent/src, app/core-storage/src, app/benchmark/src, app/terminal-emulator/src, app/terminal-view/src]
     permissions:
       contents: read
     steps:

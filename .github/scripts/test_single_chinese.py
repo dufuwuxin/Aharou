@@ -35,7 +35,7 @@ class ChineseResourceGateTest(unittest.TestCase):
     def test_ratchet_keeps_pre_layout_limits_and_import_exemptions(self):
         paths = {"app/src/Test.kt": "app/android/src/Test.kt"}
         paths.update({module + "/src/Test.kt": "app/" + module + "/src/Test.kt"
-                      for module in ("benchmark", "core-agent", "core-storage", "desktop", "terminal-emulator", "terminal-view")})
+                      for module in ("benchmark", "core-agent", "core-storage", "terminal-emulator", "terminal-view")})
         old = {"fileLines": dict.fromkeys(paths, 1200), "bannedImports": {"blocked.Import": list(paths)}}
         new = {"fileLines": dict.fromkeys(paths.values(), 1200), "bannedImports": {"blocked.Import": list(paths.values())}}
         for historical_path in (gate.BASELINE_REL, ".architecture-baseline.json"):
