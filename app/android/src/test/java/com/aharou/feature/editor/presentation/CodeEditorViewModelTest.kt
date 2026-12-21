@@ -83,9 +83,14 @@ class CodeEditorViewModelTest {
             val field = CodeEditorViewModel::class.java.getDeclaredField("loadJob").apply { isAccessible = true }
             val oldJob = field.get(vm) as Job
             vm.load("/b")
+            (field.get(vm) as Job).join()
+            val versionBeforeLatestRead = vm.documentVersion.value
             vm.load("/a")
             withTimeout(5000) {
-                while ((vm.uiState.value as? EditorUiState.Success)?.content != "new") delay(10)
+                while (
+                    (vm.uiState.value as? EditorUiState.Success)?.content != "new" ||
+                    vm.documentVersion.value == versionBeforeLatestRead
+                ) delay(10)
             }
             val version = vm.documentVersion.value
             releaseFirst.countDown()
