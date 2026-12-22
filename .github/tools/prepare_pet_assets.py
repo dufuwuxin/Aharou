@@ -124,7 +124,7 @@ def main() -> int:
             print(f"目录里没有图片：{src}", file=sys.stderr)
             return 1
         out_dir = Path(args.out)
-        out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         targets = [(p, out_dir / f"{p.stem}.png") for p in files]
     else:
         targets = [(src, Path(args.out))]
@@ -134,7 +134,7 @@ def main() -> int:
         img = process(source, args)
         if img is None:
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         img.save(target, "PNG", optimize=True)
         # front 是我们的基准素材：报告它裁完的尺寸，方便核对各角色是否一致
         print(f"{source.name} -> {target}  {img.width}x{img.height}  {target.stat().st_size // 1024}K")
@@ -152,7 +152,7 @@ def main() -> int:
             y = (i // cols) * cell + (cell - thumb.height) // 2
             sheet.alpha_composite(thumb, (x, y))
         preview_path = Path(args.preview)
-        preview_path.parent.mkdir(parents=True, exist_ok=True)
+        preview_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         sheet.convert("RGB").save(preview_path, "PNG")
         print(f"预览已写入 {preview_path}（洋红底：残留白边会一眼看出来）")
 

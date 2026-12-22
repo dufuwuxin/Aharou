@@ -102,13 +102,13 @@ def _open_directory(root: Path, relative: Path) -> int:
     if relative.is_absolute() or any(part in {".", ".."} for part in relative.parts):
         raise ValueError(f"unsafe report directory: {relative}")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    descriptor = os.open(os.path.sep, flags)
+    descriptor = os.open(os.path.sep, flags)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
     root_parts = Path(os.path.abspath(root)).parts[1:]
     try:
         for part in chain(root_parts, relative.parts):
             if part in {".", ".."}:
                 raise ValueError(f"unsafe report directory: {root}/{relative}")
-            child = os.open(part, flags, dir_fd=descriptor)
+            child = os.open(part, flags, dir_fd=descriptor)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
             os.close(descriptor)
             descriptor = child
         return descriptor
@@ -133,7 +133,7 @@ def _ensure_directory(root: Path, relative: Path) -> None:
                 os.mkdir(part, 0o700, dir_fd=descriptor)
             except FileExistsError:
                 pass
-            child = os.open(part, flags, dir_fd=descriptor)
+            child = os.open(part, flags, dir_fd=descriptor)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
             os.close(descriptor)
             descriptor = child
             if index == len(relative.parts) - 1:
@@ -172,7 +172,7 @@ def report_classes(directory: Path) -> set[str]:
         if not files:
             raise ValueError(f"No test reports: {directory}")
         for name in files:
-            report_fd = os.open(
+            report_fd = os.open(  # suppress: PY036 # O_CREAT is absent; mode is ignored.
                 name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                 dir_fd=directory_fd,
             )
@@ -239,7 +239,7 @@ def _copy_report(root: Path, source: Path, destination: Path) -> None:
     try:
         source_dir_fd = _open_directory(root, source_relative.parent)
         destination_dir_fd = _open_directory(root, destination_relative.parent)
-        source_fd = os.open(
+        source_fd = os.open(  # suppress: PY036 # O_CREAT is absent; mode is ignored.
             source_relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
             dir_fd=source_dir_fd,
         )

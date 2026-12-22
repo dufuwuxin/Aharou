@@ -57,13 +57,13 @@ def read_local(root, rel):
         _gh.die("当前平台不支持安全的目录相对打开")
 
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    parent_fd = os.open(os.sep, directory_flags)
+    parent_fd = os.open(os.sep, directory_flags)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
     try:
         components = Path(real_root).parts[1:]
         if parent_rel != ".":
             components += Path(parent_rel).parts
         for component in components:
-            child_fd = os.open(component, directory_flags, dir_fd=parent_fd)
+            child_fd = os.open(component, directory_flags, dir_fd=parent_fd)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
             os.close(parent_fd)
             parent_fd = child_fd
 
@@ -75,7 +75,7 @@ def read_local(root, rel):
         if not stat.S_ISREG(path_stat.st_mode):
             _gh.die("%s 不是普通文件或符号链接" % rel)
 
-        file_fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent_fd)
+        file_fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent_fd)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
         try:
             opened_stat = os.fstat(file_fd)
             if not stat.S_ISREG(opened_stat.st_mode):

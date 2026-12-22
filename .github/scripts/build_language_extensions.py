@@ -27,7 +27,7 @@ NODE_PACKAGE_NAME = re.compile(
 
 
 def extract_source(bundle: Path, destination: Path) -> Path:
-    destination.mkdir()
+    destination.mkdir(mode=0o700)
     with tarfile.open(bundle / "source.tar.gz") as archive:
         members = archive.getmembers()
         roots = {Path(m.name).parts[0] for m in members}
@@ -85,7 +85,7 @@ def package_node(package: Path, target: Path, extra: tuple[str, ...] = ()) -> Pa
 
 
 def assemble(name: str, release: Path, payload: Path, bundle: Path) -> None:
-    payload.mkdir()
+    payload.mkdir(mode=0o700)
     source = release / "source"
     if name in NODE:
         module = package_node(source / PACKAGE_ROOT[name], payload,
@@ -236,7 +236,7 @@ def build(name: str, output: Path) -> None:
     fingerprint = vendor.source_set(entries, json.loads((vendor.BUNDLES / "release-recipe.json").read_text()))
     entry = next(item for item in entries if item["id"] == name)
     bundle = vendor.BUNDLES / name / "bundle"
-    output.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)  # suppress: PY037 # Shared release artifacts are read by the verifier container.
     filename = f"{name}-linux-arm64.tar.gz"
     # A failed retry must not leave a stale manifest that looks publishable.
     (output / f"{name}.json").unlink(missing_ok=True)

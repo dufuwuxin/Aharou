@@ -104,7 +104,7 @@ jobs:
         run: python3 .github/scripts/test_ci_layers.py --precaution-native
       - name: Scan with Precaution
         run: |
-          # 0.8.6 --quiet leaves progress on stdout; keep Rich's console off SARIF.
+          set +e
           python3 -I -c '
           import rich
           from precli.cli.main import main
@@ -112,11 +112,18 @@ jobs:
           rich.reconfigure(stderr=True)
           main()
           ' --json -r . > results.sarif
+          scan_status=$?
+          set -e
+          if (( scan_status > 1 )); then
+            exit "$scan_status"
+          fi
+          echo "PRECAUTION_EXIT_CODE=$scan_status" >> "$GITHUB_ENV"
       - name: Require Precaution report
         if: always()
         run: |
           python3 -I - <<'PY'
           import json
+          import os
           from pathlib import Path
 
           try:
@@ -129,17 +136,71 @@ jobs:
               raise SystemExit("Precaution report must use SARIF 2.1.0")
           if not isinstance(runs, list) or not runs:
               raise SystemExit("Precaution report must contain at least one SARIF run")
+          allowed_suppressions = {
+              "PY033": {
+                  ".github/scripts/check_skills.py": {26},
+                  ".github/scripts/sync-container-images.py": {290, 389},
+                  ".github/scripts/test_background_shell.py": {26},
+                  "app/android/src/main/assets/aharou/lib/codekit/symbols.py": {205, 207, 209},
+                  "app/android/src/main/assets/plugin-sdk/build_plugin.py": {57},
+              },
+              "PY036": {
+                  ".github/scripts/ci_test_groups.py": {105, 111, 136, 175, 242},
+                  ".github/scripts/sync-container-images.py": {206, 209},
+                  ".github/scripts/push/push_paths.py": {60, 66, 78},
+                  "app/android/src/main/assets/skills/security-audit/scripts/audit.py": {92, 99, 109},
+              },
+              "PY037": {
+                  ".github/scripts/build_language_extensions.py": {239},
+              },
+          }
           for run in runs:
               tool = run.get("tool") if isinstance(run, dict) else None
               driver = tool.get("driver") if isinstance(tool, dict) else None
               if not isinstance(driver, dict) or not isinstance(driver.get("name"), str) or not driver["name"]:
                   raise SystemExit("Precaution SARIF run has no tool driver name")
-              invocations = run.get("invocations", []) if isinstance(run, dict) else []
-              if isinstance(invocations, list) and any(
-                  isinstance(invocation, dict) and invocation.get("executionSuccessful") is False
+              invocations = run.get("invocations", [])
+              if not isinstance(invocations, list) or any(not isinstance(invocation, dict) for invocation in invocations):
+                  raise SystemExit("Precaution SARIF invocations must be a list of objects")
+              if any(
+                  "executionSuccessful" in invocation
+                  and not isinstance(invocation["executionSuccessful"], bool)
                   for invocation in invocations
               ):
+                  raise SystemExit("Precaution SARIF executionSuccessful must be a boolean")
+              if any(invocation.get("executionSuccessful") is False for invocation in invocations):
                   raise SystemExit("Precaution SARIF invocation reports unsuccessful execution")
+              results = run.get("results", [])
+              if not isinstance(results, list):
+                  raise SystemExit("Precaution SARIF results must be a list")
+              for result in results:
+                  message = result.get("message") if isinstance(result, dict) else None
+                  if (
+                      isinstance(result, dict)
+                      and result.get("level") == "note"
+                      and result.get("ruleId") in allowed_suppressions
+                      and isinstance(message, dict)
+                      and message.get("text") == "This issue is being suppressed via an inline comment."
+                  ):
+                      locations = result.get("locations")
+                      if isinstance(locations, list) and len(locations) == 1:
+                          location = locations[0].get("physicalLocation") if isinstance(locations[0], dict) else None
+                          artifact = location.get("artifactLocation") if isinstance(location, dict) else None
+                          region = location.get("region") if isinstance(location, dict) else None
+                          uri = artifact.get("uri") if isinstance(artifact, dict) else None
+                          line = region.get("startLine") if isinstance(region, dict) else None
+                          if (
+                              isinstance(uri, str)
+                              and isinstance(line, int)
+                              and not isinstance(line, bool)
+                              and line in allowed_suppressions[result["ruleId"]].get(uri, set())
+                          ):
+                              continue
+                  rule_id = result.get("ruleId", "unknown") if isinstance(result, dict) else "malformed"
+                  raise SystemExit(f"Precaution reports an unsuppressed finding: {rule_id}")
+          expected_status = "1" if any(run.get("results", []) for run in runs) else "0"
+          if os.environ.get("PRECAUTION_EXIT_CODE") != expected_status:
+              raise SystemExit("Precaution scanner exit status does not match its SARIF results")
           PY
       - name: Upload Precaution to code scanning
         if: always() && hashFiles('results.sarif') != ''

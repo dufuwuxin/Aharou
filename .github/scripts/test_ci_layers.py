@@ -34,8 +34,14 @@ def check_precaution_native_format():
         block = workflow.split(f"      - name: {name}\n", 1)[1].split("\n      - ", 1)[0]
         commands[name] = textwrap.dedent(block.split("        run: |\n", 1)[1])
     arguments = shlex.split(commands["Scan with Precaution"], comments=True)
-    assert arguments[:3] == ["python3", "-I", "-c"], arguments
-    assert arguments[4:] == ["--json", "-r", ".", ">", "results.sarif"], arguments
+    scan_start = arguments.index("python3")
+    scan_end = arguments.index("scan_status=$?")
+    assert arguments[scan_start:scan_start + 3] == ["python3", "-I", "-c"], arguments
+    assert arguments[scan_end - 2:scan_end] == [">", "results.sarif"], arguments
+    scanner_program = arguments[scan_start + 3]
+    assert "rich.reconfigure(stderr=True)" in scanner_program
+    scanner_arguments = arguments[scan_start + 4:scan_end - 2]
+    assert scanner_arguments == ["--json", "-r", "."], arguments
     assert version("precli") == "0.8.6"
 
     def invoke(program, directory):
@@ -47,7 +53,7 @@ def check_precaution_native_format():
             f"    exec({program!r})\n"
         )
         return subprocess.run(
-            [sys.executable, "-I", "-c", probe, *arguments[4:-2]],
+            [sys.executable, "-I", "-c", probe, *scanner_arguments],
             cwd=directory, capture_output=True, text=True, check=False,
         )
 
@@ -80,7 +86,7 @@ def check_precaution_native_format():
                         "class Check {}\n" if name.endswith(".java") else "value = 1\n",
                         encoding="utf-8",
                     )
-            result = invoke(arguments[3], directory)
+            result = invoke(scanner_program, directory)
             assert result.returncode == int(findings), result.stderr
             assert "Analyzing..." in result.stderr, result.stderr
             report = json.loads(result.stdout)
@@ -95,8 +101,9 @@ def check_precaution_native_format():
             checked = subprocess.run(
                 ["/bin/bash", "-e", "-o", "pipefail", "-c", commands["Require Precaution report"]],
                 cwd=directory, capture_output=True, text=True, check=False,
+                env={**os.environ, "PRECAUTION_EXIT_CODE": str(result.returncode)},
             )
-            assert checked.returncode == 0, checked.stderr
+            assert checked.returncode == int(findings), checked.stderr
     with tempfile.TemporaryDirectory(prefix="precaution-suppression-") as temporary:
         directory = Path(temporary)
         path = directory / "suppression.py"
@@ -128,13 +135,26 @@ def check_precaution_native_format():
         )
         path.write_text(commented, encoding="utf-8")
         reviewed = invoke("from precli.cli.main import main\nmain()", directory)
-        assert reviewed.returncode == 0, reviewed.stderr
+        assert reviewed.returncode == 1, reviewed.stderr
         report = json.loads(reviewed.stdout)
-        assert not any(
-            result.get("ruleId") == "PY033" and result.get("level") == "error"
-            for result in report["runs"][0].get("results", [])
+        suppressed = [
+            result for result in report["runs"][0].get("results", [])
+            if result.get("ruleId") == "PY033"
+        ]
+        assert len(suppressed) == 1 and all(
+            result.get("level") == "note"
+            and result.get("message", {}).get("text") == "This issue is being suppressed via an inline comment."
+            for result in suppressed
+        ), suppressed
+        (directory / "results.sarif").write_text(reviewed.stdout, encoding="utf-8")
+        checked = subprocess.run(
+            ["/bin/bash", "-e", "-o", "pipefail", "-c", commands["Require Precaution report"]],
+            cwd=directory, capture_output=True, text=True, check=False,
+            env={**os.environ, "PRECAUTION_EXIT_CODE": str(reviewed.returncode)},
         )
-    print(f"precli {version('precli')}: native report channels and exact PY033 suppression verified")
+        assert checked.returncode != 0, checked.stdout
+        assert "unsuppressed finding: PY033" in checked.stderr, checked.stderr
+    print(f"precli {version('precli')}: native report channels and suppression-note rejection verified")
 
 
 class CiLayersTest(unittest.TestCase):
@@ -811,7 +831,7 @@ class CiLayersTest(unittest.TestCase):
             start,
         )
 
-    def test_precaution_stdout_sarif_is_strict_and_keeps_scanner_exit(self):
+    def test_precaution_scan_records_suppressed_exit_and_rejects_bad_reports(self):
         workflow = (ROOT / ".github/workflows/source-security.yml").read_text(encoding="utf-8")
 
         def step(name):
@@ -860,17 +880,21 @@ class CiLayersTest(unittest.TestCase):
             "version": "2.1.0",
             "runs": [{
                 "tool": {"driver": {"name": "Precaution", "rules": [{"id": "PY017"}]}},
-                "results": [{
-                    "ruleId": "PY017",
-                    "level": "warning",
-                    "locations": [{"physicalLocation": {
-                        "artifactLocation": {"uri": "check.py"},
-                        "region": {"startLine": 2, "startColumn": 11},
-                    }}],
-                }],
+                "results": [],
             }],
         }
         output = json.dumps(fixture, separators=(",", ":"))
+        suppressed_fixture = json.loads(output)
+        suppressed_fixture["runs"][0]["results"] = [{
+            "ruleId": "PY033",
+            "level": "note",
+            "message": {"text": "This issue is being suppressed via an inline comment."},
+            "locations": [{"physicalLocation": {
+                "artifactLocation": {"uri": ".github/scripts/check_skills.py"},
+                "region": {"startLine": 26},
+            }}],
+        }]
+        suppressed_output = json.dumps(suppressed_fixture, separators=(",", ":"))
         binaries = self.root / "precaution-bin"
         binaries.mkdir()
         # This stub checks shell pass-through only; --precaution-native checks real SARIF.
@@ -894,32 +918,42 @@ exit "$PRECLI_EXIT"
             "PRECLI_ARGS": str(args),
             "PRECLI_OUTPUT": output,
             "PRECLI_EXIT": "0",
+            "GITHUB_ENV": str(self.root / "github-env"),
             "PYTHONNOUSERSITE": "1",
             "PYTHON_EXECUTABLE": sys.executable,
         }
         for status in (0, 1, 2):
             with self.subTest(scanner_exit=status):
                 env["PRECLI_EXIT"] = str(status)
+                env["PRECLI_OUTPUT"] = suppressed_output if status == 1 else output
+                Path(env["GITHUB_ENV"]).write_text("", encoding="utf-8")
                 result = subprocess.run(
                     ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", scan],
                     cwd=self.root, capture_output=True, text=True, check=False, env=env,
                 )
-                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(result.returncode, status if status > 1 else 0, result.stderr)
                 arguments = shlex.split(scan, comments=True)
-                self.assertEqual(arguments[:3], ["python3", "-I", "-c"])
-                self.assertEqual(arguments[4:], ["--json", "-r", ".", ">", "results.sarif"])
-                self.assertIn("rich.reconfigure(stderr=True)", arguments[3])
-                self.assertIn("from precli.cli.main import main", arguments[3])
-                self.assertTrue(arguments[3].rstrip().endswith("main()"))
-                self.assertEqual(args.read_text(encoding="utf-8"), "\n".join(arguments[1:-2]) + "\n")
-                self.assertEqual((self.root / "results.sarif").read_text(encoding="utf-8"), output)
+                scan_start = arguments.index("python3")
+                scan_end = arguments.index("scan_status=$?")
+                self.assertEqual(arguments[scan_start:scan_start + 3], ["python3", "-I", "-c"])
+                self.assertEqual(arguments[scan_end - 2:scan_end], [">", "results.sarif"])
+                self.assertIn("rich.reconfigure(stderr=True)", arguments[scan_start + 3])
+                self.assertIn("from precli.cli.main import main", arguments[scan_start + 3])
+                self.assertTrue(arguments[scan_start + 3].rstrip().endswith("main()"))
+                self.assertEqual(args.read_text(encoding="utf-8"), "\n".join(arguments[scan_start + 1:scan_end - 2]) + "\n")
+                self.assertEqual((self.root / "results.sarif").read_text(encoding="utf-8"), env["PRECLI_OUTPUT"])
                 self.assertIn("controlled diagnostic", result.stderr)
+                if status > 1:
+                    continue
+                self.assertEqual((self.root / "github-env").read_text(encoding="utf-8"), f"PRECAUTION_EXIT_CODE={status}\n")
+                env["PRECAUTION_EXIT_CODE"] = str(status)
                 checked = subprocess.run(
                     ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", validate],
                     cwd=self.root, capture_output=True, text=True, check=False, env=env,
                 )
                 self.assertEqual(checked.returncode, 0, checked.stderr)
 
+        env["PRECAUTION_EXIT_CODE"] = "0"
         empty_results = json.loads(output)
         del empty_results["runs"][0]["results"]
         (self.root / "results.sarif").write_text(json.dumps(empty_results), encoding="utf-8")
@@ -929,8 +963,86 @@ exit "$PRECLI_EXIT"
         )
         self.assertEqual(checked.returncode, 0, checked.stderr)
 
+        for report_text, scanner_status in ((output, "1"), (suppressed_output, "0")):
+            env["PRECAUTION_EXIT_CODE"] = scanner_status
+            (self.root / "results.sarif").write_text(report_text, encoding="utf-8")
+            checked = subprocess.run(
+                ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", validate],
+                cwd=self.root, capture_output=True, text=True, check=False, env=env,
+            )
+            self.assertNotEqual(checked.returncode, 0, checked.stdout)
+
+        permission_suppression_message = "This issue is being suppressed via an inline comment."
+        for rule_id, uri, line in (
+            ("PY033", ".github/scripts/check_skills.py", 26),
+            ("PY036", ".github/scripts/ci_test_groups.py", 105),
+            ("PY037", ".github/scripts/build_language_extensions.py", 239),
+        ):
+            permitted = json.loads(output)
+            permitted["runs"][0]["results"] = [{
+                "ruleId": rule_id,
+                "level": "note",
+                "message": {"text": permission_suppression_message},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": uri},
+                    "region": {"startLine": line},
+                }}],
+            }]
+            env["PRECAUTION_EXIT_CODE"] = "1"
+            (self.root / "results.sarif").write_text(json.dumps(permitted), encoding="utf-8")
+            checked = subprocess.run(
+                ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", validate],
+                cwd=self.root, capture_output=True, text=True, check=False, env=env,
+            )
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+
+        for rule_id, uri, line, level in (
+            ("PY033", ".github/scripts/check_skills.py", 27, "note"),
+            ("PY033", ".github/scripts/unreviewed.py", 26, "note"),
+            ("PY036", ".github/scripts/ci_test_groups.py", 106, "note"),
+            ("PY036", ".github/scripts/unreviewed.py", 105, "note"),
+            ("PY037", ".github/scripts/build_language_extensions.py", 239, "warning"),
+        ):
+            rejected_suppression = json.loads(output)
+            rejected_suppression["runs"][0]["results"] = [{
+                "ruleId": rule_id,
+                "level": level,
+                "message": {"text": permission_suppression_message},
+                "locations": [{"physicalLocation": {
+                    "artifactLocation": {"uri": uri},
+                    "region": {"startLine": line},
+                }}],
+            }]
+            env["PRECAUTION_EXIT_CODE"] = "1"
+            (self.root / "results.sarif").write_text(json.dumps(rejected_suppression), encoding="utf-8")
+            checked = subprocess.run(
+                ["/bin/bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", validate],
+                cwd=self.root, capture_output=True, text=True, check=False, env=env,
+            )
+            self.assertNotEqual(checked.returncode, 0, checked.stdout)
+
+        env["PRECAUTION_EXIT_CODE"] = "0"
         failed_invocation = json.loads(output)
         failed_invocation["runs"][0]["invocations"] = [{"executionSuccessful": False}]
+        invalid_invocations = json.loads(output)
+        invalid_invocations["runs"][0]["invocations"] = "not-an-array"
+        invalid_invocation_item = json.loads(output)
+        invalid_invocation_item["runs"][0]["invocations"] = [None]
+        invalid_invocation_values = []
+        for invalid_value in ("false", 0, None):
+            invalid_invocation = json.loads(output)
+            invalid_invocation["runs"][0]["invocations"] = [{"executionSuccessful": invalid_value}]
+            invalid_invocation_values.append(json.dumps(invalid_invocation, separators=(",", ":")))
+        invalid_location = json.loads(output)
+        invalid_location["runs"][0]["results"] = [{
+            "ruleId": "PY036",
+            "level": "note",
+            "message": {"text": "This issue is being suppressed via an inline comment."},
+            "locations": [{"physicalLocation": {
+                "artifactLocation": {"uri": []},
+                "region": {"startLine": []},
+            }}],
+        }]
         rejected = (
             output + chr(10) + "Output written to file: results.sarif" + chr(10),
             "Analyzing...\n" + output,
@@ -938,6 +1050,10 @@ exit "$PRECLI_EXIT"
             '{"version":"1.0.0","runs":[]}',
             '{"version":"2.1.0","runs":[{}]}',
             json.dumps(failed_invocation, separators=(",", ":")),
+            json.dumps(invalid_invocations, separators=(",", ":")),
+            json.dumps(invalid_invocation_item, separators=(",", ":")),
+            json.dumps(invalid_location, separators=(",", ":")),
+            *invalid_invocation_values,
         )
         for invalid in rejected:
             with self.subTest(invalid=invalid[:48]):

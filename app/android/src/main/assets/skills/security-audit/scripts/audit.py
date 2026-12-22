@@ -89,14 +89,14 @@ def sample_file(root: str, sample: str, maximum: int) -> Iterator[tuple[BinaryIO
         raise AuditError("unreadable_or_malformed_sample")
     directory_flags = directory_path_flag | os.O_DIRECTORY | os.O_NOFOLLOW
     # O_PATH avoids requiring directory read permission; reject O_PATH symlink descriptors.
-    directory_fd = os.open("/", directory_flags)
+    directory_fd = os.open("/", directory_flags)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
     fd = None
     try:
         component = None
         try:
             for part in chain(base.parts[1:], relative.parts[:-1]):
                 component = part
-                next_fd = os.open(part, directory_flags, dir_fd=directory_fd)
+                next_fd = os.open(part, directory_flags, dir_fd=directory_fd)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
                 if stat.S_ISLNK(os.fstat(next_fd).st_mode):
                     os.close(next_fd)
                     raise AuditError("symlink_not_allowed")
@@ -106,7 +106,7 @@ def sample_file(root: str, sample: str, maximum: int) -> Iterator[tuple[BinaryIO
             name = relative.parts[-1] if relative.parts else "."
             component = name
             # O_NONBLOCK prevents a replaced FIFO from blocking before fstat.
-            fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory_fd)
+            fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory_fd)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
         except OSError as error:
             if error.errno == errno.ELOOP:
                 raise AuditError("symlink_not_allowed") from None

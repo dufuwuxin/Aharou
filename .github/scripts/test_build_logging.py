@@ -26,7 +26,7 @@ class BuildLoggingTest(unittest.TestCase):
                         AHAROU_LOG_DIR=str(self.root / "logs"),
                         PATH=str(self.bin), FIXTURE_EXIT="0")
         fake = '#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/args"\nprintf "stdout-marker\\n"\nprintf "stderr-marker\\n" >&2\nsleep "${FIXTURE_SLEEP:-0}"\nexit "$FIXTURE_EXIT"\n'
-        Path(self.env["HOME"]).mkdir()
+        Path(self.env["HOME"]).mkdir(mode=0o700)
         for name in ("cargo", "python3"):
             path = self.bin / name
             path.write_text(fake)

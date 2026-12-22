@@ -203,10 +203,10 @@ def _open_temp_output(dest: str) -> tuple[int, str, str, int]:
     if not name or name in {".", ".."}:
         raise ValueError(f"invalid output path: {dest!r}")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    directory_fd = os.open(os.path.sep, flags)
+    directory_fd = os.open(os.path.sep, flags)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
     try:
         for part in filter(None, directory.split(os.path.sep)):
-            child_fd = os.open(part, flags, dir_fd=directory_fd)
+            child_fd = os.open(part, flags, dir_fd=directory_fd)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
             os.close(directory_fd)
             directory_fd = child_fd
         for _ in range(10):
