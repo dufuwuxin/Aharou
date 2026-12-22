@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import ci_test_groups as groups
+import check_bearer_sarif as bearer_sarif_gate
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -96,7 +97,44 @@ def check_precaution_native_format():
                 cwd=directory, capture_output=True, text=True, check=False,
             )
             assert checked.returncode == 0, checked.stderr
-    print(f"precli {version('precli')}: native progress isolated; {len(sources)} findings retained; exits 0/1 preserved")
+    with tempfile.TemporaryDirectory(prefix="precaution-suppression-") as temporary:
+        directory = Path(temporary)
+        path = directory / "suppression.py"
+        pattern = r"^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$"
+        source = (
+            "import re\n"
+            f'if not re.fullmatch(r"{pattern}", "a.b"):\n'
+            "    raise SystemExit(1)\n"
+            "compiled = re.compile(\n"
+            f'    r"{pattern}"\n'
+            ")\n"
+        )
+        path.write_text(source, encoding="utf-8")
+        unreviewed = invoke("from precli.cli.main import main\nmain()", directory)
+        assert unreviewed.returncode == 1, unreviewed.stderr
+        report = json.loads(unreviewed.stdout)
+        results = report["runs"][0].get("results", [])
+        assert sum(result.get("ruleId") == "PY033" for result in results) == 2, results
+        commented = source.replace(
+            "if not re.fullmatch(",
+            "# suppress: PY033 # Dot separators cannot be consumed by identifier characters.\n"
+            "if not re.fullmatch(",
+            1,
+        ).replace(
+            "compiled = re.compile(\n",
+            "compiled = re.compile(\n"
+            "    # suppress: PY033 # Dot separators cannot be consumed by identifier characters.\n",
+            1,
+        )
+        path.write_text(commented, encoding="utf-8")
+        reviewed = invoke("from precli.cli.main import main\nmain()", directory)
+        assert reviewed.returncode == 0, reviewed.stderr
+        report = json.loads(reviewed.stdout)
+        assert not any(
+            result.get("ruleId") == "PY033" and result.get("level") == "error"
+            for result in report["runs"][0].get("results", [])
+        )
+    print(f"precli {version('precli')}: native report channels and exact PY033 suppression verified")
 
 
 class CiLayersTest(unittest.TestCase):
@@ -1456,6 +1494,16 @@ exit "$PRECLI_EXIT"
                 groups._copy_report(root, source, destination_parent_link / "TEST-parent-destination.xml")
             self.assertFalse((outside_directory / "TEST-parent-destination.xml").exists())
             self.assertEqual(outside.read_text(encoding="utf-8"), "secret")
+
+
+class SourceSecurityGateContractTests(unittest.TestCase):
+    def test_bearer_findings_require_exact_fingerprint_validation(self):
+        workflow = (ROOT / ".github/workflows/source-security.yml").read_text(encoding="utf-8")
+        self.assertIn("exit-code: 0", workflow)
+        self.assertIn("check_bearer_sarif.py", workflow)
+        self.assertIn("--self-test", workflow)
+        self.assertLess(workflow.index("uses: Bearer/bearer-action@"), workflow.rindex("check_bearer_sarif.py"))
+        bearer_sarif_gate.self_test()
 
 
 if __name__ == "__main__":

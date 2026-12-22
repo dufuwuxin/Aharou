@@ -22,6 +22,7 @@ def production_script(source, command, after_command=None):
         raise AssertionError(f"Production command wrapper not found in {source}")
     literal = match.group().replace(r"\$", "$")
     template = json.loads(literal)
+    # suppress: PY033 # Escaped characters and unescaped string content use disjoint branches.
     receipt = re.search(r'val afterCommand = ("(?:\\.|[^"\\])*") \+', source.read_text())
     if receipt is None:
         raise AssertionError(f"Production receipt wrapper not found in {source}")

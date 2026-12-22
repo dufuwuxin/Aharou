@@ -155,6 +155,7 @@ def bodies(text: str, name: str) -> list[str]:
     tail_pattern = re.compile(r"[={]")
     tail_matches = list(tail_pattern.finditer(code))
     declaration_pattern = re.compile(
+        # suppress: PY033 # Modifier tokens are whitespace-delimited from declaration keywords.
         r"(?:^|[;\n])[^\S\r\n]*(?:(?:private|internal|override|suspend|abstract|open|final|public|protected|actual|expect|inline|tailrec|operator|infix|external|synchronized|native|const|lateinit|vararg|noinline|crossinline|reified|data|sealed|enum|annotation|value|inner|companion)[^\S\r\n]+)*"
         r"(?P<keyword>fun|val|var|class|interface|object|typealias|constructor|init)\b"
     )

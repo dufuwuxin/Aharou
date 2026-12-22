@@ -51,6 +51,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test Bearer SARIF gate
+        run: python3 .github/scripts/check_bearer_sarif.py --self-test
       - name: Scan with Bearer OSS
         # The action fetches its installer from main; only the CLI version is fixed.
         uses: Bearer/bearer-action@828eeb928ce2f4a7ca5ed57fb8b59508cb8c79bc # v2
@@ -60,7 +62,12 @@ jobs:
           scanner: sast
           format: sarif
           output: bearer.sarif
+          # Findings are checked against the exact reviewed baseline below.
+          exit-code: 0
           skip-path: '**/vendor/**,**/build/**,**/.git/**,**/generated/**,**/*.min.js'
+      - name: Enforce reviewed Bearer findings
+        if: always()
+        run: python3 .github/scripts/check_bearer_sarif.py
       - name: Require Bearer report
         if: always()
         run: test -s bearer.sarif

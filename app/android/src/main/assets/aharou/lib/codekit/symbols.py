@@ -201,17 +201,22 @@ def sym_end_opens(line: str) -> bool:
 # ---------------------------------------------------------------- Kotlin
 
 _KT_DEFS: list[tuple[str, re.Pattern]] = [
+    # suppress: PY033 # Fixed annotations and identifier tokens use disjoint delimiters.
     ("object", re.compile(r"^\s*(?:@\w+\s+)*(?:(?:public|private|internal|protected|open|abstract|sealed|final)\s+)?(companion\s+)?object\s*(`[^`]+`|[A-Za-z_]\w*)?")),
+    # suppress: PY033 # Fixed annotations and identifier tokens use disjoint delimiters.
     ("interface", re.compile(r"^\s*(?:@\w+\s+)*(?:(?:public|private|internal|protected)\s+)?(?:sealed\s+)?(?:fun\s+)?interface\s+(`[^`]+`|[A-Za-z_]\w*)")),
+    # suppress: PY033 # Fixed modifier keywords are separated from class names by whitespace.
     ("class", re.compile(r"^\s*(?:@\w+\s+)*(?:(?:public|private|internal|protected)\s+)?(?:(?:data|sealed|enum|open|abstract|inner|value|annotation)\s+)*class\s+(`[^`]+`|[A-Za-z_]\w*)")),
     ("type", re.compile(r"^\s*(?:(?:public|private|internal)\s+)?typealias\s+(`[^`]+`|[A-Za-z_]\w*)")),
 ]
 _KT_FUN = re.compile(
+    # suppress: PY033 # Modifier tokens are fixed and whitespace-delimited from function names.
     r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|internal|protected)\s+)?"
     r"(?:override\s+|open\s+|abstract\s+|final\s+|inline\s+|suspend\s+|operator\s+|infix\s+|tailrec\s+|external\s+|actual\s+|expect\s+)*"
     r"fun\s+(?:<[^>]*>\s*)?(?:[A-Za-z_][\w.]*\.)?(`[^`]+`|[A-Za-z_]\w*)"
 )
 _KT_PROP = re.compile(
+    # suppress: PY033 # Modifier tokens are fixed and whitespace-delimited from property names.
     r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|internal|protected)\s+)?"
     r"(?:override\s+|open\s+|abstract\s+|const\s+|lateinit\s+|actual\s+|expect\s+)*"
     r"(val|var)\s+(`[^`]+`|[A-Za-z_]\w*)"

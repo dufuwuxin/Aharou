@@ -286,6 +286,7 @@ def http_date_to_version(header: str) -> str:
 
 
 def version_tuple(v: str) -> tuple:
+    # suppress: PY033 # Dot and digit groups are disjoint, so version scanning is linear.
     m = re.match(r"^\s*(\d+(?:\.\d+)*)", v)
     if not m:
         raise ValueError(f"无法解析版本号：{v!r}")
@@ -384,6 +385,7 @@ def discover(entry: dict, base: str | None) -> dict:
             raise RuntimeError(f"本次构建里没有 {suite}/rootfs.tar.xz（套件名写错或该套件已停更）")
         # Debian 的发行版版本号取自 rootfs 内的 debian_version。
         ver = http_text(f"{job}/artifact/{suite}/rootfs.debian_version").strip()
+        # suppress: PY033 # Dots cannot be consumed by the repeated digit groups.
         if not re.match(r"^\d+(\.\d+)*$", ver):
             raise RuntimeError(f"debian_version 内容异常：{ver!r}")
         urls = {abi: f"{base}/job/tianon/job/debuerreotype/job/{entry['abiNames'][abi]}"

@@ -53,6 +53,7 @@ def load_manifest(path: Path) -> tuple[bytes, dict]:
     if host.get("runtime") == "js":
         relative_path(host.get("entry"), "hostRuntime.entry")
     elif host.get("runtime") == "dex":
+        # suppress: PY033 # Dot separators cannot be consumed by Java identifier characters.
         if not isinstance(host.get("entry"), str) or not re.fullmatch(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*", host["entry"], flags=re.ASCII):
             raise BuildError("hostRuntime.entry must be a fully qualified Java class name")
         artifact = relative_path(host.get("artifact"), "hostRuntime.artifact")

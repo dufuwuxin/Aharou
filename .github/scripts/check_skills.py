@@ -22,6 +22,7 @@ MARKET_FILES = (
     os.path.join(ROOT, "app", "android", "src", "main", "assets", "skills-market.json"),
 )
 
+# suppress: PY033 # Hyphens are excluded from the repeated lowercase and digit class.
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.S)
 
