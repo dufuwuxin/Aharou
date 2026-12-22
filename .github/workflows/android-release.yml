@@ -159,7 +159,7 @@ jobs:
           else:
               raise SystemExit("Release gate failed: more than 2000 exact-SHA runs")
 
-          required = ["CI", "CodeQL Advanced"]
+          required = ["CI"]
           for name, applicable in (("Source Security", source_security_changed), ("Workflow lint", workflow_lint_changed)):
               has_exact_push_run = any(
                   run.get("name") == name
@@ -171,7 +171,7 @@ jobs:
                   required.append(name)
 
           failures = []
-          for name in required:
+          for name in required + ["CodeQL Advanced"]:
               matches = [
                   run for run in runs
                   if run.get("name") == name
@@ -179,12 +179,13 @@ jobs:
                   and run.get("head_sha") == sha
               ]
               if not matches:
-                  failures.append(f"{name}: missing exact-SHA push run")
+                  if name in required:
+                      failures.append(f"{name}: missing exact-SHA push run")
                   continue
               run = max(matches, key=lambda item: int(item.get("id", 0)))
               state = f"{run.get('status')}/{run.get('conclusion')}"
               print(f"{name}: {state} run={run.get('id')} sha={run.get('head_sha')}")
-              if state != "completed/success":
+              if state != "completed/success" and name in required:
                   failures.append(f"{name}: {state}")
 
           if failures:

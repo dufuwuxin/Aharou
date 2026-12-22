@@ -1135,6 +1135,107 @@ exit "$PRECLI_EXIT"
         self.assertIn(":app:assembleArmsoloDebug", final)
         self.assertNotIn(":app:assembleArmsoloDebug", text[:text.index("  build:\n")])
 
+    def test_release_gate_ignores_codeql_but_requires_exact_push_runs(self):
+        release = (ROOT / ".github/workflows/android-release.yml").read_text(encoding="utf-8")
+        release_gate = release.split("      - name: Verify exact-SHA CI and security checks\n", 1)[1].split(
+            "      # Robolectric", 1
+        )[0]
+        script = textwrap.dedent(release_gate.split("python3 - <<'PY'\n", 1)[1].split("\n          PY", 1)[0])
+        sha = "a" * 40
+        changed = [".github/workflows/source-security.yml", ".github/scripts/test_ci_layers.py"]
+
+        class Response:
+            status = 200
+
+            def __init__(self, payload):
+                self.payload = json.dumps(payload).encode()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return self.payload
+
+        def run_gate(changed_paths, runs):
+            class Opener:
+                def open(self, request, timeout):
+                    if timeout != 20:
+                        raise AssertionError(timeout)
+                    return Response({"total_count": len(runs), "workflow_runs": runs})
+
+            def git_output(command, **kwargs):
+                if command[1] == "describe":
+                    return "v2.0.0"
+                if command[1] == "diff":
+                    return "\n".join(changed_paths)
+                raise AssertionError(command)
+
+            with patch.dict(os.environ, {
+                "GITHUB_REPOSITORY": "dufuwuxin/Aharou", "GITHUB_SHA": sha, "GH_TOKEN": "fixture",
+            }), patch("urllib.request.build_opener", return_value=Opener()), patch(
+                "subprocess.check_output", side_effect=git_output
+            ), patch("builtins.print") as printed:
+                try:
+                    exec(compile(script, "<release-gate>", "exec"), {})
+                except SystemExit as error:
+                    result = error.code
+                else:
+                    result = None
+            return result, [call.args[0] for call in printed.call_args_list]
+
+        def run(name, conclusion="success", run_sha=sha):
+            return {
+                "name": name, "event": "push", "head_sha": run_sha, "status": "completed",
+                "conclusion": conclusion, "id": 1,
+            }
+
+        successful_other_gates = [run("CI"), run("Source Security"), run("Workflow lint")]
+        for codeql_runs in ([run("CodeQL Advanced", "failure")], []):
+            with self.subTest(codeql_runs=bool(codeql_runs)):
+                result, output = run_gate(changed, successful_other_gates + codeql_runs)
+                self.assertIsNone(result)
+                if codeql_runs:
+                    self.assertIn(
+                        f"CodeQL Advanced: completed/failure run=1 sha={sha}", output
+                    )
+                else:
+                    self.assertFalse(any(line.startswith("CodeQL Advanced:") for line in output))
+
+        result, _ = run_gate(
+            changed, [run("CI", "failure"), run("CodeQL Advanced", "failure"),
+                      run("Source Security"), run("Workflow lint")]
+        )
+        self.assertIn("CI: completed/failure", result)
+
+        result, _ = run_gate(
+            changed, [run("CI", run_sha="b" * 40), run("CodeQL Advanced", "failure"),
+                      run("Source Security"), run("Workflow lint")]
+        )
+        self.assertIn("CI: missing exact-SHA push run", result)
+
+        for name in ("Source Security", "Workflow lint"):
+            other = "Workflow lint" if name == "Source Security" else "Source Security"
+            success = [run("CI"), run(other)]
+            for state in ("missing", "failure", "wrong SHA"):
+                with self.subTest(name=name, state=state):
+                    runs = success
+                    if state == "failure":
+                        runs = success + [run(name, "failure")]
+                    elif state == "wrong SHA":
+                        runs = success + [run(name, run_sha="b" * 40)]
+                    result, _ = run_gate(changed, runs)
+                    expected = (
+                        f"{name}: completed/failure"
+                        if state == "failure" else f"{name}: missing exact-SHA push run"
+                    )
+                    self.assertIn(expected, result)
+
+            result, _ = run_gate([], [run("CI"), run(name, "failure")])
+            self.assertIn(f"{name}: completed/failure", result)
+
     def test_clear_reports_does_not_follow_symlink_parent(self):
         with tempfile.TemporaryDirectory(prefix="ci-report-clear-") as folder:
             root = Path(folder)
