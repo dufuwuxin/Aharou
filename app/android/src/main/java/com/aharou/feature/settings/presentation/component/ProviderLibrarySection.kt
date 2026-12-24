@@ -1,6 +1,5 @@
 package com.aharou.feature.settings.presentation.component
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -178,14 +177,12 @@ internal fun ProvidersSection(
                     items(entries, key = { it.id }, contentType = { "connection" }) { provider ->
                         ReorderableItem(state = reorder, key = provider.id) { _ ->
                             SettingsGroup {
-                                ProviderItem(provider, {
-                                    onEdit(provider)
-                                }, {
-                                    onDelete(
-                                        provider
-                                    )
-                                }, dragModifier = Modifier.longPressDraggableHandle())
-                        ProviderConnectionSummary(provider, modifier = Modifier.clickable { onEdit(provider) })
+                                ProviderItem(
+                                    provider,
+                                    { onEdit(provider) },
+                                    { onDelete(provider) },
+                                    dragModifier = Modifier.longPressDraggableHandle()
+                                )
                             }
                         }
                     }
