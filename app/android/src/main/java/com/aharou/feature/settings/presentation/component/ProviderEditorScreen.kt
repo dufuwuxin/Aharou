@@ -166,9 +166,9 @@ fun ProviderEditorScreen(
     val pluginProviders by pluginViewModel.providers.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val accountManager = rememberAccountProviderManager()
-    val providerId = androidx.compose.runtime.saveable.rememberSaveable {
-        initialProvider?.id ?: System.currentTimeMillis().toString()
-    }
+    // 新建会话的 id 每次随会话生成：saveable 会让「返回后再次添加」沿用上一个新会话的 id，
+    // 使第二条新记录覆盖第一条。其余表单状态本就是普通 remember，这里保持一致。
+    val providerId = remember { initialProvider?.id ?: System.currentTimeMillis().toString() }
     val languageSettings =
         remember(context) { com.aharou.core.translation.ProviderLanguageSettings(context.applicationContext) }
     var languageValue by androidx.compose.runtime.saveable.rememberSaveable(providerId) {
@@ -334,17 +334,13 @@ fun ProviderEditorScreen(
         isEnabled = isEnabled,
         defaultModel = if (pluginProviderRef != null || accountKind != null) {
             initialProvider?.defaultModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
-        } else initialProvider?.defaultModel?.let { selected ->
-            selected.takeIf { it in models }
-                ?: selected.takeIf { it.isNotBlank() }?.let { models.firstOrNull() }.orEmpty()
-        }.orEmpty(),
+        } else (initialProvider?.defaultModel ?: "")  // 新建/原默认被删时回退首个可用模型
+            .ifBlank { models.firstOrNull().orEmpty() }.takeIf { it in models } ?: models.firstOrNull().orEmpty(),
         models = models.toList(),
         selectedModel = if (pluginProviderRef != null || accountKind != null) {
             initialProvider?.selectedModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
-        } else initialProvider?.selectedModel?.let { selected ->
-            selected.takeIf { it in models }
-                ?: selected.takeIf { it.isNotBlank() }?.let { models.firstOrNull() }.orEmpty()
-        }.orEmpty(),
+        } else (initialProvider?.selectedModel ?: "")
+            .ifBlank { models.firstOrNull().orEmpty() }.takeIf { it in models } ?: models.firstOrNull().orEmpty(),
         useResponseApi = useResponseApi,
         anthropicCacheBreakpoints = anthropicCacheBreakpoints,
         openaiChatCacheKey = openaiChatCacheKey,

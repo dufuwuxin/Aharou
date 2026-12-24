@@ -62,6 +62,7 @@ import com.aharou.feature.settings.domain.model.ProviderKey
 import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.settings.domain.model.ProxyType
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
+import com.aharou.feature.settings.data.local.ProviderPreset
 import com.aharou.feature.settings.presentation.component.AccountProviderEntryPoint
 import com.aharou.feature.settings.presentation.component.ProviderConnectionSummary
 import com.aharou.feature.settings.presentation.component.ProviderEditorScreen
@@ -422,6 +423,53 @@ class ProviderEditorNavigationTest {
                 substring = true
             )
             .assertTextContains(compose.activity.getString(R.string.provider_detail_proxy_custom), substring = true)
+    }
+
+    @Test fun newProviderWithPresetModelsSavesFirstModelAsDefault() {
+        val preset = ProviderPreset(
+            id = "fixture-preset", name = "Fixture preset", type = ProviderType.OPENAI.name,
+            baseUrl = "https://fixture.invalid/v1", models = listOf("preset-model-a", "preset-model-b"))
+        openNew(preset)
+        back()
+        compose.runOnIdle {
+            assertEquals(1, saves.size)
+            assertEquals("preset-model-a", saves.single().defaultModel)
+            assertEquals("preset-model-a", saves.single().selectedModel)
+        }
+    }
+
+    private fun openNew(preset: ProviderPreset) {
+        val visible = mutableStateOf(true)
+        val settings = mockk<SettingsViewModel>(relaxed = true)
+        every { settings.fetchState } returns MutableStateFlow(FetchState.Idle)
+        every { settings.autoRemoveStaleModels } returns MutableStateFlow(false)
+        every { settings.testResults } returns MutableStateFlow(emptyMap())
+        every { settings.providers } returns MutableStateFlow(emptyList())
+        every { settings.testing } returns MutableStateFlow(emptySet())
+        every { settings.proxyTestState } returns MutableStateFlow(SettingsViewModel.ProxyTestUiState.Idle)
+        every { settings.dashboardTestState } returns MutableStateFlow(ProviderDashboardState.Idle)
+        every { settings.dashboardScripts } returns MutableStateFlow(emptyList())
+        every { settings.modelMetadata } returns MutableStateFlow(emptyMap())
+        val plugins = mockk<PluginViewModel>(relaxed = true)
+        every { plugins.providers } returns MutableStateFlow(emptyList())
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore().apply {
+                put(
+                    "androidx.lifecycle.ViewModelProvider.DefaultKey:${PluginViewModel::class.java.canonicalName}",
+                    plugins
+                )
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                AIEditorTheme {
+                    if (visible.value) {
+                        ProviderEditorScreen(settings, null, { exits++; visible.value = false },
+                            { saves += it }, presetPrefill = preset)
+                    }
+                }
+            }
+        }
     }
 
     private fun open(initial: AIProviderConfig, viewportHeight: State<Dp>? = null) {
