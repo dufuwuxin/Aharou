@@ -22,7 +22,15 @@ class WorkspaceModelChain @Inject constructor(
         if (session == null) return null
         if (::defaultModels.isInitialized && ::sessions.isInitialized &&
             defaultModels.isRouteSelection(sessions.getSessionById(session))) { plans.remove(session); return null }
-        if (!mainChat) { plans.remove(session); return null }
+        if (!mainChat) {
+            // Keep role/model pins as the first attempt, but give child sessions the parent chat's
+            // already-configured workspace chain as a failure-only recovery path. Copy the plan:
+            // a child's fallback must never advance or otherwise mutate its parent's cursor.
+            val parent = if (::sessions.isInitialized) sessions.getSessionById(session)?.parentId else null
+            val inherited = parent?.let(plans::get)
+            if (inherited == null) plans.remove(session) else plans[session] = inherited.copy()
+            return null
+        }
         val chain = settings.get(workspace)
         if (chain.isEmpty()) { plans.remove(session); return null }
         val revision = settings.revision(workspace)

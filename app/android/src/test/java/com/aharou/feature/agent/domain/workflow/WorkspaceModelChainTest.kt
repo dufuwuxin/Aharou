@@ -1,6 +1,8 @@
 package com.aharou.feature.agent.domain.workflow
 
 import com.aharou.feature.settings.data.repository.WorkspaceModelChainRepository
+import com.aharou.feature.agent.domain.session.SessionUseCase
+import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.FallbackTarget
 import com.aharou.feature.settings.domain.model.ProviderType
@@ -62,6 +64,22 @@ class WorkspaceModelChainTest {
         coEvery { providers.getProviderById("b") } returns null
         assertTrue(runCatching { router.begin("/one", "s", true) }.isFailure)
     }
+    @Test fun childKeepsItsPinnedFirstAttemptAndInheritsParentChainOnlyForRecovery() = runTest {
+        coEvery { settings.get("/one") } returns listOf(FallbackTarget("a", "first"), FallbackTarget("b", "backup"))
+        coEvery { providers.getProviderById(any()) } answers { provider(firstArg()) }
+        val sessions = mockk<SessionUseCase>()
+        coEvery { sessions.getSessionById("child") } returns mockk<ChatSessionEntity> {
+            every { parentId } returns "parent"
+        }
+        router.sessions = sessions
+
+        assertEquals("first", router.begin("/one", "parent", true)?.effectiveModel)
+        assertNull(router.begin("/one", "child", false))
+        assertTrue(router.configured("child"))
+        assertEquals("backup", router.next("child")?.effectiveModel)
+        assertEquals("backup", router.next("parent")?.effectiveModel)
+    }
+
     @Test fun savingSameChainResetsNextTurnButPreservesTheRunningPlan() = runTest {
         var revision = 0L
         every { settings.revision("/one") } answers { revision }
