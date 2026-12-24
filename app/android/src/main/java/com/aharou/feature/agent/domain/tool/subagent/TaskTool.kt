@@ -501,10 +501,7 @@ class TaskTool @Inject constructor(
         }
         val data = (result as? ToolResult.Success)?.data as? JsonObject
             ?: return ToolResult.Error("团队未返回执行状态", "TEAM_RESULT_MISSING")
-        return ToolResult.Success(buildJsonObject {
-            put("team", args["team"] ?: JsonPrimitive(""))
-            for (key in listOf("state", "runId", "reworkRounds")) data[key]?.let { put(key, it) }
-        })
+        return ToolResult.Success(TeamRunPublicResult.render(data, args["team"] ?: JsonPrimitive("")))
     }
 
 

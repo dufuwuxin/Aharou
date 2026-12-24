@@ -182,19 +182,35 @@ class TeamToolBoundaryTest {
         coVerify(exactly = 4) { executor.run(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
-    @Test fun teamReturnDoesNotExposeMemberBodiesOrExecutionHistory() = runBlocking {
+    @Test fun teamReturnKeepsSafeBlockerDiagnosticsWithoutExposingMemberBodies() = runBlocking {
         coEvery { teams.run(any(), any(), any(), any(), any(), any()) } returns ToolResult.Success(buildJsonObject {
             put("state", "blocked"); put("runId", "run"); put("reworkRounds", 1)
-            put("outputs", "PRIVATE_MEMBER_BODY"); put("history", "PRIVATE_HISTORY")
-            put("reason", "PRIVATE_MEMBER_NAME")
+            put("reason", "阶段「需求拆解」存在失败、超时、未接受或缺失交付")
+            put("history", kotlinx.serialization.json.buildJsonArray {
+                add(buildJsonObject {
+                    put("stage", "需求拆解"); put("round", 0)
+                    put("result", buildJsonObject {
+                        put("state", "blocked")
+                        put("taskStates", buildJsonObject { put("s1-t1", "failed") })
+                        put("outputs", buildJsonObject { put("s1-t1", "PRIVATE_MEMBER_BODY") })
+                        put("report", "PRIVATE_HISTORY")
+                    })
+                })
+            })
+            put("outputs", "PRIVATE_MEMBER_BODY")
         })
         val result = tool.executeWithContext(mapOf("action" to JsonPrimitive("team_run"),
             "team" to JsonPrimitive("team"), "goal" to JsonPrimitive("goal")), context) as ToolResult.Success
         val data = result.data as JsonObject
         assertEquals(JsonPrimitive("blocked"), data["state"])
         assertEquals(JsonPrimitive("run"), data["runId"])
+        assertEquals(JsonPrimitive("阶段「需求拆解」存在失败、超时、未接受或缺失交付"), data["reason"])
         assertFalse(data.toString().contains("PRIVATE_"))
-        assertEquals(setOf("team", "state", "runId", "reworkRounds"), data.keys)
+        assertEquals(setOf("team", "state", "runId", "reworkRounds", "reason", "stages"), data.keys)
+        val stage = (data["stages"] as kotlinx.serialization.json.JsonArray).single() as JsonObject
+        assertEquals(JsonPrimitive("需求拆解"), stage["stage"])
+        assertEquals(JsonPrimitive("blocked"), stage["state"])
+        assertEquals(JsonPrimitive("failed"), (stage["taskStates"] as JsonObject)["s1-t1"])
     }
 
     @Test fun callerCannotClaimMainAdminOrSmuggleHiddenFields() = runBlocking {
