@@ -6,6 +6,8 @@ import com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository
 import com.aharou.feature.agent.domain.subagent.AgentDefinitionScope
 import com.aharou.feature.agent.domain.subagent.AgentTeamEntry
 import com.aharou.feature.agent.domain.subagent.AgentTeamRepository
+import com.aharou.feature.agent.domain.subagent.SubAgentConclusionJudge
+import com.aharou.feature.agent.domain.subagent.SubAgentEvidence
 import com.aharou.feature.agent.domain.subagent.AgentTeam
 import com.aharou.feature.agent.domain.subagent.TeamStage
 import com.aharou.feature.agent.domain.subagent.TeamTask
@@ -126,6 +128,39 @@ class TeamStageExecutorTest {
         ) { batch -> result(batch, "") } as ToolResult.Success
         assertEquals("blocked", missing.data.jsonObject.getValue("state").jsonPrimitive.content)
     }
+    @Test fun quotedOldReceiptDoesNotBlockAcceptedPipelineHandoff() = runBlocking {
+        val registry = TeamRunRegistry()
+        val bus = com.aharou.feature.agent.domain.subagent.SubAgentEventBus(
+            com.aharou.feature.agent.domain.subagent.MaxRunningSource { 5 },
+            com.aharou.feature.agent.domain.subagent.CommunicationEnabledSource { true }, registry)
+        val raw = buildJsonArray {
+            addJsonObject { put("id", "up"); put("prompt", "diagnose") }
+            addJsonObject { put("id", "down"); put("prompt", "continue"); put("dependsOn", buildJsonArray { add("up") }) }
+        }
+        val conclusion = "本节点已完成核查。旧回执中的“尚未完成”是引用，不是本节点状态。"
+        val accepted = SubAgentConclusionJudge.judge(conclusion, SubAgentEvidence(), false).accepted
+        var spawned = 0
+        val result = TeamStageExecutor(registry).pipeline(
+            mapOf("pipeline" to raw),
+            com.aharou.feature.agent.domain.model.AgentContext(null, null, "/project", null, sessionId = "parent"),
+            bus,
+            create = {
+                spawned++
+                bus.emit(com.aharou.feature.agent.domain.subagent.SubAgentEvent(
+                    "sub-$spawned", "parent",
+                    com.aharou.feature.agent.domain.subagent.SubAgentEventType.COMPLETED,
+                    accepted = accepted,
+                ))
+                ToolResult.Success(buildJsonObject { put("id", "sub-$spawned") })
+            },
+            read = { conclusion },
+        ) as ToolResult.Success
+
+        assertTrue(accepted)
+        assertEquals(2, spawned)
+        assertEquals("done", result.data.jsonObject.getValue("state").jsonPrimitive.content)
+    }
+
     @Test fun pipelineDoesNotSpawnDependentAfterRejectedDelivery() = runBlocking {
         val registry = TeamRunRegistry()
         val bus = com.aharou.feature.agent.domain.subagent.SubAgentEventBus(

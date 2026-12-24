@@ -43,15 +43,38 @@ data class SubAgentEvidence(
 object SubAgentConclusionJudge {
 
     /**
-     * 只收第一人称交接 / 未完成语义。刻意不收「写入失败」「需要审批」这类现象描述词——
-     * 只读审计任务的合法结论里（如「检查为什么 X 服务写入失败」）它们描述的是被审计对象，
-     * 按字面判未完成会误伤；那两种情形由 [SubAgentEvidence] 的结构化证据覆盖。
+     * Require a status statement about the assigned work. Bare substring matching rejects valid
+     * reports that quote earlier receipts or discuss failure examples.
      */
-    private val INCOMPLETE_MARKERS = listOf(
-        "尚未完成", "未能完成", "无法完成", "没有完成", "未完成",
-        "交由主代理", "交由主智能体", "交给主代理", "请主代理", "需主代理", "由主代理完成",
-        "unable to complete", "could not complete", "was not completed"
+    private val currentWorkIncomplete = Regex(
+        """(?:本任务|本节点|当前任务|本次任务|本次目标|本次修复|本次工作|当前工作|运行复现和修复)\s*(?:目前|仍|尚|还|确实|实际上)?\s*(?:尚未完成|还未完成|未能完成|无法完成|没有完成|未完成|未能交付|无法交付|未交付|未能验证|无法验证|未验证)""",
+        RegexOption.IGNORE_CASE
     )
+    private val explicitHandoff = Regex(
+        """(?:(?:我(?:将|需要|必须)?|本节点(?:将|需要)?|本任务(?:将|需要)?)\s*(?:交由|交给)\s*(?:主代理|主智能体)(?:继续|完成|处理)?|(?:请|需|需要)\s*(?:主代理|主智能体)(?:继续|完成|处理)|由\s*(?:主代理|主智能体)(?:继续|完成|处理))""",
+        RegexOption.IGNORE_CASE
+    )
+    private val englishIncomplete = Regex(
+        """\b(?:I|we)\s+(?:have not|haven't|could not|cannot|was unable to)\s+(?:complete|finish|deliver)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val explicitStatus = Regex(
+        """(?m)^\s*(?:任务状态|本节点状态|交付状态)\s*(?:是|为|[:：])\s*[\"“'‘]?(?:未完成|未交付|blocked|partial)[\"”'’]?(?:\s|$|[，。；])""",
+        RegexOption.IGNORE_CASE
+    )
+    private val quotedOrCode = Regex(
+        """(?s)```.*?```|`[^`]*`|"[^"\n]*"|'[^'\n]*'|“[^”\n]*”|‘[^’\n]*’|「[^」\n]*」|『[^』\n]*』"""
+    )
+
+    private fun hasExplicitIncompleteSelfReport(text: String): Boolean {
+        val unquoted = text.lineSequence()
+            .filterNot { it.trimStart().startsWith(">") }
+            .joinToString("\n")
+            .replace(quotedOrCode, " ")
+        return currentWorkIncomplete.containsMatchIn(unquoted) ||
+            explicitHandoff.containsMatchIn(unquoted) || englishIncomplete.containsMatchIn(unquoted) ||
+            explicitStatus.containsMatchIn(text)
+    }
 
     fun judge(conclusion: String, evidence: SubAgentEvidence, claimDowngraded: Boolean): SubAgentVerdict {
         if (conclusion.isBlank()) {
@@ -73,11 +96,10 @@ object SubAgentConclusionJudge {
                     evidence.unresolvedWriteFailures.take(n = 5).joinToString("、")
             )
         }
-        val marker = INCOMPLETE_MARKERS.firstOrNull { conclusion.contains(it, ignoreCase = true) }
-        if (marker != null) {
+        if (hasExplicitIncompleteSelfReport(conclusion)) {
             return SubAgentVerdict(
                 SubAgentTermination.INCOMPLETE_SELF_REPORTED, false,
-                "结论自述任务未完成（命中「$marker」）"
+                "结论明确自述当前任务未完成或交由主代理"
             )
         }
         if (claimDowngraded) {
