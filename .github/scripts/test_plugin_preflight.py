@@ -83,6 +83,23 @@ class PluginPreflightReportTest(unittest.TestCase):
         self.assertEqual(sorted(PATROL.CASES), result["cases"])
         self.assertEqual(64, len(result["junit_sha256"]))
 
+    def test_sdk_tools_falls_back_to_android_local_properties_and_path_javac(self):
+        sdk = self.root / "android-sdk"
+        (sdk / "build-tools" / "35.0.0").mkdir(parents=True)
+        (sdk / "build-tools" / "35.0.0" / "d8").touch()
+        (sdk / "platforms" / "android-36").mkdir(parents=True)
+        (sdk / "platforms" / "android-36" / "android.jar").touch()
+        (self.root / "local.properties").write_text(f"sdk.dir={sdk}\n", encoding="utf-8")
+        javac = self.root / "jdk" / "bin" / "javac"
+        javac.parent.mkdir(parents=True)
+        javac.touch()
+        with patch.object(PATROL, "ROOT", self.root), patch.dict(
+            os.environ, {"ANDROID_SDK_ROOT": "", "ANDROID_HOME": "", "JAVA_HOME": ""}
+        ), patch.object(PATROL.shutil, "which", return_value=str(javac)):
+            actual = PATROL.sdk_tools()
+        self.assertEqual((javac, sdk / "build-tools" / "35.0.0" / "d8",
+                          sdk / "platforms" / "android-36" / "android.jar"), actual)
+
     def test_dex_class_descriptors_end_at_nul_and_bad_indexes_are_rejected(self):
         descriptor = b"Lexample/ExamplePlugin;"
         data = bytearray(152)

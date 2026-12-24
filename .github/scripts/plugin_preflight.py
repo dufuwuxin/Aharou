@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -67,12 +68,35 @@ def read_runtime_results(directory, not_before):
             "consumers": consumers}
 
 
+def _local_android_sdk():
+    """Use the SDK already selected by the Android project when no SDK env var is exported."""
+    properties = ROOT / "local.properties"
+    if not properties.is_file():
+        return None
+    for raw in properties.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", "!")) or not line.startswith("sdk.dir="):
+            continue
+        value = line.split("=", 1)[1].strip()
+        # Android local.properties follows Java-properties escaping for common path characters.
+        slash = chr(92)
+        for escaped, literal in ((slash + ":", ":"), (slash + "=", "="), (slash + " ", " "), (slash * 2, slash)):
+            value = value.replace(escaped, literal)
+        return Path(value).expanduser()
+    return None
+
+
 def sdk_tools():
-    sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME", ""))
-    java = Path(os.environ.get("JAVA_HOME", "")) / "bin" / "javac"
-    tools = [p for p in (sdk / "build-tools").glob("*/d8") if all(v.isdigit() for v in p.parent.name.split("."))]
-    platforms = [p for p in (sdk / "platforms").glob("android-*/android.jar") if p.parent.name.removeprefix("android-").isdigit()]
-    if not java.is_file() or not tools or not platforms:
+    sdk_value = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
+    sdk = Path(sdk_value).expanduser() if sdk_value else _local_android_sdk()
+    java_home = os.environ.get("JAVA_HOME")
+    java = Path(java_home) / "bin" / "javac" if java_home else None
+    if java is None or not java.is_file():
+        javac = shutil.which("javac")
+        java = Path(javac) if javac else None
+    tools = [p for p in (sdk / "build-tools").glob("*/d8") if all(v.isdigit() for v in p.parent.name.split("."))] if sdk else []
+    platforms = [p for p in (sdk / "platforms").glob("android-*/android.jar") if p.parent.name.removeprefix("android-").isdigit()] if sdk else []
+    if java is None or not java.is_file() or not tools or not platforms:
         raise ValueError("Plugin patrol requires installed javac, D8 and android.jar; nothing is auto-installed")
     d8 = max(tools, key=lambda p: tuple(int(v) for v in p.parent.name.split(".")))
     android = max(platforms, key=lambda p: int(p.parent.name.removeprefix("android-")))

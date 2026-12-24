@@ -21,27 +21,42 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.ConnectionSpec
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
+import java.net.InetAddress
 
 class PluginPatrolTest {
     @get:Rule val temporary = TemporaryFolder()
+    private fun <T> withLocalServer(block: (MockWebServer) -> T): T {
+        val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+        val server = MockWebServer().apply {
+            protocols = listOf(okhttp3.Protocol.HTTP_1_1)
+            start(loopback, 0)
+        }
+        return try { block(server) } finally {
+            try {
+                server.shutdown()
+            } catch (error: IOException) {
+                if (error.message != "Gave up waiting for queue to shut down") throw error
+            }
+        }
+    }
+    private fun localUrl(server: MockWebServer, path: String) =
+        "http://127.0.0.1:${server.port}$path".toHttpUrl()
 
     @Test fun realJavascriptReachesToolHttpSseConsumersAndUnloadRevokesOnlyItsTools() = runBlocking {
-        val engineOrigin = checkNotNull(com.dokar.quickjs.QuickJs::class.java.protectionDomain)
-            .codeSource.location.toString()
+        val engineOrigin = com.dokar.quickjs.QuickJs::class.java.protectionDomain.codeSource.location.toString()
         assertTrue("Patrol must load the host-native JVM engine: $engineOrigin", engineOrigin.contains("quickjs-jvm"))
         val root = temporary.newFolder("plugin")
         File(root, "payload").mkdirs()
@@ -88,29 +103,22 @@ class PluginPatrolTest {
             assertTrue(runtime.isLoaded(manifest.id))
             assertEquals(listOf("loaded"), events)
             val name = runtime.toolName(manifest.id, "probe")
-            val result = registry.getTool(name)!!.executeWithContext(
-                mapOf("value" to JsonPrimitive("actual-tool-value")),
+            val result = registry.getTool(name)!!.executeWithContext(mapOf("value" to JsonPrimitive("actual-tool-value")),
                 AgentContext(null, null, root.path, null))
             assertTrue(result is ToolResult.Success)
-            assertEquals(
-                Json.parseToJsonElement("{\"value\":\"actual-tool-value\",\"api\":1}"),
-                (result as ToolResult.Success).data
-            )
-            MockWebServer().use { server ->
-                server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("{\"answer\":1}"))
-                server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream")
+            assertEquals(Json.parseToJsonElement("{\"value\":\"actual-tool-value\",\"api\":1}"), (result as ToolResult.Success).data)
+            withLocalServer { server ->
+                server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setHeader("Connection", "close").setBody("{\"answer\":1}"))
+                server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setHeader("Connection", "close")
                     .setBody(": keepalive\n\ndata: {\"delta\":\"real-event\"}\n\ndata: [DONE]\n\n"))
-                server.enqueue(MockResponse().setBody("login untouched"))
-                val client = OkHttpClient.Builder().connectionSpecs(listOf(ConnectionSpec.CLEARTEXT))
+                server.enqueue(MockResponse().setHeader("Connection", "close").setBody("login untouched"))
+                val client = OkHttpClient.Builder().protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+                    .connectionSpecs(listOf(ConnectionSpec.CLEARTEXT))
                     .addInterceptor(HostPluginHttpInterceptor(runtime::onModelRequest, runtime::onModelEvent)).build()
                 try {
                     val json = "application/json".toMediaType()
                     val body = "{\"model\":\"m\",\"messages\":[]}"
-                    fun request(
-                        path: String
-                    ) = Request.Builder().url(
-                        server.url(path)
-                    ).post(body.toRequestBody(json)).build()
+                    fun request(path: String) = Request.Builder().url(localUrl(server, path)).post(body.toRequestBody(json)).build()
                     client.newCall(request("/v1/chat/completions")).execute().use {
                         assertTrue(it.body!!.string().contains("event"))
                     }
@@ -128,6 +136,7 @@ class PluginPatrolTest {
                 } finally {
                     client.connectionPool.evictAll()
                     client.dispatcher.executorService.shutdown()
+                    client.dispatcher.executorService.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
                 }
             }
             runtime.unload(manifest.id)
@@ -142,21 +151,11 @@ class PluginPatrolTest {
     @Test fun malformedJavascriptCannotReportAHealthyLoadedPlugin() = runBlocking {
         val root = temporary.newFolder("bad-plugin")
         File(root, "payload").mkdirs()
-        File(
-            root,
-            "payload/plugin.js"
-        ).writeText(
-            "var plugin = { onLoad: function() { throw new Error('patrol startup failure'); } };"
-        )
+        File(root, "payload/plugin.js").writeText("var plugin = { onLoad: function() { throw new Error('patrol startup failure'); } };")
         val bridge = mockk<HostPluginBridge>(relaxed = true)
         val registry = ToolRegistry()
         val runtime = HostPluginRuntime(HostPluginLoader(), Lazy { bridge }, Lazy { registry })
-        val manifest =
-            PluginManifest(
-                id = "release.bad",
-                name = "Bad patrol",
-                hostRuntime = HostRuntimeSpec("js", "plugin.js")
-            )
+        val manifest = PluginManifest(id = "release.bad", name = "Bad patrol", hostRuntime = HostRuntimeSpec("js", "plugin.js"))
         assertTrue(runCatching { runtime.load(manifest, root) }.isFailure)
         assertFalse(runtime.isLoaded(manifest.id))
         assertTrue(registry.getToolNames().isEmpty())

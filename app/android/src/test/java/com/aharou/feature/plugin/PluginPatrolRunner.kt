@@ -16,8 +16,25 @@ object PluginPatrolRunner {
         HostPluginRuntimeTest::class.java, HostPluginHttpInterceptorTest::class.java)
     private class Case(val description: Description, var failure: Failure? = null, var skipped: Boolean = false)
 
+    /**
+     * This class is launched as a dedicated subprocess by plugin_preflight.py. MockWebServer's
+     * TaskRunner can retain accept-queue threads on constrained hosts after all JUnit reports have
+     * been written; explicitly exit this one-shot runner so the parent can validate those reports.
+     */
     @JvmStatic
     fun main(args: Array<String>) {
+        val exitCode = try {
+            runSuites(args)
+        } catch (failure: Throwable) {
+            failure.printStackTrace(System.err)
+            1
+        }
+        System.out.flush()
+        System.err.flush()
+        kotlin.system.exitProcess(exitCode)
+    }
+
+    private fun runSuites(args: Array<String>): Int {
         require(args.size in 1..2) { "Expected results directory and optional exact method filter" }
         val directory = File(args[0]).apply { mkdirs() }
         var unsuccessful = false
@@ -78,6 +95,10 @@ object PluginPatrolRunner {
             ))
             unsuccessful = unsuccessful || !result.wasSuccessful() || cases.isEmpty() || cases.values.any { it.skipped }
         }
-        check(!unsuccessful) { "Plugin patrol has failed, missing or skipped tests" }
+        if (unsuccessful) {
+            System.err.println("Plugin patrol has failed, missing or skipped tests")
+            return 1
+        }
+        return 0
     }
 }
