@@ -107,6 +107,8 @@ class ProviderVisibilityTest {
         compose.waitForIdle()
         compose.onNodeWithTag("provider_visibility_openai").assertDoesNotExist()
         compose.onNodeWithTag("provider_brand_openai").assertExists()
+        search.performTextInput("  OpenAI  ")
+        compose.onNodeWithTag("provider_brand_openai").assertExists()
         search.performTextClearance()
         list.performScrollToKey("brand:openai")
         compose.onNodeWithTag("provider_brand_openai").performClick()
@@ -124,6 +126,16 @@ class ProviderVisibilityTest {
             ProvidersSection(emptyList(), {}, {}, { _, _ -> }, { added = it })
         } }
         compose.onNodeWithText(compose.activity.getString(R.string.settings_add_provider)).performClick()
+        compose.onNodeWithTag("provider_preset_search").performTextInput("  OpenAI  ")
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_preset_empty)).assertDoesNotExist()
+        compose.onNode(hasText("OpenAI") and hasClickAction()).assertExists().performClick()
+        compose.runOnIdle {
+            assertEquals("OpenAI", added?.name)
+            assertEquals(ProviderType.OPENAI.name, added?.type)
+        }
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_add_provider)).performClick()
+        compose.onNodeWithTag("provider_preset_search").performTextInput("unmatched-provider-query")
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_preset_empty)).assertExists()
         compose.onNodeWithText(compose.activity.getString(R.string.provider_custom)).performClick()
         compose.runOnIdle {
             assertEquals("", added?.name)

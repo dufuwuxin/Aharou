@@ -29,6 +29,26 @@ import com.aharou.core.theme.Spacing
 import com.aharou.core.ui.AppTextField
 import com.aharou.core.ui.AppSwitch
 import com.aharou.feature.settings.domain.model.AIProviderConfig
+import com.aharou.feature.settings.domain.model.ProviderType
+
+@Composable
+internal fun ProviderEditorTitle(name: String, type: ProviderType) {
+    Column {
+        Text(
+            text = name.ifBlank { stringResource(R.string.provider_add) },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            text = providerTypeLabel(type),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
 
 @Composable
 internal fun ProviderConnectionSummary(provider: AIProviderConfig, modifier: Modifier = Modifier) {

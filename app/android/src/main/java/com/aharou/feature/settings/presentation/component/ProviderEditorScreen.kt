@@ -441,8 +441,7 @@ fun ProviderEditorScreen(
         containerColor = settingsPageBackground(),
         topBar = {
             TopAppBar(
-                title = { Text(if (initialProvider == null) stringResource(R.string.provider_add) else
-                    stringResource(R.string.provider_edit)) },
+                title = { ProviderEditorTitle(name, type) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = settingsPageBackground(),
                     titleContentColor = MaterialTheme.colorScheme.onBackground

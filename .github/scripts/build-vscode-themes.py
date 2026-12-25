@@ -9,6 +9,7 @@ tm4e 的 IThemeSource 不解析 include、也不容忍注释。这里在构建�
 
 发版/依赖升级时如需刷新配色，重跑本脚本即可。
 """
+
 import json
 import re
 import urllib.request
@@ -92,7 +93,9 @@ def merge(base_name: str, plus_name: str, out_name: str, kind: str) -> None:
     if "editorIndentGuide.background1" in colors:
         colors.setdefault("editorIndentGuide.background", colors["editorIndentGuide.background1"])
     if "editorIndentGuide.activeBackground1" in colors:
-        colors.setdefault("editorIndentGuide.activeBackground", colors["editorIndentGuide.activeBackground1"])
+        colors.setdefault(
+            "editorIndentGuide.activeBackground", colors["editorIndentGuide.activeBackground1"]
+        )
 
     out = OUT_DIR / out_name
     out.write_text(json.dumps(merged, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

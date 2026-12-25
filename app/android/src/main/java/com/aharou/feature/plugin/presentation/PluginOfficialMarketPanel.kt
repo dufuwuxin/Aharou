@@ -59,6 +59,7 @@ internal data class OfficialPluginEntry(
     @param:StringRes val permissions: Int? = null,
     val assetBytes: Long? = null,
     val downloadBytes: Long? = null,
+    val bundledVersion: String? = null,
 )
 
 internal fun officialPluginEntries(assets: AssetManager): List<OfficialPluginEntry> {
@@ -94,6 +95,7 @@ internal fun officialPluginEntries(
     fun bundled(
         id: String,
         manifestId: String,
+        version: String,
         @StringRes capability: Int,
         @StringRes source: Int,
         @StringRes license: Int,
@@ -116,30 +118,31 @@ internal fun officialPluginEntries(
             permissions = permissions,
             assetBytes = packageBytes,
             downloadBytes = downloadBytes,
+            bundledVersion = version.takeIf { assetPath != null },
         )
     }
 
     return listOf(
         bundled(
-            "android-cli", "taixu.android-cli", R.string.plugin_official_android_cli,
+            "android-cli", "taixu.android-cli", "1.0.16625370", R.string.plugin_official_android_cli,
             R.string.plugin_official_android_cli_source, R.string.plugin_official_android_cli_license,
             R.string.plugin_official_android_cli_dependencies,
             R.string.plugin_official_android_cli_permissions, ANDROID_CLI_BYTES,
         ),
         bundled(
-            "lazygit", "taixu.lazygit", R.string.plugin_official_lazygit,
+            "lazygit", "taixu.lazygit", "0.66.2", R.string.plugin_official_lazygit,
             R.string.plugin_official_lazygit_source, R.string.plugin_official_lazygit_license,
             R.string.plugin_official_lazygit_dependencies,
             R.string.plugin_official_lazygit_permissions, LAZYGIT_BYTES,
         ),
         bundled(
-            "yazi", "taixu.yazi", R.string.plugin_official_yazi,
+            "yazi", "taixu.yazi", "26.9.1", R.string.plugin_official_yazi,
             R.string.plugin_official_yazi_source, R.string.plugin_official_yazi_license,
             R.string.plugin_official_yazi_dependencies,
             R.string.plugin_official_yazi_permissions, YAZI_BYTES,
         ),
         bundled(
-            "term-devtools", "taixu.term-devtools", R.string.plugin_official_term_devtools,
+            "term-devtools", "taixu.term-devtools", "1.0.0", R.string.plugin_official_term_devtools,
             R.string.plugin_official_term_devtools_source, R.string.plugin_official_term_devtools_license,
             R.string.plugin_official_term_devtools_dependencies,
             R.string.plugin_official_term_devtools_permissions, DEVTOOLS_BYTES,
@@ -161,7 +164,7 @@ internal fun officialPluginEntries(
             source = R.string.plugin_official_cc_switch_source,
         ),
         bundled(
-            "rtk-suite-offline", "taixu.rtk", R.string.plugin_official_rtk,
+            "rtk-suite-offline", "taixu.rtk", "0.47.0", R.string.plugin_official_rtk,
             R.string.plugin_official_rtk_source, R.string.plugin_official_rtk_license,
             R.string.plugin_official_rtk_dependencies, R.string.plugin_official_rtk_permissions, RTK_BYTES,
         ),
@@ -338,6 +341,10 @@ private fun OfficialPluginCard(
     val size = entry.assetBytes?.let { Formatter.formatFileSize(context, it) } ?: unknown
     val downloadSize = entry.downloadBytes?.let { Formatter.formatFileSize(context, it) } ?: unknown
     val isInstalled = installed != null || installedVersion != null
+    val update = entry.bundledVersion?.takeIf {
+        entry.status == OfficialPluginStatus.AVAILABLE && !entry.assetPath.isNullOrBlank() &&
+            marketVersionState(it, installedVersion) == MarketVersionState.UPDATE
+    }
     val canRun = installed?.manifest?.let {
         it.hostRuntime != null || it.isPty || it.isService
     } == true
@@ -379,6 +386,9 @@ private fun OfficialPluginCard(
                     ),
                     style = MaterialTheme.typography.labelLarge,
                 )
+            }
+            if (update != null) {
+                Text(stringResource(R.string.plugin_official_update_available, update))
             }
             if (installed?.detail?.isNotBlank() == true) {
                 Text(
@@ -475,6 +485,20 @@ private fun OfficialPluginCard(
                 )
                 OfficialPluginDetail(stringResource(R.string.plugin_official_size, size))
                 OfficialPluginDetail(stringResource(R.string.plugin_official_download_size, downloadSize))
+                if (update != null && entry.assetPath != null) {
+                    if (installed?.status == PluginStatus.RUNNING) {
+                        Text(stringResource(R.string.plugin_official_stop_to_update))
+                    } else {
+                        Text(stringResource(R.string.plugin_market_format_hint))
+                        Button(
+                            onClick = { onInstall(entry.assetPath) },
+                            enabled = !busy,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.plugin_market_confirm_update))
+                        }
+                    }
+                }
             }
         }
     }

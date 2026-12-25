@@ -4141,6 +4141,8 @@
     <string name="plugin_official_download_size">首次下载体积（官方归档，含许可证）：%1$s</string>
     <string name="plugin_official_unknown">未知</string>
     <string name="plugin_official_install">安装 %1$s</string>
+    <string name="plugin_official_update_available">可更新至 %1$s，展开详情确认</string>
+    <string name="plugin_official_stop_to_update">请先停止运行，再确认更新。</string>
     <string name="plugin_official_not_bundled">此版本未提供安装包</string>
     <string name="plugin_official_blocked">待依赖与许可验证，暂不可安装</string>
     <string name="plugin_official_incompatible">与当前运行时不兼容</string>
@@ -4631,8 +4633,10 @@
     <string name="tools_tab_scripts">脚本</string>
     <string name="tools_tab_builtin">内置工具</string>
     <string name="providers_library_search">搜索供应商、连接名称或地址</string>
+    <string name="providers_preset_search">搜索供应商、协议、标签或官网</string>
     <string name="providers_library_count">已配置 %1$d 个连接</string>
     <string name="providers_brand_connections">%1$d 个连接 · 点击展开</string>
+    <string name="providers_brand_connections_open">%1$d 个连接</string>
     <string name="providers_show_hidden">显示/隐藏</string>
     <string name="settings_context_request_scope">控制发送给模型的聊天内容，原文仍保存在本地。</string>
     <string name="settings_context_edit_custom">自定义参数</string>

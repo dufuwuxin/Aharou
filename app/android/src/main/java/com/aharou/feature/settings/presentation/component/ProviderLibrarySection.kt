@@ -1,5 +1,6 @@
 package com.aharou.feature.settings.presentation.component
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -80,10 +82,17 @@ internal fun ProvidersSection(
     val scope = rememberCoroutineScope()
     val connections = providers.groupBy { providerLibraryBrand(it, presets) }
     val catalog = presets.groupBy(::providerPresetBrand)
-    val groups = (connections.keys + catalog.keys).distinct().sortedBy { brandDisplayName(context, it).lowercase() }
+    val normalizedQuery = query.trim()
+    val groups = (connections.keys + catalog.keys).distinct()
+        .sortedWith(
+            compareBy<String> { if (connections[it].orEmpty().isEmpty()) 1 else 0 }
+                .thenBy { brandDisplayName(context, it).lowercase() }
+        )
         .filter { key -> managingVisibility || (key !in hidden &&
-            (query.isBlank() || brandDisplayName(context, key).contains(query, true) ||
-                connections[key].orEmpty().any { it.name.contains(query, true) || it.baseUrl.contains(query, true) })) }
+            (normalizedQuery.isBlank() || brandDisplayName(context, key).contains(normalizedQuery, true) ||
+                connections[key].orEmpty().any {
+                    it.name.contains(normalizedQuery, true) || it.baseUrl.contains(normalizedQuery, true)
+                })) }
     fun updateVisibility(key: String, visible: Boolean) {
         scope.launch(Dispatchers.IO) {
             try {
@@ -111,7 +120,7 @@ internal fun ProvidersSection(
             com.aharou.core.ui.AppTextField(
                 query,
                 { query = it },
-                placeholder = stringResource(R.string.providers_library_search),
+                label = stringResource(R.string.providers_library_search),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(
                     horizontal = Spacing.lg
@@ -147,7 +156,7 @@ internal fun ProvidersSection(
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             groups.forEach { key ->
                 val entries = connections[key].orEmpty()
-                val open = key in expanded || query.isNotBlank()
+                val open = key in expanded || normalizedQuery.isNotBlank()
                 item(key = "brand:$key", contentType = "brand") {
                     val name = brandDisplayName(context, key)
                     SettingsGroup {
@@ -164,7 +173,8 @@ internal fun ProvidersSection(
                             SettingsRow(
                                 title = name,
                                 subtitle = stringResource(
-                                    R.string.providers_brand_connections,
+                                    if (open) R.string.providers_brand_connections_open
+                                    else R.string.providers_brand_connections,
                                     entries.size
                                 ),
                                 onClick = { expanded = if (key in expanded) expanded - key else expanded + key },
@@ -183,6 +193,7 @@ internal fun ProvidersSection(
                                     { onDelete(provider) },
                                     dragModifier = Modifier.longPressDraggableHandle()
                                 )
+                                ProviderConnectionSummary(provider, modifier = Modifier.clickable { onEdit(provider) })
                             }
                         }
                     }
@@ -202,7 +213,26 @@ internal fun ProvidersSection(
                     }
                 }
             }
-            if (groups.isEmpty()) item { Text(stringResource(R.string.providers_library_empty)) }
+            if (groups.isEmpty()) item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xl),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(stringResource(R.string.providers_library_empty))
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        if (normalizedQuery.isNotBlank()) {
+                            TextButton(onClick = { query = "" }) {
+                                Text(stringResource(R.string.common_clear))
+                            }
+                        }
+                        if (!managingVisibility) {
+                            TextButton(onClick = { showAddPicker = true }) {
+                                Text(stringResource(R.string.settings_add_provider))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     if (showAddPicker) {

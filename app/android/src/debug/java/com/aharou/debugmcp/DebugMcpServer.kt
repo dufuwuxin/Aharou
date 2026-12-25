@@ -29,6 +29,9 @@ import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
+private const val JSON_RPC_VERSION = "2.0"
+private const val PROTOCOL_VERSION = "2025-06-18"
+
 /**
  * debug 变体专属：进程内最小 MCP server（MCP「Streamable HTTP」传输）。
  *
@@ -49,11 +52,9 @@ object DebugMcpServer {
 
     private const val TAG = "DebugMcp"
     const val DEFAULT_PORT = 47821
-    private const val PROTOCOL_VERSION = "2025-06-18"
     private const val SOCKET_TIMEOUT_MS = 15_000
     private const val SERVER_BACKLOG = 16
     private const val MIN_REQUEST_LINE_PARTS = 3
-    private const val JSON_RPC_VERSION = "2.0"
     private const val RPC_PARSE_ERROR = -32700
     private const val RPC_INVALID_REQUEST = -32600
     private const val RPC_METHOD_NOT_FOUND = -32601
@@ -189,98 +190,6 @@ object DebugMcpServer {
         }
     }
 
-    // ---- JSON-RPC 报文构造 ----
-
-    private fun initializeResult(): JsonObject = buildJsonObject {
-        put("protocolVersion", PROTOCOL_VERSION)
-        putJsonObject("capabilities") { putJsonObject("tools") { } }
-        putJsonObject("serverInfo") {
-            put("name", "aharou-debug-mcp")
-            put("version", "1.0.0")
-        }
-    }
-
-    private fun toolsListResult(): JsonObject = buildJsonObject {
-        fun JsonObjectBuilder.putProperty(name: String, type: String, description: String) {
-            putJsonObject(name) {
-                put("type", type)
-                put("description", description)
-            }
-        }
-
-        putJsonArray("tools") {
-            addJsonObject {
-                put("name", "ui_state")
-                put(
-                    "description",
-                    "返回当前 App 的结构化运行状态（工作区路径、当前会话 id/标题、当前路由、" +
-                        "是否在跑 agent、是否有待处理工具授权、是否隐身会话）。不返回 UI 树或截图。"
-                )
-                putJsonObject("inputSchema") {
-                    put("type", "object")
-                    putJsonObject("properties") { }
-                    putJsonArray("required") { }
-                }
-            }
-            addJsonObject {
-                put("name", "chat_send")
-                put(
-                    "description",
-                    "把一段文本注入当前会话的输入草稿并发送（等价用户在输入框打字后点发送）。" +
-                        "走 App 内部真实链路；AI 忙时自动入队，斜杠命令按正常分流执行。中文可正常发送。"
-                )
-                putJsonObject("inputSchema") {
-                    put("type", "object")
-                    putJsonObject("properties") {
-                        putProperty("text", "string", "要发送给 AI 的文本")
-                    }
-                    putJsonArray("required") { add(JsonPrimitive("text")) }
-                }
-            }
-            addJsonObject {
-                put("name", "logs")
-                put(
-                    "description",
-                    "读取 App 运行日志的尾部（只保留最近 7 天，按天分文件）。支持可选关键词过滤与行数上限。"
-                )
-                putJsonObject("inputSchema") {
-                    put("type", "object")
-                    putJsonObject("properties") {
-                        putProperty("query", "string", "关键词过滤，大小写不敏感；空则不过滤")
-                        putProperty("limit", "integer", "最多返回行数，默认 200，上限 2000（尾部优先）")
-                        putProperty("date", "string", "要读的日期 yyyy-MM-dd，缺省今天")
-                    }
-                    putJsonArray("required") { }
-                }
-            }
-        }
-    }
-
-    private fun toolCallResult(text: String, isError: Boolean): JsonObject = buildJsonObject {
-        putJsonArray("content") {
-            addJsonObject {
-                put("type", "text")
-                put("text", text)
-            }
-        }
-        put("isError", isError)
-    }
-
-    private fun resultResponse(id: JsonElement, result: JsonObject): String = buildJsonObject {
-        put("jsonrpc", JSON_RPC_VERSION)
-        put("id", id)
-        put("result", result)
-    }.toString()
-
-    private fun errorResponse(id: JsonElement?, code: Int, message: String): String = buildJsonObject {
-        put("jsonrpc", JSON_RPC_VERSION)
-        put("id", id ?: JsonNull)
-        putJsonObject("error") {
-            put("code", code)
-            put("message", message)
-        }
-    }.toString()
-
     // ---- 极简 HTTP/1.1 读写 ----
 
     private class HttpRequest(
@@ -361,3 +270,95 @@ object DebugMcpServer {
         out.flush()
     }
 }
+
+// ---- JSON-RPC 报文构造 ----
+
+private fun initializeResult(): JsonObject = buildJsonObject {
+    put("protocolVersion", PROTOCOL_VERSION)
+    putJsonObject("capabilities") { putJsonObject("tools") { } }
+    putJsonObject("serverInfo") {
+        put("name", "aharou-debug-mcp")
+        put("version", "1.0.0")
+    }
+}
+
+private fun toolsListResult(): JsonObject = buildJsonObject {
+    fun JsonObjectBuilder.putProperty(name: String, type: String, description: String) {
+        putJsonObject(name) {
+            put("type", type)
+            put("description", description)
+        }
+    }
+
+    putJsonArray("tools") {
+        addJsonObject {
+            put("name", "ui_state")
+            put(
+                "description",
+                "返回当前 App 的结构化运行状态（工作区路径、当前会话 id/标题、当前路由、" +
+                    "是否在跑 agent、是否有待处理工具授权、是否隐身会话）。不返回 UI 树或截图。"
+            )
+            putJsonObject("inputSchema") {
+                put("type", "object")
+                putJsonObject("properties") { }
+                putJsonArray("required") { }
+            }
+        }
+        addJsonObject {
+            put("name", "chat_send")
+            put(
+                "description",
+                "把一段文本注入当前会话的输入草稿并发送（等价用户在输入框打字后点发送）。" +
+                    "走 App 内部真实链路；AI 忙时自动入队，斜杠命令按正常分流执行。中文可正常发送。"
+            )
+            putJsonObject("inputSchema") {
+                put("type", "object")
+                putJsonObject("properties") {
+                    putProperty("text", "string", "要发送给 AI 的文本")
+                }
+                putJsonArray("required") { add(JsonPrimitive("text")) }
+            }
+        }
+        addJsonObject {
+            put("name", "logs")
+            put(
+                "description",
+                "读取 App 运行日志的尾部（只保留最近 7 天，按天分文件）。支持可选关键词过滤与行数上限。"
+            )
+            putJsonObject("inputSchema") {
+                put("type", "object")
+                putJsonObject("properties") {
+                    putProperty("query", "string", "关键词过滤，大小写不敏感；空则不过滤")
+                    putProperty("limit", "integer", "最多返回行数，默认 200，上限 2000（尾部优先）")
+                    putProperty("date", "string", "要读的日期 yyyy-MM-dd，缺省今天")
+                }
+                putJsonArray("required") { }
+            }
+        }
+    }
+}
+
+private fun toolCallResult(text: String, isError: Boolean): JsonObject = buildJsonObject {
+    putJsonArray("content") {
+        addJsonObject {
+            put("type", "text")
+            put("text", text)
+        }
+    }
+    put("isError", isError)
+}
+
+private fun resultResponse(id: JsonElement, result: JsonObject): String = buildJsonObject {
+    put("jsonrpc", JSON_RPC_VERSION)
+    put("id", id)
+    put("result", result)
+}.toString()
+
+private fun errorResponse(id: JsonElement?, code: Int, message: String): String = buildJsonObject {
+    put("jsonrpc", JSON_RPC_VERSION)
+    put("id", id ?: JsonNull)
+    putJsonObject("error") {
+        put("code", code)
+        put("message", message)
+    }
+}.toString()

@@ -6,11 +6,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,36 +21,45 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.unit.dp
 import com.aharou.R
 import com.aharou.core.theme.Spacing
+import com.aharou.core.ui.AdaptiveModalBottomSheet
+import com.aharou.core.ui.AppTextField
 import com.aharou.feature.settings.data.local.ProviderPreset
 import com.aharou.feature.settings.data.local.ProviderPresetLibrary
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ExternalLink
+import compose.icons.feathericons.X
 
 /**
  * 新增提供商底部弹层：展示自定义提供商与内置官方 provider 列表（来自 api.official.json）。
  * 选择自定义时回调 [onSelectCustom]；选择官方预设时回调 [onSelectOfficial]。
  */
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 internal fun ProviderPresetSheet(
     onDismiss: () -> Unit,
     onSelectCustom: () -> Unit,
@@ -68,33 +80,65 @@ internal fun ProviderPresetSheet(
         )
     }
     val officialPresets = accountPresets + remember { ProviderPresetLibrary.loadOfficial(context) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val filteredPresets = remember(officialPresets, query) {
+        val normalizedQuery = query.trim()
+        if (normalizedQuery.isEmpty()) officialPresets else officialPresets.filter { preset ->
+            listOf(
+                preset.name,
+                preset.type,
+                preset.badge.orEmpty(),
+                preset.tags.joinToString(" "),
+                preset.websiteUrl.orEmpty(),
+            ).any { value -> value.contains(normalizedQuery, ignoreCase = true) }
+        }
+    }
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val sheetContentHeight = screenHeight * 0.85f
-    Dialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    AdaptiveModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
-        )
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(fraction = 0.94f).imePadding()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = Spacing.xl)
-                .height(sheetContentHeight)
+                .heightIn(max = sheetContentHeight)
+                .imePadding()
+                .padding(bottom = Spacing.md)
         ) {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
-            Text(
-                text = stringResource(R.string.provider_add_sheet_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+            Row(
                 modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.provider_add_sheet_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = FeatherIcons.X,
+                        contentDescription = stringResource(R.string.common_close),
+                    )
+                }
+            }
+            AppTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = stringResource(R.string.providers_preset_search),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
                     .padding(horizontal = Spacing.lg)
-                    .padding(bottom = Spacing.md)
+                    .testTag("provider_preset_search")
             )
+            Spacer(Modifier.height(Spacing.sm))
 
             // ── 供应商列表：自定义 + 内置官方（同一列表，同一样式）──
             LazyColumn(
@@ -140,7 +184,7 @@ internal fun ProviderPresetSheet(
                     }
                 }
 
-                if (officialPresets.isEmpty()) {
+                if (filteredPresets.isEmpty()) {
                     item(key = "__empty__") {
                         Box(
                             modifier = Modifier
@@ -156,7 +200,7 @@ internal fun ProviderPresetSheet(
                         }
                     }
                 } else {
-                    items(officialPresets, key = { it.id }) { preset ->
+                    items(filteredPresets, key = { it.id }) { preset ->
                         Surface(
                             onClick = { onSelectOfficial(preset) },
                             shape = RoundedCornerShape(12.dp),
@@ -194,9 +238,8 @@ internal fun ProviderPresetSheet(
                                         }
                                     }
                                     Spacer(Modifier.height(2.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                                     ) {
                                         McpPill(
                                             text = preset.type.lowercase(),
@@ -232,12 +275,12 @@ internal fun ProviderPresetSheet(
                                     }
                                 }
                                 if (!preset.websiteUrl.isNullOrBlank()) {
-                                    Surface(
+                                    TextButton(
                                         onClick = {
                                             runCatching { uriHandler.openUri(preset.websiteUrl) }
                                         },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                        contentPadding = PaddingValues(horizontal = Spacing.sm),
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -247,7 +290,7 @@ internal fun ProviderPresetSheet(
                                             androidx.compose.material3.Icon(
                                                 FeatherIcons.ExternalLink,
                                                 contentDescription = null,
-                                                modifier = Modifier.size(12.dp),
+                                                modifier = Modifier.size(16.dp),
                                                 tint = MaterialTheme.colorScheme.primary
                                             )
                                             Text(
@@ -266,6 +309,5 @@ internal fun ProviderPresetSheet(
                 }
             }
         }
-    }
     }
 }

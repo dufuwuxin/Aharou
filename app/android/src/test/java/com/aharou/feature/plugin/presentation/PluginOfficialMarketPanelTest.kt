@@ -18,6 +18,16 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.aharou.R
+import com.aharou.core.util.FileLogger
+import com.aharou.core.util.ProcessIdentity
+import com.aharou.feature.agent.domain.container.ContainerInstaller
+import com.aharou.feature.agent.domain.container.LinuxContainerEngine
+import com.aharou.feature.agent.domain.container.RuntimeProcessStore
+import com.aharou.feature.agent.domain.container.RuntimeProcessRecord
+import com.aharou.feature.plugin.data.PluginRecord
+import com.aharou.feature.plugin.data.PluginRecordStore
+import com.aharou.feature.plugin.domain.PluginManager
+import com.aharou.feature.plugin.runtime.HostPluginRuntime
 import com.aharou.feature.plugin.domain.model.HostRuntimeSpec
 import com.aharou.feature.plugin.domain.model.InstalledPlugin
 import com.aharou.feature.plugin.domain.model.PluginManifest
@@ -29,18 +39,30 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
+import java.io.File
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.util.zip.ZipInputStream
-import java.io.File
+import kotlinx.coroutines.runBlocking
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35], qualifiers = "w411dp-h891dp")
@@ -50,6 +72,9 @@ import java.io.File
 class PluginOfficialMarketPanelTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
 
     @Test fun onlyFiveBundledArm64ToolsAreInstallableAndOthersHaveNoButton() {
         val entries = officialPluginEntries(
@@ -94,6 +119,7 @@ class PluginOfficialMarketPanelTest {
             val dependencyText = context.getString(requireNotNull(entry.dependencies))
             val permissionsText = context.getString(requireNotNull(entry.permissions))
             val version = manifest.getValue("version").jsonPrimitive.content
+            assertEquals("${entry.id} update version", version, entry.bundledVersion)
             val publisher = manifest.getValue("publisher").jsonPrimitive.content
             val manifestLicense = manifest.getValue("license").jsonPrimitive.content
             assertTrue("${entry.id} source must disclose packaged version $version", version in sourceText)
@@ -350,6 +376,198 @@ class PluginOfficialMarketPanelTest {
         compose.onAllNodesWithText(compose.activity.getString(R.string.plugin_official_action_start))
             .assertCountEquals(1).onFirst().performClick()
         assertEquals(1, launches)
+    }
+
+    @Test
+    fun updateRequiresNewerBundleAndExplicitConfirmationWithoutAutoRetry() {
+        val entry = officialPluginEntries("taixu-lazygit.txplugin") { null }.single { it.id == "lazygit" }
+        val version = mutableStateOf("0.65.0")
+        val busy = mutableStateOf(false)
+        val installedPlugins = mutableStateOf(emptyList<InstalledPlugin>())
+        val requests = mutableListOf<String>()
+        val confirm = compose.activity.getString(R.string.plugin_market_confirm_update)
+        compose.setContent {
+            MaterialTheme {
+                PluginOfficialMarketPanel(
+                    entries = listOf(entry),
+                    installedVersions = mapOf(entry.manifestId to version.value),
+                    busy = busy.value,
+                    installedPlugins = installedPlugins.value,
+                    onInstall = { requests.add(it) },
+                )
+            }
+        }
+        compose.onAllNodesWithText(confirm).assertCountEquals(0)
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_details_expand)).performClick()
+        compose.onNodeWithText(confirm).performScrollTo().performClick()
+        compose.runOnIdle { busy.value = true }
+        compose.onNodeWithText(confirm).assertIsNotEnabled()
+        compose.runOnIdle { busy.value = false }
+        compose.onNodeWithText(confirm).assertExists()
+        compose.runOnIdle { assertEquals(listOf(entry.assetPath), requests) }
+        for (local in listOf("0.66.2", "0.70.0", "0.65-rc", "")) {
+            compose.runOnIdle { version.value = local }
+            compose.onAllNodesWithText(confirm).assertCountEquals(0)
+        }
+        val running = InstalledPlugin(
+            manifest = PluginManifest(id = entry.manifestId, name = "Lazygit", version = "0.65.0"),
+            hostDir = "plugins/lazygit",
+            installedAt = 1L,
+            status = PluginStatus.RUNNING,
+        )
+        compose.runOnIdle {
+            version.value = "0.65.0"
+            installedPlugins.value = listOf(running)
+        }
+        compose.onAllNodesWithText(confirm).assertCountEquals(0)
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_stop_to_update)).assertExists()
+    }
+
+    @Test
+    fun runningHostPluginCannotBeReplacedByAnOfficialUpdateAfterAStaleStatusSnapshot() = runBlocking {
+        val work = temporaryFolder.newFolder("official-update")
+        try {
+            mockkObject(FileLogger)
+            every { FileLogger.i(any(), any()) } just Runs
+            every { FileLogger.d(any(), any()) } just Runs
+            every { FileLogger.w(any(), any(), any()) } just Runs
+            every { FileLogger.e(any(), any(), any()) } just Runs
+            val id = "taixu.lazygit"
+            val installer = mockk<ContainerInstaller>()
+            every { installer.aharouDir } returns File(work, "aharou")
+            val engine = mockk<LinuxContainerEngine>(relaxed = true)
+            every { engine.isContainerInstalled() } returns true
+            val records = mockk<PluginRecordStore>(relaxed = true)
+            val installedRecord = PluginRecord(id, "Lazygit", "0.65.0", 1L)
+            every { records.get(id) } returns installedRecord
+            val runtime = mockk<HostPluginRuntime>(relaxed = true)
+            every { runtime.isLoaded(id) } returns true
+            val manager = PluginManager(engine, installer, records, mockk(relaxed = true), runtime)
+            val installed = PluginManifest(id = id, name = "Lazygit", version = "0.65.0").copy(
+                hostRuntime = HostRuntimeSpec("js", "old.js"), installSteps = emptyList(),
+                verifyCommand = "", uninstallSteps = emptyList(),
+            )
+            val update = installed.copy(version = "0.66.2", hostRuntime = HostRuntimeSpec("js", "new.js"))
+            val installedDir = manager.hostDir(id)
+            installedDir.mkdirs()
+            File(installedDir, "manifest.json").writeText(Json.encodeToString(installed))
+            File(installedDir, "payload/old.js").apply { parentFile!!.mkdirs(); writeText("old running plugin") }
+            val archive = File(work, "lazygit.txplugin")
+            ZipOutputStream(archive.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("manifest.json"))
+                zip.write(Json.encodeToString(update).toByteArray())
+                zip.closeEntry()
+            }
+
+            val result = manager.importAndInstallPackage(archive)
+            assertTrue(result.isFailure)
+            assertEquals("插件正在运行，请先停止后再更新", result.exceptionOrNull()?.message)
+            assertEquals(installed, manager.readManifest(id))
+            assertEquals("old running plugin", File(installedDir, "payload/old.js").readText())
+            verify(exactly = 0) { records.remove(id) }
+            verify(exactly = 0) { records.save(any()) }
+        } finally {
+            unmockkObject(FileLogger)
+        }
+    }
+
+    @Test
+    fun clearingOldProcessGenerationKeepsNewLedgerEntryWithReusedPid() {
+        val filesDir = temporaryFolder.newFolder("runtime-ledger")
+        val context = mockk<Context>()
+        every { context.filesDir } returns filesDir
+        val store = RuntimeProcessStore(context)
+        store.record(314159, 100L, "old")
+        store.record(314159, 200L, "new")
+
+        store.clear(ProcessIdentity.Handle(314159, 100L))
+
+        val records = Json.parseToJsonElement(File(filesDir, "aharou/runtime-processes.json").readText())
+            .jsonObject["records"]!!.jsonArray
+        assertEquals(listOf(200L), records.map { it.jsonObject["startTimeTicks"]!!.jsonPrimitive.content.toLong() })
+    }
+
+    @Test
+    fun staleRuntimeLedgerRejectsOfficialUpdateWhenStatusSnapshotIsStopped() = runBlocking {
+        val work = temporaryFolder.newFolder("stale-runtime-update")
+        try {
+            mockkObject(FileLogger)
+            every { FileLogger.i(any(), any()) } just Runs
+            every { FileLogger.d(any(), any()) } just Runs
+            every { FileLogger.w(any(), any(), any()) } just Runs
+            every { FileLogger.e(any(), any(), any()) } just Runs
+            val id = "taixu.lazygit"
+            val installer = mockk<ContainerInstaller>()
+            every { installer.aharouDir } returns File(work, "aharou")
+            val engine = mockk<LinuxContainerEngine>(relaxed = true)
+            every { engine.isContainerInstalled() } returns true
+            val records = mockk<PluginRecordStore>(relaxed = true)
+            val installed = PluginManifest(id = id, name = "Lazygit", version = "0.65.0")
+            every { records.get(id) } returns PluginRecord(id, "Lazygit", "0.65.0", 1L)
+            val processes = mockk<RuntimeProcessStore>(relaxed = true)
+            every { processes.stale() } returns listOf(
+                RuntimeProcessRecord(42, 7L, "boot", 1L, "plugin:$id"),
+            )
+            val manager = PluginManager(engine, installer, records, processes)
+            val update = installed.copy(version = "0.66.2")
+            val installedDir = manager.hostDir(id)
+            installedDir.mkdirs()
+            File(installedDir, "manifest.json").writeText(Json.encodeToString(installed))
+            File(installedDir, "payload/old.js").apply { parentFile!!.mkdirs(); writeText("old plugin") }
+            val archive = File(work, "lazygit.txplugin")
+            ZipOutputStream(archive.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("manifest.json"))
+                zip.write(Json.encodeToString(update).toByteArray())
+                zip.closeEntry()
+            }
+
+            val result = manager.importAndInstallPackage(archive)
+            assertTrue(result.isFailure)
+            assertEquals("插件正在运行，请先停止后再更新", result.exceptionOrNull()?.message)
+            assertEquals(installed, manager.readManifest(id))
+            assertEquals("old plugin", File(installedDir, "payload/old.js").readText())
+            verify(exactly = 0) { records.remove(id) }
+            verify(exactly = 0) { records.save(any()) }
+        } finally {
+            unmockkObject(FileLogger)
+        }
+    }
+
+    @Test
+    fun missingManifestWithExistingRecordRejectsOfficialUpdate() = runBlocking {
+        val work = temporaryFolder.newFolder("missing-manifest-update")
+        try {
+            mockkObject(FileLogger)
+            every { FileLogger.i(any(), any()) } just Runs
+            every { FileLogger.d(any(), any()) } just Runs
+            every { FileLogger.w(any(), any(), any()) } just Runs
+            every { FileLogger.e(any(), any(), any()) } just Runs
+            val id = "taixu.lazygit"
+            val installer = mockk<ContainerInstaller>()
+            every { installer.aharouDir } returns File(work, "aharou")
+            val engine = mockk<LinuxContainerEngine>(relaxed = true)
+            every { engine.isContainerInstalled() } returns true
+            val records = mockk<PluginRecordStore>(relaxed = true)
+            every { records.get(id) } returns PluginRecord(id, "Lazygit", "0.65.0", 1L)
+            val runtime = mockk<HostPluginRuntime>(relaxed = true)
+            every { runtime.isLoaded(id) } returns true
+            val manager = PluginManager(engine, installer, records, mockk(relaxed = true), runtime)
+            val update = PluginManifest(id = id, name = "Lazygit", version = "0.66.2")
+            val archive = File(work, "lazygit.txplugin")
+            ZipOutputStream(archive.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("manifest.json"))
+                zip.write(Json.encodeToString(update).toByteArray())
+                zip.closeEntry()
+            }
+
+            val result = manager.importAndInstallPackage(archive)
+            assertTrue(result.isFailure)
+            assertEquals("插件安装记录存在但清单缺失，请先停止并修复插件状态", result.exceptionOrNull()?.message)
+            verify(exactly = 0) { records.remove(id) }
+            verify(exactly = 0) { records.save(any()) }
+        } finally {
+            unmockkObject(FileLogger)
+        }
     }
 
     @Test

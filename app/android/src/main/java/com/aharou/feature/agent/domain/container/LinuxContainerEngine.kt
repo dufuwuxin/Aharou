@@ -499,7 +499,7 @@ class LinuxContainerEngine @Inject constructor(
             return
         }
         if (ProcessIdentity.terminateTree(identity)) {
-            runtimeProcessStore.clear(identity.pid)
+            runtimeProcessStore.clear(identity)
         } else {
             FileLogger.w(TAG, "进程树未确认终止（身份不可用或未观察到退出）: ${sanitizeCommandForLog(command)}")
         }
@@ -766,7 +766,7 @@ class LinuxContainerEngine @Inject constructor(
         val identity = ProcessIdentity.capture(process)
             ?: ProcessIdentity.childPids().minus(childrenBefore).minOrNull()?.let { ProcessIdentity.Handle(it, null) }
         identity?.let { runtimeProcessStore.record(it.pid, it.startTimeTicks, tag) }
-        return TrackedStdioProcess(process, identity?.pid) { runtimeProcessStore.clear(it) }
+        return TrackedStdioProcess(process, identity) { runtimeProcessStore.clear(it) }
     }
 
     /**

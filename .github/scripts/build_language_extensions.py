@@ -147,6 +147,21 @@ def audit_payload(payload: Path) -> list[str]:
     return sorted(libraries)
 
 
+def _read_lsp_frame(stdout) -> dict:
+    headers = {}
+    while line := stdout.readline():
+        if line in (b"\r\n", b"\n"):
+            break
+        key, value = line.decode("ascii").split(":", 1)
+        headers[key.lower()] = value.strip()
+    if not line:
+        raise ValueError("LSP stdout closed before response")
+    size = int(headers["content-length"])
+    if not 0 < size <= 16 * 1024 * 1024:
+        raise ValueError("invalid LSP frame size")
+    return json.loads(stdout.read(size))
+
+
 def probe_lsp(command: list[str], timeout: float = 90, shutdown_result: bool | None = None) -> None:
     messages = queue.Queue()
     with tempfile.TemporaryFile() as errors:
@@ -157,19 +172,7 @@ def probe_lsp(command: list[str], timeout: float = 90, shutdown_result: bool | N
         def reader() -> None:
             try:
                 while True:
-                    headers = {}
-                    while line := stdout.readline():
-                        if line in (b"\r\n", b"\n"):
-                            break
-                        key, value = line.decode("ascii").split(":", 1)
-                        headers[key.lower()] = value.strip()
-                    if not line:
-                        raise ValueError("LSP stdout closed before response")
-                    size = int(headers["content-length"])
-                    if not 0 < size <= 16 * 1024 * 1024:
-                        raise ValueError("invalid LSP frame size")
-                    body = stdout.read(size)
-                    messages.put(json.loads(body))
+                    messages.put(_read_lsp_frame(stdout))
             except (ValueError, KeyError, OSError) as exc:
                 messages.put(exc)
 

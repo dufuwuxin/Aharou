@@ -339,10 +339,16 @@ class PluginManager @Inject constructor(
             }
         } else readManifest(id) ?: error("插件未导入：$id")
         require(manifest.id == id) { "Staged manifest changed plugin identity" }
+        val previousManifest = readManifest(id)
+        val previous = recordStore.get(id)
+        check(previousManifest != null || previous == null) {
+            "插件安装记录存在但清单缺失，请先停止并修复插件状态"
+        }
+        check(!hasActiveRuntime(id, previousManifest)) {
+            "插件正在运行，请先停止后再更新"
+        }
         if (manifest.hostRuntime == null || manifest.installSteps.isNotEmpty() ||
             manifest.verifyCommand.isNotBlank()) ensureContainer()
-        val previous = recordStore.get(id)
-        val previousManifest = readManifest(id)
         val capabilityContractUnchanged = previousManifest != null &&
             previousManifest.hostRuntime?.capabilityMode == manifest.hostRuntime?.capabilityMode &&
             previousManifest.permissions.toSet() == manifest.permissions.toSet()
@@ -534,8 +540,8 @@ class PluginManager @Inject constructor(
 
         // 1. 本会话句柄
         running[id]?.let { handle ->
-            handle.pid?.let { pid ->
-                check(ProcessIdentity.terminateTree(ProcessIdentity.Handle(pid, null))) { "停止失败：进程 $pid 未退出" }
+            handle.identity?.let { identity ->
+                check(ProcessIdentity.terminateTree(identity)) { "停止失败：进程 ${identity.pid} 未退出" }
             }
             handle.clearLedger()
             running.remove(id, handle)
@@ -585,6 +591,37 @@ class PluginManager @Inject constructor(
         }
     }
 
+    private suspend fun hasActiveRuntime(id: String, manifest: PluginManifest?): Boolean {
+        val tracked = running[id]
+        if (tracked != null) {
+            if (tracked.process.isAlive) return true
+            tracked.clearLedger()
+            running.remove(id, tracked)
+        }
+        if (hostRuntime?.isLoaded(id) == true) return true
+        if (manifest?.isPty == true &&
+            interactiveTabs[id]?.let { terminal?.tab(it)?.runState } is RunState.Running) return true
+        if (manifest?.isService == true && isPortReady(manifest)) return true
+        return runtimeProcessStore.stale().any { it.command == tagOf(id) }
+    }
+
+    private suspend fun pluginStatus(id: String, manifest: PluginManifest): PluginStatus {
+        // 失败原因只在本进程内有意义：重启后无从判断上次为什么没起来，回落成「已停止」
+        val failure = lastFailure[id]
+        return when {
+            hasActiveRuntime(id, manifest) -> PluginStatus.RUNNING
+            manifest.hostRuntime != null && failure != null -> PluginStatus.FAILED
+            manifest.hostRuntime != null -> PluginStatus.STOPPED
+            manifest.isPty -> when {
+                failure != null -> PluginStatus.FAILED
+                else -> PluginStatus.STOPPED
+            }
+            !manifest.isService -> PluginStatus.STOPPED
+            failure != null -> PluginStatus.FAILED
+            else -> PluginStatus.STOPPED
+        }
+    }
+
     /** 列出已安装插件：记录 + 目录里的清单 + 实时状态。目录已不存在的记录视为孤儿，顺手清掉。 */
     suspend fun listInstalled(): List<InstalledPlugin> = withContext(Dispatchers.IO) {
         recordStore.all().values.mapNotNull { record ->
@@ -593,23 +630,8 @@ class PluginManager @Inject constructor(
                 recordStore.remove(record.id)
                 return@mapNotNull null
             }
-            // 失败原因只在本进程内有意义：重启后无从判断上次为什么没起来，回落成「已停止」
             val failure = lastFailure[record.id]
-            val status = when {
-                manifest.hostRuntime != null && hostRuntime?.isLoaded(record.id) == true -> PluginStatus.RUNNING
-                manifest.hostRuntime != null && failure != null -> PluginStatus.FAILED
-                manifest.hostRuntime != null -> PluginStatus.STOPPED
-                manifest.isPty -> when {
-                    interactiveTabs[record.id]?.let { terminal?.tab(it)?.runState } is RunState.Running -> PluginStatus
-                        .RUNNING
-                    failure != null -> PluginStatus.FAILED
-                    else -> PluginStatus.STOPPED
-                }
-                !manifest.isService -> PluginStatus.STOPPED
-                isPortReady(manifest) -> PluginStatus.RUNNING
-                failure != null -> PluginStatus.FAILED
-                else -> PluginStatus.STOPPED
-            }
+            val status = pluginStatus(record.id, manifest)
             InstalledPlugin(
                 manifest = manifest,
                 hostDir = hostDir(record.id).absolutePath,

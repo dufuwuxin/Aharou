@@ -38,8 +38,8 @@ class RuntimeProcessStore @Inject constructor(
 ) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
-    /** 本次进程存活期内启动过的 pid：它们不算「上次遗留」。 */
-    private val thisSession = Collections.synchronizedSet(mutableSetOf<Int>())
+    /** 本次进程存活期内启动过的进程身份：它们不算「上次遗留」。 */
+    private val thisSession = Collections.synchronizedSet(mutableSetOf<ProcessKey>())
 
     private fun file(): File = File(context.filesDir, "aharou/runtime-processes.json")
 
@@ -48,25 +48,30 @@ class RuntimeProcessStore @Inject constructor(
     fun record(pid: Int, startTimeTicks: Long?, command: String) {
         val ticks = startTimeTicks ?: return
         val bootId = ProcessIdentity.readBootId() ?: return
-        thisSession.add(pid)
-        val records = read().filterNot { it.pid == pid }
-        write(
-            records + RuntimeProcessRecord(
-                pid = pid,
-                startTimeTicks = ticks,
-                bootId = bootId,
-                startedAt = System.currentTimeMillis(),
-                command = command.take(MAX_COMMAND_CHARS),
-            )
+        val record = RuntimeProcessRecord(
+            pid = pid,
+            startTimeTicks = ticks,
+            bootId = bootId,
+            startedAt = System.currentTimeMillis(),
+            command = command.take(MAX_COMMAND_CHARS),
         )
+        thisSession.removeAll { it.pid == pid }
+        thisSession.add(ProcessKey(record.pid, record.startTimeTicks, record.bootId))
+        val records = read().filterNot { it.pid == pid }
+        write(records + record)
     }
 
-    /** 进程已确认终止时清掉它的记录。 */
+    /** 进程已确认终止时，按完整身份清掉它的记录。 */
     @Synchronized
-    fun clear(pid: Int) {
-        thisSession.remove(pid)
+    fun clear(handle: ProcessIdentity.Handle) {
+        val ticks = handle.startTimeTicks ?: return
+        val bootId = ProcessIdentity.readBootId() ?: return
+        val key = ProcessKey(handle.pid, ticks, bootId)
+        thisSession.remove(key)
         val records = read()
-        val kept = records.filterNot { it.pid == pid }
+        val kept = records.filterNot {
+            it.pid == key.pid && it.startTimeTicks == key.startTimeTicks && it.bootId == key.bootId
+        }
         if (kept.size != records.size) write(kept)
     }
 
@@ -87,7 +92,7 @@ class RuntimeProcessStore @Inject constructor(
                 ProcessIdentity.state(record.pid, record.startTimeTicks) == ProcessIdentity.State.MATCHED_ACTIVE
             when {
                 !alive -> Unit
-                record.pid in thisSession -> kept.add(record)
+                ProcessKey(record.pid, record.startTimeTicks, record.bootId) in thisSession -> kept.add(record)
                 else -> {
                     kept.add(record)
                     stale.add(record)
@@ -101,7 +106,9 @@ class RuntimeProcessStore @Inject constructor(
     /** 终止一条遗留进程；成功则连记录一起清掉。 */
     fun terminate(record: RuntimeProcessRecord): Boolean {
         val done = ProcessIdentity.terminateTree(ProcessIdentity.Handle(record.pid, record.startTimeTicks))
-        if (done) clear(record.pid) else FileLogger.w(TAG, "遗留进程 ${record.pid} 未确认终止，保留记录")
+        if (done) {
+            clear(ProcessIdentity.Handle(record.pid, record.startTimeTicks))
+        } else FileLogger.w(TAG, "遗留进程 ${record.pid} 未确认终止，保留记录")
         return done
     }
 
@@ -116,6 +123,8 @@ class RuntimeProcessStore @Inject constructor(
     private fun write(records: List<RuntimeProcessRecord>) {
         file().writeTextSafely(json.encodeToString(RuntimeProcessData(records)), TAG)
     }
+
+    private data class ProcessKey(val pid: Int, val startTimeTicks: Long, val bootId: String)
 
     private companion object {
         const val TAG = "RuntimeProcessStore"

@@ -549,7 +549,7 @@ fun SettingsScreen(
                 // 等仓库恢复原配置后再创建表单，避免 remember 把空模型和备用链固定下来。
                 CircularProgressIndicator()
             }
-            current == SettingsSection.ProviderEditor -> ProviderEditorScreen(
+            current == SettingsSection.ProviderEditor -> androidx.compose.runtime.key(editingProviderId ?: providerPresetPrefill?.id ?: "new-provider") { ProviderEditorScreen(
                 viewModel = viewModel,
                 initialProvider = editingProvider,
                 presetPrefill = providerPresetPrefill,
@@ -565,7 +565,7 @@ fun SettingsScreen(
                 onSave = { provider ->
                     viewModel.saveProvider(provider)
                 }
-            )
+            ) }
             current == SettingsSection.SkillEditor -> SkillEditorScreen(
                 initial = editingSkill,
                 saveState = skillSaveState,

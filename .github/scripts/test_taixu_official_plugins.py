@@ -79,6 +79,15 @@ class OfficialPluginsTest(unittest.TestCase):
                     })
                     self.assertIsNone(archive.testzip())
 
+    def test_update_catalog_matches_every_bundled_package(self) -> None:
+        catalog = (
+            ROOT / "app/android/src/main/java/com/aharou/feature/plugin/presentation/PluginOfficialMarketPanel.kt"
+        ).read_text(encoding="utf-8")
+        for key, expected in SOURCES.items():
+            with self.subTest(plugin=key), zipfile.ZipFile(PLUGIN_ROOT / f"{expected['directory']}.txplugin") as archive:
+                manifest = json.loads(archive.read("manifest.json"))
+                self.assertEqual(1, catalog.count(f'"{key}", "{manifest["id"]}", "{manifest["version"]}"'))
+
     def test_cli_uses_google_release_sha_and_explicit_approved_location(self) -> None:
         with zipfile.ZipFile(PLUGIN_ROOT / "taixu-android-cli.txplugin") as archive:
             manifest = json.loads(archive.read("manifest.json"))
