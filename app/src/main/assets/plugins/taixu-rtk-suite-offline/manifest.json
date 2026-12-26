@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "id": "taixu.rtk",
+  "name": "RTK command optimizer",
+  "description": "Installs the official Linux AArch64 RTK v0.47.0 command. Network downloads are SHA-256 pinned; the Apache-2.0 license is included.",
+  "version": "0.47.0",
+  "publisher": "rtk-ai / rtk-ai Labs",
+  "homepage": "https://github.com/rtk-ai/rtk",
+  "category": "DEVELOPER",
+  "architectures": ["ARM64"],
+  "license": "Apache-2.0; complete source LICENSE file included",
+  "permissions": ["NETWORK to download fixed official RTK v0.47.0", "Shell command optimization runs only when the user invokes rtk"],
+  "launchType": "pty",
+  "installSteps": ["/bin/sh \"$TAIXU_PLUGIN_PAYLOAD/scripts/install.sh\""],
+  "verifyCommand": "\"$TAIXU_TOOL_DIR/bin/rtk\" --version && /bin/sh \"$TAIXU_PLUGIN_PAYLOAD/scripts/verify.sh\"",
+  "launchCommand": "rtk",
+  "commandLinks": ["rtk"],
+  "plugin": {
+    "id": "aharou.rtk",
+    "api": {"minimum": 1, "maximum": 1},
+    "execution": "PROCESS",
+    "extensions": [{"id": "launch", "point": "PROCESS"}],
+    "capabilities": [{"name": "WORKSPACE_READ", "target": "/root/workspace"}],
+    "dependencies": [],
+    "resources": [],
+    "integrity": {}
+  }
+}

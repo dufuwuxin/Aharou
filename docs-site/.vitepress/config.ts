@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { safeMarkdownPath } from '../scripts/safe-markdown-path.mjs'
 import { defineConfig } from 'vitepress'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -160,8 +161,8 @@ export default defineConfig({
             { text: 'AI 供应商与模型', link: '/guide/providers' },
             { text: '离线双向翻译', link: '/guide/translation' },
             { text: '项目长期目标与过程树', link: '/guide/projects' },
-            { text: '团队管理员与成员分配', link: '/guide/teams' },
-            { text: '团队证据与失败处理', link: '/guide/team-evidence' },
+            { text: '角色管理员与流程', link: '/guide/teams' },
+            { text: '角色交付证据', link: '/guide/team-evidence' },
             { text: '特殊权限', link: '/guide/special-permissions' },
             { text: '默认与专用模型', link: '/guide/default-models' },
             { text: '端侧本地模型', link: '/guide/local-models' },
@@ -187,7 +188,7 @@ export default defineConfig({
             { text: '凭据库', link: '/guide/vault' },
             { text: '扩展', link: '/guide/extensions' },
             { text: '技能', link: '/guide/skills' },
-            { text: '子代理', link: '/guide/subagent' },
+            { text: '角色', link: '/guide/subagent' },
             { text: '自动化任务', link: '/guide/scheduled-tasks' },
             { text: '设备能力', link: '/guide/device' },
             { text: '自定义提示词', link: '/guide/custom-prompts' },
@@ -270,13 +271,16 @@ export default defineConfig({
           server.middlewares.use((req, res, next) => {
             if (req.url && req.url.startsWith('/md/')) {
               const rel = req.url.slice(4).split('?')[0].split('#')[0]
-              const filePath = resolve(__dirname, '../docs', decodeURIComponent(rel))
-              if (existsSync(filePath) && statSync(filePath).isFile()) {
-                res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-                res.setHeader('Access-Control-Allow-Origin', '*')
-                res.end(readFileSync(filePath, 'utf-8'))
+              const filePath = safeMarkdownPath(resolve(__dirname, '../docs'), rel)
+              if (!filePath || !existsSync(filePath) || !statSync(filePath).isFile()) {
+                res.statusCode = 404
+                res.end()
                 return
               }
+              res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+              res.setHeader('Access-Control-Allow-Origin', '*')
+              res.end(readFileSync(filePath, 'utf-8'))
+              return
             }
             next()
           })
@@ -285,13 +289,16 @@ export default defineConfig({
           server.middlewares.use((req, res, next) => {
             if (req.url && req.url.startsWith('/md/')) {
               const rel = req.url.slice(4).split('?')[0].split('#')[0]
-              const filePath = resolve(__dirname, 'dist/md', decodeURIComponent(rel))
-              if (existsSync(filePath) && statSync(filePath).isFile()) {
-                res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-                res.setHeader('Access-Control-Allow-Origin', '*')
-                res.end(readFileSync(filePath, 'utf-8'))
+              const filePath = safeMarkdownPath(resolve(__dirname, 'dist/md'), rel)
+              if (!filePath || !existsSync(filePath) || !statSync(filePath).isFile()) {
+                res.statusCode = 404
+                res.end()
                 return
               }
+              res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+              res.setHeader('Access-Control-Allow-Origin', '*')
+              res.end(readFileSync(filePath, 'utf-8'))
+              return
             }
             next()
           })

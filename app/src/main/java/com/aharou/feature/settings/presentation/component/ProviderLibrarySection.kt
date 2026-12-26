@@ -1,5 +1,6 @@
 package com.aharou.feature.settings.presentation.component
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -85,7 +86,11 @@ internal fun ProvidersSection(
         val last = providers.indexOfFirst { it.id == to.key }
         if (first >= 0 && last >= 0) onReorder(first, last)
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .onboardingTarget(OnboardingStep.CONFIG_PROVIDER)
+    ) {
         if (!managingVisibility) {
             com.aharou.core.ui.AppTextField(query, { query = it }, placeholder = stringResource(R.string.providers_library_search),
                 singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg).testTag("providers_library_search"))
@@ -136,6 +141,7 @@ internal fun ProvidersSection(
                         ReorderableItem(state = reorder, key = provider.id) { _ ->
                             SettingsGroup {
                                 ProviderItem(provider, { onEdit(provider) }, { onDelete(provider) }, dragModifier = Modifier.longPressDraggableHandle())
+                        ProviderConnectionSummary(provider, modifier = Modifier.clickable { onEdit(provider) })
                             }
                         }
                     }
@@ -151,8 +157,6 @@ internal fun ProvidersSection(
                                 Text(stringResource(R.string.providers_hide_type))
                             }
                         }
-                        Text(stringResource(R.string.providers_login_next_version), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

@@ -6,6 +6,7 @@ import com.aharou.feature.agent.data.local.dao.ChatSearchMatch
 import com.aharou.feature.agent.data.local.dao.toEntity
 import com.aharou.feature.agent.data.local.database.AgentDatabase
 import com.aharou.feature.agent.data.local.entity.AgentMessageEntity
+import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import com.aharou.feature.agent.domain.model.AgentMessage
 import com.aharou.feature.agent.domain.model.CONTEXT_COMPACTION_MARKER
 import com.aharou.feature.agent.domain.model.CONTEXT_SUMMARY_LEGACY_PREFIX
@@ -14,6 +15,7 @@ import com.aharou.feature.agent.domain.tool.boundedJsonForParse
 import com.aharou.feature.agent.presentation.AgentAttachment
 import com.aharou.feature.agent.presentation.DIRECTORY_MIME_TYPE
 import com.aharou.feature.agent.presentation.MessageRole
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -208,6 +210,23 @@ class MessagePersistenceUseCase @Inject constructor(
     /** 一次性读取全部消息；归档内容由调用方按需恢复。 */
     suspend fun getMessagesOnce(sessionId: String): List<AgentMessageEntity> =
         agentMessageDao.getMessagesBySessionOnce(sessionId)
+
+    suspend fun persistFork(session: ChatSessionEntity, entities: List<AgentMessageEntity>) {
+        require(entities.all { it.sessionId == session.id }) { "FORK_MESSAGE_SESSION_MISMATCH" }
+        val prepared = mutableListOf<AgentMessageEntity>()
+        try {
+            entities.forEach { prepared += messageArchiveStore.prepareForStorage(it) }
+            agentDatabase.withTransaction {
+                agentDatabase.chatSessionDao().upsert(session)
+                agentMessageDao.insertAll(prepared)
+            }
+        } catch (failure: Throwable) {
+            prepared.forEach { runCatching { messageArchiveStore.deleteMessage(it.sessionId, it.id) } }
+            if (failure is CancellationException) throw failure
+            throw failure
+        }
+        invalidateHistory(session.id)
+    }
 
     suspend fun prepareForStorage(entity: AgentMessageEntity): AgentMessageEntity =
         messageArchiveStore.prepareForStorage(entity)

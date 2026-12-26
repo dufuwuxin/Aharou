@@ -31,6 +31,7 @@
     "android_official": {
       "name": { "zh": "Android 官方技能", "en": "Android Official Skills" },
       "kind": "directory",
+      "host": "github",
       "repo": "android/skills",
       "branch": "bf68e2d66a992a1e6aeb7e9263293cc23fcbf475",
       "path": "",

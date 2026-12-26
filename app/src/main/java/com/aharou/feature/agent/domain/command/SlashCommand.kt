@@ -17,7 +17,7 @@ internal fun substituteArguments(template: String, args: String): String = when 
 }
 
 /** 斜杠命令来源：内置命令（本地动作）或技能（把 SKILL.md 正文注入本轮）。 */
-enum class SlashCommandKind { ACTION, SKILL }
+enum class SlashCommandKind { ACTION, SKILL, PLUGIN }
 
 /**
  * 输入框 `/` 菜单的展示模型，内置命令与技能统一表示。

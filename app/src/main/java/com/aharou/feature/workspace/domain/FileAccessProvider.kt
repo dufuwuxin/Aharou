@@ -1,5 +1,6 @@
 package com.aharou.feature.workspace.domain
 
+import com.aharou.core.util.LINE_TRUNCATED_NOTE
 import java.io.File
 import java.io.InputStream
 import java.nio.charset.Charset
@@ -17,6 +18,8 @@ data class FileEntry(
     /** 可读/可写/可执行权限位（rwx 字符串，如 "rwx"）；远程按 SFTP 权限解析，无法获取时给合理默认。 */
     val permissions: String = "---"
 )
+
+data class FileLine(val text: String, val truncated: Boolean = false)
 
 /**
  * 文件读写后端抽象：把"在哪读写文件"从硬编码的本地 java.io.File 解耦。
@@ -54,6 +57,12 @@ interface FileAccessProvider {
      * 序列可重复迭代（每次迭代重新打开底层读取）；调用方需在 IO 线程上迭代；文件不存在时抛 [NoSuchFileException]。
      */
     fun readLines(path: String): Sequence<String>
+
+    /** Line-preserving read that reports when a backend discarded the tail of an oversized line. */
+    fun readLinesWithMetadata(path: String): Sequence<FileLine> = readLines(path).map { line ->
+        val truncated = line.endsWith(LINE_TRUNCATED_NOTE)
+        FileLine(if (truncated) line.removeSuffix(LINE_TRUNCATED_NOTE) else line, truncated)
+    }
 
     /**
      * 写入文件全文。父目录不存在则自动创建。[overwrite] 为 false 且文件已存在时抛 [FileAlreadyExistsException]。

@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "id": "taixu.term-devtools",
+  "name": "Terminal Devtools — fx + btop",
+  "description": "Official Linux ARM64 fx JSON viewer and btop monitor. Installs the two verified executables separately and preserves their license notices.",
+  "version": "1.0.0",
+  "publisher": "Anton Medvedev / aristocratos; Aharou compatibility package",
+  "homepage": "https://github.com/antonmedv/fx",
+  "category": "DEVELOPER",
+  "architectures": ["ARM64"],
+  "license": "Per-component license notices are bundled with the tools",
+  "permissions": ["WORKSPACE_READ", "NETWORK to download fixed official fx, btop and license releases"],
+  "launchType": "pty",
+  "installSteps": ["/bin/sh \"$TAIXU_PLUGIN_PAYLOAD/scripts/install.sh\""],
+  "verifyCommand": "\"$TAIXU_TOOL_DIR/bin/fx\" --version && \"$TAIXU_TOOL_DIR/bin/btop\" --version && /bin/sh \"$TAIXU_PLUGIN_PAYLOAD/scripts/verify.sh\"",
+  "launchCommand": "btop",
+  "commandLinks": ["fx", "btop"],
+  "plugin": {
+    "id": "aharou.term-devtools",
+    "api": {"minimum": 1, "maximum": 1},
+    "execution": "PROCESS",
+    "extensions": [{"id": "launch", "point": "PROCESS"}],
+    "capabilities": [{"name": "WORKSPACE_READ", "target": "/root/workspace"}, {"name": "NETWORK", "target": "fixed upstream releases and pinned license files"}],
+    "dependencies": [],
+    "resources": [],
+    "integrity": {}
+  }
+}

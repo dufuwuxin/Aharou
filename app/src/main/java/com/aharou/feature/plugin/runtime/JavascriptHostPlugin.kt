@@ -11,12 +11,26 @@ import kotlinx.serialization.json.JsonPrimitive
 /** One persistent native QuickJS context per installed generation. */
 class JavascriptHostPlugin(private val source: String) : AharouPlugin {
     private var engine: QuickJs? = null
+    @Volatile private var providerEventEmitter: AharouPlugin.ProviderEventEmitter? = null
 
     override fun onLoad(host: PluginHost) {
         val js = QuickJs.create(Dispatchers.Default)
         engine = js
         try {
             js.evaluationTimeoutMillis = 30_000
+            js.defineBinding("__aharouProviderIsCancelled", object : FunctionBinding<String> {
+                override fun invoke(args: Array<Any?>): String {
+                    require(args.isEmpty()) { "Provider cancellation probe takes no arguments" }
+                    return (providerEventEmitter?.isCancelled() ?: true).toString()
+                }
+            })
+            js.defineBinding("__aharouProviderEmit", object : FunctionBinding<String> {
+                override fun invoke(args: Array<Any?>): String {
+                    require(args.size == 1 && args[0] is String) { "Provider event must be a JSON string" }
+                    providerEventEmitter?.emit(args[0] as String)
+                    return ""
+                }
+            })
             js.defineBinding("__aharouHostCall", object : FunctionBinding<String> {
                 override fun invoke(args: Array<Any?>): String {
                     require(args.size == 2) { "host.call expects operation and JSON arguments" }
@@ -60,6 +74,38 @@ class JavascriptHostPlugin(private val source: String) : AharouPlugin {
     }
 
     override fun toolsJson(): String = invoke("toolsJson", "[]")
+    override fun commandsJson(): String = invoke("commandsJson", "[]")
+    override fun executeCommand(commandId: String, arguments: String): String = invoke("executeCommand", "", commandId, arguments)
+    override fun streamProvider(providerId: String, requestJson: String, contextJson: String,
+        emitter: AharouPlugin.ProviderEventEmitter) {
+        providerEventEmitter = emitter
+        try {
+            val result = evaluate("""
+                (() => {
+                    if (typeof plugin.streamProvider !== 'function') {
+                        const response = plugin.completeProvider(${JsonPrimitive(providerId)}, ${JsonPrimitive(requestJson)}, ${JsonPrimitive(contextJson)});
+                        __aharouProviderEmit(JSON.stringify({type:'final', response:JSON.parse(response)}));
+                        return 'completed';
+                    }
+                    const emit = event => __aharouProviderEmit(JSON.stringify(event));
+                    emit.isCancelled = () => JSON.parse(__aharouProviderIsCancelled());
+                    const result = plugin.streamProvider(${JsonPrimitive(providerId)}, ${JsonPrimitive(requestJson)},
+                        ${JsonPrimitive(contextJson)}, emit);
+                    if (result && typeof result.then === 'function') throw new TypeError('streamProvider must be synchronous; use the provider event callback');
+                    return 'completed';
+                })()
+            """.trimIndent())
+            check(result == "completed") { "Invalid provider stream completion" }
+        } finally {
+            providerEventEmitter = null
+        }
+    }
+    override fun providersJson(): String = invoke("providersJson", "[]")
+    override fun completeProvider(providerId: String, requestJson: String, contextJson: String): String =
+        invoke("completeProvider", "", providerId, requestJson, contextJson)
+    override fun sessionComponentsJson(contextJson: String): String = invoke("sessionComponentsJson", "[]", contextJson)
+    override fun executeSessionComponentAction(componentId: String, actionId: String, contextJson: String): String =
+        invoke("executeSessionComponentAction", "[]", componentId, actionId, contextJson)
     override fun executeTool(name: String, argumentsJson: String, contextJson: String): String =
         invoke("executeTool", "null", name, argumentsJson, contextJson)
     override fun onContext(contextJson: String): String = invoke("onContext", contextJson, contextJson)

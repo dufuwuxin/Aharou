@@ -44,7 +44,7 @@ internal data class WidgetPalette(
     val primary: Int,
     /** 主色上的文字色。 */
     val onPrimary: Int,
-    /** 次级按钮底色（「打开聊天」「语音通话」）。 */
+    /** 次级按钮底色（「打开聊天」）。 */
     val chip: Int,
     /** 分隔线颜色。 */
     val divider: Int

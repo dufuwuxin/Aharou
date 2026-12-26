@@ -5,8 +5,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aharou.core.datastore.preferencesCorruptionHandler
+import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
+import com.aharou.feature.agent.domain.model.RouteGroupAllocation
+import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
-import com.aharou.feature.settings.domain.model.resolveModelRoute
+import com.aharou.feature.settings.domain.model.ModelRouteMember
+import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -30,6 +34,7 @@ private val Context.defaultModelDataStore by preferencesDataStore(
 class DefaultModelSettingsRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val routeGroupRepository: ModelRouteGroupRepository,
+    private val allocation: RouteGroupAllocation,
 ) {
     private companion object {
         val PROVIDER_ID_KEY = stringPreferencesKey("default_provider_id")
@@ -49,12 +54,37 @@ class DefaultModelSettingsRepository @Inject constructor(
 
     suspend fun getRouteGroup(id: String): ModelRouteGroup? = routeGroupRepository.get(id)
 
+    suspend fun routeForSession(sessionId: String): String? = routeGroupRepository.routeForSession(sessionId)
+
+    internal suspend fun <T> withRequestLock(session: ChatSessionEntity?, block: suspend () -> T): T {
+        val sessionId = session?.id.orEmpty()
+        val selection = session?.providerId?.takeIf(String::isNotBlank) ?: getDefaultProviderId()
+        val routeId = routeGroupRepository.routeForSession(sessionId)
+            ?: ModelRouteGroup.idFromSelection(selection)
+            ?: return block()
+        return allocation.withRequestLock(sessionId, routeId, block)
+    }
+
+    suspend fun bindSessionRoute(sessionId: String, routeId: String?) =
+        routeGroupRepository.bindSessionRoute(sessionId, routeId)
+
     suspend fun isRouteSelection(session: com.aharou.feature.agent.data.local.entity.ChatSessionEntity?): Boolean =
-        (session?.providerId?.takeIf(String::isNotBlank) ?: getDefaultProviderId()).startsWith("route:")
+        (session?.let { routeForSession(it.id) } != null) ||
+            (session?.providerId?.takeIf(String::isNotBlank) ?: getDefaultProviderId()).startsWith("route:")
 
     suspend fun resolveRouting(session: com.aharou.feature.agent.data.local.entity.ChatSessionEntity?, providers: com.aharou.feature.settings.domain.repository.AIProviderRepository): com.aharou.feature.settings.domain.model.AIProviderConfig? {
+        session?.let { current ->
+            routeForSession(current.id)?.let { id ->
+                val preferred = if (current.parentId != null && routeGroupRepository.isAllocatedMember(current.id)) {
+                    val providerId = current.providerId
+                    val model = current.model
+                    if (providerId != null && model != null) ModelRouteMember(providerId, model) else null
+                } else null
+                return resolveRoute("route:$id", current.id, providers, preferred)
+            }
+        }
         val selection = session?.providerId?.takeIf(String::isNotBlank) ?: getDefaultProviderId()
-        if (selection.startsWith("route:")) return resolveRoute(selection, providers)
+        if (selection.startsWith("route:")) return resolveRoute(selection, session?.id ?: "", providers)
         if (session?.parentId != null && routeGroupRepository.isAllocatedMember(session.id)) {
             val provider = session.providerId?.let { providers.getProviderById(it) } ?: error("MODEL_ROUTE_ASSIGNED_PROVIDER_REMOVED")
             check(provider.isEnabled && provider.hasUsableApiKey && session.model in provider.models) { "MODEL_ROUTE_ASSIGNED_MODEL_UNAVAILABLE" }
@@ -63,9 +93,43 @@ class DefaultModelSettingsRepository @Inject constructor(
         return null
     }
 
-    suspend fun resolveRoute(selection: String, providers: com.aharou.feature.settings.domain.repository.AIProviderRepository): com.aharou.feature.settings.domain.model.AIProviderConfig {
+    suspend fun resolveRoute(
+        selection: String,
+        parent: String,
+        providers: AIProviderRepository,
+        preferred: ModelRouteMember? = null,
+    ): AIProviderConfig {
         val id = requireNotNull(ModelRouteGroup.idFromSelection(selection))
-        return resolveModelRoute(getRouteGroup(id)) { providers.getProviderById(it) }
+        val group = getRouteGroup(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
+        return allocation.peekAvailableOrdered(parent, group, { providers.getProviderById(it) }, preferred)
+    }
+
+    suspend fun commitRoute(session: ChatSessionEntity?, providerId: String? = null, model: String? = null): Boolean {
+        val selection = routeGroupRepository.routeForSession(session?.id.orEmpty())
+            ?.let { "route:$it" }
+            ?: session?.providerId?.takeIf { it.isNotBlank() }
+            ?: getDefaultProviderId()
+        val id = ModelRouteGroup.idFromSelection(selection) ?: return false
+        val group = getRouteGroup(id) ?: return false
+        if (group.strategy != com.aharou.feature.settings.domain.model.ModelRouteStrategy.DRAIN) {
+            allocation.advanceRequest(session?.id ?: "", group, providerId, model)
+        }
+        return true
+    }
+
+    /**
+     * 路由组分配失败后推进到下一候选；仅当该会话绑定的是路由组时生效。
+     * 返回是否推进了候选（非路由组返回 false，调用方按原失败处理）。
+     */
+    suspend fun advanceRoute(session: ChatSessionEntity?): Boolean {
+        val providerId = routeGroupRepository.routeForSession(session?.id.orEmpty())
+            ?.let { "route:$it" }
+            ?: session?.providerId?.takeIf { it.isNotBlank() }
+            ?: getDefaultProviderId()
+        val id = ModelRouteGroup.idFromSelection(providerId) ?: return false
+        val group = getRouteGroup(id) ?: return false
+        allocation.advanceRequest(session?.id ?: "", group)
+        return true
     }
 
     /** 写入新会话默认模型（设空字符串即等同 [clear]）。 */

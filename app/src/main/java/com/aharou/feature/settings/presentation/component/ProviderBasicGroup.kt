@@ -40,6 +40,8 @@ internal fun ProviderBasicGroup(
     onOpenHeaders: () -> Unit,
     typeLabel: String,
     onOpenType: () -> Unit,
+    selectedPluginProviderLabel: String? = null,
+    onOpenPluginProvider: (() -> Unit)? = null,
     accountMode: Boolean = false,
 ) {
     SettingsGroupHeader(text = stringResource(R.string.provider_section_basic))
@@ -58,6 +60,7 @@ internal fun ProviderBasicGroup(
             )
             return@SettingsGroup
         }
+        if (selectedPluginProviderLabel == null) {
         if (!multiKeyEnabled) {
             ProviderTextFieldRow(
                 label = stringResource(R.string.provider_api_key),
@@ -112,6 +115,16 @@ internal fun ProviderBasicGroup(
             }
         )
         SettingsDivider()
+        }
+        SettingsRow(
+            icon = null,
+            title = stringResource(R.string.provider_plugin_source),
+            subtitle = selectedPluginProviderLabel ?: stringResource(R.string.provider_plugin_source_hint),
+            onClick = onOpenPluginProvider,
+            trailing = { Text(stringResource(if (selectedPluginProviderLabel == null) R.string.provider_plugin_choose else R.string.provider_plugin_change)) }
+        )
+        if (selectedPluginProviderLabel == null) {
+        SettingsDivider()
         SettingsRow(
             icon = null,
             title = stringResource(R.string.provider_section_type),
@@ -124,5 +137,6 @@ internal fun ProviderBasicGroup(
                 )
             }
         )
+        }
     }
 }

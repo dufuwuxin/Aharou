@@ -90,7 +90,7 @@ public final class TerminalView extends View {
 
     private static final String LOG_TAG = "TerminalView";
 
-    public TerminalView(Context context, AttributeSet attributes) { // NO_UCD (unused code)
+    public TerminalView(Context context, AttributeSet attributes) {
         super(context, attributes);
         mGestureRecognizer = new GestureAndScaleRecognizer(context, new GestureAndScaleRecognizer.Listener() {
 

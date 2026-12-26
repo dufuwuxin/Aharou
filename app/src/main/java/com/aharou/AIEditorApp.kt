@@ -508,6 +508,17 @@ class AIEditorApp : Application(), Configuration.Provider {
         }
         // 连接已配置的 MCP server，把其工具注册进 ToolRegistry（内部自有 scope，失败不影响启动）。
         mcpManager.start()
+        appScope.launch(Dispatchers.IO) {
+            try {
+                val builtinMcp = assets.open("builtin-mcp.json").bufferedReader().use { it.readText() }
+                if (!mcpConfigRepository.seedBuiltinServers(builtinMcp)) {
+                    FileLogger.w("AIEditorApp", "内置 MCP 配置未初始化，现有配置仍可使用")
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                FileLogger.w("AIEditorApp", "读取内置 MCP 配置失败: ${e.javaClass.simpleName}")
+            }
+        }
         // 语言服务器：App 被系统杀死时 stdio 进程拿不到旧句柄，会在容器里留成孤儿；
         // 这里按进程账本清一次（账本只认自家遗留进程，不会误伤 MCP/终端）。失败只记日志。
         appScope.launch {

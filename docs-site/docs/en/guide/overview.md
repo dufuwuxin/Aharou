@@ -16,12 +16,11 @@ Entries marked with a version (e.g. "since v1.11.0-dev") were introduced in that
 | Modes (three modes) | Permission control and use cases for Build / Plan / Auto |
 | Checkpoints & undo | Automatic snapshot before AI edits, one-tap safe rollback |
 | Terminal | Multi-tab sessions, auxiliary key bar, color and font settings |
-| Voice calls & reading aloud | Hands-free voice calls with floating-window subtitles, AI reply reading and auto read-aloud (voice input has been retired; the mic in the input bar only toggles calls) |
 | Built-in browser | WebView browser, with AI automation of web pages (navigate, click, fill forms, screenshot, and more) |
 | File browsing & code editing | Indented tree view, syntax highlighting, built-in code editor (since v1.11.0-dev), plus where workspace files live on the phone and how to reach them |
 | Git version management | Visual status management, branch switching, commit history, revert and delete (since v1.11.0-dev) |
 | Tablet & large screen | Responsive split panes, persistent sidebar, side-by-side workbench (since v1.11.0-dev) |
-| [Home-screen widget](/en/guide/widget) | Quick entries (new chat / open chat / voice call) and recent sessions, placed on the phone's home screen |
+| [Home-screen widget](/en/guide/widget) | Quick entries (new chat / open chat) and recent sessions, placed on the phone's home screen |
 
 ## Settings & Extension Index
 

@@ -4,9 +4,13 @@ import android.content.Context
 import com.aharou.R
 import com.aharou.feature.agent.domain.skill.Skill
 import com.aharou.feature.agent.domain.skill.SkillRepository
+import com.aharou.feature.plugin.runtime.HostPluginRuntime
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,6 +23,9 @@ class SlashCommandRegistryTest {
 
     private val context = mockk<Context>()
     private val skillRepository = mockk<SkillRepository>()
+    private val hostPlugins = mockk<HostPluginRuntime>()
+
+    init { every { hostPlugins.commands } returns MutableStateFlow(emptyList()) }
 
     private fun action(cmdName: String, descRes: Int, takesArgs: Boolean = false) =
         object : ActionCommandHandler {
@@ -36,7 +43,7 @@ class SlashCommandRegistryTest {
     private val init = action("init", R.string.slash_command_init_desc)
 
     private fun registry(vararg handlers: ActionCommandHandler) =
-        SlashCommandRegistry(handlers.toSet(), skillRepository, context)
+        SlashCommandRegistry(handlers.toSet(), skillRepository, hostPlugins, context)
 
     private fun prepare(registry: SlashCommandRegistry, skills: List<Skill>) {
         every { context.getString(R.string.slash_command_usage_desc) } returns "用量"
@@ -47,6 +54,51 @@ class SlashCommandRegistryTest {
     }
 
     // ---- 菜单合并 ----
+
+    @Test
+    fun commands_includePluginCommandsAndBuiltinsWinNameCollisions() {
+        val pluginCommands = MutableStateFlow(listOf(
+            HostPluginRuntime.PluginCommand("fixture", "extension", "extension", "Plugin command"),
+            HostPluginRuntime.PluginCommand("fixture", "usage", "usage", "Plugin usage")
+        ))
+        every { hostPlugins.commands } returns pluginCommands
+        val registry = registry(usage)
+        prepare(registry, listOf(skill("hello", "Same-name skill"), skill("report", "Report")))
+        assertEquals(listOf("usage", "hello", "report", "extension"), registry.commands.value.map { it.name })
+        assertEquals(SlashCommandKind.ACTION, registry.commands.value.first().kind)
+        assertTrue(registry.resolve("/hello one two") is SlashCommandRegistry.ResolvedCommand.SkillCommand)
+        val command = registry.resolve("/extension one two") as SlashCommandRegistry.ResolvedCommand.PluginCommand
+        assertEquals("extension", command.command.id)
+        assertEquals("one two", command.args)
+        assertTrue(registry.resolve("/usage") is SlashCommandRegistry.ResolvedCommand.Action)
+    }
+
+    @Test
+    fun commands_pluginCommandsUpdateAutomaticallyWhenAdded() = runBlocking {
+        val pluginCommands = MutableStateFlow(emptyList<HostPluginRuntime.PluginCommand>())
+        every { hostPlugins.commands } returns pluginCommands
+        val registry = registry(usage)
+        prepare(registry, emptyList())
+
+        pluginCommands.value = listOf(HostPluginRuntime.PluginCommand("fixture", "new", "new", "New command"))
+
+        withTimeout(2_000) { registry.commands.first { commands -> commands.any { it.name == "new" } } }
+        assertEquals(SlashCommandKind.PLUGIN, registry.commands.value.single { it.name == "new" }.kind)
+    }
+
+    @Test
+    fun commands_pluginCommandsDisappearAutomaticallyWhenRemoved() = runBlocking {
+        val plugin = HostPluginRuntime.PluginCommand("fixture", "old", "old", "Old command")
+        val pluginCommands = MutableStateFlow(listOf(plugin))
+        every { hostPlugins.commands } returns pluginCommands
+        val registry = registry(usage)
+        prepare(registry, emptyList())
+        assertTrue(registry.commands.value.any { it.name == "old" })
+
+        pluginCommands.value = emptyList()
+
+        withTimeout(2_000) { registry.commands.first { commands -> commands.none { it.name == "old" } } }
+    }
 
     @Test
     fun commands_builtinsFirstThenSkills() {

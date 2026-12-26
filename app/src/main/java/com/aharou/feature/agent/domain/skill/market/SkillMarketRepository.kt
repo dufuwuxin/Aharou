@@ -17,6 +17,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -29,6 +30,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -97,6 +100,16 @@ internal fun mergeClawHubModeration(
 internal fun effectiveClawHubVersion(selectedVersion: String, detailVersion: String?): String =
     selectedVersion.ifBlank { detailVersion.orEmpty() }
 
+internal val ANDROID_OFFICIAL_DEV_SKILL_DIRS = setOf(
+    "camerax",
+    "edge-to-edge",
+    "jetpack-compose-performance",
+    "migrate-xml-views-to-jetpack-compose",
+    "navigation-3",
+    "testing-setup",
+    "wear-compose-m3"
+)
+
 class SkillMarketRepository @Inject constructor(
     private val catalog: SkillMarketCatalog,
     private val installRepository: SkillInstallRepository,
@@ -148,15 +161,39 @@ class SkillMarketRepository @Inject constructor(
         onUpdate: ((List<MarketSkill>) -> Unit)? = null,
         useCache: Boolean = true
     ): MarketListing {
-        val source = sources()[sourceId] ?: return MarketListing(emptyList())
+        val definitions = sources()
+        val source = definitions[sourceId] ?: return MarketListing(emptyList())
         if (source.isClawHub) return MarketListing(emptyList())
-        if (useCache) readCache(sourceId)?.let { return MarketListing(it) }
+        val primary = listSource(sourceId, useCache) { listFrom(sourceId, source, onUpdate) }
+        if (sourceId != AHAROU_SOURCE_ID) return primary
 
-        val skills = runCatching { listFrom(sourceId, source, onUpdate) }.getOrElse {
-            FileLogger.w(TAG, "列技能失败（$sourceId）：${it.message}")
+        // Older cached catalogs may omit Android; a different revision needs a new allowlist review.
+        val androidSource = definitions[ANDROID_SOURCE_ID]
+            ?.takeIf { it.copy(name = emptyMap()) == PINNED_ANDROID_SOURCE }
+            ?: PINNED_ANDROID_SOURCE
+        // Cache each complete side, never a merged result that might be missing a source.
+        val android = listSource("aharou-android-dev-v1-${androidSource.branch}", useCache) {
+            listFromDirectory(ANDROID_SOURCE_ID, androidSource, onUpdate = null, allowedDirs = ANDROID_OFFICIAL_DEV_SKILL_DIRS)
+        }
+        return MarketListing(
+            skills = (primary.skills + android.skills.map { it.copy(sourceId = AHAROU_SOURCE_ID) })
+                .distinctBy { it.name.lowercase() },
+            failed = primary.failed || android.failed
+        )
+    }
+
+    private suspend fun listSource(
+        cacheId: String,
+        useCache: Boolean,
+        load: suspend () -> List<MarketSkill>
+    ): MarketListing {
+        if (useCache) readCache(cacheId)?.let { return MarketListing(it) }
+        val skills = runCatching { load() }.getOrElse {
+            if (it is CancellationException) throw it
+            FileLogger.w(TAG, "列技能失败（$cacheId）：${it.message}")
             return MarketListing(emptyList(), failed = true)
         }
-        writeCache(sourceId, skills)
+        writeCache(cacheId, skills)
         return MarketListing(skills)
     }
 
@@ -560,12 +597,14 @@ class SkillMarketRepository @Inject constructor(
     private suspend fun listFromDirectory(
         sourceId: String,
         source: SkillMarketSourceDef,
-        onUpdate: ((List<MarketSkill>) -> Unit)?
+        onUpdate: ((List<MarketSkill>) -> Unit)?,
+        allowedDirs: Set<String>? = null
     ): List<MarketSkill> = coroutineScope {
         val coord = coordOf(source)
         val prefix = source.path.trim('/')
         // 取不到就抛：让上层区分「源里确实一个技能都没有」与「没取到」
-        val files = fetchTree(coord) ?: error("目录获取失败：${source.repo}")
+        val files = fetchTree(coord, requireComplete = allowedDirs != null)
+            ?: error("目录获取失败：${source.repo}")
         val dirs = files
             .filter { it.substringAfterLast('/').equals(SKILL_FILE, ignoreCase = true) }
             // 根目录的 SKILL.md（单技能仓库）目录名是空串；不传第二参时 substringBeforeLast
@@ -573,6 +612,7 @@ class SkillMarketRepository @Inject constructor(
             .map { it.substringBeforeLast('/', "") }
             // prefix 为空 = 扫整仓；否则只要该目录本身或其子目录（地址直接指向技能目录时命中的是相等）
             .filter { prefix.isEmpty() || it == prefix || it.startsWith("$prefix/") }
+            .filter { allowedDirs == null || it in allowedDirs }
             // 跳过 `_template` 这类以短横线/下划线开头的脚手架目录
             .filterNot { it.substringAfterLast('/').startsWith("_") }
             .distinct()
@@ -580,6 +620,7 @@ class SkillMarketRepository @Inject constructor(
             // 按目录名去重，优先保留不在隐藏目录里的那份
             .sortedBy { d -> d.split('/').count { it.startsWith(".") } }
             .distinctBy { it.substringAfterLast('/').lowercase() }
+        if (allowedDirs != null && dirs.toSet() != allowedDirs) error("固定技能目录不完整：${source.repo}")
         if (dirs.isEmpty()) return@coroutineScope emptyList()
 
         // 第一步：只用目录名把列表铺出来，不用等任何 SKILL.md
@@ -612,6 +653,9 @@ class SkillMarketRepository @Inject constructor(
                 }
                 val fallback = dir.substringAfterLast('/')
                 val meta = text?.let { SkillFrontmatter.parse(it, fallback, appLanguage) }
+                if (allowedDirs != null && (meta == null || meta.name != fallback || meta.description.isBlank())) {
+                    error("技能说明获取失败：${source.repo}/$relative")
+                }
                 dir to (text to meta)
             }
         }.awaitAll().toMap()
@@ -638,8 +682,12 @@ class SkillMarketRepository @Inject constructor(
         SkillRepoAccess.Coord(source.host, source.repo, source.branch)
 
     /** 平台的文件树接口：一次拿回整棵树的文件路径（相对仓库根）。 */
-    private suspend fun fetchTree(coord: SkillRepoAccess.Coord): List<String>? {
+    private suspend fun fetchTree(coord: SkillRepoAccess.Coord, requireComplete: Boolean = false): List<String>? {
         val body = httpGetFastest(SkillRepoAccess.treeUrls(coord)) ?: return null
+        if (requireComplete) {
+            val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return null
+            if (root["truncated"] == JsonPrimitive(true)) return null
+        }
         return SkillRepoAccess.parseTree(coord.host, body)
     }
 
@@ -754,12 +802,24 @@ class SkillMarketRepository @Inject constructor(
         val failed: Boolean = false
     )
 
-    private companion object {
+    companion object {
         const val TAG = "SkillMarketRepository"
         const val USER_AGENT = "aharou-android"
         const val SKILL_FILE = "SKILL.md"
         const val CACHE_DIR = "aharou/skill-market-cache"
         const val CACHE_TTL_MS = 12 * 60 * 60 * 1000L
+        const val AHAROU_SOURCE_ID = "aharou"
+        const val ANDROID_SOURCE_ID = "android_official"
+
+        val PINNED_ANDROID_SOURCE = SkillMarketSourceDef(
+            kind = "directory",
+            repo = "android/skills",
+            branch = "bf68e2d66a992a1e6aeb7e9263293cc23fcbf475",
+            license = "Apache-2.0",
+            licenseFile = "LICENSE.txt",
+            licenseSha256 = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+        )
+
 
         /** 最多给多少个技能补读 SKILL.md。列表看得见的就几十条，再多是白耗流量。 */
         const val MAX_ENRICH = 120

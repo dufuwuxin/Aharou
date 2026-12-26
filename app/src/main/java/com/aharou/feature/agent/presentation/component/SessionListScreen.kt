@@ -96,6 +96,9 @@ fun SessionListScreen(
     var pendingDelete by remember { mutableStateOf<ChatSession?>(null) }
     var collapsedWorkspaces by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var pendingMove by remember { mutableStateOf<ChatSession?>(null) }
+    val sessionsById = remember(sessions, sessionGroups) {
+        (sessions + sessionGroups.values.flatten()).associateBy { it.id }
+    }
 
     // 根用 Box：内层 Column 铺满（标题 + 会话列表），右下角叠加一个棕黄色悬浮「新建会话」按钮。
     // 之前它顶在右上角、蓝色，不符合 Material「悬浮按钮在右下角」的惯例，也容易被当成操作菜单。
@@ -178,14 +181,16 @@ fun SessionListScreen(
                             }
                             items(groups[group].orEmpty(), key = { "session:${it.id}" }) { session ->
                                 SessionCard(session, currentSessionId, activeSessionIds, awaitingPermissionSessionIds,
-                                    onSelect, { pendingDelete = session }, { pendingMove = session })
+                                    onSelect, { pendingDelete = session }, { pendingMove = session },
+                                    sessionsById[session.forkParentSessionId]?.let { stringResource(R.string.chat_fork_origin, it.title) })
                             }
                         }
                     }
                 } else {
                     items(sessions, key = { it.id }) { session ->
                         SessionCard(session, currentSessionId, activeSessionIds, awaitingPermissionSessionIds,
-                            onSelect, { pendingDelete = session }, { pendingMove = session })
+                            onSelect, { pendingDelete = session }, { pendingMove = session },
+                            sessionsById[session.forkParentSessionId]?.let { stringResource(R.string.chat_fork_origin, it.title) })
                     }
                 }
             }
@@ -267,6 +272,7 @@ private fun SessionCard(
     onSelect: (ChatSession) -> Unit,
     onDelete: () -> Unit,
     onMove: () -> Unit,
+    forkOrigin: String? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -283,6 +289,7 @@ private fun SessionCard(
                 pinned = session.isPinned,
                 onClick = { onSelect(session) },
                 onLongClick = onDelete,
+                forkOrigin = forkOrigin,
                 trailing = {
                     IconButton(onClick = onMove, enabled = session.id !in activeSessionIds &&
                         session.id !in awaitingPermissionSessionIds) {

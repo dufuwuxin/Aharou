@@ -47,6 +47,18 @@ class BoundedLineReaderTest {
     }
 
     @Test
+    fun boundedLineRecordsPreservesTruncationFlagAndLegacyTextView() {
+        val records = boundedLineRecords { StringReader("x".repeat(11) + "\nok") }.toList()
+        assertEquals(2, records.size)
+        assertEquals("x".repeat(10), records[0].text)
+        assertTrue(records[0].truncated)
+        assertEquals("ok", records[1].text)
+        assertFalse(records[1].truncated)
+        assertEquals(listOf("x".repeat(10) + LINE_TRUNCATED_NOTE, "ok"),
+            boundedLines { StringReader("x".repeat(11) + "\nok") }.toList())
+    }
+
+    @Test
     fun boundedLines_returnsAllLinesInOrder() {
         val text = (1..1000).joinToString("\n") { "line$it" }
         val lines = boundedLines { text.reader() }.toList()

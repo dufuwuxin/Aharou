@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "id": "taixu.yazi",
+  "name": "Yazi",
+  "description": "Official Linux AArch64 Yazi and ya command-line tools. Aharou downloads the pinned upstream release, installs Python 3 through the selected container package manager only if absent, then launches Yazi in its native terminal PTY.",
+  "version": "26.9.1",
+  "publisher": "sxyazi/yazi; Aharou compatibility package",
+  "homepage": "https://github.com/sxyazi/yazi",
+  "category": "DEVELOPER",
+  "architectures": ["ARM64"],
+  "license": "MIT (upstream release LICENSE retained in package installation)",
+  "permissions": ["WORKSPACE_READ", "WORKSPACE_WRITE", "NETWORK to download the pinned release", "May install Python 3 in the selected container if absent"],
+  "launchType": "pty",
+  "installSteps": ["/bin/sh \"$TAIXU_PLUGIN_PAYLOAD/scripts/install.sh\""],
+  "verifyCommand": "\"$TAIXU_TOOL_DIR/bin/yazi\" --version && \"$TAIXU_TOOL_DIR/bin/ya\" --version && /bin/sh \"$TAIXU_PLUGIN_PAYLOAD/scripts/verify.sh\"",
+  "launchCommand": "yazi",
+  "commandLinks": ["yazi", "ya"],
+  "plugin": {
+    "id": "aharou.yazi",
+    "api": {"minimum": 1, "maximum": 1},
+    "execution": "PROCESS",
+    "extensions": [{"id": "launch", "point": "PROCESS"}],
+    "capabilities": [{"name": "WORKSPACE_READ", "target": "/root/workspace"}, {"name": "WORKSPACE_WRITE", "target": "/root/workspace"}, {"name": "NETWORK", "target": "fixed official upstream archive"}],
+    "dependencies": ["Python 3 for safe ZIP extraction; the Aharou helper installs it if missing"],
+    "resources": [],
+    "integrity": {}
+  }
+}

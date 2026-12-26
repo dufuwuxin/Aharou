@@ -29,25 +29,33 @@ class MessageArchiveStore internal constructor(private val root: File) {
 
     suspend fun prepareForStorage(entity: AgentMessageEntity): AgentMessageEntity = withContext(Dispatchers.IO) {
         mutex.withLock {
-            transform(entity) { field, value, maxBytes, text ->
-                val existing = value?.let { reference(it, field) }
-                if (value == null) null
-                else {
-                    val preview = if (text) MessagePersistenceUseCase.sanitizeContent(value)
-                    else MessagePersistenceUseCase.capBytes(value, maxBytes)
-                    if (preview == value && existing == null) value
+            val created = mutableListOf<File>()
+            try {
+                transform(entity) { field, value, maxBytes, text ->
+                    val existing = value?.let { reference(it, field) }
+                    if (value == null) null
                     else {
-                        currentCoroutineContext().ensureActive()
-                        val bytes = value.toByteArray(Charsets.UTF_8)
-                        val digest = hash(bytes)
-                        val target = archiveFile(entity, field, digest)
-                        writeAtomically(target, bytes)
-                        val marker = "\n[aharou-message-archive:v1:$field:$digest]"
-                        val bounded = if (text) MessagePersistenceUseCase.capBytes(preview, maxBytes - marker.toByteArray(Charsets.UTF_8).size)
-                        else ""
-                        bounded + marker
+                        val preview = if (text) MessagePersistenceUseCase.sanitizeContent(value)
+                        else MessagePersistenceUseCase.capBytes(value, maxBytes)
+                        if (preview == value && existing == null) value
+                        else {
+                            currentCoroutineContext().ensureActive()
+                            val bytes = value.toByteArray(Charsets.UTF_8)
+                            val digest = hash(bytes)
+                            val target = archiveFile(entity, field, digest)
+                            val alreadyExists = target.isFile
+                            writeAtomically(target, bytes)
+                            if (!alreadyExists) created += target
+                            val marker = "\n[aharou-message-archive:v1:$field:$digest]"
+                            val bounded = if (text) MessagePersistenceUseCase.capBytes(preview, maxBytes - marker.toByteArray(Charsets.UTF_8).size)
+                            else ""
+                            bounded + marker
+                        }
                     }
                 }
+            } catch (failure: Throwable) {
+                created.forEach { runCatching { it.delete() } }
+                throw failure
             }
         }
     }

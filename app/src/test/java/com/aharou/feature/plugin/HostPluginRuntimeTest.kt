@@ -6,6 +6,7 @@ import com.aharou.feature.plugin.runtime.HostPluginLoader
 import com.aharou.feature.plugin.runtime.HostPluginBridge
 import com.aharou.feature.plugin.domain.model.HostRuntimeSpec
 import com.aharou.feature.plugin.domain.model.PluginManifest
+import com.aharou.feature.plugin.domain.model.PluginSettingsPage
 import com.aharou.feature.agent.domain.tool.ToolRegistry
 import dagger.Lazy
 import io.mockk.*
@@ -13,6 +14,8 @@ import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.flow.toList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
@@ -67,7 +70,7 @@ class HostPluginRuntimeTest {
 
     @Test fun retiredHostHandlesAreReleasedWhileAnotherInstanceRemainsUsable() = runBlocking {
         val hosts = mutableListOf<com.aharou.plugin.api.PluginHost>()
-        val realBridge = HostPluginBridge(mockk(), Lazy { registry }, mockk(), com.aharou.feature.agent.domain.tool.ToolPermissionManager(), mockk(), mockk())
+        val realBridge = HostPluginBridge(mockk(), Lazy { registry }, mockk(), com.aharou.feature.agent.domain.tool.ToolPermissionManager(), mockk(), mockk(), mockk())
         val consumer = HostPluginRuntime(loader, Lazy { realBridge }, Lazy { registry })
         every { loader.load(any(), any()) } answers { object : AharouPlugin {
             override fun onLoad(host: com.aharou.plugin.api.PluginHost) { hosts.add(host) }
@@ -103,6 +106,147 @@ class HostPluginRuntimeTest {
         assertTrue(runCatching { runtime.load(manifest(), temp.root) }.isFailure)
         assertFalse(runtime.isLoaded("fixture"))
         assertTrue(registry.getToolNames().isEmpty())
+    }
+
+    @Test fun declaredSettingsPagesAreListedAndOnlyTheirIdsCreateViews() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun settingsPagesJson() = """[{"id":"account","title":"Account","description":"Profile settings"}]"""
+            override fun createSettingsPageView(pageId: String, androidContext: Any): Any? {
+                assertEquals("account", pageId)
+                return null
+            }
+        }
+            runtime.load(manifest(), temp.root)
+            assertEquals(listOf(PluginSettingsPage("account", "Account", "Profile settings")),
+                runtime.settingsPages("fixture"))
+            assertNull(runtime.createView("fixture", "account", mockk<android.content.Context>()))
+            assertTrue(runCatching {
+                runBlocking { runtime.createView("fixture", "undeclared", mockk<android.content.Context>()) }
+            }.isFailure)
+            runtime.unload("fixture")
+            assertTrue(runtime.settingsPages("fixture").isEmpty())
+        } finally {
+            runtime.unload("fixture")
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun duplicateSettingsPageIdsRejectThePluginGeneration() = runBlocking {
+        every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun settingsPagesJson() = """[{"id":"one","title":"One"},{"id":"one","title":"Again"}]"""
+        }
+        assertTrue(runCatching { runtime.load(manifest(), temp.root) }.isFailure)
+        assertFalse(runtime.isLoaded("fixture"))
+        assertTrue(runtime.settingsPages("fixture").isEmpty())
+        assertTrue(registry.getToolNames().isEmpty())
+    }
+
+    @Test fun declaredPluginCommandsAreInvocableAndRevokedWhenPluginUnloads() = runBlocking {
+        every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun commandsJson() = """[{"id":"summarize","name":"summarize","description":"Summarize selected text"}]"""
+            override fun executeCommand(commandId: String, arguments: String) = "$commandId:$arguments"
+        }
+        runtime.load(manifest(), temp.root)
+        assertEquals(listOf("summarize"), runtime.commands.value.map { it.name })
+        assertEquals("summarize:hello world", runtime.executeCommand("fixture", "summarize", "hello world"))
+        runtime.unload("fixture")
+        assertTrue(runtime.commands.value.isEmpty())
+        assertTrue(runCatching { runBlocking { runtime.executeCommand("fixture", "summarize", "again") } }.isFailure)
+    }
+
+    @Test fun scopedPluginWithoutCapabilitiesPublishesNoToolsCommandsOrViews() = runBlocking {
+        every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun toolsJson() = """[{"name":"probe","description":"Probe","inputSchema":{"type":"object","properties":{}}}]"""
+            override fun commandsJson() = """[{"id":"probe","name":"probe","description":"Probe"}]"""
+            override fun settingsPagesJson() = """[{"id":"screen","title":"Screen"}]"""
+            override fun createSettingsPageView(pageId: String, androidContext: Any): Any? = null
+        }
+        val scoped = manifest().copy(hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED"))
+        runtime.load(scoped, temp.root)
+        assertTrue(runtime.commands.value.isEmpty())
+        assertTrue(runtime.settingsPages("fixture").isEmpty())
+        assertTrue(registry.getToolNames().isEmpty())
+        assertTrue(runCatching { runBlocking { runtime.createView("fixture", "default", mockk<android.content.Context>()) } }.isFailure)
+        assertTrue(runCatching { runBlocking { runtime.createView("fixture", "screen", mockk<android.content.Context>()) } }.isFailure)
+        runtime.unload("fixture")
+    }
+
+    @Test fun scopedSessionComponentsAreNotLoadedWithoutUserGrantedCapability() = runBlocking {
+        every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun sessionComponentsJson(contextJson: String): String {
+                error("UNGRANTED_COMPONENT_CALLBACK_WAS_INVOKED")
+            }
+        }
+        val scoped = manifest().copy(permissions = listOf("UI_COMPONENTS"),
+            hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED"))
+        runtime.load(scoped, temp.root)
+        assertTrue(runtime.sessionComponents("""{"sessionId":"s","projectRoot":"/w"}""").isEmpty())
+        assertFalse(runtime.commands.value.any { it.pluginId == "fixture" })
+        runtime.unload("fixture")
+    }
+
+    @Test fun scopedProviderIsRegisteredInvocableAndRemovedOnUnload() = runBlocking {
+        every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun providersJson() = """[{"id":"chat","name":"Plugin Chat","models":["m1"]}]"""
+            override fun completeProvider(providerId: String, requestJson: String, contextJson: String): String {
+                assertEquals("chat", providerId)
+                assertTrue(contextJson.contains("request-1"))
+                return """{"content":"reply from provider","toolCalls":[],"inputTokens":7,"outputTokens":2}"""
+            }
+        }
+        val scoped = manifest().copy(permissions = listOf("PROVIDER"),
+            hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED"))
+        runtime.load(scoped, temp.root, setOf("PROVIDER"))
+        val provider = runtime.providers.value.single()
+        assertEquals("fixture", provider.pluginId)
+        assertEquals("chat", provider.id)
+        val result = runtime.streamProvider("fixture", "chat", "{}",
+            """{"sessionId":"request-1","projectRoot":"/workspace","mode":"BUILD"}""").toList()
+        assertTrue(result.single().contains("reply from provider"))
+        runtime.unload("fixture")
+        assertTrue(runtime.providers.value.isEmpty())
+        assertTrue(runCatching { runBlocking { runtime.streamProvider("fixture", "chat", "{}", "{}").toList() } }.isFailure)
+    }
+
+    @Test fun scopedSessionComponentsAreBoundToDeclaredSlotAndActions() = runBlocking {
+        every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun sessionComponentsJson(contextJson: String) = """[{"id":"status","slot":"chat_header","text":"Connected","actions":[{"id":"refresh","label":"Refresh"}]}]"""
+            override fun executeSessionComponentAction(componentId: String, actionId: String, contextJson: String) =
+                """[{"id":"status","slot":"chat_header","text":"Updated","actions":[]}]"""
+        }
+        val scoped = manifest().copy(permissions = listOf("UI_COMPONENTS"),
+            hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED"))
+        runtime.load(scoped, temp.root, setOf("UI_COMPONENTS"))
+        val contextJson = """{"sessionId":"session-1","projectRoot":"/workspace"}"""
+        val components = runtime.sessionComponents(contextJson)
+        assertEquals("Connected", components.single().text)
+        assertEquals("chat_header", components.single().slot)
+        val updated = runtime.executeSessionComponentAction("fixture", "status", "refresh", contextJson)
+        assertEquals("Updated", updated.single().text)
+        runtime.unload("fixture")
+        assertTrue(runCatching { runBlocking { runtime.executeSessionComponentAction("fixture", "status", "refresh", contextJson) } }.isFailure)
+    }
+
+    @Test fun duplicatePluginProviderIdsRejectTheCandidateGeneration() = runBlocking {
+        every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun providersJson() = """[{"id":"chat","name":"One","models":["a"]},{"id":"CHAT","name":"Two","models":["b"]}]"""
+        }
+        val scoped = manifest().copy(permissions = listOf("PROVIDER"),
+            hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED"))
+        assertTrue(runCatching { runtime.load(scoped, temp.root, setOf("PROVIDER")) }.isFailure)
+        assertFalse(runtime.isLoaded("fixture"))
+        assertTrue(runtime.providers.value.isEmpty())
+    }
+
+    @Test fun duplicatePluginCommandNamesRejectTheCandidateGeneration() = runBlocking {
+        every { loader.load(any(), any()) } returns object : AharouPlugin {
+            override fun commandsJson() = """[{"id":"one","name":"go","description":"One"},{"id":"two","name":"GO","description":"Two"}]"""
+        }
+        assertTrue(runCatching { runtime.load(manifest(), temp.root) }.isFailure)
+        assertFalse(runtime.isLoaded("fixture"))
+        assertTrue(runtime.commands.value.isEmpty())
     }
 
     @Test fun toolConsumerUsesMetadataAndUnloadRevokesOnlyOwnedTools() = runBlocking {
