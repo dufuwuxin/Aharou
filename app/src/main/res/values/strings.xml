@@ -39,7 +39,7 @@
     <string name="sidebar_feature_ai_title">AI 助手</string>
     <string name="sidebar_feature_memory">记忆库</string>
     <string name="sidebar_feature_skills">技能</string>
-    <string name="sidebar_feature_agents">成员与团队</string>
+    <string name="sidebar_feature_agents">角色</string>
     <string name="sidebar_feature_tools">工具与 MCP</string>
     <string name="sidebar_feature_workspace_title">开发工作台</string>
     <string name="sidebar_feature_terminal">终端</string>
@@ -1645,7 +1645,7 @@
     <string name="subagent_max_depth_off">0 · 禁止派发成员</string>
     <string name="subagent_max_depth_main_only">1 · 仅主代理可派发</string>
     <string name="subagent_max_depth_nested">2 · 成员可再派发一层（默认）</string>
-    <string name="settings_teams">团队</string>
+    <string name="settings_teams">角色流程</string>
     <string name="settings_team_experts">角色卡</string>
     <string name="settings_team_experts_desc">先定义角色卡的职责、提示词和工具；加入团队后才成为该团队的成员或管理员</string>
     <string name="settings_team_experts_manage">管理角色卡</string>
@@ -4626,7 +4626,7 @@
     <string name="chat_mode_plan_description">只读规划；不执行修改操作。</string>
     <string name="chat_mode_build_description">需确认的操作会先征求批准。</string>
     <string name="chat_effort_with_service_tier">%1$s · %2$s</string>
-    <string name="tools_tab_custom">自建工具</string>
+    <string name="tools_tab_custom">工具</string>
     <string name="tools_tab_scripts">脚本</string>
     <string name="tools_tab_builtin">内置工具</string>
     <string name="providers_library_search">搜索供应商、连接名称或地址</string>

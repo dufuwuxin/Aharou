@@ -57,7 +57,7 @@ private fun SettingsSection.searchAliases(): List<String> = when (this) {
     SettingsSection.Memory -> listOf("memory", "上下文", "context")
     SettingsSection.Skills -> listOf("skill")
     SettingsSection.SubAgents -> listOf("subagents", "子代理")
-    SettingsSection.Teams -> listOf("team", "成员与团队", "团队")
+    SettingsSection.Teams -> listOf("team", "角色流程", "成员与团队", "团队")
     SettingsSection.Tools -> listOf("tools", "工具与 mcp", "工具与MCP")
     SettingsSection.SpecialPermissions -> listOf("special permissions", "授权")
     SettingsSection.General -> listOf("preferences", "偏好", "上下文分层管理", "压缩")
