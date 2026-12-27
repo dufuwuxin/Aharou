@@ -4485,7 +4485,7 @@
     <string name="providers_library_empty">没有匹配的供应商。可修改搜索，或在「显示/隐藏」中恢复供应商。</string>
     <string name="route_groups_title">路由组</string>
     <string name="route_groups_summary">按顺序为主代理和跟随的成员分配模型</string>
-    <string name="route_groups_hint">主代理使用第一个模型，跟随成员从第二个开始依次分配，超出后循环复用。角色固定模型优先。选择组只影响新会话，已运行成员保留原分配。</string>
+    <string name="route_groups_hint">主代理使用第一个模型，跟随成员按所选策略从第二个开始分配；可用轮询或按权重平滑分配。角色固定模型优先。新策略只影响后续分配，已运行成员保留原分配。</string>
     <string name="route_group_create">创建路由组</string>
     <string name="route_group_use">用作新会话默认</string>
     <string name="route_group_selected">当前默认路由组</string>
@@ -4493,6 +4493,13 @@
     <string name="route_groups_empty">还没有路由组。创建后按勾选顺序添加模型。</string>
     <string name="route_group_delete_hint">删除组不会改动正在运行的成员。新会话需重新选择可用的模型或路由组。</string>
     <string name="route_group_move_up">上移</string>
+    <string name="route_group_strategy_round_robin">轮询</string>
+    <string name="route_group_strategy_weighted">按权重分配</string>
+    <string name="route_group_round_robin_hint">每次任务提交后轮到下一个模型；编辑顺序调整优先级。</string>
+    <string name="route_group_weighted_hint">按每个模型的权重平滑分配任务。权重范围 1–1000；只改变后续任务，不重分已有成员。</string>
+    <string name="route_group_weight">权重 %1$d</string>
+    <string name="route_group_weight_decrease">减少权重</string>
+    <string name="route_group_weight_increase">增加权重</string>
     <string name="skills_types_multi_hint">可勾选多个分类，按选择顺序加载共通指导；自由标签会保留。</string>
     <string name="skills_scope_all">全部作用域</string>
     <string name="skills_tags_ungrouped">未分类</string>

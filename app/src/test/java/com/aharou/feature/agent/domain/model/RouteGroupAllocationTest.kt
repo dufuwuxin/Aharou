@@ -42,6 +42,53 @@ class RouteGroupAllocationTest {
         assertEquals(b, existing)
     }
 
+    @Test fun `weighted strategy preserves weighted ratio and peek does not spend a slot`() {
+        val allocation = RouteGroupAllocation()
+        val weighted = group.copy(
+            strategy = com.aharou.feature.settings.domain.model.ModelRouteStrategy.WEIGHTED,
+            models = listOf(group.models[0].copy(weight = 3), group.models[1].copy(weight = 1)),
+        )
+        assertEquals(b, allocation.peek("weighted", weighted))
+        val selected = List(40) { allocation.assign("weighted", weighted) }
+        assertEquals(30, selected.count { it == a })
+        assertEquals(10, selected.count { it == b })
+    }
+
+    @Test fun `weighted strategy always skips the main slot for the first member`() {
+        val allocation = RouteGroupAllocation()
+        val weighted = group.copy(
+            strategy = com.aharou.feature.settings.domain.model.ModelRouteStrategy.WEIGHTED,
+            models = listOf(group.models[0].copy(weight = 1000), group.models[1].copy(weight = 1)),
+        )
+        assertEquals(b, allocation.peek("parent", weighted))
+        assertEquals(b, allocation.assign("parent", weighted))
+        assertEquals(a, allocation.assign("parent", weighted))
+    }
+
+    @Test fun `weighted allocation state is independent by parent and group`() {
+        val allocation = RouteGroupAllocation()
+        val weighted = group.copy(
+            strategy = com.aharou.feature.settings.domain.model.ModelRouteStrategy.WEIGHTED,
+            models = group.models.take(2),
+        )
+        assertEquals(b, allocation.peek("parent", weighted))
+        assertEquals(b, allocation.assign("parent", weighted))
+        assertEquals(b, allocation.assign("other", weighted))
+        assertEquals(a, allocation.assign("parent", weighted))
+        assertEquals(b, allocation.assign("parent", group.copy(id = "other")))
+    }
+
+    @Test fun `editing weighted members resets state but keeps the first follower slot`() {
+        val allocation = RouteGroupAllocation()
+        val weighted = group.copy(strategy = com.aharou.feature.settings.domain.model.ModelRouteStrategy.WEIGHTED)
+        allocation.assign("parent", weighted)
+        allocation.assign("parent", weighted)
+        val changed = weighted.copy(models = listOf(weighted.models[0].copy(weight = 4), weighted.models[1]))
+        assertEquals(b, allocation.peek("parent", changed))
+        assertEquals(b, allocation.assign("parent", changed))
+        assertEquals(a, allocation.assign("parent", changed))
+    }
+
     @Test fun `concurrent parent allocations have no lost advances`() {
         val allocation = RouteGroupAllocation()
         val executor = Executors.newFixedThreadPool(6)

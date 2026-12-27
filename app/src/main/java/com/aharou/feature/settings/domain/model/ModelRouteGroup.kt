@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -11,10 +12,13 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** An ordered set of public provider/model references used as one selectable model. */
+enum class ModelRouteStrategy { ROUND_ROBIN, WEIGHTED }
+
 data class ModelRouteGroup(
     val id: String,
     val name: String,
     val models: List<ModelRouteMember>,
+    val strategy: ModelRouteStrategy = ModelRouteStrategy.ROUND_ROBIN,
 ) {
     val selectionId: String get() = "route:$id"
 
@@ -24,9 +28,13 @@ data class ModelRouteGroup(
     }
 }
 
-data class ModelRouteMember(val providerId: String, val model: String)
+data class ModelRouteMember(val providerId: String, val model: String, val weight: Int = 1)
 
-data class ModelRouteGroupForm(val name: String, val models: List<ModelRouteMember>)
+data class ModelRouteGroupForm(
+    val name: String,
+    val models: List<ModelRouteMember>,
+    val strategy: ModelRouteStrategy = ModelRouteStrategy.ROUND_ROBIN,
+)
 
 /** Stable JSON codec shared by DataStore and the config bridge. */
 object ModelRouteGroupCodec {
@@ -38,6 +46,7 @@ object ModelRouteGroupCodec {
                 put("id", JsonPrimitive(group.id))
                 put("name", JsonPrimitive(group.name))
                 put("models", members(group.models))
+                put("strategy", JsonPrimitive(group.strategy.name.lowercase()))
             })
         }
     }.toString()
@@ -50,6 +59,8 @@ object ModelRouteGroupCodec {
                 id = value.requiredText("id"),
                 name = value.requiredText("name"),
                 models = decodeMembers(value["models"] ?: error("models is required")),
+                strategy = value["strategy"]?.jsonPrimitive?.content?.let(::parseStrategy)
+                    ?: ModelRouteStrategy.ROUND_ROBIN,
             ))
         }
     }
@@ -57,14 +68,19 @@ object ModelRouteGroupCodec {
     fun form(group: ModelRouteGroup): JsonObject = buildJsonObject {
         put("name", JsonPrimitive(group.name))
         put("models", members(group.models))
+        put("strategy", JsonPrimitive(group.strategy.name.lowercase()))
     }
 
     fun parseForm(raw: String): ModelRouteGroupForm {
         val value = json.parseToJsonElement(raw).jsonObject
-        require(value.keys == setOf("name", "models")) { "model route form contains unsupported fields" }
+        require(value.keys.all { it in setOf("name", "models", "strategy") } && value.keys.containsAll(setOf("name", "models"))) {
+            "model route form fields are invalid"
+        }
         val form = ModelRouteGroupForm(
             name = value.requiredText("name").trim(),
             models = decodeMembers(value["models"] ?: error("models is required")),
+            strategy = value["strategy"]?.let { parseStrategy(it.jsonPrimitive.content) }
+                ?: ModelRouteStrategy.ROUND_ROBIN,
         )
         require(form.name.isNotBlank()) { "name must not be blank" }
         require(form.name.length <= 80) { "name is too long" }
@@ -84,15 +100,29 @@ object ModelRouteGroupCodec {
             add(buildJsonObject {
                 put("providerId", JsonPrimitive(member.providerId))
                 put("model", JsonPrimitive(member.model))
+                if (member.weight != 1) put("weight", JsonPrimitive(member.weight))
             })
         }
+    }
+
+    private fun parseStrategy(raw: String): ModelRouteStrategy = when (raw.trim().lowercase()) {
+        "round_robin" -> ModelRouteStrategy.ROUND_ROBIN
+        "weighted" -> ModelRouteStrategy.WEIGHTED
+        else -> error("strategy is unsupported")
     }
 
     private fun decodeMembers(element: kotlinx.serialization.json.JsonElement): List<ModelRouteMember> =
         element.jsonArray.map { item ->
             val value = item.jsonObject
-            require(value.keys == setOf("providerId", "model")) { "model reference contains unsupported fields" }
-            ModelRouteMember(value.requiredText("providerId"), value.requiredText("model"))
+            require(value.keys.all { it in setOf("providerId", "model", "weight") } &&
+                value.keys.containsAll(setOf("providerId", "model"))) { "model reference fields are invalid" }
+            val weightValue = value["weight"]
+            val weight = when (weightValue) {
+                null -> 1
+                else -> (weightValue as? JsonPrimitive)?.intOrNull ?: error("weight must be an integer")
+            }
+            require(weight in 1..1000) { "model weight must be between 1 and 1000" }
+            ModelRouteMember(value.requiredText("providerId"), value.requiredText("model"), weight)
                 .also { require(it.providerId.isNotBlank() && it.model.isNotBlank()) }
         }
 

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.aharou.feature.settings.data.repository.ModelRouteGroupRepository
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
+import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,11 +42,11 @@ class ModelRouteGroupViewModel @Inject constructor(
         .map { ModelRouteGroup.idFromSelection(it).orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
-    suspend fun create(name: String, models: List<ModelRouteMember>): ModelRouteGroup =
-        repository.create(name, models)
+    suspend fun create(name: String, models: List<ModelRouteMember>, strategy: ModelRouteStrategy): ModelRouteGroup =
+        repository.create(name, models, strategy)
 
-    suspend fun update(id: String, name: String, models: List<ModelRouteMember>): ModelRouteGroup =
-        repository.update(id, name, models)
+    suspend fun update(id: String, name: String, models: List<ModelRouteMember>, strategy: ModelRouteStrategy): ModelRouteGroup =
+        repository.update(id, name, models, strategy)
 
     suspend fun delete(id: String): Boolean {
         val removed = repository.delete(id)
