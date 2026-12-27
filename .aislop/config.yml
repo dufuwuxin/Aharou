@@ -1,6 +1,0 @@
-# The ESLint workflow installs these modules transiently.
-imports:
-  provided:
-    - '@eslint/js'
-    - globals
-    - '@typescript-eslint/parser'

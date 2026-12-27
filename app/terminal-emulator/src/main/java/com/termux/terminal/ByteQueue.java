@@ -23,7 +23,8 @@ final class ByteQueue {
                 try {
                     wait();
                 } catch (InterruptedException e) {
-                    // Ignore.
+                    Thread.currentThread().interrupt();
+                    return -1;
                 }
             } else {
                 return 0;
@@ -86,7 +87,8 @@ final class ByteQueue {
                     try {
                         wait();
                     } catch (InterruptedException e) {
-                        // Ignore.
+                        Thread.currentThread().interrupt();
+                        return false;
                     }
                 }
                 if (!mOpen) return false;

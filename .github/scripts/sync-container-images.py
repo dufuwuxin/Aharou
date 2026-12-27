@@ -248,14 +248,13 @@ def download(url: str, dest: str) -> bool:
             return True
         except Exception as e:  # noqa: BLE001
             print(f"    下载失败（第 {attempt + 1} 次）：{e}")
+            if attempt == 2:
+                return False
         finally:
             if temp_fd is not None:
                 os.close(temp_fd)
             if temp_name is not None and directory_fd is not None:
-                try:
-                    os.unlink(temp_name, dir_fd=directory_fd)
-                except OSError:
-                    pass
+                os.unlink(temp_name, dir_fd=directory_fd)
             if directory_fd is not None:
                 os.close(directory_fd)
         time.sleep(2 * (attempt + 1))
@@ -1041,10 +1040,7 @@ def slim_rootfs(src_tar: str, dest_tar: str, distro: str = "") -> None:
         if output_fd is not None:
             os.close(output_fd)
         if output_temp is not None and directory_fd is not None:
-            try:
-                os.unlink(output_temp, dir_fd=directory_fd)
-            except OSError:
-                pass
+            os.unlink(output_temp, dir_fd=directory_fd)
         if directory_fd is not None:
             os.close(directory_fd)
         shutil.rmtree(work, ignore_errors=True)

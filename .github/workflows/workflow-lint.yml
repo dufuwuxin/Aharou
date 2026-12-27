@@ -9,6 +9,8 @@ on:
         default: false
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
     paths: &workflow_paths
       - '.github/workflows/*.yml'
       - '.github/workflows/*.yaml'
@@ -28,9 +30,6 @@ on:
       - '.github/scripts/test_void_toolchain.py'
       - 'resources/extensions/language-servers/**'
       - 'app/android/src/main/assets/language-extensions/catalog.json'
-  pull_request:
-    branches: [main]
-    paths: *workflow_paths
 
 permissions:
   contents: read

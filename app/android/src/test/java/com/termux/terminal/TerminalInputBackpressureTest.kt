@@ -194,6 +194,29 @@ class TerminalInputBackpressureTest {
         } finally { session.cleanupResources(0) }
     }
 
+    @Test fun interruptedReadReturnsAndRestoresInterrupt() {
+        val queue = ByteQueue(1)
+        val task = FutureTask { queue.read(ByteArray(1), true) }
+        val worker = Thread(task, "byte-queue-interrupted-read")
+        worker.start()
+        worker.interrupt()
+        assertEquals(-1, task.get(1, TimeUnit.SECONDS))
+        worker.join(1000)
+        assertTrue(worker.isInterrupted)
+    }
+
+    @Test fun interruptedWriteReturnsAndRestoresInterrupt() {
+        val queue = ByteQueue(1)
+        assertTrue(queue.tryWrite(byteArrayOf(1), 0, 1))
+        val task = FutureTask { queue.write(byteArrayOf(2), 0, 1) }
+        val worker = Thread(task, "byte-queue-interrupted-write")
+        worker.start()
+        worker.interrupt()
+        assertFalse(task.get(1, TimeUnit.SECONDS))
+        worker.join(1000)
+        assertTrue(worker.isInterrupted)
+    }
+
     @Test fun tryWriteWrapsInOrderAndClosedQueueRejects() {
         val queue = ByteQueue(5)
         assertTrue(queue.tryWrite(byteArrayOf(1, 2, 3, 4), 0, 4))

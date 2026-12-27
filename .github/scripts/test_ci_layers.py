@@ -1135,6 +1135,20 @@ exit "$PRECLI_EXIT"
         self.assertIn(":app:assembleArmsoloDebug", final)
         self.assertNotIn(":app:assembleArmsoloDebug", text[:text.index("  build:\n")])
 
+    def test_security_workflows_run_on_every_main_push(self):
+        source = (ROOT / ".github/workflows/source-security.yml").read_text(encoding="utf-8")
+        source_push = source.split("  push:\n", 1)[1].split("  pull_request:\n", 1)[0]
+        source_pr = source.split("  pull_request:\n", 1)[1].split("  workflow_dispatch:\n", 1)[0]
+        self.assertNotIn("paths:", source_push)
+        self.assertIn("paths:", source_pr)
+
+        lint = (ROOT / ".github/workflows/workflow-lint.yml").read_text(encoding="utf-8")
+        lint_push = lint.split("  push:\n", 1)[1].split("  pull_request:\n", 1)[0]
+        lint_pr = lint.split("  pull_request:\n", 1)[1].split("\n\npermissions:", 1)[0]
+        self.assertNotIn("paths:", lint_push)
+        self.assertIn("paths: &workflow_paths", lint_pr)
+        self.assertIn("- '.github/workflows/*.yml'", lint_pr)
+
     def test_clear_reports_does_not_follow_symlink_parent(self):
         with tempfile.TemporaryDirectory(prefix="ci-report-clear-") as folder:
             root = Path(folder)

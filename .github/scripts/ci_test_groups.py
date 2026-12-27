@@ -1,6 +1,7 @@
 """Run disjoint app test domains on the existing, shared Android test variant."""
 
 import argparse
+import errno
 import os
 import re
 import shutil
@@ -131,8 +132,9 @@ def _ensure_directory(root: Path, relative: Path) -> None:
         for index, part in enumerate(relative.parts):
             try:
                 os.mkdir(part, 0o700, dir_fd=descriptor)
-            except FileExistsError:
-                pass
+            except FileExistsError as error:
+                if error.errno != errno.EEXIST:
+                    raise
             child = os.open(part, flags, dir_fd=descriptor)
             os.close(descriptor)
             descriptor = child

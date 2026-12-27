@@ -1998,14 +1998,11 @@ public final class TerminalEmulator {
                     for (int charIndex = 0; ; charIndex++) {
                         boolean endOfInput = charIndex == textParameter.length();
                         if (endOfInput || textParameter.charAt(charIndex) == ';') {
+                            int colorToReset;
                             try {
-                                int colorToReset = Integer.parseInt(textParameter.substring(lastIndex, charIndex));
-                                if (colorToReset >= 0 && colorToReset <= 255) {
-                                    mColors.reset(colorToReset);
-                                    mSession.onColorsChanged();
-                                }
+                                colorToReset = Integer.parseInt(textParameter.substring(lastIndex, charIndex));
                             } catch (NumberFormatException e) {
-                                // Ignore.
+                                continue;
                             }
                             if (endOfInput) break;
                             lastIndex = charIndex + 1;
