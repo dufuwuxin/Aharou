@@ -26,7 +26,11 @@ class MemorySyncSettings @Inject constructor(
     val cloudSearchConfiguration = cloudState.asStateFlow()
     private val cloudListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == KEY_CLOUD_SEARCH_ENABLED || key == KEY_CLOUD_SEARCH_ENDPOINT) cloudState.value = cloudConfiguration()
-    }.also { prefs.registerOnSharedPreferenceChangeListener(it) }
+    }
+
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(cloudListener)
+    }
 
 
     /** 用户自己的记忆仓库地址；空串表示没配过，此时不提供同步。 */

@@ -1,6 +1,5 @@
 package com.aharou.feature.settings.data
 
-import android.content.Context
 import com.aharou.core.config.ConfigRegistry
 import com.aharou.core.config.ConfigRisk
 import com.aharou.core.config.fields.DataStoreBoolField
@@ -9,7 +8,6 @@ import com.aharou.core.config.fields.DataStoreIntField
 import com.aharou.core.config.fields.DataStoreStrField
 import com.aharou.feature.settings.data.repository.ProxySettingsRepository
 import com.aharou.feature.settings.domain.model.ProxyType
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -24,7 +22,6 @@ import javax.inject.Singleton
  */
 @Singleton
 class ConfigNetworkFields @Inject constructor(
-    @param:ApplicationContext context: Context,
     private val proxySettings: ProxySettingsRepository,
 ) {
 

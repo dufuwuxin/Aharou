@@ -1,9 +1,7 @@
 package com.aharou.feature.agent.domain.tool.device
 
-import android.content.Context
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.domain.tool.ToolResult
-import dagger.hilt.android.qualifiers.ApplicationContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -24,7 +22,6 @@ import org.json.JSONObject
  */
 @Singleton
 class WeatherHandler @Inject constructor(
-    @param:ApplicationContext context: Context,
     private val location: LocationHandler,
 ) {
 

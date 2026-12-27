@@ -2,6 +2,7 @@ package com.aharou.feature.agent.domain.tool.memory
 
 import android.app.Application
 import android.content.Context
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.aharou.core.config.ConfigAccess
 import com.aharou.core.config.ConfigError
@@ -27,6 +28,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
@@ -45,6 +47,17 @@ class CloudMemorySearchToolTest {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("aharou_memory_sync", Context.MODE_PRIVATE).edit().clear().commit()
         settings = MemorySyncSettings(context)
+    }
+
+    @Test fun externalPreferenceChangesReachCloudSearchConfiguration() {
+        val preferences = context.getSharedPreferences("aharou_memory_sync", Context.MODE_PRIVATE)
+        assertTrue(preferences.edit()
+            .putBoolean("cloud_search_enabled", true)
+            .putString("cloud_search_endpoint", "https://memory.example.invalid/external")
+            .commit())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(settings.cloudSearchConfiguration.value.enabled)
+        assertEquals("https://memory.example.invalid/external", settings.cloudSearchConfiguration.value.endpoint)
     }
 
     @Test fun defaultOffAndEmptyPersistWithoutChangingGitSyncSettings() {

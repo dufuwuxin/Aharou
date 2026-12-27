@@ -1,6 +1,5 @@
 package com.aharou.feature.localmodel.domain
 
-import android.content.Context
 import com.aharou.core.util.FileLogger
 import io.mockk.Runs
 import io.mockk.every
@@ -50,7 +49,7 @@ class LocalModelDownloaderTest {
         mockkObject(FileLogger)
         every { FileLogger.w(any(), any(), any()) } just Runs
         every { FileLogger.i(any(), any()) } just Runs
-        try { block(LocalModelDownloader(mockk<Context>()).apply {
+        try { block(LocalModelDownloader().apply {
             callFactory =
                 okhttp3.OkHttpClient.Builder().connectionSpecs(listOf(okhttp3.ConnectionSpec.CLEARTEXT)).build()
         }) }

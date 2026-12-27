@@ -76,7 +76,7 @@ class TaskToolTest {
     private val registry = TeamRunRegistry()
     private val eventBus = SubAgentEventBus(MaxRunningSource { 15 }, CommunicationEnabledSource { true }, registry)
     private val tool = TaskTool(
-        sessions, mockk(), mockk(), eventBus, definitions, mockk(), providers, SubAgentWriteLease(),
+        sessions, mockk(), eventBus, definitions, mockk(), providers, SubAgentWriteLease(),
         mockk(), registry, settings,
     )
 
@@ -181,7 +181,7 @@ class TaskToolTest {
         val teams = TeamTasks(teamRepository, definitions, MaxRunningSource { 2 }, executor,
             ApplicationProvider.getApplicationContext())
         val teamTool = TaskTool(
-            sessions, mockk(), messages, runEventBus, definitions, teams, providers, SubAgentWriteLease(),
+            sessions, messages, runEventBus, definitions, teams, providers, SubAgentWriteLease(),
             executor, runRegistry, settings,
         )
         teamTool.modelRoutes = routes

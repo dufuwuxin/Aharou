@@ -53,7 +53,6 @@ data class DefinitionTarget(val path: String, val line: Int, val column: Int)
 class EditorLspManager @Inject constructor(
     private val profileResolver: com.aharou.feature.agent.domain.container.ContainerProfileResolver,
     private val engine: LinuxContainerEngine,
-    installer: LanguageServerInstaller,
     private val pathHomeResolver: PathHomeResolver,
     private val runtimeProcessStore: RuntimeProcessStore,
     private val workspaceRepository: WorkspaceRepository,

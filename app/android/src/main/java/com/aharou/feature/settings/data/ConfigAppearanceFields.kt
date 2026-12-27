@@ -1,6 +1,5 @@
 package com.aharou.feature.settings.data
 
-import android.content.Context
 import android.net.Uri
 import com.aharou.core.config.ConfigError
 import com.aharou.core.config.ConfigRegistry
@@ -18,7 +17,6 @@ import com.aharou.feature.settings.data.repository.LogSettingsRepository
 import com.aharou.feature.settings.data.repository.ScreenOnSettingsRepository
 import com.aharou.feature.settings.data.repository.ThemeSettingsRepository
 import com.aharou.feature.terminal.data.repository.TerminalSettingsRepository
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,7 +29,6 @@ import javax.inject.Singleton
  */
 @Singleton
 class ConfigAppearanceFields @Inject constructor(
-    @param:ApplicationContext context: Context,
     private val themeSettings: ThemeSettingsRepository,
     private val backgroundSettings: BackgroundSettingsRepository,
     private val editorSettings: EditorSettingsRepository,

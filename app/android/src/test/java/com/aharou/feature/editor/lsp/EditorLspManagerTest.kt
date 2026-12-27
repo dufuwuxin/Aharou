@@ -35,7 +35,6 @@ class EditorLspManagerTest {
             remoteResolver = mockk(relaxed = true),
             profileResolver = mockk(relaxed = true),
             engine = mockk<LinuxContainerEngine>(relaxed = true),
-            installer = mockk<LanguageServerInstaller>(relaxed = true),
             pathHomeResolver = resolver,
             runtimeProcessStore = mockk<RuntimeProcessStore>(relaxed = true),
             workspaceRepository = mockk<WorkspaceRepository>(relaxed = true),
