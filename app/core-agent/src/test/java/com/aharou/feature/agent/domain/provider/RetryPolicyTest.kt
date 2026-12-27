@@ -43,6 +43,7 @@ class RetryPolicyTest {
             }
             org.junit.Assert.fail("Expected timeout")
         } catch (e: SocketTimeoutException) {
+            assertTrue(SocketTimeoutException::class.java.isInstance(e))
             assertEquals(true, cancelled)
         }
     }
@@ -86,6 +87,7 @@ class RetryPolicyTest {
             }
             org.junit.Assert.fail("Expected timeout")
         } catch (e: SocketTimeoutException) {
+            assertTrue(SocketTimeoutException::class.java.isInstance(e))
             assertEquals(0L, released.count)
         }
     }
@@ -136,6 +138,7 @@ class RetryPolicyTest {
             }
             org.junit.Assert.fail("Expected timeout")
         } catch (e: SocketTimeoutException) {
+            assertTrue(SocketTimeoutException::class.java.isInstance(e))
             assertEquals(true, call.isCanceled)
         } finally {
             release.countDown()
