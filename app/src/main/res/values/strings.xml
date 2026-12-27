@@ -1361,6 +1361,7 @@
     <string name="plugin_busy">处理中…</string>
     <string name="plugin_no_service">非常驻服务</string>
     <string name="plugin_permissions">权限：%1$s</string>
+    <string name="plugin_capability_grants">插件能力授权</string>
     <string name="plugin_uninstall_title">卸载插件</string>
     <string name="plugin_uninstall_message">确定卸载「%1$s」？插件目录与其服务会被移除。</string>
     <string name="plugin_confirm">卸载</string>

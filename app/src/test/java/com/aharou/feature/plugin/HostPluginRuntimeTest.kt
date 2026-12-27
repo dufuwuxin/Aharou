@@ -147,7 +147,8 @@ class HostPluginRuntimeTest {
             override fun commandsJson() = """[{"id":"summarize","name":"summarize","description":"Summarize selected text"}]"""
             override fun executeCommand(commandId: String, arguments: String) = "$commandId:$arguments"
         }
-        runtime.load(manifest(), temp.root)
+        runtime.load(manifest().copy(permissions = listOf("COMMANDS"),
+            hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED")), temp.root)
         assertEquals(listOf("summarize"), runtime.commands.value.map { it.name })
         assertEquals("summarize:hello world", runtime.executeCommand("fixture", "summarize", "hello world"))
         runtime.unload("fixture")
@@ -228,7 +229,9 @@ class HostPluginRuntimeTest {
         every { loader.load(any(), any()) } returns object : AharouPlugin {
             override fun commandsJson() = """[{"id":"one","name":"go","description":"One"},{"id":"two","name":"GO","description":"Two"}]"""
         }
-        assertTrue(runCatching { runtime.load(manifest(), temp.root) }.isFailure)
+        val scoped = manifest().copy(permissions = listOf("COMMANDS"),
+            hostRuntime = manifest().hostRuntime!!.copy(capabilityMode = "SCOPED"))
+        assertTrue(runCatching { runtime.load(scoped, temp.root) }.isFailure)
         assertFalse(runtime.isLoaded("fixture"))
         assertTrue(runtime.commands.value.isEmpty())
     }

@@ -16,7 +16,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aharou.R
+import com.aharou.core.ui.AppSwitch
 import com.aharou.core.theme.Spacing
 import com.aharou.core.theme.semanticColors
 import com.aharou.feature.plugin.domain.model.InstalledPlugin
@@ -351,8 +351,11 @@ private fun PluginCard(
                         title = capability,
                         enabled = !anyBusy,
                         trailing = {
-                            Switch(checked = capability in plugin.grantedCapabilities, enabled = !anyBusy,
-                                onCheckedChange = { onCapabilityGranted(capability, it) })
+                            AppSwitch(
+                                checked = capability in plugin.grantedCapabilities,
+                                enabled = !anyBusy,
+                                onCheckedChange = { onCapabilityGranted(capability, it) },
+                            )
                         },
                     )
                 }
