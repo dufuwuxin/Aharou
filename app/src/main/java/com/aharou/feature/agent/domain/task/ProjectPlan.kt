@@ -22,5 +22,6 @@ data class ProjectPlan(
     val goalCheckpoint: String = "",
     val goalRevision: Long = 0,
     /** null keeps explicitly assigned legacy tasks; auto/blank selects an available real team. */
-    val executionTeam: String? = null
+    val executionTeam: String? = null,
+    val routeGroupId: String? = null
 )

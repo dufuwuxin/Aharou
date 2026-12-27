@@ -33,6 +33,15 @@ class SessionUseCase @Inject constructor(
         while (true) (workspaceBindings[sessionId] ?: return).await()
     }
 
+    suspend fun bindProjectRoute(sessionId: String, workspace: String) {
+        val snapshot = projectTasks.get().load(workspace)
+        val project = snapshot.projects.firstOrNull { sessionId in it.flowSessionIds } ?: return
+        if (modelRoutes.routeForSession(sessionId) != null) return
+        val session = chatSessionDao.getById(sessionId) ?: return
+        if (session.providerId?.startsWith("route:") == true) return
+        modelRoutes.bindSessionRoute(sessionId, project.routeGroupId)
+    }
+
     suspend fun bindWorkspace(sessionId: String, path: String, canBind: () -> Boolean) {
         check(canBind()) { "SESSION_BUSY" }
         val pending = kotlinx.coroutines.CompletableDeferred<Unit>()

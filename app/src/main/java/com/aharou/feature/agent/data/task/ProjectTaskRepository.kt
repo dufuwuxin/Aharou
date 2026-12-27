@@ -395,19 +395,21 @@ class ProjectTaskRepository @Inject constructor(@ApplicationContext context: Con
         maxOf(System.currentTimeMillis(), (snapshot.tasks.maxOfOrNull { it.order } ?: 0L) + 1)
 
     /** Goal writes share the existing store lock and AtomicFile transaction, including for empty projects. */
-    suspend fun saveProjectGoal(project: ProjectPlan, horizon: String, goal: String, acceptance: String, executionTeam: String? = project.executionTeam) =
-        withContext(Dispatchers.IO) { saveProjectGoalLocked(project, horizon, goal, acceptance, executionTeam) }
+    suspend fun saveProjectGoal(project: ProjectPlan, horizon: String, goal: String, acceptance: String,
+        executionTeam: String? = project.executionTeam, projectRouteGroupId: String? = project.routeGroupId) =
+        withContext(Dispatchers.IO) { saveProjectGoalLocked(project, horizon, goal, acceptance, executionTeam, projectRouteGroupId) }
 
     @Synchronized
-    private fun saveProjectGoalLocked(expected: ProjectPlan, horizon: String, goal: String, acceptance: String, executionTeam: String?) {
+    private fun saveProjectGoalLocked(expected: ProjectPlan, horizon: String, goal: String, acceptance: String,
+        executionTeam: String?, projectRouteGroupId: String?) {
         require(horizon in com.aharou.feature.agent.domain.task.ProjectGoalPlan.horizons) { "INVALID_HORIZON" }
         val current = snapshot(expected.workspace)
         val project = current.projects.single { it.id == expected.id }
         check(project.goalRevision == expected.goalRevision) { "PROJECT_GOAL_CHANGED" }
         check(current.tasks.none { it.projectId == project.id && it.status == ProjectTaskStatus.RUNNING }) { "PROJECT_BUSY" }
         val updated = project.copy(horizon = horizon, overallGoal = goal.trim(), goalAcceptance = acceptance.trim(),
-            goalCheckpoint = "", goalRevision = project.goalRevision + 1, executionTeam = executionTeam?.trim())
-        val semanticChange = project.overallGoal != updated.overallGoal || project.goalAcceptance != updated.goalAcceptance || project.executionTeam != updated.executionTeam
+            goalCheckpoint = "", goalRevision = project.goalRevision + 1, executionTeam = executionTeam?.trim(), routeGroupId = projectRouteGroupId)
+        val semanticChange = project.overallGoal != updated.overallGoal || project.goalAcceptance != updated.goalAcceptance || project.executionTeam != updated.executionTeam || project.routeGroupId != updated.routeGroupId
         val revisedTasks = if (!semanticChange) current.tasks else current.tasks.map { task ->
             if (task.projectId != project.id || task.isRequirementBranch) task else task.copy(
                 status = ProjectTaskStatus.DRAFT, requirementsVersion = task.requirementsVersion + 1,

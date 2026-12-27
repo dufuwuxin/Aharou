@@ -194,6 +194,7 @@ class ProjectTaskViewModel @Inject constructor(
             pendingProjectSessions[key] = it.id
         }
         if (session.id !in project.flowSessionIds) repository.linkProjectExecution(projectId, workspace, session.id)
+        sessions.bindProjectRoute(session.id, workspace)
         pendingProjectSessions.remove(key)
         session.id
     }
@@ -515,11 +516,12 @@ class ProjectTaskViewModel @Inject constructor(
     }
 
     fun saveProjectGoal(project: ProjectPlan, horizon: String, goal: String, acceptance: String,
-        executionTeam: String? = project.executionTeam, onSaved: (() -> Unit)? = null) = operation(onSuccess = { onSaved?.invoke() }) { workspace ->
+        executionTeam: String? = project.executionTeam, routeGroupId: String? = project.routeGroupId,
+        onSaved: (() -> Unit)? = null) = operation(onSuccess = { onSaved?.invoke() }) { workspace ->
         check(project.workspace == workspace) { "CROSS_WORKSPACE" }
         // Close races with a queued run as well as a currently visible active run.
         flows.withProjectStopped(project.id, workspace) {
-            repository.saveProjectGoal(project, horizon, goal, acceptance, executionTeam)
+            repository.saveProjectGoal(project, horizon, goal, acceptance, executionTeam, routeGroupId)
         }
     }
 

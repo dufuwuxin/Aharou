@@ -503,6 +503,16 @@ class ProjectTaskRepositoryTest {
         assertFalse(repo.deleteRequirementBranch("p", branch.id, "delete-branch-w"))
     }
 
+    @Test fun projectRouteGroupPersistsAcrossGoalEditsAndReload() = runBlocking {
+        val repo = repository()
+        val project = repo.createProject("Route", "work", "route-project-w", "route-project").project
+        repo.saveProjectGoal(project, "short", "goal", "acceptance", projectRouteGroupId = "group-a")
+        val reloaded = repository().load("route-project-w").projects.single()
+        assertEquals("group-a", reloaded.routeGroupId)
+        repo.saveProjectGoal(reloaded, "medium", "goal 2", "acceptance 2", projectRouteGroupId = null)
+        assertNull(repository().load("route-project-w").projects.single().routeGroupId)
+    }
+
     @Test fun realBranchPersistenceAndExecutionPromptsNeverMixSiblingRequirements() = runBlocking {
         val repo = repository()
         repo.createProject("Scoped", "ROOT_ONLY", "isolated-w", "p")
