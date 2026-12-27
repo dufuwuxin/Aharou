@@ -34,6 +34,8 @@ data class SkillMarketSourceDef(
 
     val isSearch: Boolean get() = kind.equals("search", ignoreCase = true)
 
+    val isClawHub: Boolean get() = kind.equals("clawhub", ignoreCase = true)
+
     fun displayName(lang: String): String =
         name[lang] ?: name.values.firstOrNull() ?: repo
 
@@ -119,5 +121,11 @@ data class MarketSkill(
      * 安装前的风险提示（附带的脚本、是否要凭据）。
      * 列表页只有补读过 SKILL.md 的技能才带得上；拿不到时为 null，不代表「安全」。
      */
-    val safety: SkillSafety? = null
+    val safety: SkillSafety? = null,
+    /** ClawHub slug；ClawHub 元数据必须保留为独立来源，不映射成 GitHub SkillPackEntry。 */
+    val clawHubSlug: String = "",
+    /** 原样保留扫描判定；未知、待定与非 clean 状态均不可安装。 */
+    val scanStatus: String = "unknown",
+    /** ClawHub ZIP 的预期 SHA-256；缺少时下载拒收。 */
+    val expectedSha256: String = ""
 )

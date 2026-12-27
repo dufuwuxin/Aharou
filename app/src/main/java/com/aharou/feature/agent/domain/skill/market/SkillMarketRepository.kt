@@ -27,6 +27,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -59,6 +61,7 @@ class SkillMarketRepository @Inject constructor(
 
     /** 并发上限：CDN 对同 IP 并发请求会限流，一次打几十个会集体超时。 */
     private val fetchLimiter = Semaphore(permits = 5)
+    private val clawHubClient = ClawHubClient()
 
     /** 已配置的源：id → 定义（保持 JSON 顺序）。 */
     fun sources(): Map<String, SkillMarketSourceDef> = catalog.load().sources
@@ -149,6 +152,24 @@ class SkillMarketRepository @Inject constructor(
      */
     suspend fun searchSkills(sourceId: String, query: String): MarketListing {
         val source = sources()[sourceId] ?: return MarketListing(emptyList())
+        if (source.isClawHub) {
+            val result = withContext(Dispatchers.IO) { clawHubClient.search(query) }
+            return MarketListing(result.skills.map { item ->
+                MarketSkill(
+                    sourceId = sourceId,
+                    repo = "clawhub.ai/${item.slug}",
+                    branch = "",
+                    isDirectory = false,
+                    dir = "",
+                    name = item.slug,
+                    displayName = item.name,
+                    description = item.description,
+                    version = item.version,
+                    license = item.license.orEmpty(),
+                    clawHubSlug = item.slug
+                )
+            }, failed = result.failed)
+        }
         val url = source.searchUrlFor(query) ?: return MarketListing(emptyList())
         val body = httpGet(url) ?: return MarketListing(emptyList(), failed = true)
         val parsed = runCatching { json.decodeFromString<SkillSearchResponse>(body) }.getOrNull()
@@ -256,6 +277,17 @@ class SkillMarketRepository @Inject constructor(
      * 拉不到 SKILL.md 不算失败——[SkillDetail.skillMd] 为 null，由 UI 说明该源不提供在线预览。
      */
     suspend fun loadDetail(skill: MarketSkill): SkillDetail = withContext(Dispatchers.IO) {
+        if (skill.clawHubSlug.isNotBlank()) {
+            val metadata = clawHubClient.detail(skill.clawHubSlug)
+            val scan = clawHubClient.scan(skill.clawHubSlug)
+            return@withContext SkillDetail(
+                files = emptyList(),
+                skillMd = metadata?.raw?.get("readme")?.jsonPrimitive?.contentOrNull,
+                safety = SkillSafety(),
+                scanStatus = scan.status.name.lowercase(),
+                licenseKnown = !metadata?.license.isNullOrBlank()
+            )
+        }
         val coord = SkillRepoAccess.Coord(skill.host, skill.repo, skill.branch)
         val files = skill.files.ifEmpty {
             fetchTree(coord)
@@ -272,7 +304,9 @@ class SkillMarketRepository @Inject constructor(
     data class SkillDetail(
         val files: List<String>,
         val skillMd: String?,
-        val safety: SkillSafety
+        val safety: SkillSafety,
+        val scanStatus: String = "unknown",
+        val licenseKnown: Boolean = true
     )
 
     /**
@@ -280,10 +314,35 @@ class SkillMarketRepository @Inject constructor(
      * 已在同作用域存在同名技能时直接覆盖——市场里点「安装」就是对「更新」的语义。
      */
     suspend fun install(skill: MarketSkill, scope: SkillScope): SkillImportReport {
+        if (skill.clawHubSlug.isNotBlank()) return installClawHub(skill, scope)
         // 检索型源只给了技能名与所在仓库，不知道它在仓库里的哪个目录
         // （skills.sh 的 `pdf` 在 `anthropics/skills` 里其实是 `skills/pdf`），先定位再下载。
         val resolved = if (skill.needsLocate) locateInRepo(skill) ?: return SkillImportReport(emptyList()) else skill
         return installResolved(resolved, scope)
+    }
+
+    private suspend fun installClawHub(skill: MarketSkill, scope: SkillScope): SkillImportReport = withContext(Dispatchers.IO) {
+        if (skill.license.isBlank()) return@withContext SkillImportReport(emptyList())
+        val scan = clawHubClient.scan(skill.clawHubSlug)
+        if (!scan.status.isInstallable) return@withContext SkillImportReport(emptyList())
+        val downloaded = clawHubClient.download(
+            skill.clawHubSlug,
+            skill.version.takeIf { it.isNotBlank() },
+            skill.expectedSha256.takeIf { it.isNotBlank() }
+        )
+        val archive = downloaded as? ClawHubClient.DownloadResult.VerifiedArchive
+            ?: return@withContext SkillImportReport(emptyList())
+        val report = skillRepository.importZip(
+            input = archive.bytes.inputStream(),
+            fallbackName = skill.name,
+            scope = scope,
+            overwrite = false
+        )
+        if (report.imported.isNotEmpty()) installRepository.save(
+            skill.name,
+            SkillInstallRecord("clawhub", skill.version, System.currentTimeMillis())
+        )
+        report
     }
 
     private suspend fun installResolved(skill: MarketSkill, scope: SkillScope): SkillImportReport {
