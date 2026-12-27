@@ -57,7 +57,7 @@ class ConfigTeamRoleFields @Inject constructor(
         }) } })
     }
 
-    private fun decode(value: ConfigValue): AgentDefinitionForm {
+    private fun decode(value: ConfigValue, existingRole: Boolean = false): AgentDefinitionForm {
         val obj = Json.parseToJsonElement(value.jsonString()).jsonObject
         fun text(key: String): String = obj.getValue(key).jsonPrimitive.let {
             require(it.isString) { "$key must be a string" }; it.content
@@ -66,8 +66,10 @@ class ConfigTeamRoleFields @Inject constructor(
         fun strings(key: String) = obj.getValue(key).jsonArray.map {
             require(it.jsonPrimitive.isString) { "$key must contain strings" }; it.jsonPrimitive.content
         }
-        val mode = nullable("mode")?.let { token -> AgentMode.entries.firstOrNull { it.name == token }
-            ?: error("Unknown role mode") }
+        val mode = nullable("mode")?.let { token ->
+            val parsed = if (existingRole) AgentMode.fromStored(token) else AgentMode.fromNameOrNull(token)
+            parsed ?: error("Unknown role mode")
+        }
         return AgentDefinitionForm(
             name = text("name"), description = text("description"), prompt = text("prompt"),
             providerId = nullable("providerId"), model = nullable("model"), reasoningEffort = nullable("reasoningEffort"), mode = mode,
@@ -120,7 +122,7 @@ class ConfigTeamRoleFields @Inject constructor(
                 reader = { ConfigValue.decode(form(all().getValue(forId).second).toString())!! },
                 writer = { value ->
                     val (scope, role) = all().getValue(forId)
-                    val updated = decode(value)
+                    val updated = decode(value, existingRole = true)
                     if (updated.name.trim() != role.name) requireUnreferenced(role.name)
                     roles.save(updated, scope, role.name)?.let { error("Role save failed: $it") }
                 }))

@@ -3376,7 +3376,7 @@ class AIAgentViewModel @Inject constructor(
                 providerId = source.providerId,
                 model = source.model,
                 reasoningEffort = source.reasoningEffort,
-                mode = source.mode
+                mode = (AgentMode.fromStored(source.mode) ?: AgentMode.BUILD).name
             )
             // 超长正文已归档到磁盘（路径按 sessionId + messageId 算），换 id 前必须先整体读回，
             // 否则副本里只剩一段 archive 标记，展示与回放都是空的。
@@ -3395,7 +3395,7 @@ class AIAgentViewModel @Inject constructor(
             sessionUseCase.upsertSession(
                 fork.copy(
                     title = context.getString(R.string.chat_fork_title, source.title),
-                    modeBeforePlan = source.modeBeforePlan,
+                    modeBeforePlan = AgentMode.fromStored(source.modeBeforePlan)?.name,
                     totalInputTokens = entities.sumOf { it.inputTokens },
                     totalOutputTokens = entities.sumOf { it.outputTokens },
                     lastInputTokens = entities.lastOrNull { it.role == MessageRole.ASSISTANT.name }

@@ -65,6 +65,9 @@ class TeamRoleCapabilityTest {
             }
             val unknown = buildJsonObject { put("scope", "unknown"); put("form", form) }
             assertTrue(request("add", "roles", envelope(collection.getValue("revision"), unknown)) is ToolResult.Error)
+            val legacyForm = JsonObject(form + ("mode" to JsonPrimitive("ALLOW")))
+            val legacyCreate = buildJsonObject { put("scope", "project"); put("form", legacyForm) }
+            assertTrue(request("add", "roles", envelope(collection.getValue("revision"), legacyCreate)) is ToolResult.Error)
             val global = buildJsonObject { put("scope", "global"); put("form", form) }
             assertTrue(request("add", "roles", envelope(collection.getValue("revision"), global)) is ToolResult.Success)
             assertEquals("Fixture", repo.forWorkspace("/a").listInScope(AgentDefinitionScope.GLOBAL).single().name)
@@ -74,13 +77,15 @@ class TeamRoleCapabilityTest {
             assertTrue(request("add", "roles", envelope(read("roles").getValue("revision"), add)) is ToolResult.Success)
             val field = "roles.project:46697874757265.form"
             val before = read(field)
-            val changed = JsonObject(form + ("prompt" to JsonPrimitive("updated prompt")))
+            val changed = JsonObject(legacyForm + ("prompt" to JsonPrimitive("updated prompt")))
             val update = envelope(before.getValue("revision"), changed)
             assertTrue(request("set", field, update) is ToolResult.Success)
             assertTrue(request("set", field, update) is ToolResult.Error)
             assertTrue(request("set", field, "{\"value\":$changed}") is ToolResult.Error)
             val parsed = repo.forWorkspace("/a").listInScope(AgentDefinitionScope.PROJECT).single()
             assertEquals("updated prompt", parsed.prompt)
+            assertEquals("AUTO", parsed.mode?.name)
+            assertEquals("AUTO", read(field).getValue("value").jsonObject.getValue("mode").jsonPrimitive.content)
             assertEquals(listOf("readFile"), parsed.allowedTools)
             assertEquals(listOf("fixture"), parsed.tags)
             assertEquals("content", parsed.keywordInjections.single().injectContent)

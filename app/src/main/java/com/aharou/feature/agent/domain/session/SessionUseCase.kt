@@ -93,7 +93,7 @@ class SessionUseCase @Inject constructor(
             providerId = providerId,
             model = model,
             reasoningEffort = reasoningEffort,
-            mode = mode
+            mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD).name
         )
     }
 
@@ -205,6 +205,7 @@ class SessionUseCase @Inject constructor(
         mode: AgentMode? = null
     ): ChatSessionEntity {
         val now = System.currentTimeMillis()
+        val parentMode = AgentMode.fromStored(parent.mode) ?: AgentMode.BUILD
         return ChatSessionEntity(
             id = UUID.randomUUID().toString(),
             title = title,
@@ -214,10 +215,7 @@ class SessionUseCase @Inject constructor(
             // 默认继承父会话 mode：权限引擎按会话 mode 判定写拦截，默认 BUILD 会让 PLAN
             // 模式下派出的子代理绕过只读限制，反过来 AUTO 模式的子代理又会弹授权窗打扰用户。
             // 自定义子代理的 mode 只能更严（limitedBy），不能把父会话的权限放宽。
-            mode = mode?.let { definitionMode ->
-                val parentMode = runCatching { AgentMode.valueOf(parent.mode) }.getOrDefault(AgentMode.BUILD)
-                definitionMode.limitedBy(parentMode).name
-            } ?: parent.mode,
+            mode = (mode?.limitedBy(parentMode) ?: parentMode).name,
             providerId = providerId ?: parent.providerId,
             model = model ?: parent.model,
             reasoningEffort = reasoningEffort ?: parent.reasoningEffort,
@@ -227,7 +225,10 @@ class SessionUseCase @Inject constructor(
     }
 
     suspend fun upsertSession(entity: ChatSessionEntity) {
-        chatSessionDao.upsert(entity)
+        chatSessionDao.upsert(entity.copy(
+            mode = (AgentMode.fromStored(entity.mode) ?: AgentMode.BUILD).name,
+            modeBeforePlan = AgentMode.fromStored(entity.modeBeforePlan)?.name
+        ))
     }
 
     suspend fun updateTitle(sessionId: String, title: String) {
@@ -248,12 +249,12 @@ class SessionUseCase @Inject constructor(
 
     suspend fun updateMode(sessionId: String, mode: String) {
         val s = chatSessionDao.getById(sessionId) ?: return
-        val newMode = runCatching { AgentMode.valueOf(mode) }.getOrNull() ?: return
-        val currentMode = runCatching { AgentMode.valueOf(s.mode) }.getOrNull()
+        val newMode = AgentMode.fromNameOrNull(mode) ?: return
+        val currentMode = AgentMode.fromStored(s.mode)
         // 用户手动进入 PLAN 时同样记下进入前的模式，退出 PLAN 时恢复（与 AI 自切保持同一套语义）。
         val modeBeforePlan = when {
             newMode == AgentMode.PLAN && currentMode != AgentMode.PLAN -> currentMode?.name
-            newMode == AgentMode.PLAN -> s.modeBeforePlan
+            newMode == AgentMode.PLAN -> AgentMode.fromStored(s.modeBeforePlan)?.name
             else -> null
         }
         chatSessionDao.upsert(s.copy(mode = newMode.name, modeBeforePlan = modeBeforePlan))

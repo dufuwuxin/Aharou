@@ -29,13 +29,11 @@ internal fun AgentModeSelector(mode: AgentMode, onSelect: (AgentMode) -> Unit) {
     val container = when (mode) {
         AgentMode.PLAN -> MaterialTheme.colorScheme.primaryContainer
         AgentMode.AUTO -> MaterialTheme.semanticColors.warningContainer
-        AgentMode.ALLOW -> MaterialTheme.colorScheme.error
         AgentMode.BUILD -> MaterialTheme.semanticColors.success
     }
     val content = when (mode) {
         AgentMode.PLAN -> MaterialTheme.colorScheme.onPrimaryContainer
         AgentMode.AUTO -> MaterialTheme.semanticColors.onWarningContainer
-        AgentMode.ALLOW -> MaterialTheme.colorScheme.onError
         AgentMode.BUILD -> MaterialTheme.semanticColors.onSuccess
     }
     Box {
@@ -48,7 +46,7 @@ internal fun AgentModeSelector(mode: AgentMode, onSelect: (AgentMode) -> Unit) {
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, color = content))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            listOf(AgentMode.AUTO, AgentMode.ALLOW, AgentMode.PLAN, AgentMode.BUILD).forEach { option ->
+            listOf(AgentMode.AUTO, AgentMode.PLAN, AgentMode.BUILD).forEach { option ->
                 DropdownMenuItem(
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -66,7 +64,6 @@ internal fun AgentModeSelector(mode: AgentMode, onSelect: (AgentMode) -> Unit) {
 
 private fun modeDescription(mode: AgentMode): Int = when (mode) {
     AgentMode.AUTO -> R.string.chat_mode_auto_description
-    AgentMode.ALLOW -> R.string.chat_mode_allow_description
     AgentMode.PLAN -> R.string.chat_mode_plan_description
     AgentMode.BUILD -> R.string.chat_mode_build_description
 }

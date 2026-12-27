@@ -14,6 +14,7 @@ import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import com.aharou.feature.agent.data.local.entity.TodoItemEntity
 import com.aharou.feature.agent.domain.mcp.McpConfigRepository
 import com.aharou.feature.agent.domain.mcp.McpManager
+import com.aharou.feature.agent.domain.model.AgentMode
 import com.aharou.feature.agent.domain.permission.PermissionRulesRepository
 import com.aharou.feature.agent.domain.session.MessageArchiveStore
 import com.aharou.feature.backup.domain.AgentMessageDto
@@ -916,14 +917,15 @@ class BackupManagerImpl @Inject constructor(
 
     private fun ChatSessionEntity.toDto() = ChatSessionDto(
         id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
-        mode = mode, modeBeforePlan = modeBeforePlan, reasoningEffort = reasoningEffort, providerId = providerId,
-        model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType
+        mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD).name,
+        modeBeforePlan = AgentMode.fromStored(modeBeforePlan)?.name, reasoningEffort = reasoningEffort,
+        providerId = providerId, model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType
     )
-
     private fun ChatSessionDto.toEntity() = ChatSessionEntity(
         id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
-        mode = mode, modeBeforePlan = modeBeforePlan, reasoningEffort = reasoningEffort, providerId = providerId,
-        model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType
+        mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD).name,
+        modeBeforePlan = AgentMode.fromStored(modeBeforePlan)?.name, reasoningEffort = reasoningEffort,
+        providerId = providerId, model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType
     )
 
     private fun AgentMessageEntity.toDto() = AgentMessageDto(
@@ -944,12 +946,9 @@ class BackupManagerImpl @Inject constructor(
         return AgentMessageEntity(
             id, sessionId, role, content, timestamp, toolCallsJson, toolCallId, toolName, toolArgs,
             isError, reasoning, signature, attachmentsJson, isCompacted && !excluded, summary, isCompactionMarker,
-            thinkingBlocksJson = thinkingBlocksJson,
-            isContextExcluded = excluded,
+            thinkingBlocksJson = thinkingBlocksJson, isContextExcluded = excluded,
             compactedBySummaryId = if (excluded) null else compactedBySummaryId,
-            error = error,
-            variantGroupId = variantGroupId,
-            variantIndex = variantIndex
+            error = error, variantGroupId = variantGroupId, variantIndex = variantIndex
         )
     }
 

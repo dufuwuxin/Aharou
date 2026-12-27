@@ -159,7 +159,7 @@ internal fun SubAgentEditorScreen(
                                     providerId = providerId.ifBlank { null },
                                     model = model.ifBlank { null },
                                     reasoningEffort = effort.ifBlank { null },
-                                    mode = mode.takeIf { it.isNotBlank() }?.let { AgentMode.valueOf(it) },
+                                    mode = mode.takeIf { it.isNotBlank() }?.let { AgentMode.fromNameOrNull(it) },
                                     allowedTools = allowTools,
                                     disallowedTools = denyTools,
                                     skills = skills,

@@ -181,17 +181,17 @@ class StatefulAgentWorkflowTest {
     fun modeRulesUseTheirOwnBoundAssetForAllSwitchPaths() {
         val bodies = mapOf(
             "agent/auto-mode.md" to "<!-- comment -->AUTO_BOUND_BODY",
-            "agent/allow-mode.md" to "<!-- comment -->ALLOW_BOUND_BODY",
+            "agent/plan-mode.md" to "<!-- comment -->PLAN_BOUND_BODY",
             "agent/mode-switch-auto.md" to "AUTO_SWITCH_BODY",
-            "agent/mode-switch-allow.md" to "ALLOW_SWITCH_BODY"
+            "agent/mode-switch-plan.md" to "PLAN_SWITCH_BODY"
         )
         every { prompts.resolvePrompt(any()) } answers { bodies[firstArg<String>()].orEmpty() }
         val methods = listOf("buildModeReminder", "buildModeSwitchNotice", "buildExternalModeSwitchNotice")
         for (methodName in methods) {
             val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(methodName, AgentMode::class.java).apply { isAccessible = true }
             for ((mode, expected, other) in listOf(
-                Triple(AgentMode.AUTO, "AUTO", "ALLOW"),
-                Triple(AgentMode.ALLOW, "ALLOW", "AUTO")
+                Triple(AgentMode.AUTO, "AUTO", "PLAN"),
+                Triple(AgentMode.PLAN, "PLAN", "AUTO")
             )) {
                 val notice = method.invoke(workflow, mode) as String
                 val body = if (methodName == "buildModeReminder") "<!-- comment -->${expected}_BOUND_BODY" else "\n\n${expected}_SWITCH_BODY"
@@ -202,7 +202,7 @@ class StatefulAgentWorkflowTest {
         every { prompts.resolvePrompt(any()) } returns ""
         for (methodName in methods) {
             val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(methodName, AgentMode::class.java).apply { isAccessible = true }
-            for (mode in listOf(AgentMode.AUTO, AgentMode.ALLOW)) {
+            for (mode in listOf(AgentMode.AUTO, AgentMode.PLAN)) {
                 val notice = method.invoke(workflow, mode)
                 if (methodName == "buildModeReminder") assertNull(notice) else assertEquals("", notice)
             }
@@ -544,23 +544,23 @@ class StatefulAgentWorkflowTest {
     @Test
     fun modeReminderIsAutomaticOnFirstRequestAndEachModeChangeOnly() {
         every { prompts.resolvePrompt("agent/auto-mode.md") } returns "AUTO_BOUND_BODY"
-        every { prompts.resolvePrompt("agent/allow-mode.md") } returns "ALLOW_BOUND_BODY"
+        every { prompts.resolvePrompt("agent/plan-mode.md") } returns "PLAN_BOUND_BODY"
         val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(
             "takeModeReminderIfChanged", String::class.java, AgentMode::class.java
         ).apply { isAccessible = true }
         assertTrue((method.invoke(workflow, "bound-session", AgentMode.AUTO) as String).contains("AUTO_BOUND_BODY"))
         assertNull(method.invoke(workflow, "bound-session", AgentMode.AUTO))
-        assertTrue((method.invoke(workflow, "bound-session", AgentMode.ALLOW) as String).contains("ALLOW_BOUND_BODY"))
-        assertNull(method.invoke(workflow, "bound-session", AgentMode.ALLOW))
+        assertTrue((method.invoke(workflow, "bound-session", AgentMode.PLAN) as String).contains("PLAN_BOUND_BODY"))
+        assertNull(method.invoke(workflow, "bound-session", AgentMode.PLAN))
         assertTrue((method.invoke(workflow, "bound-session", AgentMode.AUTO) as String).contains("AUTO_BOUND_BODY"))
     }
 
     @Test
     fun realRequestIncludesOnlyEnabledBoundModeBody() = runTest {
-        for ((mode, body) in listOf(AgentMode.AUTO to "AUTO_BOUND_BODY", AgentMode.ALLOW to "ALLOW_BOUND_BODY", AgentMode.BUILD to "", AgentMode.ALLOW to "")) {
+        for ((mode, body) in listOf(AgentMode.AUTO to "AUTO_BOUND_BODY", AgentMode.PLAN to "PLAN_BOUND_BODY", AgentMode.BUILD to "", AgentMode.AUTO to "")) {
             prepare(flow { emit(AIStreamChunk.Final(AIResponse("done"))) })
             every { prompts.resolvePrompt("agent/auto-mode.md") } returns if (mode == AgentMode.AUTO) body else "AUTO_BOUND_BODY"
-            every { prompts.resolvePrompt("agent/allow-mode.md") } returns if (mode == AgentMode.ALLOW) body else "ALLOW_BOUND_BODY"
+            every { prompts.resolvePrompt("agent/plan-mode.md") } returns if (mode == AgentMode.PLAN) body else "PLAN_BOUND_BODY"
             val requests = mutableListOf<List<AgentMessage>>()
             val builtContext = slot<AgentContext>()
             every { prompts.build(capture(builtContext), any()) } returns "system"
@@ -573,8 +573,8 @@ class StatefulAgentWorkflowTest {
             assertTrue(events.none { it is AgentEvent.Failed })
             assertEquals(mode, builtContext.captured.mode)
             val content = requests.single().filterIsInstance<AgentMessage.UserMessage>().last().content
-            if (body.isNotEmpty()) assertTrue(content.contains(body))
-            else assertFalse(content.contains("ALLOW_BOUND_BODY"))
+            assertEquals(body == "AUTO_BOUND_BODY", content.contains("AUTO_BOUND_BODY"))
+            assertEquals(body == "PLAN_BOUND_BODY", content.contains("PLAN_BOUND_BODY"))
         }
     }
 
@@ -591,22 +591,22 @@ class StatefulAgentWorkflowTest {
             }
         }
         val turn = runToolBatchTurn(tool, listOf(ToolCall("mode-change", tool.name, emptyMap())), configure = {
-            every { prompts.resolvePrompt("agent/mode-switch-allow.md") } returns "ALLOW_BOUND_BODY"
+            every { prompts.resolvePrompt("agent/mode-switch-auto.md") } returns "AUTO_BOUND_BODY"
             every { eventInjector.inject(any(), any()) } answers { firstArg() }
             every { notifications.peek(any()) } answers {
                 if (ready) listOf(com.aharou.feature.agent.domain.notification.PendingNotification(
                     kind = com.aharou.feature.agent.domain.notification.AgentNotificationKind.MODE_CHANGE,
                     sourceId = "fixture", title = "mode", outcome = com.aharou.feature.agent.domain.notification.NotificationOutcome.COMPLETED,
-                    newMode = AgentMode.ALLOW, seq = 1)) else emptyList()
+                    newMode = AgentMode.AUTO, seq = 1)) else emptyList()
             }
             every { notifications.ack(any(), any()) } answers { ready = false }
         })
-        assertTrue(turn.finished.single().result.contains("ALLOW_BOUND_BODY"))
-        assertTrue(turn.secondRoundMessages.filterIsInstance<AgentMessage.ToolResultMessage>().single().result.contains("ALLOW_BOUND_BODY"))
+        assertTrue(turn.finished.single().result.contains("AUTO_BOUND_BODY"))
+        assertTrue(turn.secondRoundMessages.filterIsInstance<AgentMessage.ToolResultMessage>().single().result.contains("AUTO_BOUND_BODY"))
     }
 
     @Test
-    fun approvedPlanExitRestoresAllowBodyThroughRealToolBatch() = runTest {
+    fun approvedPlanExitRestoresAutoBodyThroughRealToolBatch() = runTest {
         val tool = object : AgentTool() {
             override val name = "planMode"
             override val description = "isolated plan fixture"
@@ -614,11 +614,11 @@ class StatefulAgentWorkflowTest {
             override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult = ToolResult.Success(JsonPrimitive("ok"))
         }
         val turn = runToolBatchTurn(tool, listOf(ToolCall("exit-plan", tool.name, mapOf("action" to JsonPrimitive("exit")))),
-            runContext = context.copy(mode = AgentMode.PLAN, modeBeforePlan = AgentMode.ALLOW), configure = {
-                every { prompts.resolvePrompt("agent/mode-switch-allow.md") } returns "ALLOW_BOUND_BODY"
+            runContext = context.copy(mode = AgentMode.PLAN, modeBeforePlan = AgentMode.AUTO), configure = {
+                every { prompts.resolvePrompt("agent/mode-switch-auto.md") } returns "AUTO_BOUND_BODY"
                 coEvery { approvals.awaitApproval(any(), any()) } returns PlanApprovalChoice.APPROVE
             })
-        assertTrue(turn.finished.single().result.contains("ALLOW_BOUND_BODY"))
+        assertTrue(turn.finished.single().result.contains("AUTO_BOUND_BODY"))
         assertFalse(turn.finished.single().isError)
     }
 

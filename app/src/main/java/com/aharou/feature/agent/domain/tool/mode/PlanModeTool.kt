@@ -81,10 +81,9 @@ class PlanModeTool @Inject constructor(
             effectiveMode = AgentMode.PLAN
             modeBeforePlan = context.mode.name
         } else {
-            effectiveMode = sessionEntity.modeBeforePlan
-                ?.let { runCatching { AgentMode.valueOf(it) }.getOrNull() }
-                ?: AgentMode.BUILD
-            modeBeforePlan = sessionEntity.modeBeforePlan
+            val priorMode = AgentMode.fromStored(sessionEntity.modeBeforePlan)
+            effectiveMode = priorMode ?: AgentMode.BUILD
+            modeBeforePlan = priorMode?.name
         }
 
         // 保存到数据库。UI 层通过 flow 监听，会自动更新外观与后续流程的上下文。

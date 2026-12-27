@@ -79,7 +79,7 @@ object AgentDefinitionParser {
         val token = raw?.toString()?.trim()?.uppercase()
             ?.replace("-", "")?.replace("_", "")
             ?.takeIf { it.isNotEmpty() } ?: return null
-        return AgentMode.entries.firstOrNull { it.name == token }
+        return AgentMode.fromStored(token)
     }
 
     /** 只有省略字段时使用默认记忆视图；显式空值、none或旧入口标记均不启用隐式默认项。 */

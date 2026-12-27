@@ -32,6 +32,26 @@ class PlanApprovalManagerTest {
 
     @After fun tearDown() { unmockkObject(FileLogger) }
 
+    @Test fun planExitRestoresLegacyAllowAndPreservesNullPrior() = runTest {
+        val tool = PlanModeTool(dao)
+        val context = com.aharou.feature.agent.domain.model.AgentContext(
+            currentFile = null, selectedCode = null, projectRoot = "", language = null,
+            sessionId = "s", mode = com.aharou.feature.agent.domain.model.AgentMode.PLAN
+        )
+        val args = mapOf("action" to kotlinx.serialization.json.JsonPrimitive("exit"),
+            "reason" to kotlinx.serialization.json.JsonPrimitive("test"))
+        for ((prior, expectedMode, expectedPrior) in listOf(
+            Triple("ALLOW", "AUTO", "AUTO"), Triple(null, "BUILD", null), Triple("invalid", "BUILD", null)
+        )) {
+            var stored = session.copy(mode = "PLAN", modeBeforePlan = prior)
+            coEvery { dao.getById("s") } answers { stored }
+            coEvery { dao.upsert(any()) } coAnswers { stored = firstArg() }
+            assertTrue(tool.executeWithContext(args, context) is com.aharou.feature.agent.domain.tool.ToolResult.Success)
+            assertEquals(expectedMode, stored.mode)
+            assertEquals(expectedPrior, stored.modeBeforePlan)
+        }
+    }
+
     @Test fun refineWaitsForDatabaseRollbackBeforeNextRequest() = runTest {
         var stored = session
         val entered = CompletableDeferred<Unit>()
