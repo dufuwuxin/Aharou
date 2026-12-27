@@ -79,7 +79,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p reports/dependencies
-          ./app/gradlew -p app :app:resolvableConfigurations :buildEnvironment :app:buildEnvironment \
+          ./app/gradlew -p app :app:toolConfigurationOrigins :buildEnvironment :app:buildEnvironment \
+            --init-script "$PWD/.github/scripts/gradle-tool-configurations.init.gradle" \
             --no-configuration-cache --console=plain --continue --stacktrace 2>&1 | tee reports/dependencies/tool-configuration-origins.txt
       - name: Trace lint dependency origin
         shell: bash
