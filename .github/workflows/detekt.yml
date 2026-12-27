@@ -44,7 +44,13 @@ jobs:
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
     # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-    - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up JDK 27.0.1.1+4
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '27.0.1+1.4'
 
     - name: Download Detekt CLI
       run: curl --fail --location --silent --show-error https://github.com/detekt/detekt/releases/download/v1.23.8/detekt-cli-1.23.8-all.jar --output detekt-cli.jar
@@ -59,15 +65,14 @@ jobs:
     - name: Make artifact location URIs relative
       if: always() && hashFiles('detekt.sarif.json') != ''
       run: |
-        echo "$(
-          jq \
-            --arg github_workspace ${{ github.workspace }} \
-            '. | ( .runs[].results[].locations[].physicalLocation.artifactLocation.uri |= if test($github_workspace) then .[($github_workspace | length | . + 1):] else . end )' \
-            ${{ github.workspace }}/detekt.sarif.json
-        )" > ${{ github.workspace }}/detekt.sarif.json
+        jq --arg prefix "$GITHUB_WORKSPACE/" '
+          .runs[].results[]?.locations[]?.physicalLocation.artifactLocation.uri |=
+            (if type == "string" then ltrimstr($prefix) else . end)
+        ' detekt.sarif.json > "$RUNNER_TEMP/detekt.sarif.json"
+        mv "$RUNNER_TEMP/detekt.sarif.json" detekt.sarif.json
 
     # Uploads results to GitHub repository using the upload-sarif action
-    - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+    - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
       if: always() && hashFiles('detekt.sarif.json') != ''
       with:
         # Path to SARIF file relative to the root of the repository

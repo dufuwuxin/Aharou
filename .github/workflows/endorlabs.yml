@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Validate Endor Labs namespace
       env:
         ENDORLABS_NAMESPACE: ${{ vars.ENDORLABS_NAMESPACE }}
@@ -34,27 +34,27 @@ jobs:
     ### Use this section to define the build steps used by your software package.
     ### Endor Labs builds your software for you where possible but the required build tools must be made available.
     # - name: Setup Java
-    #   uses: actions/setup-java@v4
+    #   uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
     #   with:
     #     distribution: 'microsoft'
-    #     java-version: '17'
+    #     java-version: '27'
     # - name: Build Package
     #   run: mvn clean install
     - name: Endor Labs scan pull request
       if: github.event_name == 'pull_request'
-      uses: endorlabs/github-action@b51bd06466b545f01a6ac788e3e1147695d3936c
+      uses: endorlabs/github-action@f46ffb04c928a9c9c356f9627bd60b710ed0963e # v1.1.13
       with:
         namespace: ${{ vars.ENDORLABS_NAMESPACE }}
         sarif_file: findings.sarif
     - name: Endor Labs scan monitor
       if: github.event_name == 'push'
-      uses: endorlabs/github-action@b51bd06466b545f01a6ac788e3e1147695d3936c
+      uses: endorlabs/github-action@f46ffb04c928a9c9c356f9627bd60b710ed0963e # v1.1.13
       with:
         namespace: ${{ vars.ENDORLABS_NAMESPACE }}
         ci_run: "false"
         sarif_file: findings.sarif
     - name: Upload SARIF to github
       if: always() && hashFiles('findings.sarif') != ''
-      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
       with:
         sarif_file: findings.sarif

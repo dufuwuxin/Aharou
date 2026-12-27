@@ -237,20 +237,24 @@ class BuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder)
             catalog = json.loads((vendor.ASSETS / "catalog.json").read_text())
+            fingerprint = vendor.source_set(catalog["extensions"])
             for source in catalog["extensions"]:
                 artifact = output / f"{source['id']}-linux-arm64.tar.gz"
                 artifact.write_bytes(b"isolated-test-fixture")
                 entry = {key: source[key] for key in ("id", "command", "revision", "sourceSha256", "version")}
                 entry.update(fileName=artifact.name, sha256=vendor.digest(artifact), sizeBytes=artifact.stat().st_size,
-                             cleanUbuntuVerified=True)
+                             cleanUbuntuVerified=True, sourceSetSha256=fingerprint)
                 if source["id"] in build.NODE:
                     entry.update(privateNodeVersion=build.NODE_VERSION, privateNodeSha256="a" * 64)
                 (output / f"{source['id']}.json").write_text(json.dumps(entry))
             build.manifest(output)
-            self.assertEqual(7, len(json.loads((output / "manifest.json").read_text())["extensions"]))
+            manifest = json.loads((output / "manifest.json").read_text())
+            self.assertEqual(7, len(manifest["extensions"]))
+            self.assertEqual(fingerprint, manifest["sourceSetSha256"])
             metadata = output / "yaml.json"
             valid = metadata.read_text()
-            for field, bad in (("cleanUbuntuVerified", False), ("privateNodeVersion", "18.0.0"),
+            for field, bad in (("sourceSetSha256", "0" * 64), ("cleanUbuntuVerified", False),
+                               ("privateNodeVersion", "18.0.0"),
                                ("privateNodeSha256", "invalid")):
                 entry = json.loads(valid)
                 entry[field] = bad

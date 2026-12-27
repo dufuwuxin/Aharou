@@ -12,8 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path.home() / ".gradle/caches/modules-2/files-2.1"
 COORDS = {
-    "org.jetbrains.kotlin": {"kotlin-compiler-embeddable": "2.2.21", "kotlin-stdlib": "2.2.21",
-                             "kotlin-reflect": "2.2.21", "kotlin-script-runtime": "2.2.21"},
+    "org.jetbrains.kotlin": {"kotlin-compiler-embeddable": "2.5.0", "kotlin-stdlib": "2.5.0",
+                             "kotlin-reflect": "2.5.0", "kotlin-script-runtime": "2.5.0"},
     "org.jetbrains.kotlinx": {"kotlinx-coroutines-core-jvm": "1.10.2", "kotlinx-coroutines-test-jvm": "1.10.2",
                               "kotlinx-serialization-core-jvm": "1.8.1", "kotlinx-serialization-json-jvm": "1.8.1"},
     "junit": {"junit": "4.13.2"}, "org.hamcrest": {"hamcrest-core": "1.3"},

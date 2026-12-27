@@ -226,6 +226,7 @@ def build(name: str, output: Path) -> None:
     if os_release.get("ID") != "ubuntu" or os_release.get("VERSION_ID") != "24.04":
         raise ValueError("build requires Ubuntu 24.04")
     entries = vendor.verify()
+    fingerprint = vendor.source_set(entries)
     entry = next(item for item in entries if item["id"] == name)
     bundle = vendor.BUNDLES / name / "bundle"
     output.mkdir(parents=True, exist_ok=True)
@@ -258,7 +259,8 @@ def build(name: str, output: Path) -> None:
     if name == "python":
         runtime.append("python3.12")
     result = {key: entry[key] for key in ("id", "command", "revision", "sourceSha256", "version")}
-    result.update(fileName=filename, sha256=vendor.digest(output / filename), sizeBytes=(output / filename).stat().st_size,
+    result.update(sourceSetSha256=fingerprint, fileName=filename, sha256=vendor.digest(output / filename),
+                  sizeBytes=(output / filename).stat().st_size,
                   prerequisites=runtime + libraries, verification="LSP initialize/shutdown/exit passed after relocation",
                   cleanUbuntuVerified=False)
     if name in NODE:
@@ -302,14 +304,16 @@ def verify_clean(name: str, output: Path) -> None:
 
 
 def manifest(output: Path) -> None:
-    catalog = json.loads((vendor.ASSETS / "catalog.json").read_text())
-    vendor.verify()
     destination = output / "manifest.json"
     destination.unlink(missing_ok=True)
+    sources = vendor.verify()
+    fingerprint = vendor.source_set(sources)
     entries = []
-    for source in catalog["extensions"]:
+    for source in sources:
         name = source["id"]
         entry = json.loads((output / f"{name}.json").read_text())
+        if entry.get("sourceSetSha256") != fingerprint:
+            raise ValueError(f"{name}: build recipe mismatch")
         if any(entry[key] != source[key] for key in ("id", "command", "revision", "sourceSha256", "version")):
             raise ValueError(f"{name}: source identity mismatch")
         if entry.get("cleanUbuntuVerified") is not True:
@@ -328,7 +332,7 @@ def manifest(output: Path) -> None:
         entries.append(entry)
     if sum(entry["sizeBytes"] for entry in entries) > 1536 * 1024 * 1024:
         raise ValueError("artifact set exceeds application total budget")
-    result = {key: catalog[key] for key in ("schemaVersion", "platform", "sourceSetSha256")}
+    result = {"schemaVersion": 1, "platform": vendor.PLATFORM, "sourceSetSha256": fingerprint}
     result["extensions"] = entries
     destination.write_text(json.dumps(result, indent=2) + "\n")
 

@@ -18,12 +18,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.15.3'
 
       # 抓取 + 打包 + 上传 cnb，全部在脚本里完成（脚本对 CNB_OWNER/CNB_REPO 用 `or` 兑默认值，
       # 所以 vars 没配也能跑）。失败会非零退出，Actions 里能直接看到是哪些坐标没抓到。
