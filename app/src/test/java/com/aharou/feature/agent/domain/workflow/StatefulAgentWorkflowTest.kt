@@ -113,6 +113,9 @@ class StatefulAgentWorkflowTest {
     }
 
 
+    private val requestRoutingProviderFactory = mockk<com.aharou.feature.agent.domain.workflow.RequestRoutingProviderFactory> {
+        coEvery { routeProviderIfConfigured(any(), any(), any(), any()) } coAnswers { thirdArg() }
+    }
     private val workflow = spyk(StatefulAgentWorkflow(
         toolRegistry = registry,
         aiProviderRepository = providers,
@@ -134,6 +137,7 @@ class StatefulAgentWorkflowTest {
             coEvery { routeForSession(any()) } returns null
             coEvery { advanceRoute(any()) } returns false
         },
+        requestRoutingProviderFactory = requestRoutingProviderFactory,
         generalSettingsRepository = generalSettings,
         sessionUseCase = sessions,
         messagePersistenceUseCase = persistence,
@@ -144,7 +148,6 @@ class StatefulAgentWorkflowTest {
         failoverCoordinator = failoverCoordinator,
         providerRequestLimiter = com.aharou.feature.agent.domain.provider.ProviderRequestLimiter(),
         workspaceModelChain = workspaceModels,
-        routeNetworkState = mockk { every { isWifiConnected() } returns true },
         agentNotificationCenter = notifications,
         eventInjector = eventInjector,
         memoryCurator = mockk(),

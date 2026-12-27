@@ -132,7 +132,8 @@ class SkillMarketRepository @Inject constructor(
     private val fetchLimiter = Semaphore(permits = 5)
 
     /** 已配置的源：id → 定义（保持 JSON 顺序）。 */
-    fun sources(): Map<String, SkillMarketSourceDef> = catalog.load().sources
+    fun sources(): Map<String, SkillMarketSourceDef> =
+        catalog.load().sources + (TAIXU_ANDROID_SOURCE_ID to PINNED_TAIXU_SOURCE)
 
     /**
      * App 内当前语言（跟随系统或用户在设置里选的）。
@@ -648,7 +649,7 @@ class SkillMarketRepository @Inject constructor(
         val coord = coordOf(source)
         val prefix = source.path.trim('/')
         // 取不到就抛：让上层区分「源里确实一个技能都没有」与「没取到」
-        val files = fetchTree(coord, requireComplete = allowedDirs != null)
+        val files = fetchTree(coord, requireComplete = allowedDirs != null || sourceId == TAIXU_ANDROID_SOURCE_ID)
             ?: error("目录获取失败：${source.repo}")
         val dirs = files
             .filter { it.substringAfterLast('/').equals(SKILL_FILE, ignoreCase = true) }
@@ -855,6 +856,19 @@ class SkillMarketRepository @Inject constructor(
         const val CACHE_TTL_MS = 12 * 60 * 60 * 1000L
         const val AHAROU_SOURCE_ID = "aharou"
         const val ANDROID_SOURCE_ID = "android_official"
+        const val TAIXU_ANDROID_SOURCE_ID = "taixu_android"
+
+        val PINNED_TAIXU_SOURCE = SkillMarketSourceDef(
+            name = mapOf("zh" to "Taixu Android 技能", "en" to "Taixu Android Skills"),
+            kind = "directory",
+            host = "github",
+            repo = "taixu-lab/taixu",
+            branch = "3f2896d1b60076f9d21f4e58d6e514925f2c97cd",
+            path = "assets/plugins/android-skills/payload/skills",
+            license = "Apache-2.0",
+            licenseFile = "assets/plugins/android-skills/payload/licenses/android-skills-LICENSE.txt",
+            licenseSha256 = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+        )
 
         val PINNED_ANDROID_SOURCE = SkillMarketSourceDef(
             kind = "directory",

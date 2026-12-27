@@ -18,11 +18,17 @@ import com.aharou.feature.agent.domain.skill.SkillRepository
 import com.aharou.feature.agent.domain.skill.SkillScope
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.nio.file.Files
 import java.util.zip.ZipInputStream
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -40,6 +46,92 @@ import org.robolectric.annotation.ConscryptMode
 @Config(application = Application::class, sdk = [35])
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class OfficialSkillMarketTest {
+    @Test
+    fun taixuSourceIsPinnedToVerifiedApacheLicense() {
+        val source = SkillMarketRepository.PINNED_TAIXU_SOURCE
+
+        assertTrue(source.isDirectory)
+        assertEquals("taixu-lab/taixu", source.repo)
+        assertEquals("3f2896d1b60076f9d21f4e58d6e514925f2c97cd", source.branch)
+        assertEquals("Apache-2.0", source.license)
+        assertEquals(
+            "assets/plugins/android-skills/payload/licenses/android-skills-LICENSE.txt",
+            source.licenseFile
+        )
+        assertEquals("58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd", source.licenseSha256)
+    }
+
+    @Test
+    fun taixuInstallDownloadsAllFilesOfflineAndPreservesOfficialSource() = runBlocking {
+        MockWebServer().use { server ->
+            val skillMd = "---\nname: taixu-demo\ndescription: Offline fixture\n---\nTaixu instructions.".toByteArray()
+            val script = "print(\"taixu\")\n".toByteArray()
+            val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    requests += request.path.orEmpty()
+                    val body = when (request.path) {
+                        "/skills/demo/SKILL.md" -> skillMd
+                        "/skills/demo/scripts/check.py" -> script
+                        else -> return MockResponse().setResponseCode(404)
+                    }
+                    return MockResponse().setBody(okio.Buffer().write(body))
+                }
+            }
+            mockkObject(SkillRepoAccess)
+            try {
+                every { SkillRepoAccess.fileUrls(any(), any()) } answers {
+                    listOf(server.url("/${secondArg<String>()}").toString())
+                }
+                val access = mockk<FileAccessProvider>(relaxed = true)
+                every { access.checked() } returns access
+                every { access.exists(any()) } returns false
+                every { access.listFilesRecursive(any(), any()) } returns emptyList()
+                val writes = linkedMapOf<String, ByteArray>()
+                every { access.writeBytes(any(), any(), any()) } answers {
+                    writes[firstArg()] = secondArg()
+                }
+                val realSkills = SkillRepository(
+                    mockk<BuiltinSkillSource> { every { listSkills() } returns emptyList() },
+                    mockk<GlobalDirectorySkillSource> { every { skillsRoot } returns "~/.aharou/skills" },
+                    mockk<ProjectDirectorySkillSource>(relaxed = true),
+                    mockk<SkillConfigRepository>(relaxed = true),
+                    access,
+                    mockk<AgentDefinitionRepository>(relaxed = true)
+                )
+                every { catalog.load() } returns SkillMarketData(
+                    mapOf(SkillMarketRepository.ANDROID_SOURCE_ID to SkillMarketRepository.PINNED_ANDROID_SOURCE)
+                )
+                val repo = SkillMarketRepository(catalog, installs, realSkills, mockk(relaxed = true), context)
+                val source = repo.sources()
+                assertEquals(SkillMarketRepository.PINNED_TAIXU_SOURCE, source[SkillMarketRepository.TAIXU_ANDROID_SOURCE_ID])
+                assertEquals(SkillMarketRepository.PINNED_ANDROID_SOURCE, source[SkillMarketRepository.ANDROID_SOURCE_ID])
+                val skill = MarketSkill(
+                    sourceId = SkillMarketRepository.TAIXU_ANDROID_SOURCE_ID,
+                    host = SkillRepoAccess.GITHUB,
+                    repo = SkillMarketRepository.PINNED_TAIXU_SOURCE.repo,
+                    branch = SkillMarketRepository.PINNED_TAIXU_SOURCE.branch,
+                    isDirectory = true,
+                    dir = "skills/demo",
+                    name = "taixu-demo",
+                    description = "Offline fixture",
+                    files = listOf("SKILL.md", "scripts/check.py")
+                )
+
+                val result = repo.install(skill, SkillScope.GLOBAL)
+
+                assertEquals(listOf("taixu-demo"), result.imported)
+                assertEquals(setOf("~/.aharou/skills/taixu-demo/SKILL.md", "~/.aharou/skills/taixu-demo/scripts/check.py"), writes.keys)
+                assertArrayEquals(skillMd, writes["~/.aharou/skills/taixu-demo/SKILL.md"])
+                assertArrayEquals(script, writes["~/.aharou/skills/taixu-demo/scripts/check.py"])
+                assertEquals(setOf("/skills/demo/SKILL.md", "/skills/demo/scripts/check.py"), requests.toSet())
+                verify(exactly = 2) { access.writeBytes(any(), any(), true) }
+            } finally {
+                unmockkObject(SkillRepoAccess)
+            }
+        }
+    }
+
     private val context: Context by lazy {
         val host = RuntimeEnvironment.getApplication()
         val assets = mockk<AssetManager>()

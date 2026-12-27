@@ -5,6 +5,8 @@ import com.aharou.feature.agent.domain.provider.AIProvider
 import com.aharou.feature.agent.domain.provider.AIResponse
 import com.aharou.feature.agent.domain.provider.AIStreamChunk
 import com.aharou.feature.agent.domain.provider.RouteAIProvider
+import com.aharou.feature.agent.domain.provider.RequestRoute
+import com.aharou.feature.agent.domain.provider.RequestRoutingAIProvider
 import com.aharou.feature.agent.domain.provider.RetryErrorInfo
 import com.aharou.feature.agent.domain.provider.RetryErrorKind
 import com.aharou.feature.agent.domain.tool.ToolCall
@@ -26,6 +28,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RouteProviderRaceTest {
+    @Test fun `request routing preserves retry fallback and commits winner only on final`() = runTest {
+        var backupStarted = false
+        val backup = provider("backup", flow {})
+        every { backup.completeStream(any(), any(), any(), any()) } answers {
+            backupStarted = true
+            throw IllegalStateException("backup unavailable")
+        }
+        val primary = provider("primary", flow {
+            emit(AIStreamChunk.Retrying(1, 2, RetryErrorInfo(RetryErrorKind.NETWORK)))
+            delay(10)
+            emit(AIStreamChunk.Final(AIResponse("primary recovered")))
+        })
+        var committed = ""
+        val routed = RequestRoutingAIProvider(primary) {
+            RequestRoute(RouteAIProvider(primary, listOf(backup), raceAll = false, retryAlternativesOnRetry = true)) {
+                committed = it.providerId
+            }
+        }
+        val chunks = routed.completeStream("", emptyList()).toList()
+        assertTrue(backupStarted)
+        assertEquals("primary recovered", chunks.filterIsInstance<AIStreamChunk.Final>().single().response.content)
+        assertEquals("primary", committed)
+    }
+
     @Test fun `first useful output wins and cancels the losing stream`() = runTest {
         var loserCancelled = false
         val slow = provider("slow", flow {

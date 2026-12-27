@@ -1,6 +1,9 @@
 package com.aharou.core.privacy
 
 import java.security.MessageDigest
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -47,6 +50,31 @@ class OutboundMasker private constructor(private val rules: List<MaskingRule>) {
             }
         }
         return maskKnown(out)
+    }
+
+    internal fun maskField(name: String, value: String): String {
+        if (PLACEHOLDER.matches(value)) return value
+        val normalizedName = CAMEL_CASE_BOUNDARY.replace(name) {
+            "${it.groupValues[1]} ${it.groupValues[2]}"
+        }
+        val words = FIELD_NAME_SEPARATOR.split(normalizedName)
+            .filter { it.isNotEmpty() }
+            .map { it.lowercase() }
+        val namedSecret = words.none { it in NON_SECRET_FIELD_WORDS } && (
+            words.any { it in SECRET_FIELD_WORDS } ||
+                ("key" in words && words.any { it in SECRET_KEY_PREFIXES }) || "apikey" in words
+            )
+        if (!namedSecret || value.isEmpty() || value.firstOrNull()?.let { it in VARIABLE_START } == true ||
+            value.trim('*', 'x', 'X', '.').isEmpty() || isIsoTimestamp(value)
+        ) return mask(value)
+        return placeholderFor(value)
+    }
+
+    private fun isIsoTimestamp(value: String): Boolean {
+        if (!ISO_TIMESTAMP.matches(value)) return false
+        val normalized = value.replace('t', 'T').replace('z', 'Z')
+        return runCatching { OffsetDateTime.parse(normalized, DateTimeFormatter.ISO_DATE_TIME) }.isSuccess ||
+            runCatching { LocalDateTime.parse(normalized, DateTimeFormatter.ISO_DATE_TIME) }.isSuccess
     }
 
     private fun maskKnown(text: String): String {
@@ -210,6 +238,15 @@ class OutboundMasker private constructor(private val rules: List<MaskingRule>) {
         private const val HEX_DIGITS = "0123456789abcdef"
         private val ID_LENGTHS = intArrayOf(8, 12, MAX_ID_LENGTH)
         private val PLACEHOLDER = Regex("\\{\\{SECRET_([0-9a-fA-F]{8,16})\\}\\}")
+        private val CAMEL_CASE_BOUNDARY = Regex("([a-z0-9])([A-Z])")
+        private val FIELD_NAME_SEPARATOR = Regex("[^A-Za-z0-9]+")
+        private val SECRET_FIELD_WORDS = setOf(
+            "pass", "password", "passwd", "passphrase", "secret", "token", "credential", "authorization"
+        )
+        private val SECRET_KEY_PREFIXES = setOf("api", "access", "private", "priv")
+        private val NON_SECRET_FIELD_WORDS = setOf("count", "counts")
+        private val VARIABLE_START = setOf('$', '%', '{', '<', '[', '*')
+        private val ISO_TIMESTAMP = Regex("""^\d{4}-\d{1,2}-\d{1,2}[Tt]\d{1,2}(?::\d{1,2}){0,2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:?\d{2})?$""")
     }
 }
 
