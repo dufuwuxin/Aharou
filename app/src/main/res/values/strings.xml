@@ -4904,4 +4904,20 @@
     <string name="file_analysis_size">文件大小：%1$d 字节</string>
     <string name="file_analysis_capabilities">可用分析：%1$s</string>
     <string name="file_analysis_archive_sizes">压缩后 %1$s 字节 · 原大小 %2$s 字节</string>
+    <string name="provider_detail_current_model">当前模型：%1$s</string>
+    <string name="provider_detail_no_model">未选择模型</string>
+    <string name="provider_detail_limit_count">并发上限 %1$d</string>
+    <string name="provider_detail_limit_unlimited">并发不限</string>
+    <string name="provider_detail_proxy_custom">独立代理</string>
+    <string name="provider_detail_proxy_global">跟随全局网络</string>
+    <string name="provider_detail_runtime_summary">%1$s · %2$s</string>
+    <string name="provider_detail_enabled_hint">控制此连接是否启用，不代表网络可用性或订阅权益</string>
+    <string name="provider_detail_source">连接方式</string>
+    <string name="provider_detail_source_plugin">插件供应商，使用已选择的模型适配器</string>
+    <string name="provider_detail_source_account">账号连接，在下方管理登录与账号池</string>
+    <string name="provider_detail_source_multi_key">多 Key 模式 · %1$d 个已配置密钥</string>
+    <string name="provider_detail_source_builtin">内置 %1$s · 单 Key 或免鉴权连接</string>
+    <string name="provider_detail_models">模型管理 · %1$d 个</string>
+    <string name="provider_detail_state_expanded">已展开</string>
+    <string name="provider_detail_state_collapsed">已收起</string>
 </resources>

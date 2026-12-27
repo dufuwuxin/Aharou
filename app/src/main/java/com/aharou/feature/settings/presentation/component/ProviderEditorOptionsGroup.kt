@@ -1,5 +1,6 @@
 package com.aharou.feature.settings.presentation.component
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
@@ -12,6 +13,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.aharou.R
 import com.aharou.core.ui.AppTextField
@@ -25,14 +30,18 @@ internal fun ProviderEditorOptionsGroup(
     onToggle: () -> Unit,
     title: String = stringResource(R.string.provider_section_options),
     summary: String? = null,
+    sectionId: String = "options",
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val state = stringResource(if (expanded) R.string.provider_detail_state_expanded else R.string.provider_detail_state_collapsed)
     SettingsGroup {
         SettingsRow(
             title = title,
             subtitle = summary,
-            onClick = onToggle,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = 48.dp)
+                .testTag("provider_detail_section_$sectionId")
+                .semantics { stateDescription = state }
+                .clickable(role = Role.Button, onClick = onToggle),
             trailing = {
                 Icon(
                     imageVector = if (expanded) FeatherIcons.ChevronDown else FeatherIcons.ChevronRight,
@@ -51,14 +60,17 @@ internal fun ProviderEditorOptionsGroup(
 internal fun ProviderEditorSection(
     title: String,
     summary: String,
+    sectionId: String = title,
+    providerId: String = "",
     content: @Composable ColumnScope.() -> Unit
 ) {
-    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    var expanded by rememberSaveable(providerId, sectionId) { mutableStateOf(false) }
     ProviderEditorOptionsGroup(
         expanded = expanded,
         onToggle = { expanded = !expanded },
         title = title,
         summary = summary,
+        sectionId = sectionId,
         content = content
     )
 }
@@ -67,13 +79,15 @@ internal fun ProviderEditorSection(
 internal fun ProviderMiddlewareOptionsGroup(
     raw: String,
     onChange: (String) -> Unit,
-    supported: Boolean
+    supported: Boolean,
+    providerId: String = ""
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable(providerId) { mutableStateOf(false) }
     ProviderEditorOptionsGroup(
         expanded = expanded,
         onToggle = { expanded = !expanded },
         title = stringResource(R.string.provider_section_middleware),
+        sectionId = "middleware",
         summary = stringResource(if (supported) R.string.provider_section_middleware_summary else R.string.provider_section_middleware_unavailable)
     ) {
         if (supported) {

@@ -504,6 +504,11 @@ fun ProviderEditorScreen(
                             .padding(bottom = 70.dp),
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                     ) {
+                    ProviderDetailOverview(
+                        config = currentConfig(), accountManaged = accountKind != null,
+                        onOpenModels = { scope.launch { pagerState.animateScrollToPage(1) } },
+                        onEnabledChange = { isEnabled = it }
+                    )
                     if (accountKind == null) ProviderBasicGroup(
                         name = name,
                         onNameChange = { name = it },
@@ -549,12 +554,6 @@ fun ProviderEditorScreen(
                             onClick = { showFallbackSheet = true }
                         )
                         SettingsDivider()
-                        ProviderSwitchRow(
-                            title = stringResource(R.string.common_enabled),
-                            checked = isEnabled,
-                            onCheckedChange = { isEnabled = it }
-                        )
-                        SettingsDivider()
                         SettingsRow(
                             title = stringResource(R.string.provider_language_title),
                             subtitle = stringResource(R.string.provider_language_description),
@@ -577,7 +576,8 @@ fun ProviderEditorScreen(
                     }
                     ProviderEditorSection(
                         title = stringResource(R.string.provider_section_request),
-                        summary = stringResource(R.string.provider_section_request_summary)
+                        summary = stringResource(R.string.provider_section_request_summary),
+                        sectionId = "request", providerId = providerId
                     ) {
                         SettingsRow(
                             title = stringResource(R.string.provider_request_support_title, providerTypeLabel(type)),
@@ -601,7 +601,8 @@ fun ProviderEditorScreen(
                     }
                     ProviderEditorSection(
                         title = stringResource(R.string.provider_section_cache),
-                            summary = stringResource(R.string.provider_section_cache_summary)
+                            summary = stringResource(R.string.provider_section_cache_summary),
+                        sectionId = "cache", providerId = providerId
                         ) {
                         if (accountKind == null && type == ProviderType.OPENAI) {
                             SettingsDivider()
@@ -628,11 +629,12 @@ fun ProviderEditorScreen(
                     ProviderMiddlewareOptionsGroup(
                         raw = requestMiddleware,
                         onChange = { requestMiddleware = it },
-                        supported = true
+                        supported = true, providerId = providerId
                     )
                     ProviderEditorSection(
                         title = stringResource(R.string.provider_section_connection),
-                        summary = stringResource(R.string.provider_section_connection_summary)
+                        summary = stringResource(R.string.provider_section_connection_summary),
+                        sectionId = "connection", providerId = providerId
                     ) {
                         SettingsRow(
                             title = stringResource(R.string.provider_auth_scope_title),
@@ -693,7 +695,8 @@ fun ProviderEditorScreen(
                     }
                     ProviderEditorSection(
                         title = stringResource(R.string.provider_section_dashboard_settings),
-                        summary = stringResource(R.string.provider_section_dashboard_settings_summary)
+                        summary = stringResource(R.string.provider_section_dashboard_settings_summary),
+                        sectionId = "dashboard", providerId = providerId
                     ) {
                     // ── 自定义面板 (DIY) ──
                     ProviderDashboardGroup(
