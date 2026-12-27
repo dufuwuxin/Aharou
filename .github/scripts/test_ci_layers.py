@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,84 @@ from unittest.mock import patch
 import ci_test_groups as groups
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def check_precaution_native_format():
+    """Use the installed scanner and formatter; only replace its process pool."""
+    from importlib.metadata import version
+
+    from precli.core.run import PROGRESS_THRESHOLD
+
+    workflow = (ROOT / ".github/workflows/source-security.yml").read_text(encoding="utf-8")
+    commands = {}
+    for name in ("Scan with Precaution", "Require Precaution report"):
+        block = workflow.split(f"      - name: {name}\n", 1)[1].split("\n      - ", 1)[0]
+        commands[name] = textwrap.dedent(block.split("        run: |\n", 1)[1])
+    arguments = shlex.split(commands["Scan with Precaution"], comments=True)
+    assert arguments[:3] == ["python3", "-I", "-c"], arguments
+    assert arguments[4:] == ["--json", "-r", ".", ">", "results.sarif"], arguments
+    assert version("precli") == "0.8.6"
+
+    def invoke(program, directory):
+        # No /dev/shm is needed; discovery, parsing, progress and SARIF stay native.
+        probe = (
+            "from unittest.mock import patch\n"
+            "with patch('precli.core.run.Pool') as pool:\n"
+            "    pool.return_value.__enter__.return_value.imap.side_effect = map\n"
+            f"    exec({program!r})\n"
+        )
+        return subprocess.run(
+            [sys.executable, "-I", "-c", probe, *arguments[4:-2]],
+            cwd=directory, capture_output=True, text=True, check=False,
+        )
+
+    with tempfile.TemporaryDirectory(prefix="precaution-native-") as temporary:
+        directory = Path(temporary)
+        sources = {f"check{index}.py" for index in range(PROGRESS_THRESHOLD + 1)} | {"Check.java"}
+        for name in sources:
+            source = (
+                'import java.security.MessageDigest;\n'
+                'class Check { void check() throws Exception { MessageDigest.getInstance("MD5"); } }\n'
+                if name.endswith(".java") else
+                'import hashlib\nhashlib.md5(b"native regression").hexdigest()\n'
+            )
+            (directory / name).write_text(source, encoding="utf-8")
+
+        original = invoke("from precli.cli.main import main\nmain()", directory)
+        assert original.returncode == 1, original.stderr
+        assert "Analyzing..." in original.stdout, original.stdout[:160]
+        try:
+            json.loads(original.stdout)
+        except json.JSONDecodeError:
+            pass
+        else:
+            raise AssertionError("Native progress no longer reproduces stdout contamination")
+
+        for findings in (True, False):
+            if not findings:
+                for name in sources:
+                    (directory / name).write_text(
+                        "class Check {}\n" if name.endswith(".java") else "value = 1\n",
+                        encoding="utf-8",
+                    )
+            result = invoke(arguments[3], directory)
+            assert result.returncode == int(findings), result.stderr
+            assert "Analyzing..." in result.stderr, result.stderr
+            report = json.loads(result.stdout)
+            results = report["runs"][0].get("results", [])
+            actual = {
+                entry["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+                for entry in results
+            }
+            assert actual == (sources if findings else set()), actual
+            assert len(results) == (len(sources) if findings else 0), len(results)
+            (directory / "results.sarif").write_text(result.stdout, encoding="utf-8")
+            checked = subprocess.run(
+                ["/bin/bash", "-e", "-o", "pipefail", "-c", commands["Require Precaution report"]],
+                cwd=directory, capture_output=True, text=True, check=False,
+            )
+            assert checked.returncode == 0, checked.stderr
+    print(f"precli {version('precli')}: native progress isolated; {len(sources)} findings retained; exits 0/1 preserved")
 
 
 class CiLayersTest(unittest.TestCase):
@@ -495,6 +574,9 @@ class CiLayersTest(unittest.TestCase):
         self.assertLess(workflow.index("Require Precaution report"), workflow.index("Upload Precaution to code scanning"))
         self.assertLess(workflow.index("Upload Precaution to code scanning"), workflow.index("Upload Precaution report"))
         self.assertNotIn("raw_decode", validate)
+        self.assertIn("python3 .github/scripts/test_ci_layers.py --precaution-native", workflow)
+        self.assertLess(workflow.index("Verify Precaution native report channels"), workflow.index("Scan with Precaution"))
+        self.assertNotIn("continue-on-error:", workflow.split("  precaution:", 1)[1])
 
         fixture = {
             "version": "2.1.0",
@@ -513,8 +595,12 @@ class CiLayersTest(unittest.TestCase):
         output = json.dumps(fixture, separators=(",", ":"))
         binaries = self.root / "precaution-bin"
         binaries.mkdir()
-        (binaries / "precli").write_text(
+        # This stub checks shell pass-through only; --precaution-native checks real SARIF.
+        (binaries / "python3").write_text(
             """#!/bin/sh
+if [ "$2" != "-c" ]; then
+    exec "$PYTHON_EXECUTABLE" "$@"
+fi
 printf '%s\\n' "$@" > "$PRECLI_ARGS"
 printf '%s' "$PRECLI_OUTPUT"
 printf '%s\\n' 'controlled diagnostic' >&2
@@ -522,8 +608,7 @@ exit "$PRECLI_EXIT"
 """,
             encoding="utf-8",
         )
-        (binaries / "precli").chmod(0o755)
-        (binaries / "python3").symlink_to(sys.executable)
+        (binaries / "python3").chmod(0o755)
         args = self.root / "precli-args"
         env = {
             "PATH": str(binaries),
@@ -532,6 +617,7 @@ exit "$PRECLI_EXIT"
             "PRECLI_OUTPUT": output,
             "PRECLI_EXIT": "0",
             "PYTHONNOUSERSITE": "1",
+            "PYTHON_EXECUTABLE": sys.executable,
         }
         for status in (0, 1, 2):
             with self.subTest(scanner_exit=status):
@@ -541,7 +627,13 @@ exit "$PRECLI_EXIT"
                     cwd=self.root, capture_output=True, text=True, check=False, env=env,
                 )
                 self.assertEqual(result.returncode, status, result.stderr)
-                self.assertEqual(args.read_text(encoding="utf-8").splitlines(), ["--json", "-r", "."])
+                arguments = shlex.split(scan, comments=True)
+                self.assertEqual(arguments[:3], ["python3", "-I", "-c"])
+                self.assertEqual(arguments[4:], ["--json", "-r", ".", ">", "results.sarif"])
+                self.assertIn("rich.reconfigure(stderr=True)", arguments[3])
+                self.assertIn("from precli.cli.main import main", arguments[3])
+                self.assertTrue(arguments[3].rstrip().endswith("main()"))
+                self.assertEqual(args.read_text(encoding="utf-8"), "\n".join(arguments[1:-2]) + "\n")
                 self.assertEqual((self.root / "results.sarif").read_text(encoding="utf-8"), output)
                 self.assertIn("controlled diagnostic", result.stderr)
                 checked = subprocess.run(
@@ -563,6 +655,7 @@ exit "$PRECLI_EXIT"
         failed_invocation["runs"][0]["invocations"] = [{"executionSuccessful": False}]
         rejected = (
             output + chr(10) + "Output written to file: results.sarif" + chr(10),
+            "Analyzing...\n" + output,
             output[:-1], "", '{"version":"2.1.0","runs":[]}',
             '{"version":"1.0.0","runs":[]}',
             '{"version":"2.1.0","runs":[{}]}',
@@ -756,4 +849,7 @@ exit "$PRECLI_EXIT"
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--precaution-native"]:
+        check_precaution_native_format()
+    else:
+        unittest.main()
