@@ -1,6 +1,7 @@
 # Agent 与用户同权能力台账
 
 - 插件市场：Reveric 页可切换 Magpie 社区包元数据与 Reveric ZIP；Magpie 不提供安装或执行，原 ZIP 仅保存到用户选择的位置。
+- Aharou 官方插件页：用户可按名称/能力搜索、切换全部/可安装/已安装筛选、展开真实披露并安装随 APK 提供的五个 ARM64 包；安装后可在同页按实时状态启动/停止，失败详情来自已安装记录。Agent 没有独立的官方插件市场安装或启动/停止工具；已有 `config` 的 `plugins.<key>.enabled`、`plugins.<key>.compile`、`plugins.<key>.compile_output` 只覆盖配置/编译能力，不把 UI 点击等同于 Agent 工具能力。
 - 容器与隐私：`container.redact_env_output` 与 `vault.privacy_redaction` 共享 Vault 界面使用的同一设置，默认开启。本地 Bash、自定义命令、上下文脚本与后台终端回传使用对应执行或终端的环境快照脱敏；终端原始显示不改，SSH 不使用本地环境值做精确匹配。后端由每个本地 Profile 的 `runtime_backend` 决定，默认 PRoot；实验性 TAwCroot 启动时检查设备和 Ubuntu ARM64 glibc rootfs，不用于 SSH。
 
 - 本轮项目：总目标/期限/验收进入原项目JSON与执行器，目标变化失效旧成果，预算内生成下一阶段提案待确认；实时树显示公开消息与工具，不合成隐藏思维，原会话可展开。左右滑动与标签选择同一消费者，导图只保留双指缩放。
