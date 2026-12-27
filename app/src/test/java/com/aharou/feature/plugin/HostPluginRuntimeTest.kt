@@ -70,7 +70,7 @@ class HostPluginRuntimeTest {
 
     @Test fun retiredHostHandlesAreReleasedWhileAnotherInstanceRemainsUsable() = runBlocking {
         val hosts = mutableListOf<com.aharou.plugin.api.PluginHost>()
-        val realBridge = HostPluginBridge(mockk(), Lazy { registry }, mockk(), com.aharou.feature.agent.domain.tool.ToolPermissionManager(), mockk(), mockk())
+        val realBridge = HostPluginBridge(mockk(), Lazy { registry }, mockk(), com.aharou.feature.agent.domain.tool.ToolPermissionManager(), mockk(), mockk(), mockk())
         val consumer = HostPluginRuntime(loader, Lazy { realBridge }, Lazy { registry })
         every { loader.load(any(), any()) } answers { object : AharouPlugin {
             override fun onLoad(host: com.aharou.plugin.api.PluginHost) { hosts.add(host) }

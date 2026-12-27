@@ -34,20 +34,38 @@ jobs:
     runs-on: ubuntu-latest
     # check out project
     steps:
-    - uses: actions/checkout@v4
-    # Since Contrast Scan is designed to run against your deployable artifact, the steps to build your artifact should go here.
-    # -name: Build Project
-    # ...
-    # Scan Artifact
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+    - name: Validate Contrast inputs
+      env:
+        CONTRAST_API_KEY: ${{ secrets.CONTRAST_API_KEY }}
+        CONTRAST_ORGANIZATION_ID: ${{ secrets.CONTRAST_ORGANIZATION_ID }}
+        CONTRAST_AUTH_HEADER: ${{ secrets.CONTRAST_AUTH_HEADER }}
+        CONTRAST_ARTIFACT_PATH: ${{ vars.CONTRAST_ARTIFACT_PATH }}
+      run: |
+        if [ -z "$CONTRAST_API_KEY" ] || [ -z "$CONTRAST_ORGANIZATION_ID" ] || [ -z "$CONTRAST_AUTH_HEADER" ]; then
+          echo "::error::Configure CONTRAST_API_KEY, CONTRAST_ORGANIZATION_ID, and CONTRAST_AUTH_HEADER before running this scan."
+          exit 1
+        fi
+        if [ -z "$CONTRAST_ARTIFACT_PATH" ] || [ ! -f "$CONTRAST_ARTIFACT_PATH" ]; then
+          echo "::error::Set CONTRAST_ARTIFACT_PATH to an existing supported deployable artifact."
+          exit 1
+        fi
+        repo_root=$(pwd -P)
+        artifact_path=$(realpath -e -- "$CONTRAST_ARTIFACT_PATH") || exit 1
+        case "$artifact_path" in
+          "$repo_root"/*) ;;
+          *) echo "::error::CONTRAST_ARTIFACT_PATH must remain inside the checked-out repository."; exit 1 ;;
+        esac
     - name: Contrast Scan Action
       uses: Contrast-Security-OSS/contrastscan-action@7352a45d9678ec8a434cf061b07ffb51c1e351a1
       with:
-        artifact: mypath/target/myartifact.jar # replace this path with the path to your built artifact
+        artifact: ${{ vars.CONTRAST_ARTIFACT_PATH }}
         apiKey: ${{ secrets.CONTRAST_API_KEY }}
         orgId: ${{ secrets.CONTRAST_ORGANIZATION_ID }}
         authHeader: ${{ secrets.CONTRAST_AUTH_HEADER }}
     #Upload the results to GitHub
     - name: Upload SARIF file
-      uses: github/codeql-action/upload-sarif@v3
+      if: always() && hashFiles('results.sarif') != ''
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
       with:
         sarif_file: results.sarif # The file name must be 'results.sarif', as this is what the Github Action will output
