@@ -2,7 +2,7 @@ plugins {
     // 版本同 :core-agent：KGP 已由 :app 的 kotlin("android") 带进 classpath，不重复声明
     kotlin("jvm")
     kotlin("plugin.compose")
-    kotlin("plugin.serialization") version "2.3.21"
+    kotlin("plugin.serialization")
     id("org.jetbrains.compose") version "1.10.3"
 }
 
@@ -59,7 +59,7 @@ compose.desktop {
 }
 
 /**
- * 不依赖 jpackage 的胖 jar：拿到任何装了 JDK 17 的机器上 `java -jar` 就能跑。
+ * 不依赖 jpackage 的胖 jar：拿到任何装了 JDK 21 的机器上 `java -jar` 就能跑。
  * jpackage 只能给当前平台出包，容器是 linux-arm64 出不了 exe，所以桌面端交付先走这条路。
  */
 tasks.register<Jar>("desktopFatJar") {

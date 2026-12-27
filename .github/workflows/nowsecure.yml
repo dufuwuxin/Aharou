@@ -31,22 +31,39 @@ on:
 jobs:
   nowsecure:
     name: NowSecure
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.11 # v7.0.1
 
-      - name: Build your application
-        run: ./gradlew assembleDebug              # Update this to build your Android or iOS application
+      - name: Set up verification
+        uses: ./.github/actions/setup-verification
+
+      - name: Build ARM64 debug APK
+        env:
+          AHAROU_CI_BUILD: '1'
+        run: ./gradlew :app:assembleArmsoloDebug --stacktrace
 
       - name: Run NowSecure
+        id: nowsecure
         uses: nowsecure/nowsecure-action@3b439db31b6dce857b09f5222fd13ffc3159ad26
+        continue-on-error: true
         with:
           token: ${{ secrets.NS_TOKEN }}
-          app_file: app-debug.apk                 # Update this to a path to your .ipa or .apk
-          group_id: {{ groupId }}                 # Update this to your desired Platform group ID
+          app_file: app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
+          group_id: ${{ vars.NOWSECURE_GROUP_ID }}
 
       - name: Upload SARIF file
-        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('NowSecure.sarif') != ''
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.63 # v4.39.6
         with:
           sarif_file: NowSecure.sarif
+
+      - name: Enforce NowSecure scan result
+        if: always() && steps.nowsecure.outcome == 'failure'
+        run: exit 1

@@ -25,12 +25,16 @@ jobs:
     steps:
       # Upstream runs src/index.js without bundling its Node dependencies.
       - name: Checkout pinned Bikeshed source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.11 # v7.0.1
         with:
           repository: sam-silv/bikeshed-action
           ref: a02aaf683956725a373fa49f9703888415eb4dd6 # v1.0.0
           path: bikeshed-tool
           persist-credentials: false
+      - name: Set up Node 26.15.0 for dependency installation
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0e # v7.2.0
+        with:
+          node-version: '26.15.0'
       - name: Install locked runtime dependencies
         working-directory: bikeshed-tool
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund

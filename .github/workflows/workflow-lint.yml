@@ -12,6 +12,7 @@ on:
     paths: &workflow_paths
       - '.github/workflows/*.yml'
       - '.github/workflows/*.yaml'
+      - '.github/actions/**'
       - '.github/actionlint.yml'
       - '.github/actionlint.yaml'
       - 'scripts/test_ci_layers.py'
@@ -35,19 +36,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.11 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Set up Python 3.15
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.00 # v7.1.0
+        with:
+          python-version: '3.15.3'
+      - name: Set up Ruby 4.0 for action manifest validation
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '4.0.10'
+      - name: Parse composite Action metadata
+        run: |
+          ruby -ryaml -e 'ARGV.each { |path| YAML.load_file(path, aliases: true) }' .github/actions/*/action.yml
       - name: Test CI and release contracts
         run: |
           python3 scripts/test_ci_layers.py
           python3 scripts/test_beta_artifact_only.py
           python3 scripts/test_ci_reporting.py
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.05 # v7.1.0
         with:
-          go-version: '1.26.1'
+          go-version: '1.27.5'
           cache: false
       - name: Lint build, release, tools and changed workflows
         shell: bash
@@ -56,6 +68,7 @@ jobs:
           FULL_AUDIT: ${{ inputs.all_workflows }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
           workflows=(.github/workflows/{ci,android-release,workflow-lint,doto-bot,bikeshed-bot,codebase-summary,astdiff-bot,source-security,nuclei-docs}.yml)
           patterns=('.github/workflows/*.yml' '.github/workflows/*.yaml')
           if [[ "$FULL_AUDIT" == true || "$BASE" =~ ^0+$ ]]; then
@@ -68,5 +81,5 @@ jobs:
           mapfile -d '' -t selected < "$RUNNER_TEMP/workflows"
           printf '%s\0' "${workflows[@]}" "${selected[@]}" | sort -zu > "$RUNNER_TEMP/targets"
           mapfile -d '' -t targets < "$RUNNER_TEMP/targets"
-          printf 'Checking %s workflows\n' "${#targets[@]}"
+          printf 'Checking %s workflow YAML files\n' "${#targets[@]}"
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color=false "${targets[@]}"

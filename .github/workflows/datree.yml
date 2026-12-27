@@ -27,7 +27,7 @@ jobs:
       security-events: write # for github/codeql-action/upload-sarif to upload SARIF results
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.11 # v7
       - name: Validate Datree inputs
         env:
           DATREE_TOKEN: ${{ secrets.DATREE_TOKEN }}
@@ -61,6 +61,6 @@ jobs:
           cliArguments: "-o sarif"
       - name: Upload result to GitHub Code Scanning
         if: always() && hashFiles('datree.sarif') != ''
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.63 # v4.39.6
         with:
           sarif_file: datree.sarif

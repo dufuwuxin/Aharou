@@ -57,7 +57,7 @@ class VoidToolchainTest(unittest.TestCase):
         self.assertEqual(lines[1:8], ["netcat", "rust cargo base-devel pkg-config",
                                     "python3 python3-pip python3-devel base-devel pkg-config",
                                     "openjdk17", "nodejs", "go", "php"])
-        self.assertEqual(lines[8:], ["openjdk21", "openjdk17", "openjdk17"])
+        self.assertEqual(lines[8:], ["openjdk21", "openjdk17", "openjdk21"])
         self.assertEqual(self.shell('android_jdk_pkg', ONLY_21="1").stdout.strip(), "openjdk21")
 
     def test_xbps_self_update_runs_once_before_install(self):
@@ -137,7 +137,7 @@ show_plan() { return 0; }
 install_scenario_android'''
         result = self.shell(body)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("openjdk17 unzip", result.stdout)
+        self.assertIn("openjdk21 unzip", result.stdout)
         self.assertNotIn("环境就绪", result.stdout)
         self.assertNotIn("BAD-PROFILE", result.stdout)
         result = self.shell(body, ADD_EXIT="7")
@@ -152,12 +152,12 @@ install_scenario_android'''
     def test_arm64_download_and_validation_failures(self):
         self.tool("uname", 'echo aarch64')
         sdk = self.root / "android/sdk"
-        (sdk / "build-tools/35.0.0").mkdir(parents=True)
+        (sdk / "build-tools/37.0.0").mkdir(parents=True)
         (sdk / "platform-tools").mkdir()
         self.tool("curl", 'exit 7')
         self.assertNotEqual(self.shell('install_android_tools_arm64').returncode, 0)
         cache = self.root / ".aicode-cache"
-        (cache / "android-sdk-tools-static-aarch64.zip").write_text("fake zip")
+        (cache / "android-sdk-tools-static-aarch64-37.0.0.zip").write_text("fake zip")
         self.tool("unzip", 'exit 0')
         result = self.shell('install_android_tools_arm64')
         self.assertNotEqual(result.returncode, 0)
@@ -167,11 +167,11 @@ install_scenario_android'''
         self.tool("uname", 'echo aarch64')
         cache = self.root / ".aicode-cache"
         cache.mkdir()
-        (cache / "android-sdk-tools-static-aarch64.zip").write_text("fake zip")
+        (cache / "android-sdk-tools-static-aarch64-37.0.0.zip").write_text("fake zip")
         sdk = self.root / "android/sdk"
-        (sdk / "build-tools/35.0.0").mkdir(parents=True)
+        (sdk / "build-tools/37.0.0").mkdir(parents=True)
         (sdk / "platform-tools").mkdir()
-        self.tool("unzip", 'mkdir -p "$HOME/.aicode-cache/armtools35/build-tools" "$HOME/.aicode-cache/armtools35/platform-tools"; printf \'#!/bin/sh\\nexit ${VERIFY_EXIT:-0}\\n\' > "$HOME/.aicode-cache/armtools35/build-tools/aapt2"; cp "$HOME/.aicode-cache/armtools35/build-tools/aapt2" "$HOME/.aicode-cache/armtools35/platform-tools/adb"')
+        self.tool("unzip", 'mkdir -p "$HOME/.aicode-cache/armtools37/build-tools" "$HOME/.aicode-cache/armtools37/platform-tools"; printf \'#!/bin/sh\\nexit ${VERIFY_EXIT:-0}\\n\' > "$HOME/.aicode-cache/armtools37/build-tools/aapt2"; cp "$HOME/.aicode-cache/armtools37/build-tools/aapt2" "$HOME/.aicode-cache/armtools37/platform-tools/adb"')
         self.assertNotEqual(self.shell('install_android_tools_arm64', VERIFY_EXIT="7").returncode, 0)
         self.assertEqual(self.shell('install_android_tools_arm64').returncode, 0)
 
@@ -220,7 +220,7 @@ install_scenario_android'''
         private_sdk_script = self.root / "sdk-fixture.sh"
         profile_dir = self.root / "profile.d"
         private_sdk_script.write_text((LIB / "android-sdk.sh").read_text().replace("/etc/profile.d", str(profile_dir)))
-        sdk = self.root / "android/sdk/build-tools/35.0.0"
+        sdk = self.root / "android/sdk/build-tools/37.0.0"
         sdk.mkdir(parents=True)
         (sdk / "aapt2").write_text("fixture")
         (sdk / "aapt2").chmod(0o755)
@@ -239,7 +239,7 @@ install_scenario_android'''
 
     def test_java_home_void_paths(self):
         script = (LIB / "android-sdk.sh").read_text()
-        self.assertIn("/usr/lib/jvm/openjdk$v", script)
+        self.assertIn("/usr/lib/jvm/openjdk21", script)
 
 
 if __name__ == "__main__":

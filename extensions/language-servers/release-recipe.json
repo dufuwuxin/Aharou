@@ -1,0 +1,5 @@
+{
+  "scripts/build_language_extensions.py": "75927c21a048ed17328c5c5cd073b3107acd97ddd44deca6cffade7f5fcbbc76",
+  ".github/workflows/language-extensions.yml": "c869c5087ba707b10ada401d3673303986675d98de2eaf20d8b6b66f70323d82",
+  "extensions/language-servers/python/requirements.lock": "47bc585efb3afd8ff2afe5fabc1005d912f626ad358ca43a6673b4c230067834"
+}

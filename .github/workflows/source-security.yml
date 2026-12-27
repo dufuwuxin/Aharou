@@ -48,7 +48,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.11 # v7.0.1
         with:
           persist-credentials: false
       - name: Scan with Bearer OSS
@@ -66,7 +66,7 @@ jobs:
         run: test -s bearer.sarif
       - name: Upload Bearer report
         if: always() && hashFiles('bearer.sarif') != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.29 # v7.0.2
         with:
           name: bearer-sarif
           path: bearer.sarif
@@ -84,7 +84,7 @@ jobs:
       security-events: write
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.11 # v7.0.1
         with:
           persist-credentials: false
       - name: Scan with Precaution
@@ -97,7 +97,7 @@ jobs:
         run: test -s results.sarif
       - name: Upload Precaution report
         if: always() && hashFiles('results.sarif') != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.29 # v7.0.2
         with:
           name: precaution-sarif
           path: results.sarif

@@ -1,21 +1,24 @@
 'use strict';
 
-module.exports = {
-  root: true,
-  env: {
-    browser: true,
-    es2021: true,
-    node: true,
-  },
-  extends: ['eslint:recommended'],
-  parserOptions: {
-    ecmaVersion: 2022,
-    sourceType: 'module',
-  },
-  overrides: [
-    {
-      files: ['*.ts', '*.tsx', '**/*.ts', '**/*.tsx'],
-      parser: '@typescript-eslint/parser',
+module.exports = [
+  require('@eslint/js').configs.recommended,
+  {
+    files: ['**/*.{js,jsx,cjs,mjs,ts,tsx}'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: {
+        ...require('globals').browser,
+        ...require('globals').node,
+        ...require('globals').es2021,
+      },
     },
-  ],
-};
+  },
+  {
+    files: ['**/*.{ts,tsx}'],
+    languageOptions: {
+      parser: require('@typescript-eslint/parser'),
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+  },
+];
