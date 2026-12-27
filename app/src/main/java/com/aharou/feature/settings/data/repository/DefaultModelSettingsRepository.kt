@@ -128,9 +128,14 @@ class DefaultModelSettingsRepository @Inject constructor(
         return provider.copy(selectedModel = assigned.model)
     }
 
-    suspend fun commitRoute(session: ChatSessionEntity?, providerId: String? = null, model: String? = null): Boolean {
-        val selection = routeGroupRepository.routeForSession(session?.id.orEmpty())
-            ?.let { "route:$it" }
+    suspend fun commitRoute(
+        session: ChatSessionEntity?,
+        providerId: String? = null,
+        model: String? = null,
+        selectionOverride: String? = null,
+    ): Boolean {
+        val selection = selectionOverride
+            ?: routeGroupRepository.routeForSession(session?.id.orEmpty())?.let { "route:$it" }
             ?: session?.providerId?.takeIf { it.isNotBlank() }
             ?: getDefaultProviderId()
         val id = ModelRouteGroup.idFromSelection(selection) ?: return false
