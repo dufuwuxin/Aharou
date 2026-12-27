@@ -26,7 +26,7 @@ object UrlSafetyPolicy {
         return addresses.any { isBlockedAddress(it) }
     }
 
-    private fun isBlockedAddress(addr: InetAddress): Boolean {
+    internal fun isBlockedAddress(addr: InetAddress): Boolean {
         // isSiteLocalAddress 覆盖 10/8、172.16/12、192.168/16；isLinkLocalAddress 覆盖 169.254/16 与 fe80::/10
         if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress ||
             addr.isSiteLocalAddress || addr.isMulticastAddress
