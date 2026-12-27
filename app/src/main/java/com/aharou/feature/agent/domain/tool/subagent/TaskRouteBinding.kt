@@ -25,17 +25,36 @@ class TaskRouteBinding @Inject constructor(
         val ordered: Boolean,
     )
 
+    suspend fun isRouteGroupSelection(selection: String): Boolean =
+        ModelRouteGroup.idFromSelection(selection)?.let { groups.get(it) != null } == true
+
     suspend fun prepare(
         parent: ChatSessionEntity,
         provider: String?,
         model: String?,
         recipientId: String = parent.id,
     ): Selection {
-        val selection = parent.providerId?.takeIf { it.isNotBlank() } ?: defaults.getDefaultProviderId()
-        val id = groups.routeForSession(parent.id) ?: ModelRouteGroup.idFromSelection(selection)
-        if (id == null) return Selection(RouteModelBinding(provider, model), recipientId, null, false)
+        val explicitRouteId = provider?.let { ModelRouteGroup.idFromSelection(it) }
+        val inheritedRouteId = if (provider.isNullOrBlank() && model.isNullOrBlank()) {
+            groups.routeForSession(parent.id) ?: ModelRouteGroup.idFromSelection(
+                parent.providerId?.takeIf(String::isNotBlank) ?: defaults.getDefaultProviderId()
+            )
+        } else null
+        val id = explicitRouteId ?: inheritedRouteId
+        if (id == null) {
+            if (provider.isNullOrBlank() && model.isNullOrBlank()) return Selection(RouteModelBinding(provider, model), recipientId, null, false)
+            val all = providers.getAllProviders().first()
+            val chosenProvider = provider ?: all.firstOrNull { model in it.models && it.isEnabled && it.hasUsableApiKey }?.id
+                ?: error("MODEL_ROUTE_FIXED_MODEL_UNAVAILABLE")
+            val config = all.firstOrNull { it.id == chosenProvider } ?: error("MODEL_ROUTE_PROVIDER_REMOVED")
+            check(config.isEnabled && config.hasUsableApiKey) { "MODEL_ROUTE_MODEL_UNAVAILABLE" }
+            val chosenModel = model ?: config.effectiveModel
+            check(chosenModel.isNotBlank() && chosenModel in config.models) { "MODEL_ROUTE_MODEL_UNAVAILABLE" }
+            return Selection(RouteModelBinding(chosenProvider, chosenModel), recipientId, null, false)
+        }
         val group = groups.get(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
-        val ordered = provider == null && model == null
+        require(model.isNullOrBlank()) { "MODEL_ROUTE_FIXED_MODEL_CONFLICT" }
+        val ordered = true
         val binding = if (ordered) {
             val available = (allocation.rankedOrder(group) ?: group.models).filter { member ->
                 val config = providers.getProviderById(member.providerId)

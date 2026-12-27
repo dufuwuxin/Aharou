@@ -1,10 +1,20 @@
-# Teams
+# Roles and Team Workflows
 
 Teams use Markdown files in `~/.aharou/teams/` or the workspace's `.aharou/teams/`. Project definitions override global definitions with the same name. Editing a team affects the next run; it does not rewrite an in-flight run.
 
-## Browsing teams and workflows
+## Browsing roles and workflows
 
-The team workbench has separate Teams and Workflows views with persistent navigation at the top. Search team names or descriptions and filter by global or current-project scope. Clear restores all results. Switching to workflows and back preserves the team query, scope and scroll position. Team rows keep their detail view and swipe-to-delete action; Create Team and Create Role Card use the existing editors. Filtering never starts a team or changes execution permissions.
+The role workbench has separate Roles and Workflows views with persistent navigation at the top. Search role names or descriptions and filter by global or current-project scope. Clear restores all results. Switching to workflows and back preserves the role query, scope and scroll position. Role rows keep their detail view and swipe-to-delete action. Create Role and Create Role Card use the existing editors. Filtering never starts a team or changes execution permissions.
+
+## Limiting member dispatch depth
+
+In **Settings → Role management → Member dispatch depth**, choose how far members can be dispatched from the main session:
+
+- **0:** No new members can be created, including by a team workflow.
+- **1:** The main session can create members; those members cannot dispatch others.
+- **2 (default):** A member can dispatch one more level. That second level cannot dispatch further.
+
+The limit applies to new dispatches across the app. Lowering it does not stop members that are already running or cancel a dispatch request that has passed its final depth check; it does not change how many members can run at once.
 
 ## Limiting member dispatch depth
 

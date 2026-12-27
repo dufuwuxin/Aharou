@@ -115,6 +115,7 @@ class DefaultModelSettingsRepository @Inject constructor(
             if (!provider.isEnabled || !provider.hasUsableApiKey || member.model !in provider.models) return@mapNotNull null
             member
         }
+        if (available.isEmpty()) error("MODEL_ROUTE_MODEL_UNAVAILABLE")
         val assigned = routeGroupRepository.allocateRecipient(
             recipientId = recipientId,
             group = group,
@@ -128,9 +129,14 @@ class DefaultModelSettingsRepository @Inject constructor(
         return provider.copy(selectedModel = assigned.model)
     }
 
-    suspend fun commitRoute(session: ChatSessionEntity?, providerId: String? = null, model: String? = null): Boolean {
-        val selection = routeGroupRepository.routeForSession(session?.id.orEmpty())
-            ?.let { "route:$it" }
+    suspend fun commitRoute(
+        session: ChatSessionEntity?,
+        providerId: String? = null,
+        model: String? = null,
+        selectionOverride: String? = null,
+    ): Boolean {
+        val selection = selectionOverride
+            ?: routeGroupRepository.routeForSession(session?.id.orEmpty())?.let { "route:$it" }
             ?: session?.providerId?.takeIf { it.isNotBlank() }
             ?: getDefaultProviderId()
         val id = ModelRouteGroup.idFromSelection(selection) ?: return false
