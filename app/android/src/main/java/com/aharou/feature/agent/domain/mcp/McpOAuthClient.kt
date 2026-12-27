@@ -32,6 +32,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -112,13 +113,24 @@ class McpOAuthClient @Inject constructor(
         data class AuthUrl(val url: String) : BeginResult
     }
 
-    private data class PendingAuth(
+    private data class AuthorizationKey(
+        val serverName: String,
+        val scope: McpScope,
+        val workspacePath: String
+    )
+
+    private fun authorizationKey(serverName: String, scope: McpScope, workspacePath: String) =
+        AuthorizationKey(serverName, scope, if (scope == McpScope.GLOBAL) "" else workspacePath)
+
+    private class PendingAuth(
         val base: McpOAuthConfig,
         val codeVerifier: String,
         val state: String,
         val scope: McpScope,
         val workspacePath: String
-    )
+    ) {
+        val consumed = AtomicBoolean(false)
+    }
 
     private data class TokenResponse(
         val accessToken: String,
@@ -128,7 +140,8 @@ class McpOAuthClient @Inject constructor(
     )
 
     // 同一时刻只会有一次交互式授权（UI 单飞），用 Map 兜住多 server 的并发场景。
-    private val pending = ConcurrentHashMap<String, PendingAuth>()
+    private val pending = ConcurrentHashMap<AuthorizationKey, PendingAuth>()
+    private val authorizationMutex = Mutex()
 
     // ───────────────────────── 发现 ─────────────────────────
 
@@ -227,9 +240,9 @@ class McpOAuthClient @Inject constructor(
         )
         val verifier = McpPkce.newCodeVerifier()
         val stateValue = McpPkce.newState()
+        val authorization = PendingAuth(base, verifier, stateValue, scope, workspacePath)
         // 先落盘 clientId 与各端点：中途关页面/失败后重试不必重新注册。
-        saveOAuth(serverName, scope, workspacePath, existing, base)
-        pending[serverName] = PendingAuth(base, verifier, stateValue, scope, workspacePath)
+        saveOAuth(serverName, scope, workspacePath, existing, base, authorization)
         BeginResult.AuthUrl(buildAuthorizationUrl(base, McpPkce.codeChallengeS256(verifier), stateValue))
     }
 
@@ -283,7 +296,12 @@ class McpOAuthClient @Inject constructor(
      * 回调 URL 由 WebView 在拦截到 [McpOAuthConfig.redirectUri] 时传入。
      */
     fun isPendingAuthorizationCallback(serverName: String, redirectUrl: String): Boolean =
-        pending[serverName]?.let { callbackParametersMatch(it, redirectUrl) } == true
+        pending.entries
+            .asSequence()
+            .filter { it.key.serverName == serverName }
+            .map { it.value }
+            .filter { !it.consumed.get() && callbackParametersMatch(it, redirectUrl) }
+            .count() == 1
 
     private fun callbackParametersMatch(p: PendingAuth, redirectUrl: String): Boolean {
         if (!matchesOAuthRedirect(p.base.redirectUri, redirectUrl)) return false
@@ -298,37 +316,40 @@ class McpOAuthClient @Inject constructor(
 
     suspend fun completeAuthorization(serverName: String, redirectUrl: String): McpOAuthConfig =
         withContext(Dispatchers.IO) {
-            val p = pending[serverName]
+            val p = pending.entries
+                .asSequence()
+                .filter { it.key.serverName == serverName }
+                .map { it.value }
+                .filter { !it.consumed.get() && callbackParametersMatch(it, redirectUrl) }
+                .singleOrNull()
                 ?: throw McpOAuthFlowException(McpOAuthErrorKind.INVALID_RESPONSE, "授权会话已失效，请重新发起")
-            if (!callbackParametersMatch(p, redirectUrl)) {
-                throw McpOAuthFlowException(McpOAuthErrorKind.INVALID_RESPONSE, "授权回调校验失败")
-            }
-            val uri = Uri.parse(redirectUrl)
-            val error = singleOAuthQueryParameter(uri, "error")
-            if (error != null) {
-                if (!pending.remove(serverName, p)) {
-                    throw McpOAuthFlowException(McpOAuthErrorKind.INVALID_RESPONSE, "授权会话已被处理，请重新发起")
-                }
-                val description = singleOAuthQueryParameter(uri, "error_description")
-                throw McpOAuthFlowException(McpOAuthErrorKind.AUTH_DENIED, description ?: error)
-            }
-            val code = requireNotNull(singleOAuthQueryParameter(uri, "code"))
-            if (!pending.remove(serverName, p)) {
+            if (!p.consumed.compareAndSet(false, true)) {
                 throw McpOAuthFlowException(McpOAuthErrorKind.INVALID_RESPONSE, "授权会话已被处理，请重新发起")
             }
-            val form = FormBody.Builder()
-                .add("grant_type", "authorization_code")
-                .add("code", code)
-                .add("redirect_uri", p.base.redirectUri)
-                .add("client_id", p.base.clientId)
-                .add("code_verifier", p.codeVerifier)
-                .apply { if (p.base.clientSecret.isNotBlank()) add("client_secret", decrypt(p.base.clientSecret)) }
-                .apply { if (p.base.resource.isNotBlank()) add("resource", p.base.resource) }
-                .build()
-            val tokens = postToken(p.base.tokenEndpoint, form)
-            val updated = applyTokens(p.base, tokens)
-            saveOAuth(serverName, p.scope, p.workspacePath, p.base, updated)
-            updated
+            try {
+                val uri = Uri.parse(redirectUrl)
+                val error = singleOAuthQueryParameter(uri, "error")
+                if (error != null) {
+                    val description = singleOAuthQueryParameter(uri, "error_description")
+                    throw McpOAuthFlowException(McpOAuthErrorKind.AUTH_DENIED, description ?: error)
+                }
+                val code = requireNotNull(singleOAuthQueryParameter(uri, "code"))
+                val form = FormBody.Builder()
+                    .add("grant_type", "authorization_code")
+                    .add("code", code)
+                    .add("redirect_uri", p.base.redirectUri)
+                    .add("client_id", p.base.clientId)
+                    .add("code_verifier", p.codeVerifier)
+                    .apply { if (p.base.clientSecret.isNotBlank()) add("client_secret", decrypt(p.base.clientSecret)) }
+                    .apply { if (p.base.resource.isNotBlank()) add("resource", p.base.resource) }
+                    .build()
+                val tokens = postToken(p.base.tokenEndpoint, form)
+                val updated = applyTokens(p.base, tokens)
+                saveOAuth(serverName, p.scope, p.workspacePath, p.base, updated, p)
+                updated
+            } finally {
+                pending.remove(authorizationKey(serverName, p.scope, p.workspacePath), p)
+            }
         }
 
     /** 续期：用 refresh_token 换新 token；返回的配置已加密，调用方直接落盘即可。 */
@@ -401,14 +422,25 @@ class McpOAuthClient @Inject constructor(
         scope: McpScope,
         workspacePath: String,
         expected: McpOAuthConfig?,
-        oauth: McpOAuthConfig
-    ) {
+        oauth: McpOAuthConfig,
+        authorization: PendingAuth? = null
+    ): Unit = authorizationMutex.withLock {
         // 网络响应可能晚于撤销或重新授权；只向仍持有原授权的条目提交。
+        // 本类锁覆盖仓储写入与成功后的会话替换，撤销不可插入两者之间；仓储锁仍校验配置。
+        val key = authorizationKey(serverName, scope, workspacePath)
         val outcome = configRepository.updateEntryAtomically(serverName, scope, workspacePath) { current ->
-            if (current.oauth == expected) current.copy(oauth = oauth) else null
+            if (current.oauth != expected ||
+                (authorization?.consumed?.get() == true && pending[key] !== authorization)
+            ) {
+                null
+            } else {
+                current.copy(oauth = oauth)
+            }
         }
         when (outcome) {
-            McpUpdateOutcome.OK -> Unit
+            McpUpdateOutcome.OK -> {
+                if (authorization != null && !authorization.consumed.get()) pending[key] = authorization
+            }
             McpUpdateOutcome.NOT_FOUND -> throw McpOAuthFlowException(
                 McpOAuthErrorKind.INVALID_RESPONSE, "MCP server '$serverName' 不存在"
             )
@@ -424,14 +456,23 @@ class McpOAuthClient @Inject constructor(
     /** 撤销授权：清空令牌但保留 clientId 与端点，方便重新授权。 */
     suspend fun revoke(serverName: String, scope: McpScope) {
         val workspacePath = configRepository.currentWorkspacePath()
-        val current = findScopedServer(serverName, scope, workspacePath)?.oauth ?: return
-        val authorization = pending[serverName]
-        saveOAuth(
-            serverName, scope, workspacePath, current,
-            current.copy(accessToken = "", refreshToken = "", expiresAt = 0L)
-        )
-        if (authorization != null && authorization.scope == scope && authorization.workspacePath == workspacePath) {
-            pending.remove(serverName, authorization)
+        authorizationMutex.withLock {
+            val key = authorizationKey(serverName, scope, workspacePath)
+            pending.remove(key)
+            if (findScopedServer(serverName, scope, workspacePath)?.oauth == null) return@withLock
+            val outcome = configRepository.updateEntryAtomically(serverName, scope, workspacePath) { current ->
+                val oauth = current.oauth ?: return@updateEntryAtomically null
+                current.copy(oauth = oauth.copy(accessToken = "", refreshToken = "", expiresAt = 0L))
+            }
+            when (outcome) {
+                McpUpdateOutcome.OK, McpUpdateOutcome.NO_CHANGE -> Unit
+                McpUpdateOutcome.NOT_FOUND -> throw McpOAuthFlowException(
+                    McpOAuthErrorKind.INVALID_RESPONSE, "MCP server '$serverName' 不存在"
+                )
+                McpUpdateOutcome.WRITE_FAILED -> throw McpOAuthFlowException(
+                    McpOAuthErrorKind.TOKEN_EXCHANGE_FAILED, "OAuth 配置写入失败，改动未生效"
+                )
+            }
         }
     }
 
