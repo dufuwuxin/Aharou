@@ -85,6 +85,37 @@ class TurnUsageTest {
     }
 
     @Test
+    fun unknown_cache_usage_stays_unknown_for_single_and_mixed_turns() {
+        val single = computeTurnUsage(
+            listOf(user("u1", 1_000), assistant("a1", 2_000, input = 100, cached = -1)),
+            lastTurnFinished = true
+        ).getValue("a1")
+        assertEquals(-1, single.cachedInputTokens)
+        assertNull(formatCacheHitRate(single.inputTokens, single.cachedInputTokens))
+
+        val mixed = computeTurnUsage(
+            listOf(
+                user("u2", 3_000),
+                assistant("a2", 4_000, input = 50, cached = 0),
+                assistant("a3", 5_000, input = 100, cached = -1)
+            ),
+            lastTurnFinished = true
+        ).getValue("a3")
+        assertEquals(-1, mixed.cachedInputTokens)
+        assertNull(formatCacheHitRate(mixed.inputTokens, mixed.cachedInputTokens))
+    }
+
+    @Test
+    fun reported_cache_zero_remains_a_real_zero() {
+        val usage = computeTurnUsage(
+            listOf(user("u1", 1_000), assistant("a1", 2_000, input = 100, cached = 0)),
+            lastTurnFinished = true
+        ).getValue("a1")
+        assertEquals(0, usage.cachedInputTokens)
+        assertEquals("0%", formatCacheHitRate(usage.inputTokens, usage.cachedInputTokens))
+    }
+
+    @Test
     fun unfinished_turn_has_no_total() {
         val messages = listOf(user("u1", 1_000), assistant("a1", 2_000, input = 100))
         assertTrue(computeTurnUsage(messages, lastTurnFinished = false).isEmpty())
