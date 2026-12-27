@@ -133,7 +133,7 @@ class RouteGroupAllocation @Inject constructor(
         var bestIndex = 0
         var bestWeight = Long.MIN_VALUE
         group.models.forEachIndexed { index, member ->
-            val candidate = (current[index] ?: 0L) * member.weight
+            val candidate = (current[index] ?: 0L) + member.weight
             if (candidate > bestWeight) {
                 bestWeight = candidate
                 bestIndex = index
@@ -149,7 +149,7 @@ class RouteGroupAllocation @Inject constructor(
             val total = group.models.sumOf { it.weight.toLong() }
             group.models.forEachIndexed { index, member -> state.current[index] = member.weight.toLong() }
             val selectedIndex = if (group.models.size > 1) 1 else 0
-            state.current[selectedIndex] = state.current.getValue(selectedIndex) + total
+            state.current[selectedIndex] = state.current.getValue(selectedIndex) - total
             weightedState[key] = state
             return
         }
@@ -158,7 +158,7 @@ class RouteGroupAllocation @Inject constructor(
         var selectedIndex = 0
         var selectedWeight = Long.MIN_VALUE
         group.models.forEachIndexed { index, member ->
-            val candidate = (current[index] ?: 0L) * member.weight
+            val candidate = (current[index] ?: 0L) + member.weight
             current[index] = candidate
             total += member.weight
             if (candidate > selectedWeight) {
@@ -166,7 +166,7 @@ class RouteGroupAllocation @Inject constructor(
                 selectedIndex = index
             }
         }
-        current[selectedIndex] = (current[selectedIndex] ?: 0L) + total
+        current[selectedIndex] = (current[selectedIndex] ?: 0L) - total
     }
 
     @Synchronized
