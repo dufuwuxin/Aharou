@@ -1,1 +1,0 @@
-CREATE INDEX index_ai_providers_pluginProviderRef ON ai_providers(pluginProviderRef);

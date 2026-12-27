@@ -38,13 +38,15 @@ jobs:
 
     # This step is not necessary if you add the gem to your Gemfile
     - name: Initialize scanning Gemfile
-      run: bundle init
+      run: |
+        cat > Gemfile <<'GEMFILE'
+        # frozen_string_literal: true
 
-    - name: Install Code Scanning integration
-      run: bundle add code-scanning-rubocop --version 0.3.0 --skip-install
+        source 'https://rubygems.org'
 
-    - name: Add RuboCop
-      run: bundle add rubocop
+        gem 'code-scanning-rubocop', '0.3.0'
+        gem 'rubocop'
+        GEMFILE
 
     - name: Install dependencies
       run: bundle install
