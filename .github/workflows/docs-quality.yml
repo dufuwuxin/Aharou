@@ -1,0 +1,80 @@
+name: Docs quality
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs-site/**'
+      - '.github/workflows/docs-quality.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs-site/**'
+      - '.github/workflows/docs-quality.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lighthouse:
+    name: Audit built docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: docs-site
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 20
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build site
+        env:
+          VITEPRESS_BASE: /Aharou/
+          SITE_URL: http://127.0.0.1:4173/Aharou
+        run: npm run build
+
+      - name: Serve built site
+        run: |
+          chrome_path="$(command -v google-chrome)"
+          echo "CHROME_PATH=$chrome_path" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/lighthouse-reports"
+          site_root="$(mktemp -d)"
+          # Mirror the Pages subpath so this build's assets resolve during the audit.
+          ln -s "$GITHUB_WORKSPACE/docs-site/.vitepress/dist" "$site_root/Aharou"
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory "$site_root" > "$RUNNER_TEMP/lighthouse-reports/server.log" 2>&1 &
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 --retry-max-time 60 http://127.0.0.1:4173/Aharou/ > /dev/null
+
+      - name: Audit mobile homepage
+        uses: foo-software/lighthouse-check-action@a80267da2e0244b8a2e457a8575fc47590615852 # v12.0.1
+        with:
+          urls: http://127.0.0.1:4173/Aharou/
+          device: mobile
+          outputDirectory: ${{ runner.temp }}/lighthouse-reports
+          prCommentEnabled: 'false'
+
+      - name: Upload Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: docs-lighthouse-reports
+          path: ${{ runner.temp }}/lighthouse-reports
+          retention-days: 7
+          if-no-files-found: warn
