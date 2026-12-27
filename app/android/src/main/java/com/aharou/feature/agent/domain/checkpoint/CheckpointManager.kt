@@ -203,6 +203,11 @@ class CheckpointManager @Inject constructor(
                     // 若是原先新建的文件，回滚时安全删除
                     if (fileAccess.exists(snapshot.filePath)) {
                         val current = runCatching { fileAccess.readFile(snapshot.filePath) }.getOrNull()
+                        if (snapshot.writtenHash != null && (current == null || sha256(current) != snapshot.writtenHash)) {
+                            conflicts.add(snapshot.filePath)
+                            FileLogger.w(TAG, "跳过被外部改动的新建文件: ${snapshot.filePath}")
+                            continue
+                        }
                         undoEntries.add(UndoEntry(snapshot.filePath, current, existed = true))
                         fileAccess.delete(snapshot.filePath)
                         restoredFileCount++

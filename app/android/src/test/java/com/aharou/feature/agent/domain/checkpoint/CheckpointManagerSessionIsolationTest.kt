@@ -120,6 +120,27 @@ class CheckpointManagerSessionIsolationTest {
     }
 
     @Test
+    fun externallyModifiedCreatedFile_isSkippedNotDeleted() = runTest {
+        val created = File(workspace, "created.txt").absolutePath
+
+        val cpA = manager.createCheckpoint("sessionA", "msgA", "A 的请求")
+        manager.beforeFileModified("sessionA", created)
+        fileAccess.writeFile(created, "AI 写的", overwrite = true)
+        manager.afterFileModified("sessionA", created)
+        val snapshot = dao.getFileSnapshotsForCheckpoint(cpA.id).single()
+        assertEquals("CREATE", snapshot.changeType)
+        assertEquals(sha256Fingerprint("AI 写的".toByteArray()), "sha256:${snapshot.writtenHash}")
+        fileAccess.writeFile(created, "我自己改的", overwrite = true)
+
+        val restored = manager.restoreCodeToCheckpoint("sessionA", cpA.id)
+
+        assertTrue(File(created).exists())
+        assertEquals("我自己改的", File(created).readText())
+        assertEquals(0, restored.restoredCount)
+        assertEquals(listOf(created), restored.conflicts)
+    }
+
+    @Test
     fun snapshotsAreScopedToOwningSession() = runTest {
         val pathA = File(workspace, "a.txt").apply { writeText("a") }.absolutePath
         val pathB = File(workspace, "b.txt").apply { writeText("b") }.absolutePath
