@@ -146,6 +146,7 @@ jobs:
         run: |
           python3 scripts/test_ci_layers.py
           python3 scripts/test_ci_reporting.py
+          python3 scripts/test_validate_doto_resolution.py
       # All domains use :app:testArmsoloDebugUnitTest, NOT independently compiled features.
       # Gradle reuses the app compilation between steps; each domain archives its own XML.
       - name: Test agent domain
