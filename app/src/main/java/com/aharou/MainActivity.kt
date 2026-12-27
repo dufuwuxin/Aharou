@@ -989,7 +989,6 @@ fun AppNavigation(
                     },
                     featuresContent = {
                         com.aharou.core.ui.SidebarFeaturesIndex(
-                            onOpenConfig = { navController.navigate("config"); appDrawerScope.launch { appDrawerState.close() } },
                             onOpenTerminal = { navController.navigate("terminal"); appDrawerScope.launch { appDrawerState.close() } },
                             onOpenGit = { navController.navigate("git"); appDrawerScope.launch { appDrawerState.close() } },
                             onOpenBrowser = { navController.navigate("browser"); appDrawerScope.launch { appDrawerState.close() } },

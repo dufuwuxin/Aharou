@@ -16,12 +16,17 @@ import com.aharou.core.translation.translationService
 import com.aharou.core.ui.AppSwitch
 
 @Composable
-internal fun OfflineTranslationSettings() {
+internal fun OfflineTranslationSettings(
+    detailsOpen: Boolean? = null,
+    onDetailsOpenChange: ((Boolean) -> Unit)? = null,
+) {
     val translation = translationService()
     val enabled by translation.enabled.collectAsStateWithLifecycle()
     val state by translation.modelState.collectAsStateWithLifecycle()
     val reverse by translation.reverseModelState.collectAsStateWithLifecycle()
-    var details by rememberSaveable { mutableStateOf(false) }
+    var localDetails by rememberSaveable { mutableStateOf(false) }
+    val details = detailsOpen ?: localDetails
+    val setDetails = onDetailsOpenChange ?: { open: Boolean -> localDetails = open }
     val summary = when {
         state == TranslationModelState.FAILED || reverse == TranslationModelState.FAILED -> R.string.translation_failed
         state == TranslationModelState.DOWNLOADING || reverse == TranslationModelState.DOWNLOADING -> R.string.translation_downloading
@@ -34,13 +39,13 @@ internal fun OfflineTranslationSettings() {
             title = stringResource(R.string.translation_bilingual_title),
             subtitle = stringResource(summary),
             modifier = Modifier.testTag("translation_settings_entry"),
-            onClick = { details = true },
+            onClick = { setDetails(true) },
             trailing = { AppSwitch(checked = enabled, onCheckedChange = translation::setEnabled) },
         )
     }
-    if (details) AlertDialog(onDismissRequest = { details = false },
+    if (details) AlertDialog(onDismissRequest = { setDetails(false) },
         title = { Text(stringResource(R.string.translation_title)) },
-        confirmButton = { TextButton(onClick = { details = false }) { Text(stringResource(R.string.common_close)) } },
+        confirmButton = { TextButton(onClick = { setDetails(false) }) { Text(stringResource(R.string.common_close)) } },
         text = { Column {
         Text(stringResource(R.string.translation_description))
         SettingsRow(
