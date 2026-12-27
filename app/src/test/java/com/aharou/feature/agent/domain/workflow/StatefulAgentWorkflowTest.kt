@@ -715,6 +715,8 @@ class StatefulAgentWorkflowTest {
         every { provider.providerId } returns "provider"
         every { provider.model } returns "model"
         every { provider.completeStream(any(), any(), any(), any()) } returns chunks
+        every { keyRotator.activeKey(any(), any()) } answers { firstArg<AIProviderConfig>().apiKey.takeIf { it.isNotBlank() } }
+        every { keyRotator.currentKey(any()) } answers { firstArg<AIProviderConfig>().apiKey.takeIf { it.isNotBlank() } }
         every { prompts.build(any(), any()) } returns "system"
         every { prompts.buildNativeRequest(any()) } answers {
             com.aharou.feature.agent.domain.prompt.RequestPrompt(prompts.build(firstArg()))
