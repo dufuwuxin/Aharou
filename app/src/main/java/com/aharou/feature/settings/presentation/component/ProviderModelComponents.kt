@@ -229,6 +229,7 @@ internal fun ProviderModelRow(
     testing: Boolean,
     result: ModelTestResult?,
     onTest: () -> Unit,
+    testEnabled: Boolean = true,
     onRemove: () -> Unit,
     onEdit: () -> Unit = {},
     showDivider: Boolean = false,
@@ -310,7 +311,7 @@ internal fun ProviderModelRow(
                                 )
                             } else if (testing) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
+                            } else if (testEnabled) {
                                 TextButton(
                                     onClick = onTest,
                                     contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = 0.dp),
@@ -323,6 +324,10 @@ internal fun ProviderModelRow(
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 }
+                            } else {
+                                Text(stringResource(R.string.provider_plugin_test_unavailable),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

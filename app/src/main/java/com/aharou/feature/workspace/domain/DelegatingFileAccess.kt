@@ -76,6 +76,8 @@ class DelegatingFileAccess private constructor(
 
     override fun readLines(path: String): Sequence<String> = delegate().readLines(path)
 
+    override fun readLinesWithMetadata(path: String): Sequence<FileLine> = delegate().readLinesWithMetadata(path)
+
     override fun writeFile(path: String, content: String, overwrite: Boolean, encoding: Charset) =
         delegate().writeFile(path, content, overwrite, encoding)
 

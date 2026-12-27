@@ -33,12 +33,13 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import java.text.Normalizer
 import javax.inject.Inject
 
 private const val TAG = "EditFileTool"
 
 /**
- * 基于「精确字符串匹配」的文件编辑工具，取代旧的按行号 insert/replace/delete 三件套。
+ * 严格精确匹配为默认的文件编辑工具；显式选择 fuzzy 时才启用 Unicode/空白归一化匹配。
  *
  * 选择字符串匹配而非行号的原因：连续编辑时，第一次修改会让后续所有行号发生漂移，
  * 行号方案因此天然脆弱。字符串匹配只依赖内容本身，且一个工具即可覆盖三种语义：
@@ -51,8 +52,8 @@ private const val TAG = "EditFileTool"
  * 一个编辑匹配失败（找不到或匹配多处而未开 replace_all），整次调用都不写盘并报错，
  * 文件不会处于改了一半的状态。
  *
- * 为保证安全，默认要求每个 old_string 在当前内容中唯一；若有多处匹配，需提供更长的
- * 上下文，或对该编辑显式设置 replace_all=true 才会全部替换。
+ * 严格模式除换行差异外逐字匹配；fuzzy 模式只采用 schema 中声明的归一化规则。两种模式默认都要求
+ * 唯一匹配；若有多处匹配，需提供更长上下文，或显式设置 replace_all=true 才会全部替换。
  *
  * ### 并发保护
  *
@@ -74,7 +75,7 @@ class EditFileTool @Inject constructor(
 ) : AgentTool() {
     override val name = "editFile"
     override val description =
-        "按精确字符串匹配局部修改已有文件，是修改文件的首选。edits 可一次提交多处修改，整批原子生效（任一处失败则全部回滚）。整文件重写用 writeFile。"
+        "按字符串匹配局部编辑文件，默认 match_strategy=strict（仅容忍 LF/CRLF 换行差异）；仅显式设置 fuzzy 才做 Unicode/空白归一化。匹配不唯一时拒绝，replace_all=true 才全部应用。"
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.WRITE_WORKSPACE)
 
@@ -93,6 +94,10 @@ class EditFileTool @Inject constructor(
             "replace_all" to mapOf(
                 "type" to "boolean",
                 "description" to "是否替换该 old_string 的全部匹配项。默认 false（要求唯一匹配）。"
+            ),
+            "match_strategy" to mapOf(
+                "type" to "string",
+                "description" to "匹配策略：strict（默认，除换行差异外精确匹配）或 fuzzy（Unicode 兼容归一化、行尾空白与常见弯引号/破折号归一化；必须唯一命中）。"
             )
         ),
         "required" to listOf("old_string", "new_string")
@@ -104,14 +109,27 @@ class EditFileTool @Inject constructor(
             "edits",
             ParameterType.ARRAY,
             "要应用的编辑列表，按顺序依次生效，每个编辑在前一个的结果上匹配。" +
-                "单处修改也用只含一个元素的数组。每个元素：{old_string, new_string, replace_all?}。",
+                "单处修改也用只含一个元素的数组。每个元素：{old_string, new_string, replace_all?, match_strategy?}。",
             required = true,
             itemsSchema = editItemSchema
         )
     )
 
     /** 解析后的单个编辑。 */
-    private data class Edit(val oldString: String, val newString: String, val replaceAll: Boolean)
+    private data class Edit(
+        val oldString: String,
+        val newString: String,
+        val replaceAll: Boolean,
+        val matchStrategy: MatchStrategy
+    )
+
+    private enum class MatchStrategy { STRICT, FUZZY }
+
+    private data class NormalizedText(
+        val text: String,
+        val sourceStarts: List<Int>,
+        val sourceEnds: List<Int>
+    )
 
     /** 单个编辑应用后的差异，用于 UI 渲染与喂回模型。 */
     private data class Hunk(val startLine: Int, val added: Int, val removed: Int, val diff: String)
@@ -131,19 +149,30 @@ class EditFileTool @Inject constructor(
         val hunks = ArrayList<Hunk>(edits.size)
         var totalReplacements = 0
         edits.forEachIndexed { i, e ->
-            // readFile 输出的换行已归一为 LF，而磁盘原文可能是 CRLF：匹配只兼容换行差异，其余逐字相等。
-            val matches = findLineEndingTolerant(current, e.oldString.replace("\r\n", "\n"))
+            val matches = when (e.matchStrategy) {
+                MatchStrategy.STRICT -> findLineEndingTolerant(current, e.oldString.replace("\r\n", "\n"))
+                MatchStrategy.FUZZY -> findFuzzyMatches(current, e.oldString)
+            }
             val occurrences = matches.size
+            if (e.matchStrategy == MatchStrategy.FUZZY && matches.zipWithNext().any { (left, right) -> left.second > right.first }) {
+                return EditApplication.Failure(
+                    "OVERLAPPING_MATCHES",
+                    "第 ${i + 1} 个编辑的模糊候选范围相互重叠，无法安全应用。整批编辑未写盘。"
+                )
+            }
             if (occurrences == 0) {
                 return EditApplication.Failure(
                     "NO_MATCH",
-                    "第 ${i + 1} 个编辑未在文件中找到 old_string，请确认内容（含缩进）与当前文件完全一致；换行差异（LF/CRLF）已自动兼容"
+                    "第 ${i + 1} 个编辑未按 ${e.matchStrategy.name.lowercase()} 策略找到 old_string，请用 readFile 读取小窗口并扩展唯一上下文。整批编辑未写盘，前序编辑仅发生于内存中。"
                 )
             }
             if (occurrences > 1 && !e.replaceAll) {
+                val (lines, omitted) = matchStartLines(current, matches, 5)
+                val lineLabel = if (i == 0) "匹配起始行" else "前序内存编辑后的拟议起始行（不是磁盘行号）"
+                val omittedNote = if (omitted) "；另有匹配起始行省略" else ""
                 return EditApplication.Failure(
                     "MULTIPLE_MATCHES",
-                    "第 ${i + 1} 个编辑的 old_string 在文件中匹配到 $occurrences 处，请提供更长的唯一上下文，或对该编辑设置 replace_all=true"
+                    "第 ${i + 1} 个编辑按 ${e.matchStrategy.name.lowercase()} 策略匹配到 $occurrences 处，$lineLabel（1 起）: ${lines.joinToString(", ")}$omittedNote。整批编辑未写盘；请用 readFile 读取小窗口并扩展唯一上下文，不要用 replace_all 作为恢复捷径。"
                 )
             }
 
@@ -151,7 +180,10 @@ class EditFileTool @Inject constructor(
             // 这个行号已经反映了前序编辑造成的行漂移，对自上而下的常规编辑顺序是准确的。
             val startLine = current.substring(0, matches.first().first).count { it == '\n' } + 1
 
-            val diff = LineDiff.toUnified(e.oldString, e.newString)
+            val matchedText = if (e.matchStrategy == MatchStrategy.FUZZY) {
+                current.substring(matches.first().first, matches.first().second)
+            } else e.oldString
+            val diff = LineDiff.toUnified(matchedText, e.newString)
             val added = diff.lines().count { it.startsWith("+") }
             val removed = diff.lines().count { it.startsWith("-") }
             hunks.add(Hunk(startLine = startLine, added = added, removed = removed, diff = diff))
@@ -174,6 +206,28 @@ class EditFileTool @Inject constructor(
             totalReplacements += if (e.replaceAll) occurrences else 1
         }
         return EditApplication.Success(current, hunks, totalReplacements)
+    }
+
+    /** 最多收集 [limit] 个不同匹配起始行，同时标记是否还有省略行。 */
+    private fun matchStartLines(
+        content: String,
+        matches: List<Pair<Int, Int>>,
+        limit: Int
+    ): Pair<List<Int>, Boolean> {
+        val lines = ArrayList<Int>(limit)
+        var matchIndex = 0
+        var line = 1
+        var omitted = false
+        content.forEachIndexed { index, char ->
+            while (matchIndex < matches.size && matches[matchIndex].first == index) {
+                if (lines.lastOrNull() != line) {
+                    if (lines.size < limit) lines.add(line) else omitted = true
+                }
+                matchIndex++
+            }
+            if (char == '\n') line++
+        }
+        return lines to omitted
     }
 
     /**
@@ -329,7 +383,7 @@ class EditFileTool @Inject constructor(
             }
 
             val edits = parseEdits(args)
-                ?: return ToolResult.Error("edits 参数缺失或为空：请在 edits 数组里给出至少一个 {old_string,new_string} 编辑", "MISSING_EDITS")
+                ?: return ToolResult.Error("edits 参数缺失或为空：请给出至少一个 {old_string,new_string} 编辑；match_strategy 只能是 strict 或 fuzzy", "MISSING_EDITS")
 
             // 逐个校验编辑本身的合法性（空 old_string / 无变化），避免无意义改动。
             edits.forEachIndexed { i, e ->
@@ -413,6 +467,70 @@ class EditFileTool @Inject constructor(
         }
     }
 
+    private fun findFuzzyMatches(content: String, pattern: String): List<Pair<Int, Int>> {
+        val normalizedContent = normalizeFuzzy(content)
+        val normalizedPattern = normalizeFuzzy(pattern).text
+        if (normalizedPattern.isEmpty()) return emptyList()
+        val matches = ArrayList<Pair<Int, Int>>()
+        var searchFrom = 0
+        while (searchFrom <= normalizedContent.text.length - normalizedPattern.length) {
+            val start = normalizedContent.text.indexOf(normalizedPattern, searchFrom)
+            if (start < 0) break
+            val end = start + normalizedPattern.length
+            val startsInsideExpansion = start > 0 && normalizedContent.sourceStarts[start] == normalizedContent.sourceStarts[start - 1]
+            val endsInsideExpansion = end < normalizedContent.text.length && normalizedContent.sourceEnds[end - 1] == normalizedContent.sourceEnds[end]
+            if (!startsInsideExpansion && !endsInsideExpansion) {
+                matches.add(normalizedContent.sourceStarts[start] to normalizedContent.sourceEnds[end - 1])
+            }
+            searchFrom = start + 1
+        }
+        return matches
+    }
+
+    private fun normalizeFuzzy(text: String): NormalizedText {
+        val output = StringBuilder(text.length)
+        val starts = ArrayList<Int>(text.length)
+        val ends = ArrayList<Int>(text.length)
+        var index = 0
+        while (index < text.length) {
+            val codePoint = text.codePointAt(index)
+            val sourceEnd = index + Character.charCount(codePoint)
+            if (codePoint == '\n'.code || codePoint == '\r'.code) {
+                while (output.isNotEmpty() && output.last().isWhitespace() && output.last() != '\n') {
+                    output.setLength(output.length - 1)
+                    starts.removeAt(starts.lastIndex)
+                    ends.removeAt(ends.lastIndex)
+                }
+                val end = if (codePoint == '\r'.code && sourceEnd < text.length && text[sourceEnd] == '\n') sourceEnd + 1 else sourceEnd
+                output.append('\n')
+                starts.add(index)
+                ends.add(end)
+                index = end
+                continue
+            }
+            val compatible = Normalizer.normalize(String(Character.toChars(codePoint)), Normalizer.Form.NFKC)
+            for (char in compatible) {
+                val normalized = when (char) {
+                    '\u2018', '\u2019', '\u201a', '\u201b' -> '\''
+                    '\u201c', '\u201d', '\u201e', '\u201f' -> '\"'
+                    '\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2212' -> '-'
+                    '\u00a0', in '\u2002'..'\u200a', '\u202f', '\u205f', '\u3000' -> ' '
+                    else -> char
+                }
+                output.append(normalized)
+                starts.add(index)
+                ends.add(sourceEnd)
+            }
+            index = sourceEnd
+        }
+        while (output.isNotEmpty() && output.last().isWhitespace() && output.last() != '\n') {
+            output.setLength(output.length - 1)
+            starts.removeAt(starts.lastIndex)
+            ends.removeAt(ends.lastIndex)
+        }
+        return NormalizedText(output.toString(), starts, ends)
+    }
+
     /**
      * 在 [content] 中查找 [pattern]（字面文本，换行需先归一为 LF）的全部出现位置，容忍换行差异：
      * pattern 里的 \n 可匹配 content 的 \r\n 或单个 \n，其余字符逐字相等。返回非重叠的
@@ -474,12 +592,17 @@ class EditFileTool @Inject constructor(
     private fun parseEdits(args: Map<String, JsonElement>): List<Edit>? {
         val arr = args["edits"] as? JsonArray ?: return null
         if (arr.isEmpty()) return null
-        return arr.mapNotNull { el ->
-            val obj = el as? JsonObject ?: return@mapNotNull null
-            val old = obj["old_string"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+        return arr.map { el ->
+            val obj = el as? JsonObject ?: return null
+            val old = obj["old_string"]?.jsonPrimitive?.contentOrNull ?: return null
             val new = obj["new_string"]?.jsonPrimitive?.contentOrNull ?: ""
             val all = obj["replace_all"]?.jsonPrimitive?.booleanOrNull ?: false
-            Edit(old, new, all)
+            val strategy = when (obj["match_strategy"]?.jsonPrimitive?.contentOrNull?.lowercase() ?: "strict") {
+                "strict" -> MatchStrategy.STRICT
+                "fuzzy" -> MatchStrategy.FUZZY
+                else -> return null
+            }
+            Edit(old, new, all, strategy)
         }.takeIf { it.isNotEmpty() }
     }
 

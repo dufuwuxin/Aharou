@@ -60,6 +60,40 @@ class HostPluginBridgeTest {
         assertTrue(java.io.File(host.dataDirectory(), "hello.txt").isFile)
     }
 
+    @Test fun scopedNetworkOperationRequiresExplicitCapabilityGrant() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("provider-response"))
+            val client = okhttp3.OkHttpClient()
+            val invocation = AgentContext(null, null, temp.root.path, null, sessionId = "network-test")
+            val denied = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy,
+                ToolPermissionManager(), mockk(), mockk(), client).createHost(temp.root,
+                emptySet(), scoped = true) { invocation }
+            assertTrue(runCatching { denied.call("network.request", """{"url":"${server.url("/denied")}"}""") }
+                .exceptionOrNull()?.message.orEmpty().contains("PLUGIN_CAPABILITY_DENIED:NETWORK"))
+            val allowed = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy,
+                ToolPermissionManager(), mockk(), mockk(), client).createHost(temp.root,
+                setOf("NETWORK"), scoped = true) { invocation }
+            val result = Json.parseToJsonElement(allowed.call("network.request",
+                """{"url":"${server.url("/allowed")}","method":"GET"}""")).jsonObject
+            assertEquals("provider-response", result.getValue("body").jsonPrimitive.content)
+            assertEquals("/allowed", server.takeRequest().path)
+        }
+    }
+
+    @Test fun declaredPluginCapabilitiesFilterOperationsAndConfineFileAccessToData() {
+        val host = bridge.createHost(temp.root, setOf("FILE_DATA_READ"), scoped = true) { null }
+        val operations = Json.parseToJsonElement(host.call("host.capabilities", "{}")).jsonObject
+            .getValue("operations").jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertTrue("file.read" in operations)
+        assertFalse("file.write" in operations)
+        assertTrue(runCatching {
+            host.call("file.write", """{"path":"denied.txt","content":"x"}""")
+        }.exceptionOrNull()?.message.orEmpty().contains("PLUGIN_CAPABILITY_DENIED:FILE_DATA_WRITE"))
+        assertTrue(runCatching {
+            host.call("file.read", """{"path":"/etc/passwd"}""")
+        }.isFailure)
+    }
+
     @Test fun hostCapabilitiesReportsActualSdkAndSupportedOperations() {
         val host = bridge.createHost(temp.root) { null }
         val capabilities = Json.parseToJsonElement(host.call("host.capabilities", "{}")).jsonObject

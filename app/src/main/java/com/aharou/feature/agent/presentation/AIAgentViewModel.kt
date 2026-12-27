@@ -87,6 +87,7 @@ import com.aharou.feature.agent.domain.tool.mode.PlanApprovalRequest
 import com.aharou.feature.agent.domain.tool.question.AskUserQuestionManager
 import com.aharou.feature.agent.domain.tool.question.UserQuestionAnswer
 import com.aharou.feature.agent.domain.session.SessionUseCase
+import com.aharou.feature.agent.domain.session.SessionForkUseCase
 import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aharou.feature.agent.domain.session.MessageArchiveStore
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -182,6 +183,7 @@ class AIAgentViewModel @Inject constructor(
     private val askUserQuestionManager: AskUserQuestionManager,
     private val containerEngine: LinuxContainerEngine,
     private val sessionUseCase: SessionUseCase,
+    private val sessionForkUseCase: SessionForkUseCase,
     private val messagePersistenceUseCase: MessagePersistenceUseCase,
     private val messageArchiveStore: MessageArchiveStore,
     private val planApprovalManager: PlanApprovalManager,
@@ -933,7 +935,19 @@ class AIAgentViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val forksBySource: StateFlow<Map<String, List<ChatSession>>> = _currentWorkspace
+        .flatMapLatest { path ->
+            if (path.isBlank()) flowOf(emptyMap())
+            else chatSessionDao.getAllSessionsByWorkspace(path).map { list ->
+                list.filter { it.forkParentSessionId != null }
+                    .groupBy({ it.forkParentSessionId!! }, { it.toDomain() })
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     /** Sidebar groups root sessions without mixing workspace lists. */
+    fun forksForSource(sessionId: String): List<ChatSession> = forksBySource.value[sessionId].orEmpty()
+
     val sessionsByWorkspace: StateFlow<Map<String, List<ChatSession>>> = chatSessionDao
         .getAllRootSessions()
         .map { list -> list.map { it.toDomain() }.groupBy { it.workspacePath } }
@@ -2015,6 +2029,24 @@ class AIAgentViewModel @Inject constructor(
                     sessionUseCase.touch(sessionId, messagePersistenceUseCase.nextTimestamp())
                     resolved.handler.execute(commandContext, resolved.args)
                 }
+                is ResolvedCommand.PluginCommand -> {
+                    messagePersistenceUseCase.persist(sessionId, MessageRole.USER, input)
+                    sessionUseCase.touch(sessionId, messagePersistenceUseCase.nextTimestamp())
+                    try {
+                        val prompt = slashCommandRegistry.executePlugin(resolved.command, resolved.args)
+                        if (prompt.isNotBlank()) {
+                            executeAgentRequestStream(prompt, targetSessionId = sessionId, isAutoTrigger = true,
+                                skipCommandDispatch = true, persistUserMessage = false).join()
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        FileLogger.e(TAG, "插件命令执行失败 ${resolved.command.pluginId}/${resolved.command.id}", failure)
+                        messagePersistenceUseCase.persist(sessionId, MessageRole.TOOL,
+                            context.getString(R.string.plugin_command_execution_failed, failure.message ?: failure.javaClass.simpleName),
+                            toolName = "plugin:${resolved.command.pluginId}/${resolved.command.name}", isError = true)
+                    }
+                }
                 // 技能：用户消息由 runSkill 触发的本轮 runner 落库，此处不再预先落库，避免出现两条。
                 is ResolvedCommand.SkillCommand -> runSkill(resolved.skill, resolved.args)
             }
@@ -2068,6 +2100,7 @@ class AIAgentViewModel @Inject constructor(
                     is ResolvedCommand.Action -> { runResolvedCommand(command, request, sessionId, CommandRequestContext(this@AIAgentViewModel, QueuedRequest(sessionId, request, modelRequest, currentFile, selectedCode, projectRoot, inputImages, inputAttachments)) {
                         executeAgentRequestStream(it.request, it.modelRequest, it.currentFile, it.selectedCode, it.projectRoot, it.inputImages, it.inputAttachments, sessionId, isAutoTrigger = true, persistUserMessage = false)
                     }); return@launch }
+                    is ResolvedCommand.PluginCommand -> { runResolvedCommand(command, request, sessionId); return@launch }
                     null -> Unit
                 }
             }
@@ -3363,84 +3396,13 @@ class AIAgentViewModel @Inject constructor(
      * 请求直接 400。checkpoint / todo / LLM 调用记录属于原会话的执行痕迹，不跟着复制。
      */
     fun forkSessionFromMessage(messageId: String) = viewModelScope.launch {
+        val sourceId = _currentSessionId.value ?: return@launch
         try {
-            val sourceId = _currentSessionId.value ?: return@launch
-            val source = sessionUseCase.getSessionById(sourceId) ?: return@launch
-            val all = agentMessageDao.getMessagesBySessionOnce(sourceId)
-            val cut = all.indexOfFirst { it.id == messageId }
-            if (cut < 0) return@launch
-            val head = trimIncompleteTail(all.subList(0, cut + 1))
-            if (head.isEmpty()) return@launch
-            val fork = sessionUseCase.newSessionEntity(
-                workspacePath = source.workspacePath.ifBlank { _currentWorkspace.value },
-                providerId = source.providerId,
-                model = source.model,
-                reasoningEffort = source.reasoningEffort,
-                mode = (AgentMode.fromStored(source.mode) ?: AgentMode.BUILD).name
-            )
-            // 超长正文已归档到磁盘（路径按 sessionId + messageId 算），换 id 前必须先整体读回，
-            // 否则副本里只剩一段 archive 标记，展示与回放都是空的。
-            val copied = messagePersistenceUseCase.restoreAll(head)
-            val idMap = copied.associate { it.id to UUID.randomUUID().toString() }
-            val entities = copied.map { entity ->
-                entity.copy(
-                    id = idMap.getValue(entity.id),
-                    sessionId = fork.id,
-                    // 这两个字段存的是别的消息 id，跟着重映射，否则副本里的压缩归属与变体分组全断。
-                    compactedBySummaryId = entity.compactedBySummaryId?.let { idMap[it] },
-                    variantGroupId = entity.variantGroupId?.let { idMap[it] ?: it }
-                )
-            }
-            // token 统计按复制后的消息重算：累计值取各条之和，上下文大小沿用最后一条回答的输入量。
-            sessionUseCase.upsertSession(
-                fork.copy(
-                    title = context.getString(R.string.chat_fork_title, source.title),
-                    modeBeforePlan = AgentMode.fromStored(source.modeBeforePlan)?.name,
-                    totalInputTokens = entities.sumOf { it.inputTokens },
-                    totalOutputTokens = entities.sumOf { it.outputTokens },
-                    lastInputTokens = entities.lastOrNull { it.role == MessageRole.ASSISTANT.name }
-                        ?.inputTokens ?: 0
-                )
-            )
-            agentMessageDao.insertAll(entities.map { messagePersistenceUseCase.prepareForStorage(it) })
-            messagePersistenceUseCase.invalidateHistory(fork.id)
-            selectSession(fork.id)
+            sessionForkUseCase.forkFromMessage(sourceId, messageId, _currentWorkspace.value)?.let(::selectSession)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             FileLogger.e(TAG, "分叉会话失败", e)
         }
     }
-    /**
-     * 截掉历史尾部的不完整轮次：结果未回的 TOOL 行、tool_use 没拿到全部结果的 ASSISTANT 行。
-     *
-     * 只要有一条 tool_use 缺配对结果，Anthropic 回放就会 400，OpenAI 兼容侧则静默错配。
-     * 从尾往前退，退到一条普通回答、或一轮已全部配对完的工具轮为止。
-     */
-    private fun trimIncompleteTail(messages: List<AgentMessageEntity>): List<AgentMessageEntity> {
-        var end = messages.size
-        while (end > 0) {
-            val last = messages[end - 1]
-            val answered = messages.subList(0, end).mapNotNullTo(HashSet<String>()) { it.toolCallId }
-            if (last.role == MessageRole.TOOL.name) {
-                // 结果的发起行必须还在 head 内，且它这一轮的所有 tool_use 都要有结果，才算配对完整。
-                val resultId = last.toolCallId
-                val owner = resultId?.let { rid -> (end - 2 downTo 0).firstOrNull { rid in messages[it].toolCallIds() } }
-                if (owner != null && messages[owner].toolCallIds().all { it in answered }) break
-                // 悬挂结果（或同轮仍有 tool_use 没结果）：连同发起行一起回退；发起行不在 head 内就只退这一行。
-                end = owner ?: (end - 1)
-                continue
-            }
-            val issued = last.toolCallIds()
-            if (issued.isEmpty() || issued.all { it in answered }) break
-            end--
-        }
-        return if (end <= 0) emptyList() else messages.take(end)
-    }
-    /** ASSISTANT 行上的 tool_calls id；非工具行、或快照被截断解析不了时返回空表。 */
-    private fun AgentMessageEntity.toolCallIds(): Set<String> =
-        toolCallsJson?.takeIf { it.isNotBlank() }
-            ?.let { raw -> runCatching { json.decodeFromString<List<ToolCall>>(raw) }.getOrNull() }
-            ?.mapTo(HashSet<String>()) { it.id }
-            .orEmpty()
 }

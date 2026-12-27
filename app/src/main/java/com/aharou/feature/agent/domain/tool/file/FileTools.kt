@@ -149,6 +149,7 @@ class ReadFileTool @Inject constructor(
             var emittedLines = 0
             var byteCount = 0
             var truncatedByBytes = false
+            var truncatedLineNo: Int? = null
             var firstLineClipped = false
             var lineNo = 0
             // 除 runFileOpWithTimeout 的硬超时外，再按行检查截止时间：本地大文件逐行读不响应线程中断，
@@ -156,11 +157,12 @@ class ReadFileTool @Inject constructor(
             val deadline = System.currentTimeMillis() + FILE_TOOL_TIMEOUT_MS
             var timedOut = false
             val readFinished = runFileOpWithTimeout {
-                for (line in access.readLines(path)) {
+                for (lineRecord in access.readLinesWithMetadata(path)) {
                     if (System.currentTimeMillis() > deadline) {
                         timedOut = true
                         break
                     }
+                    val line = lineRecord.text
                     lineNo++
                     totalLines = lineNo
                     if (lineNo < startLine) continue
@@ -183,6 +185,9 @@ class ReadFileTool @Inject constructor(
                             sb.append(line)
                             byteCount += lineBytes
                             emittedLines++
+                            if (lineRecord.truncated) {
+                                if (emittedLines == 1) firstLineClipped = true else truncatedLineNo = lineNo
+                            }
                         }
                     }
                 }
@@ -199,10 +204,11 @@ class ReadFileTool @Inject constructor(
             // 用户想要的窗口末行：给了 end_line 取 min(end_line, EOF)，否则到 EOF。
             // 我们只发到了 lastEmittedLine，若它落在窗口末行之前，说明被截断、还有内容可读。
             val wantedEnd = if (requestedEnd != null) minOf(requestedEnd, totalLines) else totalLines
-            val truncated = (emittedLines > 0 && lastEmittedLine < wantedEnd) || firstLineClipped
+            val truncated = (emittedLines > 0 && lastEmittedLine < wantedEnd) || firstLineClipped || truncatedLineNo != null
             val note = when {
                 !truncated -> null
-                firstLineClipped -> "第 $startLine 行本身就超过 ${MAX_BYTES / 1024}KB 上限，该行内容已被截断返回。"
+                firstLineClipped -> "第 $startLine 行达到单行或字节读取上限，当前只返回该行前缀。请用 Bash 对该行做流式分段读取，不要把前缀当成完整行。"
+                truncatedLineNo != null -> "第 $truncatedLineNo 行达到底层单行读取上限，当前只返回该行前缀。请用 Bash 对该行做流式分段读取，不要把前缀当成完整行。"
                 truncatedByBytes -> "已达 ${MAX_BYTES / 1024}KB 上限被截断；从第 ${lastEmittedLine + 1} 行起用 start_line 继续读取。"
                 else -> "已达 $MAX_LINES 行上限被截断；从第 ${lastEmittedLine + 1} 行起用 start_line 继续读取。"
             }

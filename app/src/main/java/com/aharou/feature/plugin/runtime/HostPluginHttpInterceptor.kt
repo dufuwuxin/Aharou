@@ -14,6 +14,8 @@ import okio.Source
 import okio.Timeout
 import okio.buffer
 
+internal class PluginNetworkRequestTag
+
 /** Applied only to model-shaped JSON requests; authentication and unrelated APIs are untouched. */
 class HostPluginHttpInterceptor(
     private val requestHook: (String) -> String,
@@ -21,6 +23,7 @@ class HostPluginHttpInterceptor(
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
+        if (original.tag(PluginNetworkRequestTag::class.java) != null) return chain.proceed(original)
         val path = original.url.encodedPath.trimEnd('/').lowercase()
         if (listOf("/login", "/signin", "/sign-in", "/oauth/token", "/oauth2/token", "/oauth/authorize",
                 "/oauth2/authorize", "/auth/token", "/auth/refresh").any(path::endsWith)) return chain.proceed(original)

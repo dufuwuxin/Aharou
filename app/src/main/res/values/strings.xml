@@ -1915,6 +1915,16 @@
     <!-- Provider Editor -->
     <string name="provider_section_basic">基本信息</string>
     <string name="provider_section_type">上游格式</string>
+    <string name="provider_plugin_source">模型请求实现</string>
+    <string name="provider_plugin_source_hint">内置上游格式，或选择已授权插件提供的模型适配器</string>
+    <string name="provider_plugin_choose">选择</string>
+    <string name="provider_plugin_change">更改</string>
+    <string name="provider_plugin_model_count">%1$s · %2$d 个模型</string>
+    <string name="provider_plugin_title">选择插件 provider</string>
+    <string name="provider_plugin_builtin">使用内置 HTTP adapter</string>
+    <string name="provider_plugin_unavailable">所选插件 provider 当前不可用。请重新启用插件，或更改 provider 选择。</string>
+    <string name="provider_plugin_stale_title">插件 provider 不可用</string>
+    <string name="provider_plugin_test_unavailable">聊天中测试</string>
     <string name="provider_section_options">选项</string>
     <string name="provider_custom_icon">供应商图标</string>
     <string name="provider_custom_icon_hint">可以从相册选一张图，或填一个图片链接；不设置则按品牌名自动匹配内置图标。</string>
@@ -2279,6 +2289,10 @@
     <string name="memory_profile_delete">删除</string>
     <string name="chat_action_fork">从此处新建分支</string>
     <string name="chat_fork_title">%1$s 的分支</string>
+    <string name="chat_fork_origin">分支自：%1$s</string>
+    <string name="chat_forks_from_this_conversation">此会话的分支</string>
+    <string name="plugin_command_execution_failed">插件命令执行失败：%1$s</string>
+    <string name="plugin_capability_grants">已授予能力（点击开关即可授权或撤销）</string>
     <string name="chat_action_delete">删除消息</string>
     <string name="chat_action_regenerate">重新生成</string>
     <string name="chat_retry_action">重试</string>

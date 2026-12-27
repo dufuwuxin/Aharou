@@ -11,7 +11,6 @@ import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.subagent.SubAgentEvent
 import com.aharou.feature.agent.domain.subagent.SubAgentEventBus
-import com.aharou.feature.agent.domain.subagent.SubAgentEventType
 import com.aharou.feature.agent.domain.subagent.WriteLease
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -510,9 +509,6 @@ class TeamStageExecutor @Inject constructor(private val registry: TeamRunRegistr
         }
         return done
     }
-
-    private fun SubAgentEventType.isTerminal(): Boolean =
-        this == SubAgentEventType.COMPLETED || this == SubAgentEventType.FAILED || this == SubAgentEventType.STOPPED
 
     /** 拓扑分层：同层任务互不依赖（可并发）；依赖成环时抛 IllegalStateException。 */
     private fun pipelineLayers(tasks: List<PipelineTask>): List<List<PipelineTask>> {
