@@ -505,11 +505,6 @@ fun ProviderEditorScreen(
                             .padding(horizontal = Spacing.lg),
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                     ) {
-                    ProviderDetailOverview(
-                        config = currentConfig(), accountManaged = accountKind != null,
-                        onOpenModels = { scope.launch { pagerState.animateScrollToPage(1) } },
-                        onEnabledChange = { isEnabled = it }
-                    )
                     if (accountKind == null) ProviderBasicGroup(
                         name = name,
                         onNameChange = { name = it },
@@ -534,6 +529,11 @@ fun ProviderEditorScreen(
                             models.addAll(remoteModels)
                         }
                     }
+                    ProviderDetailOverview(
+                        config = currentConfig(), accountManaged = accountKind != null,
+                        onOpenModels = { scope.launch { pagerState.animateScrollToPage(1) } },
+                        onEnabledChange = { isEnabled = it }
+                    )
                     ProviderEditorOptionsGroup(
                         expanded = providerOptionsExpanded,
                         onToggle = { providerOptionsExpanded = !providerOptionsExpanded },

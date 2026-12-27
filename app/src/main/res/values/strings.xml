@@ -4645,7 +4645,6 @@
     <string name="providers_add_url">添加 Base URL</string>
     <string name="providers_show_type">显示此类型</string>
     <string name="providers_hide_type">隐藏此类型</string>
-    <string name="providers_login_next_version">供应商内登录入口将在后续版本提供，现有账号连接可继续在详情中管理。</string>
     <string name="providers_library_empty">没有匹配的供应商。可修改搜索，或在「显示/隐藏」中恢复供应商。</string>
     <string name="route_groups_title">路由组</string>
     <string name="route_groups_summary">按顺序为主代理和跟随的成员分配模型</string>

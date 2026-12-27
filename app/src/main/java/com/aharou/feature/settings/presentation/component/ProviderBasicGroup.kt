@@ -48,11 +48,6 @@ internal fun ProviderBasicGroup(
     SettingsGroup(
         modifier = Modifier.onboardingTarget(OnboardingStep.PROVIDER_CONFIG_INFO)
     ) {
-        ProviderTextFieldRow(
-            label = stringResource(R.string.common_name),
-            value = name,
-            onValueChange = onNameChange
-        )
         if (accountMode) {
             SettingsRow(
                 title = stringResource(R.string.provider_account_login_badge),
@@ -60,6 +55,24 @@ internal fun ProviderBasicGroup(
             )
             return@SettingsGroup
         }
+        SettingsRow(
+            icon = null,
+            title = stringResource(R.string.provider_section_type),
+            onClick = onOpenType,
+            trailing = {
+                Text(
+                    text = typeLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        )
+        SettingsDivider()
+        ProviderTextFieldRow(
+            label = stringResource(R.string.common_name),
+            value = name,
+            onValueChange = onNameChange
+        )
         if (selectedPluginProviderLabel == null) {
         if (!multiKeyEnabled) {
             ProviderTextFieldRow(
@@ -125,18 +138,6 @@ internal fun ProviderBasicGroup(
         )
         if (selectedPluginProviderLabel == null) {
         SettingsDivider()
-        SettingsRow(
-            icon = null,
-            title = stringResource(R.string.provider_section_type),
-            onClick = onOpenType,
-            trailing = {
-                Text(
-                    text = typeLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        )
         }
     }
 }
