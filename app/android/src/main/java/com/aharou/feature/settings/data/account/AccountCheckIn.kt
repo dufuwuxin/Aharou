@@ -92,7 +92,8 @@ internal object AccountCheckIn {
                     .MAX_JSON) throw AccountProviderException("response_too_large", "Account response too large")
                 source.readUtf8()
             } ?: throw AccountProviderException("invalid_checkin", "Empty provider response")
-            try { JsonParser.parseString(raw).objectOrNull() ?: throw IllegalArgumentException() }
+            try { JsonParser.parseString(raw).objectOrNull() ?: throw IllegalArgumentException(
+                "Provider check-in response must be a JSON object") }
             catch (_: RuntimeException) { throw AccountProviderException("invalid_checkin",
                 "Invalid provider check-in response") }
         }
