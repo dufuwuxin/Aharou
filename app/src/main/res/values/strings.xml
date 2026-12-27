@@ -743,7 +743,7 @@
     <string name="editor_show_whitespace">显示空白符号</string>
     <string name="editor_error_lens">行尾显示诊断提示</string>
     <string name="editor_language_extensions">语言扩展</string>
-    <string name="editor_language_extensions_desc">语言服务器一般已跟容器一起装好（Ubuntu ARM64 镜像），这里可以查看状态或补装。装上后打开对应文件会由它给出诊断（红/黄波浪线）。容器还没初始化时，先去终端页把容器跑起来。</string>
+    <string name="editor_language_extensions_desc">这里查看语言服务器状态并按需安装。C/C++ 使用 Ubuntu 容器软件源中的 clangd；其他预编译扩展要求 ARM64 Ubuntu 24.04。安装后打开对应文件可获得诊断（红/黄波浪线）。容器还没初始化时，先去终端页把容器跑起来。</string>
     <string name="editor_extension_installed">已安装 %1$s</string>
     <string name="editor_extension_installed_no_version">已安装</string>
     <string name="editor_extension_not_installed">未安装</string>

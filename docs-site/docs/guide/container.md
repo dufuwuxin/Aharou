@@ -208,6 +208,10 @@ Void Linux 的 aarch64 glibc 根文件系统已接入镜像同步：在官方索
 
 环境安装菜单识别 XBPS，保持 Void 原有签名仓库，不写入 Alpine、Arch 等其它发行版的软件源。Android 场景选择仓库实际可用的 JDK 17 或 21，安装 SDK 后替换并执行检查 ARM64 的 aapt2、adb；失败不会显示环境就绪。Python 场景补齐头文件及基础编译工具，Rust 场景安装 rust、cargo 和基础编译工具。
 
+C / C++ 场景只支持内置 ARM64 Ubuntu 24.04：安装 GCC/glibc 原生工具链、Clang/clangd/LLVM/LLD、musl-gcc、GNU MinGW x86/i686，并从 LLVM-MinGW 官方 GitHub Release 下载已固定 SHA-256 的 ARM64 工具链。LLVM-MinGW 可交叉编译 i686、x86-64、ARMv7 和 AArch64 Windows；首次安装还需下载约 75 MB 压缩包。工具通过终端和 Agent 的容器 PATH 提供；后续可以在同一菜单重试，已有校验通过的版本会复用。该场景要求 apt/root 与网络可用，不支持 Alpine/musl rootfs 上运行 LLVM-MinGW，也不会更换发行版或自动修改其它 Profile。
+
+这里的 musl 是在 glibc Ubuntu 上生成 musl Linux 二进制的 `musl-gcc` wrapper，并不把 Ubuntu rootfs 改成 musl；Clang/LLVM 是 Linux ARM64 编译器，MinGW 是 Windows 交叉编译目标。普通 Linux 编译器也不能代替 Android NDK 的 Bionic 交叉编译器。
+
 这些是工具安装适配，不代表全部项目都已构建通过。特别是 Android NDK 的宿主编译器、JNI、特定 Gradle 插件等仍须按项目验证；普通 ARM64 Linux 编译器不能代替面向 Android Bionic ABI 的 NDK 编译器。
 
 ## 自定义镜像

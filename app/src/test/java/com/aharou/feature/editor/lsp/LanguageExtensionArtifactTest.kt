@@ -46,10 +46,10 @@ class LanguageExtensionArtifactTest {
     }
     private fun catalogRaw(): String = JsonObject(header() + mapOf(
         "releaseTag" to JsonPrimitive("language-extensions-$hash"),
-        "extensions" to JsonArray(LanguageExtension.entries.map(::source)),
+        "extensions" to JsonArray(LanguageExtension.entries.filterNot { it == LanguageExtension.CLANGD }.map(::source)),
     )).toString()
     private fun manifestRaw(): String = JsonObject(header() + mapOf(
-        "extensions" to JsonArray(LanguageExtension.entries.map { extension ->
+        "extensions" to JsonArray(LanguageExtension.entries.filterNot { it == LanguageExtension.CLANGD }.map { extension ->
             JsonObject(source(extension) + mapOf(
                 "fileName" to JsonPrimitive("${extension.id}-linux-arm64.tar.gz"),
                 "sha256" to JsonPrimitive(hash), "sizeBytes" to JsonPrimitive(10L),
@@ -66,6 +66,12 @@ class LanguageExtensionArtifactTest {
         val entries = root.getValue("extensions").jsonArray.toMutableList()
         entries[0] = JsonObject(entries[0].jsonObject + (key to value))
         return JsonObject(root + ("extensions" to JsonArray(entries))).toString()
+    }
+
+    @Test fun clangdRemainsSystemManagedAndIsInstalledOnlyByItsExplicitPath() {
+        assertFalse(ExtensionRuntimeBootstrap.SCRIPT.contains("clangd"))
+        assertTrue(ExtensionRuntimeBootstrap.CLANGD_SCRIPT.contains("ca-certificates clangd"))
+        assertTrue(ExtensionRuntimeBootstrap.CLANGD_SCRIPT.contains("command -v clangd"))
     }
 
     @Test fun exactCatalogAndManifestProduceOnlyFixedOwnRepositoryUrls() {
