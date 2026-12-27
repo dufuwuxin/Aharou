@@ -82,8 +82,8 @@ class DefaultModelSettingsRepository @Inject constructor(
      * 路由组分配失败后推进到下一候选；仅当该会话绑定的是路由组时生效。
      * 返回是否推进了候选（非路由组返回 false，调用方按原失败处理）。
      */
-    suspend fun advanceRoute(session: ChatSessionEntity): Boolean {
-        val providerId = session.providerId?.takeIf { it.isNotBlank() } ?: return false
+    suspend fun advanceRoute(session: ChatSessionEntity?): Boolean {
+        val providerId = session?.providerId?.takeIf { it.isNotBlank() } ?: return false
         val id = ModelRouteGroup.idFromSelection(providerId) ?: return false
         val group = getRouteGroup(id) ?: return false
         allocation.advance(session.id, group)

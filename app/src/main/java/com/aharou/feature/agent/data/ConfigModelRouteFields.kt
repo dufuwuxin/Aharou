@@ -34,7 +34,7 @@ class ConfigModelRouteFields @Inject constructor(
             return listOf(ClosureField(
                 path = "$basePath.$forId.form",
                 displayName = "路由组完整表单",
-                description = "完整替换名称、策略、执行开关和模型列表；只影响之后分配的成员。",
+                description = "完整替换名称、策略、执行开关和模型列表；影响主对话后续模型解析及之后分配的默认跟随成员，不改变已保存成员的固定模型。",
                 valueSchema = ConfigSchema.Json,
                 reader = { ConfigValue.decode(ModelRouteGroupCodec.form(runBlocking { repository.get(forId) } ?: throw ConfigError.InvalidValue("模型路由组不存在")).toString())!! },
                 writer = { value ->
