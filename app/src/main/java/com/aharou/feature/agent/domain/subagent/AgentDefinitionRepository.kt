@@ -111,6 +111,7 @@ class AgentDefinitionRepository @Inject constructor(
             mode = form.mode,
             allowedTools = form.allowedTools,
             disallowedTools = form.disallowedTools,
+            allowedAgents = form.allowedAgents,
             skills = form.skills,
             keywordInjections = form.keywordInjections,
             inject = form.inject,
@@ -152,6 +153,7 @@ class AgentDefinitionRepository @Inject constructor(
             name = role.name, description = role.description, providerId = role.providerId,
             model = role.model, reasoningEffort = role.reasoningEffort, mode = role.mode,
             allowedTools = role.allowedTools, disallowedTools = role.disallowedTools,
+            allowedAgents = role.allowedAgents,
             skills = role.skills, inject = role.inject, keywordInjections = role.keywordInjections,
             prompt = role.prompt, tags = tags
         ), current.scope, originalName = role.name, requireExisting = true)
@@ -179,6 +181,7 @@ class AgentDefinitionRepository @Inject constructor(
                 mode = definition.mode,
                 allowedTools = definition.allowedTools,
                 disallowedTools = definition.disallowedTools,
+                allowedAgents = definition.allowedAgents,
                 skills = skills,
                 inject = definition.inject,
                 keywordInjections = definition.keywordInjections,

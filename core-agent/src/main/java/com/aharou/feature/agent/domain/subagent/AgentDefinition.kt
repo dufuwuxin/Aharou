@@ -64,8 +64,12 @@ data class AgentDefinition(
     val keywordInjections: List<KeywordInjection> = emptyList(),
     val prompt: String,
     val filePath: String? = null,
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    /** 空列表不限制委派；非空时按实际选中的角色名称精确匹配。 */
+    val allowedAgents: List<String> = emptyList()
 ) {
+    fun allowsAgent(name: String?): Boolean = allowedAgents.isEmpty() || (name != null && name in allowedAgents)
+
     /**
      * 按白名单/黑名单裁剪工具名集合。
      *
@@ -166,7 +170,8 @@ data class AgentDefinitionForm(
     val inject: Set<InjectPart> = AgentDefinition.DEFAULT_INJECT,
     val keywordInjections: List<KeywordInjection> = emptyList(),
     val prompt: String = "",
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val allowedAgents: List<String> = emptyList()
 )
 
 /** 保存子代理定义失败的原因。 */

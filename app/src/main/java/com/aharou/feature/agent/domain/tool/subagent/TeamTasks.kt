@@ -10,6 +10,7 @@ import com.aharou.feature.agent.domain.subagent.AgentTeamEntry
 import com.aharou.feature.agent.domain.container.ContainerInstaller
 import com.aharou.feature.agent.domain.subagent.AgentTeamRepository
 import com.aharou.feature.agent.domain.subagent.MaxRunningSource
+import com.aharou.feature.agent.domain.subagent.SubAgentProfileMatcher
 import com.aharou.feature.agent.domain.subagent.TeamFlowNode
 import com.aharou.feature.agent.domain.tool.ToolResult
 import javax.inject.Inject
@@ -22,6 +23,31 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+
+internal class DelegationSelector(args: Map<String, JsonElement>) {
+    private fun Map<String, JsonElement>.selector(key: String) =
+        (get(key) as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+
+    private val agent = args.selector("agent")
+    private val department = args.selector("department")
+    private val query = args.selector("agentQuery")
+    val isSpecified = agent != null || department != null || query != null
+
+    fun resolve(enabled: List<AgentDefinition>, onMissing: (String) -> Unit = {}): AgentDefinition? {
+        if (agent != null) {
+            return enabled.firstOrNull { it.name.equals(agent, ignoreCase = true) } ?: run {
+                onMissing("成员定义不存在: $agent。可用部门：${SubAgentProfileMatcher.departmentHint(enabled)}；" +
+                    "也可改用 department + agentQuery 让系统选角。")
+                null
+            }
+        }
+        if (!isSpecified) return null
+        return when (val outcome = SubAgentProfileMatcher.match(enabled, department, query)) {
+            is SubAgentProfileMatcher.MatchOutcome.Matched -> outcome.definition
+            is SubAgentProfileMatcher.MatchOutcome.Unmatched -> { onMissing(outcome.reason); null }
+        }
+    }
+}
 
 /**
  * 团队预设的两个工具动作：`teams`（列清单/详情）与 `team_run`（按预设跑）。
@@ -76,6 +102,16 @@ class TeamTasks @Inject constructor(
         expectedSignature: String? = null,
         currentUserText: String = "",
         exec: suspend (JsonArray) -> ToolResult
+    ): ToolResult = run(args, parentSessionId, workspace, expectedSignature, currentUserText, null, exec)
+
+    internal suspend fun run(
+        args: Map<String, JsonElement>,
+        parentSessionId: String,
+        workspace: String,
+        expectedSignature: String? = null,
+        currentUserText: String = "",
+        callerRole: AgentDefinition?,
+        exec: suspend (JsonArray) -> ToolResult
     ): ToolResult {
         val teamName = (args["team"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         if (teamName.isEmpty()) {
@@ -115,6 +151,16 @@ class TeamTasks @Inject constructor(
         return when (val plan = TeamRunner.build(team, intakeGoal, enabled, capacity, projectFiles, briefs, sharedGoal)) {
             is TeamRunner.Plan.Rejected -> ToolResult.Error(plan.message, plan.code)
             is TeamRunner.Plan.Ready -> {
+                if (callerRole != null && callerRole.allowedAgents.isNotEmpty()) {
+                    val selectedNames = plan.pipeline.mapNotNull { item ->
+                        val task = item as JsonObject
+                        val selector = DelegationSelector(task)
+                        selector.resolve(enabled)?.name
+                    }
+                    if (selectedNames.size != plan.pipeline.size || selectedNames.any { !callerRole.allowsAgent(it) }) {
+                        return ToolResult.Error("当前角色的可委派名单不允许此团队的全部成员，团队尚未启动。", "AGENT_NOT_ALLOWED")
+                    }
+                }
                 val activeCount = team.stages.filter {
                     TeamStageCondition.evaluate(it.condition, projectFiles) == TeamStageCondition.Result.RUN
                 }.sumOf { it.tasks.size }

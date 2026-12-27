@@ -93,6 +93,7 @@ class AgentDefinitionParserTest {
         assertEquals(AgentDefinition.DEFAULT_INJECT, def.inject)
         assertTrue(def.allowedTools.isEmpty())
         assertTrue(def.disallowedTools.isEmpty())
+        assertTrue(def.allowedAgents.isEmpty())
         assertNull(def.providerId)
         assertNull(def.model)
         assertNull(def.reasoningEffort)
@@ -189,7 +190,8 @@ class AgentDefinitionParserTest {
             allowedTools = listOf("readFile", "search"),
             disallowedTools = listOf("Bash"),
             inject = setOf(InjectPart.SKILLS, InjectPart.MEMORY),
-            prompt = "你是调研专家。\n\n结论要带 文件:行号 引用。"
+            prompt = "你是调研专家。\n\n结论要带 文件:行号 引用。",
+            allowedAgents = listOf("Code Reviewer", "yes", "审阅 #1")
         )
 
         val def = parseFile(write("researcher.md", text))!!
@@ -204,6 +206,35 @@ class AgentDefinitionParserTest {
         assertEquals(listOf("Bash"), def.disallowedTools)
         assertEquals(setOf(InjectPart.SKILLS, InjectPart.MEMORY), def.inject)
         assertEquals("你是调研专家。\n\n结论要带 文件:行号 引用。", def.prompt)
+        assertEquals(listOf("Code Reviewer", "yes", "审阅 #1"), def.allowedAgents)
+    }
+
+    @Test
+    fun delegationPolicyMatchesOnlyExactRoleNamesUnlessListIsEmpty() {
+        val legacy = AgentDefinition("delegate", "", prompt = "work")
+        assertTrue(legacy.allowsAgent("Unlisted"))
+        assertTrue(legacy.allowsAgent(null))
+        val restricted = legacy.copy(allowedAgents = listOf("Code Reviewer"))
+        assertTrue(restricted.allowsAgent("Code Reviewer"))
+        assertFalse(restricted.allowsAgent("code reviewer"))
+        assertFalse(restricted.allowsAgent("Reviewer"))
+        assertFalse(restricted.allowsAgent(null))
+    }
+
+    @Test
+    fun invalidDelegationListDoesNotBecomeUnrestricted() {
+        val emptyName = AgentDefinitionParser.parseText("""---
+name: reviewer
+allowedAgents: ["Code Reviewer", " "]
+---
+Review""", "agents/reviewer.md")
+        val wrongType = AgentDefinitionParser.parseText("""---
+name: reviewer
+allowedAgents: {agent: "Code Reviewer"}
+---
+Review""", "agents/reviewer.md")
+        assertEquals(null, emptyName)
+        assertEquals(null, wrongType)
     }
 
     /** 空注入集必须写成 [none]：省略会被解成默认注入项，恰好与用户的选择相反。 */

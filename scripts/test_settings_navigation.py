@@ -354,6 +354,16 @@ class SettingsNavigationTest(unittest.TestCase):
         self.assertIn("File(projectAicodeRoot.forPath(workspacePath), PERMISSIONS_FILE)", permissions)
         self.assertIn('const val AHAROU_DIR_NAME = ".aharou"', permissions)
 
+    def test_clangd_catalog_covers_c_cpp_and_uses_system_command(self):
+        self.assertIn("val CLANGD = Entry", self.catalog)
+        clangd = block(self.catalog, "val CLANGD = Entry", "(", ")")
+        for field in ('extension = LanguageExtension.CLANGD', 'languageId = "cpp"',
+                      'program = "clangd"'):
+            self.assertIn(field, clangd)
+        self.assertIn('"c", "h", "cc", "hh", "cpp", "hpp", "cxx", "hxx", "m", "mm"', clangd)
+        self.assertRegex(self.catalog, r"val ALL[^\n]*\bCLANGD\b")
+        self.assertIn('CLANGD(ServerSpec("clangd", "clangd", "C / C++ (clangd)", InstallKind.SYSTEM', self.installer)
+
     def test_rust_catalog_is_registered_with_rs_and_matching_command(self):
         self.assertIn("val RUST = Entry", self.catalog)
         rust = block(self.catalog, "val RUST = Entry", "(", ")")
@@ -373,7 +383,8 @@ class SettingsNavigationTest(unittest.TestCase):
         self.assertNotIn("sh.rustup.rs", self.installer)
         bundle = source(SRC / "feature/editor/lsp/VendoredLanguageServers.kt")
         self.assertIn("EXTENSION_HASH_MISMATCH", bundle)
-        self.assertIn("ExtensionRuntimeBootstrap.prepare(commands, ::checkBackend)", bundle)
+        self.assertIn("ExtensionRuntimeBootstrap.prepare(", bundle)
+        self.assertIn("installClangd = extension == LanguageExtension.CLANGD", bundle)
         runtime = source(SRC / "feature/editor/lsp/ExtensionRuntimeBootstrap.kt")
         self.assertIn("EXTENSION_REQUIRES_UBUNTU_24_04", runtime)
 

@@ -3,8 +3,7 @@ package com.aharou.feature.editor.lsp
 /**
  * 语言扩展目录：扩展名 → 语言标识 / 语言服务器命令 / 启动参数。
  *
- * 只放「能在容器里跑起来」的服务器。C++（clangd）暂不收录：包体积上百 MB，且没有
- * compile_commands.json 时基本全是假报错，投入产出比太低。
+ * C/C++ 使用容器系统包管理器提供的 clangd；其它服务器使用校验过的预编译扩展包。
  */
 object LspServerCatalog {
 
@@ -79,7 +78,15 @@ object LspServerCatalog {
         program = "${VendoredLanguageServers.ROOT}/bin/rust-analyzer"
     )
 
-    val ALL: List<Entry> = listOf(LUA, PYTHON, TYPESCRIPT, SHELL, YAML, VUE, RUST)
+    /** C and C++ use Ubuntu's package-managed clangd, provisioned only when explicitly installed. */
+    val CLANGD = Entry(
+        extension = LanguageExtension.CLANGD,
+        languageId = "cpp",
+        fileExtensions = listOf("c", "h", "cc", "hh", "cpp", "hpp", "cxx", "hxx", "m", "mm"),
+        program = "clangd"
+    )
+
+    val ALL: List<Entry> = listOf(LUA, PYTHON, TYPESCRIPT, SHELL, YAML, VUE, RUST, CLANGD)
 
     init {
         // 条目的 program 与枚举的 command 必须一致：前者拼进容器启动命令，后者用于探活与安装，

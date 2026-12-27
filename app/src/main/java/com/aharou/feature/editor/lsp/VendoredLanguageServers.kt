@@ -71,7 +71,7 @@ internal object LanguageExtensionArtifacts {
         val tag = text(root, "releaseTag")
         require(tag == "language-extensions-$fingerprint") { "EXTENSION_INVALID_RELEASE_TAG" }
         val entries = root.getValue("extensions").jsonArray.map { it.jsonObject }
-        val expected = LanguageExtension.entries.associate { it.id to it.command }
+        val expected = LanguageExtension.entries.filterNot { it == LanguageExtension.CLANGD }.associate { it.id to it.command }
         require(entries.size == expected.size && entries.map { text(it, "id") }.toSet() == expected.keys) { "EXTENSION_INVALID_IDS" }
         val sources = entries.associate { node ->
             val id = text(node, "id")
@@ -241,20 +241,25 @@ class VendoredLanguageServers @Inject constructor(
     companion object {
         const val ROOT = "${WorkspacePathMapper.AHAROU_ROOT}/language-extensions"
         private const val ASSETS = "language-extensions"
-        fun program(extension: LanguageExtension): String = "$ROOT/bin/${extension.command}"
+        fun program(extension: LanguageExtension): String =
+            if (extension == LanguageExtension.CLANGD) extension.command else "$ROOT/bin/${extension.command}"
     }
     private fun catalog() = context.assets.open("$ASSETS/catalog.json").bufferedReader().use { LanguageExtensionArtifacts.catalog(it.readText()) }
     fun rootForCurrentBackend(): String? =
         if (profiles.forWorkspace(null).mode == ExecutionMode.REMOTE_SSH)
             connection.remoteHome?.trimEnd('/')?.let { "$it/.aharou/language-extensions" }
         else ROOT
-    fun activeProgram(extension: LanguageExtension): String? = rootForCurrentBackend()?.let { "$it/bin/${extension.command}" }
+    fun activeProgram(extension: LanguageExtension): String? = rootForCurrentBackend()?.let {
+        if (extension == LanguageExtension.CLANGD) extension.command else "$it/bin/${extension.command}"
+    }
 
     fun installedVersion(extension: LanguageExtension): String? = try {
-        val root = rootForCurrentBackend()
-        if (root == null) null else LanguageExtensionArtifacts.installed(
-            files.readFile("$root/${extension.id}/current/artifact.json"), catalog(), extension,
-        )
+        if (extension == LanguageExtension.CLANGD) null else {
+            val root = rootForCurrentBackend()
+            if (root == null) null else LanguageExtensionArtifacts.installed(
+                files.readFile("$root/${extension.id}/current/artifact.json"), catalog(), extension,
+            )
+        }
     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
       catch (_: Exception) { null }
 
@@ -278,9 +283,19 @@ class VendoredLanguageServers @Inject constructor(
                     (profile.mode != ExecutionMode.REMOTE_SSH || target != null && connection.isCurrentBootstrap(target))) { "EXTENSION_BACKEND_CHANGED" }
             }
             checkBackend()
-            val runtime = ExtensionRuntimeBootstrap.prepare(commands, ::checkBackend) ?: return@withLock null
+            val runtime = ExtensionRuntimeBootstrap.prepare(
+                commands, installClangd = extension == LanguageExtension.CLANGD, checkBackend = ::checkBackend,
+            ) ?: return@withLock null
             if (runtime.exitCode != 0) return@withLock runtime
             checkBackend()
+            if (extension == LanguageExtension.CLANGD) {
+                val result = commands.runCommandSyncIfReady(
+                    "command -v clangd >/dev/null 2>&1 && clangd --version | head -1", timeoutMs = 15_000L,
+                )
+                currentCoroutineContext().ensureActive()
+                checkBackend()
+                return@withLock result
+            }
             mutableRecovery.value = mutableRecovery.value - extension.id
             if (installedVersion(extension) != null) {
                 val ready = commands.runCommandSyncIfReady("test -x ${shellQuote("$root/${extension.id}/current/launch.sh")}", timeoutMs = 15_000L)

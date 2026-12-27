@@ -22,7 +22,8 @@ data class SubAgentUiEntry(
     val keywordInjections: List<KeywordInjection> = emptyList(),
     val prompt: String,
     val filePath: String?,
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val allowedAgents: List<String> = emptyList()
 )
 
 data class SkillBindingSaveState(

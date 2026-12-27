@@ -105,6 +105,8 @@ internal fun SubAgentEditorScreen(
     }
     var allowTools by rememberSaveable { mutableStateOf(initial?.allowedTools ?: emptyList()) }
     var denyTools by rememberSaveable { mutableStateOf(initial?.disallowedTools ?: emptyList()) }
+    var allowedAgentsRaw by rememberSaveable { mutableStateOf(initial?.allowedAgents?.joinToString("\n") ?: "") }
+    val allowedAgents = allowedAgentsRaw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
     val skills = initial?.skills.orEmpty()
     // 关键词注入：前端存成「keyword1|content1\nkeyword2|content2\n...」的明文，save 时拆开成 KeywordInjection。
     // 每条是一个「触发词 | 正文」对，便于手抄/粘贴；UI 上展示为一行行的输入框。
@@ -162,6 +164,7 @@ internal fun SubAgentEditorScreen(
                                     mode = mode.takeIf { it.isNotBlank() }?.let { AgentMode.fromNameOrNull(it) },
                                     allowedTools = allowTools,
                                     disallowedTools = denyTools,
+                                    allowedAgents = allowedAgents,
                                     skills = skills,
                                     keywordInjections = keywordInjectionsRaw.trim().split("\n").mapNotNull { line ->
                                         val pipe = line.indexOf('|')
@@ -329,6 +332,19 @@ internal fun SubAgentEditorScreen(
                             }
                         )
                     }
+                )
+            }
+
+            SettingsGroupHeader(text = stringResource(R.string.subagent_editor_allowed_agents))
+            SettingsGroup {
+                AppTextField(
+                    value = allowedAgentsRaw,
+                    onValueChange = { allowedAgentsRaw = it },
+                    label = stringResource(R.string.subagent_editor_allowed_agents),
+                    supportingText = { Text(stringResource(R.string.subagent_editor_allowed_agents_hint)) },
+                    singleLine = false,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs)
                 )
             }
 

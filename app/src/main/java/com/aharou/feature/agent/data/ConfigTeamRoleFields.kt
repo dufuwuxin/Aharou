@@ -51,13 +51,14 @@ class ConfigTeamRoleFields @Inject constructor(
         put("mode", role.mode?.name?.let(::JsonPrimitive) ?: JsonNull)
         fun strings(key: String, values: Iterable<String>) { put(key, buildJsonArray { values.forEach { add(it) } }) }
         strings("allowedTools", role.allowedTools); strings("disallowedTools", role.disallowedTools)
+        strings("allowedAgents", role.allowedAgents)
         strings("skills", role.skills); strings("inject", role.inject.map { it.token }); strings("tags", role.tags)
         put("keywordInjections", buildJsonArray { role.keywordInjections.forEach { item -> add(buildJsonObject {
             put("keywords", buildJsonArray { item.keywords.forEach { add(it) } }); put("injectContent", item.injectContent)
         }) } })
     }
 
-    private fun decode(value: ConfigValue, existingRole: Boolean = false): AgentDefinitionForm {
+    private fun decode(value: ConfigValue, existingRole: AgentDefinition? = null): AgentDefinitionForm {
         val obj = Json.parseToJsonElement(value.jsonString()).jsonObject
         fun text(key: String): String = obj.getValue(key).jsonPrimitive.let {
             require(it.isString) { "$key must be a string" }; it.content
@@ -66,14 +67,18 @@ class ConfigTeamRoleFields @Inject constructor(
         fun strings(key: String) = obj.getValue(key).jsonArray.map {
             require(it.jsonPrimitive.isString) { "$key must contain strings" }; it.jsonPrimitive.content
         }
+        fun allowedAgents(): List<String> = strings("allowedAgents").map { it.trim() }.also { values ->
+            require(values.none { it.isBlank() }) { "allowedAgents cannot contain blank names" }
+        }.distinct()
         val mode = nullable("mode")?.let { token ->
-            val parsed = if (existingRole) AgentMode.fromStored(token) else AgentMode.fromNameOrNull(token)
+            val parsed = if (existingRole != null) AgentMode.fromStored(token) else AgentMode.fromNameOrNull(token)
             parsed ?: error("Unknown role mode")
         }
         return AgentDefinitionForm(
             name = text("name"), description = text("description"), prompt = text("prompt"),
             providerId = nullable("providerId"), model = nullable("model"), reasoningEffort = nullable("reasoningEffort"), mode = mode,
             allowedTools = strings("allowedTools"), disallowedTools = strings("disallowedTools"), skills = strings("skills"),
+            allowedAgents = if ("allowedAgents" in obj) allowedAgents() else existingRole?.allowedAgents.orEmpty(),
             inject = strings("inject").map { InjectPart.fromToken(it) ?: error("Unknown injection") }.toSet(),
             tags = strings("tags"), keywordInjections = obj.getValue("keywordInjections").jsonArray.map { item ->
                 val entry = item.jsonObject
@@ -102,6 +107,13 @@ class ConfigTeamRoleFields @Inject constructor(
                 workflow.teams.filter { matches(it.lead) }.forEach { add("$path:lead:${it.teamName}") }
             }
         }
+        AgentDefinitionScope.entries.forEach { scope ->
+            roles.listInScope(scope).forEach { definition ->
+                if (definition.allowedAgents.any { matches(it) }) {
+                    add("${definition.filePath ?: definition.name}:allowedAgents")
+                }
+            }
+        }
     }
 
     private fun requireUnreferenced(name: String) {
@@ -117,12 +129,12 @@ class ConfigTeamRoleFields @Inject constructor(
         override fun fields(forId: String): List<ConfigField> {
             if (forId !in all()) return emptyList()
             return listOf(ClosureField(path = "roles.$forId.form", displayName = "Complete role form",
-                description = "Full role form: name,description,prompt,providerId,model,reasoningEffort,mode,allowedTools,disallowedTools,skills,inject,keywordInjections,tags. Rename is rejected while referenced. Changes affect future dispatches.",
+                description = "Full role form: name,description,prompt,providerId,model,reasoningEffort,mode,allowedTools,disallowedTools,allowedAgents,skills,inject,keywordInjections,tags. Omit allowedAgents to preserve the existing list; use [] to clear it. Rename is rejected while referenced. Changes affect future dispatches.",
                 valueSchema = ConfigSchema.Json,
                 reader = { ConfigValue.decode(form(all().getValue(forId).second).toString())!! },
                 writer = { value ->
                     val (scope, role) = all().getValue(forId)
-                    val updated = decode(value, existingRole = true)
+                    val updated = decode(value, existingRole = role)
                     if (updated.name.trim() != role.name) requireUnreferenced(role.name)
                     roles.save(updated, scope, role.name)?.let { error("Role save failed: $it") }
                 }))

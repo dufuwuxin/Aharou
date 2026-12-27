@@ -7,10 +7,11 @@ import kotlinx.coroutines.ensureActive
 
 /** Only the explicit install path may provision this fixed runtime package list. */
 internal object ExtensionRuntimeBootstrap {
-    suspend fun prepare(commands: CommandEngine, checkBackend: () -> Unit): CommandResult? {
+    suspend fun prepare(commands: CommandEngine, installClangd: Boolean = false, checkBackend: () -> Unit): CommandResult? {
         currentCoroutineContext().ensureActive()
         checkBackend()
-        val result = commands.runCommandSyncIfReady(SCRIPT, timeoutMs = 600_000L)
+        val script = if (installClangd) CLANGD_SCRIPT else SCRIPT
+        val result = commands.runCommandSyncIfReady(script, timeoutMs = 600_000L)
         currentCoroutineContext().ensureActive()
         checkBackend()
         return result
@@ -33,6 +34,12 @@ internal object ExtensionRuntimeBootstrap {
         apt-get -o Acquire::Retries=2 -o DPkg::Lock::Timeout=60 install -y --no-install-recommends python3.12 libstdc++6 libatomic1 ca-certificates
         runtime_ready || { echo EXTENSION_RUNTIME_NOT_READY >&2; exit 78; }
     """.trimIndent()
+
+    internal val CLANGD_SCRIPT = SCRIPT
+        .replace("if runtime_ready; then exit 0; fi", "if runtime_ready && command -v clangd >/dev/null 2>&1; then exit 0; fi")
+        .replace("install -y --no-install-recommends python3.12 libstdc++6 libatomic1 ca-certificates", "install -y --no-install-recommends python3.12 libstdc++6 libatomic1 ca-certificates clangd")
+        .replace("as administrator'", "clangd as administrator'")
+        .replace("runtime_ready || { echo EXTENSION_RUNTIME_NOT_READY >&2; exit 78; }", "runtime_ready && command -v clangd >/dev/null 2>&1 || { echo EXTENSION_RUNTIME_NOT_READY >&2; exit 78; }")
 }
 
 internal fun pinnedExtensionCommands(

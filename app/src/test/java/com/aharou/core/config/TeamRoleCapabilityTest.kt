@@ -70,14 +70,21 @@ class TeamRoleCapabilityTest {
             assertTrue(request("add", "roles", envelope(collection.getValue("revision"), legacyCreate)) is ToolResult.Error)
             val global = buildJsonObject { put("scope", "global"); put("form", form) }
             assertTrue(request("add", "roles", envelope(collection.getValue("revision"), global)) is ToolResult.Success)
-            assertEquals("Fixture", repo.forWorkspace("/a").listInScope(AgentDefinitionScope.GLOBAL).single().name)
+            val legacyRole = repo.forWorkspace("/a").listInScope(AgentDefinitionScope.GLOBAL).single()
+            assertEquals("Fixture", legacyRole.name)
+            assertTrue(legacyRole.allowedAgents.isEmpty())
             val removeGlobal = buildJsonObject { put("id", "global:46697874757265") }
             assertTrue(request("remove", "roles", envelope(read("roles").getValue("revision"), removeGlobal)) is ToolResult.Success)
-            val add = buildJsonObject { put("scope", "project"); put("form", form) }
+            val allowedAgents = buildJsonArray { add("Mobile App Builder"); add("Code Reviewer") }
+            val add = buildJsonObject { put("scope", "project"); put("form", JsonObject(form + ("allowedAgents" to allowedAgents))) }
             assertTrue(request("add", "roles", envelope(read("roles").getValue("revision"), add)) is ToolResult.Success)
             val field = "roles.project:46697874757265.form"
             val before = read(field)
             val changed = JsonObject(legacyForm + ("prompt" to JsonPrimitive("updated prompt")))
+            val invalidAllowedAgents = JsonObject(before.getValue("value").jsonObject + ("allowedAgents" to buildJsonArray {
+                add("Code Reviewer"); add(" ")
+            }))
+            assertTrue(request("set", field, envelope(before.getValue("revision"), invalidAllowedAgents)) is ToolResult.Error)
             val update = envelope(before.getValue("revision"), changed)
             assertTrue(request("set", field, update) is ToolResult.Success)
             assertTrue(request("set", field, update) is ToolResult.Error)
@@ -87,9 +94,18 @@ class TeamRoleCapabilityTest {
             assertEquals("AUTO", parsed.mode?.name)
             assertEquals("AUTO", read(field).getValue("value").jsonObject.getValue("mode").jsonPrimitive.content)
             assertEquals(listOf("readFile"), parsed.allowedTools)
+            assertEquals(listOf("Mobile App Builder", "Code Reviewer"), parsed.allowedAgents)
+            assertEquals(allowedAgents, read(field).getValue("value").jsonObject.getValue("allowedAgents"))
             assertEquals(listOf("fixture"), parsed.tags)
             assertEquals("content", parsed.keywordInjections.single().injectContent)
             assertTrue(repo.listAll().isEmpty())
+            val callerForm = JsonObject(form + mapOf(
+                "name" to JsonPrimitive("Caller"), "allowedAgents" to buildJsonArray { add("Fixture") }
+            ))
+            val addCaller = buildJsonObject { put("scope", "project"); put("form", callerForm) }
+            assertTrue(request("add", "roles", envelope(read("roles").getValue("revision"), addCaller)) is ToolResult.Success)
+            val globalCaller = buildJsonObject { put("scope", "global"); put("form", callerForm) }
+            assertTrue(request("add", "roles", envelope(read("roles").getValue("revision"), globalCaller)) is ToolResult.Success)
             assertTrue(teamCapabilityRequest(mockk(), "get", TeamEditCapability.childAddress(base, field), null, "/b", controls, roles) is ToolResult.Error)
             val teamFile = File(sandbox, "a/workspace/.aharou/teams/references.md")
             teamFile.parentFile.mkdirs()
@@ -101,6 +117,12 @@ class TeamRoleCapabilityTest {
             val renamed = JsonObject(changed + ("name" to JsonPrimitive("Renamed")))
             assertTrue(request("set", field, envelope(read(field).getValue("revision"), renamed)) is ToolResult.Error)
             assertTrue(teamFile.delete())
+            assertTrue(request("remove", "roles", envelope(read("roles").getValue("revision"), remove)) is ToolResult.Error)
+            val removeCaller = buildJsonObject { put("id", "project:43616c6c6572") }
+            assertTrue(request("remove", "roles", envelope(read("roles").getValue("revision"), removeCaller)) is ToolResult.Success)
+            assertTrue(request("remove", "roles", envelope(read("roles").getValue("revision"), remove)) is ToolResult.Error)
+            val removeGlobalCaller = buildJsonObject { put("id", "global:43616c6c6572") }
+            assertTrue(request("remove", "roles", envelope(read("roles").getValue("revision"), removeGlobalCaller)) is ToolResult.Success)
             assertTrue(request("remove", "roles", envelope(read("roles").getValue("revision"), remove)) is ToolResult.Success)
             assertTrue(repo.forWorkspace("/a").listAll().isEmpty())
             TeamEditCapability.revoke()
