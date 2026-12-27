@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     # check out project
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Validate Contrast inputs
       env:
         CONTRAST_API_KEY: ${{ secrets.CONTRAST_API_KEY }}
@@ -57,7 +57,7 @@ jobs:
           *) echo "::error::CONTRAST_ARTIFACT_PATH must remain inside the checked-out repository."; exit 1 ;;
         esac
     - name: Contrast Scan Action
-      uses: Contrast-Security-OSS/contrastscan-action@7352a45d9678ec8a434cf061b07ffb51c1e351a1
+      uses: Contrast-Security-OSS/contrastscan-action@339c87f4614b05aae7373929c56573c1bf362c02 # v3.0.2
       with:
         artifact: ${{ vars.CONTRAST_ARTIFACT_PATH }}
         apiKey: ${{ secrets.CONTRAST_API_KEY }}
@@ -66,6 +66,6 @@ jobs:
     #Upload the results to GitHub
     - name: Upload SARIF file
       if: always() && hashFiles('results.sarif') != ''
-      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
       with:
         sarif_file: results.sarif # The file name must be 'results.sarif', as this is what the Github Action will output

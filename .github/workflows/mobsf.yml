@@ -25,19 +25,32 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup python
-        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: 3.8
+          python-version: '3.14.11'
 
-      - name: Run mobsfscan
-        uses: MobSF/mobsfscan@a60d10a83af68e23e0b30611c6515da604f06f65
-        with:
-          args: . --sarif --output results.sarif || true
+      - name: Install MobSF scan CLI 1.2.0
+        run: python -m pip install --disable-pip-version-check mobsfscan==1.2.0
 
-      - name: Upload mobsfscan report
-        uses: github/codeql-action/upload-sarif@v3
+      - name: Run MobSF scan
+        id: mobsfscan
+        run: mobsfscan . --sarif --output results.sarif
+        # Preserve SARIF upload, then restore the scan failure in the final gate.
+        continue-on-error: true
+
+      - name: Check successful scan created SARIF
+        if: steps.mobsfscan.outcome == 'success'
+        run: test -s results.sarif
+
+      - name: Upload MobSF report
+        if: always() && hashFiles('results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: results.sarif
+
+      - name: Enforce MobSF scan result
+        if: always() && steps.mobsfscan.outcome == 'failure'
+        run: exit 1

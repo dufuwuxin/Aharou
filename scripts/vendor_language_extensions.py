@@ -69,11 +69,16 @@ src="$release/source"
 ''' + build
 
 
-def source_set(entries: list[dict]) -> str:
-    # UTF-8 canonical JSON, ID-sorted, no whitespace; includes every descriptor field.
-    recipe = {name: digest(ROOT / name) for name in (
+def build_recipe() -> dict[str, str]:
+    return {name: digest(ROOT / name) for name in (
         "scripts/build_language_extensions.py", ".github/workflows/language-extensions.yml",
         "extensions/language-servers/python/requirements.lock")}
+
+
+def source_set(entries: list[dict], recipe: dict[str, str] | None = None) -> str:
+    # UTF-8 canonical JSON, ID-sorted, no whitespace; includes every descriptor field.
+    if recipe is None:
+        recipe = build_recipe()
     data = json.dumps({"extensions": sorted(entries, key=lambda e: e["id"]), "recipe": recipe}, sort_keys=True,
                       separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return hashlib.sha256(data).hexdigest()
@@ -103,7 +108,12 @@ def descriptors(bundles: Path = BUNDLES) -> list[dict]:
 
 def verify(assets: Path = ASSETS, bundles: Path = BUNDLES) -> list[dict]:
     entries = descriptors(bundles)
-    fingerprint = source_set(entries)
+    # The app can only request artifacts from the recipe that was actually published.
+    published = json.loads((bundles / "release-recipe.json").read_text())
+    if not isinstance(published, dict) or published.keys() != build_recipe().keys() or not all(
+            isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) for value in published.values()):
+        raise ValueError("invalid release recipe")
+    fingerprint = source_set(entries, published)
     expected = {"schemaVersion": 1, "platform": PLATFORM, "sourceSetSha256": fingerprint,
                 "releaseTag": "language-extensions-" + fingerprint, "extensions": entries}
     if json.loads((assets / "catalog.json").read_text()) != expected:
@@ -117,7 +127,9 @@ def render() -> None:
         meta = json.loads((bundle / "source.json").read_text())
         (bundle / "install.sh").write_text(installer(name, meta))
     entries = descriptors()
-    fingerprint = source_set(entries)
+    recipe = build_recipe()
+    fingerprint = source_set(entries, recipe)
+    (BUNDLES / "release-recipe.json").write_text(json.dumps(recipe, indent=2) + "\n")
     catalog = {"schemaVersion": 1, "platform": PLATFORM, "sourceSetSha256": fingerprint,
                "releaseTag": "language-extensions-" + fingerprint, "extensions": entries}
     (ASSETS / "catalog.json").write_text(json.dumps(catalog, indent=2) + "\n")
