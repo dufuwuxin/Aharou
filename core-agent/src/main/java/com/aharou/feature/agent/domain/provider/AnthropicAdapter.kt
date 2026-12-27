@@ -56,6 +56,7 @@ class AnthropicAdapter @Inject constructor(
 
     // null 时请求体不带 temperature（Gson 跳过 null 字段），交由服务端默认；开启 thinking 时官方要求必须不带。
     override var temperature: Float? = null
+    override var topP: Float? = null
 
     private fun extraHeaders(): Map<String, String> =
         resolveCustomHeaders(customHeaders, logSessionId, apiKey)
@@ -86,6 +87,7 @@ class AnthropicAdapter @Inject constructor(
             system = buildSystemPayload(systemPrompt),
             max_tokens = resolveMaxTokens(thinking),
             temperature = if (thinking != null) null else temperature,
+            top_p = if (thinking != null) null else topP,
             thinking = thinking,
             output_config = outputConfig,
             tools = toolDefs,
@@ -169,6 +171,7 @@ class AnthropicAdapter @Inject constructor(
             system = buildSystemPayload(systemPrompt),
             max_tokens = resolveMaxTokens(thinking),
             temperature = if (thinking != null) null else temperature,
+            top_p = if (thinking != null) null else topP,
             thinking = thinking,
             output_config = outputConfig,
             tools = toolDefs,

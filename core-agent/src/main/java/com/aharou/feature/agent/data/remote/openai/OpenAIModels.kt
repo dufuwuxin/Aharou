@@ -5,6 +5,7 @@ data class ChatCompletionRequest(
     val messages: List<OpenAIChatMessage>,
     /** null 时 Gson 跳过该字段：服务端固定温度的模型（kimi-k3、gpt-5 系等）带上任何值都会 400。 */
     val temperature: Float? = null,
+    val top_p: Float? = null,
     val reasoning_effort: String? = null,
     /**
      * 「不思考」的厂商私有开关：DeepSeek / Kimi / 智谱 / MiniMax 的 OpenAI 兼容端点用

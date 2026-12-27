@@ -52,6 +52,56 @@ class SettingsNavigationTest(unittest.TestCase):
         cls.installer = source(LSP / "LanguageServerInstaller.kt")
         cls.catalog = source(LSP / "LspServerCatalog.kt")
 
+    def test_provider_editor_falls_back_when_selected_model_is_removed(self):
+        editor = source(SETTINGS / "ProviderEditorScreen.kt")
+        self.assertIn("selected.takeIf { it in models }", editor)
+        self.assertIn("selected.takeIf { it.isNotBlank() }?.let { models.firstOrNull() }.orEmpty()", editor)
+
+    def test_features_index_opens_ai_destinations_without_a_config_hop(self):
+        sidebar = source(SRC / "core/ui/SidebarIndexes.kt")
+        features = function(sidebar, "SidebarFeaturesIndex")
+        self.assertNotIn("onOpenConfig", features)
+        self.assertNotIn("R.string.settings_category_ai", features)
+        for destination in ("Providers", "DefaultModels", "Vault", "Memory", "Skills", "SubAgents", "Teams", "Tools", "Connectors", "Plugins"):
+            self.assertIn(f"onOpenSection(SettingsSection.{destination})", features)
+        self.assertIn("OfflineTranslationSettings(", features)
+        self.assertIn("SettingsSearchAction(", features)
+        self.assertIn('aliases = listOf("离线翻译", "双向翻译", "翻译模型")', features)
+        self.assertIn("contentScrollState = featuresScrollState", features)
+        self.assertNotIn("verticalScroll(featuresScrollState)", features)
+        search = source(SETTINGS / "SettingsSearch.kt")
+        self.assertIn('SettingsSection.Teams -> listOf("team", "成员与团队", "团队")', search)
+        self.assertIn('SettingsSection.Tools -> listOf("tools", "工具与 mcp", "工具与MCP")', search)
+        self.assertIn("verticalScroll(contentScrollState)", search)
+        self.assertIn("SettingsRow(title = actionTitles.getValue(action), onClick = action.onClick)", search)
+        self.assertIn("SettingsQuickSearch(", features)
+        self.assertIn("menuGroups = listOf(SettingsSection.AiGroup)", features)
+        self.assertIn("openSection = onOpenSection", features)
+        activity = source(SRC / "MainActivity.kt")
+        self.assertNotIn("onOpenConfig", activity)
+        feature_call = block(activity, "SidebarFeaturesIndex", "(", ")")
+        feature_callback = block(feature_call, "onOpenSection =")
+        self.assertIn('navController.navigate("settings/${section.name}")', feature_callback)
+        self.assertIn("appDrawerState.close()", feature_callback)
+        self.assertIn('composable("config")', activity)
+        self.assertIn('composable("settings/{section}")', activity)
+        self.assertIn("standaloneSection = section", activity)
+        self.assertIn("onNavigateBack = { navController.popBackStack() }", activity)
+        index = source(SRC / "core/ui/AppSidebar.kt")
+        self.assertIn("selected = activeIndex == SidebarIndex.FEATURES", index)
+        self.assertIn("var index by rememberSaveable", index)
+
+    def test_feature_route_assertion_rejects_unrelated_navigation_false_positive(self):
+        fixture = '''
+            val unrelated = { navController.navigate("settings/${section.name}") }
+            featuresContent = {
+                SidebarFeaturesIndex(onOpenSection = { section -> open(section) })
+            }
+        '''
+        feature_call = block(fixture, "SidebarFeaturesIndex", "(", ")")
+        feature_callback = block(feature_call, "onOpenSection =")
+        self.assertNotIn('navController.navigate("settings/${section.name}")', feature_callback)
+
     def test_role_management_has_its_own_entry_and_returns_to_config(self):
         config = function(self.groups, "SettingsAiGroupScreen")
         self.assertIn("onOpen(SettingsSection.SubAgents)", config)

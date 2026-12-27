@@ -192,6 +192,9 @@ fun ProviderEditorScreen(
     var openaiChatCacheKey by remember { mutableStateOf(initialProvider?.openaiChatCacheKey ?: false) }
     var maxConcurrentRequests by remember { mutableIntStateOf(initialProvider?.maxConcurrentRequests ?: 0) }
     var dashboardScriptPath by remember { mutableStateOf(initialProvider?.dashboardScriptPath ?: "") }
+    var requestMiddleware by androidx.compose.runtime.saveable.rememberSaveable(providerId) {
+        mutableStateOf(initialProvider?.requestMiddleware ?: "")
+    }
     val scriptParams = remember {
         mutableStateListOf<Pair<String, String>>().apply {
             addAll(initialProvider?.scriptParams?.toList() ?: emptyList())
@@ -273,7 +276,7 @@ fun ProviderEditorScreen(
     }
     var showProxyPage by remember { mutableStateOf(false) }
     var showKeysPage by remember { mutableStateOf(false) }
-    var providerOptionsExpanded by remember { mutableStateOf(false) }
+    var providerOptionsExpanded by androidx.compose.runtime.saveable.rememberSaveable(providerId) { mutableStateOf(false) }
     var showHeadersSheet by remember { mutableStateOf(false) }
     var showScriptParamsSheet by remember { mutableStateOf(false) }
     var fetchDialogKey by remember { mutableIntStateOf(0) }
@@ -333,9 +336,17 @@ fun ProviderEditorScreen(
         baseUrl = baseUrl.ifBlank { defaultProviderBaseUrl(type) },
         useFullUrl = useFullUrl,
         isEnabled = isEnabled,
-        defaultModel = if (pluginProviderRef != null || accountKind != null) initialProvider?.defaultModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty() else initialProvider?.defaultModel ?: "",
+        defaultModel = if (pluginProviderRef != null || accountKind != null) {
+            initialProvider?.defaultModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
+        } else initialProvider?.defaultModel?.let { selected ->
+            selected.takeIf { it in models } ?: selected.takeIf { it.isNotBlank() }?.let { models.firstOrNull() }.orEmpty()
+        }.orEmpty(),
         models = models.toList(),
-        selectedModel = if (pluginProviderRef != null || accountKind != null) initialProvider?.selectedModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty() else initialProvider?.selectedModel ?: "",
+        selectedModel = if (pluginProviderRef != null || accountKind != null) {
+            initialProvider?.selectedModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
+        } else initialProvider?.selectedModel?.let { selected ->
+            selected.takeIf { it in models } ?: selected.takeIf { it.isNotBlank() }?.let { models.firstOrNull() }.orEmpty()
+        }.orEmpty(),
         useResponseApi = useResponseApi,
         anthropicCacheBreakpoints = anthropicCacheBreakpoints,
         openaiChatCacheKey = openaiChatCacheKey,
@@ -354,6 +365,7 @@ fun ProviderEditorScreen(
         customIcon = customIcon,
         // 备用链是唯一真相；旧的两个单选字段跟着镜像链上第一条，配置通道与老版本仍能读到
         fallbackChain = fallbackChain.toList(),
+        requestMiddleware = requestMiddleware,
         fallbackProviderId = fallbackChain.firstOrNull()?.providerId ?: "",
         fallbackModel = fallbackChain.firstOrNull()?.model ?: "",
         pluginProviderRef = pluginProviderRef
@@ -518,7 +530,9 @@ fun ProviderEditorScreen(
                     }
                     ProviderEditorOptionsGroup(
                         expanded = providerOptionsExpanded,
-                        onToggle = { providerOptionsExpanded = !providerOptionsExpanded }
+                        onToggle = { providerOptionsExpanded = !providerOptionsExpanded },
+                        title = stringResource(R.string.provider_section_identity),
+                        summary = stringResource(R.string.provider_section_identity_summary)
                     ) {
                         SettingsRow(
                             title = stringResource(R.string.provider_custom_icon),
@@ -560,6 +574,15 @@ fun ProviderEditorScreen(
                                 }
                             },
                         )
+                    }
+                    ProviderEditorSection(
+                        title = stringResource(R.string.provider_section_request),
+                        summary = stringResource(R.string.provider_section_request_summary)
+                    ) {
+                        SettingsRow(
+                            title = stringResource(R.string.provider_request_support_title, providerTypeLabel(type)),
+                            subtitle = stringResource(if (accountKind != null) R.string.provider_support_account else if (pluginProviderRef != null) R.string.provider_support_plugin else R.string.provider_support_protocol)
+                        )
                         SettingsDivider()
                         // 端侧模型不走 HTTP：完整 URL、新版端点、缓存这些开关对它们没有意义。
                         if (type != ProviderType.LOCAL && accountKind == null) {
@@ -571,6 +594,15 @@ fun ProviderEditorScreen(
                         )
                         }
                         if (accountKind == null) ProviderServiceTierRow(type, customHeaders, useResponseApi) { useResponseApi = it }
+                        ProviderConcurrencyLimitSection(providerId, maxConcurrentRequests) {
+                            maxConcurrentRequests = it
+                            saveCurrent()
+                        }
+                    }
+                    ProviderEditorSection(
+                        title = stringResource(R.string.provider_section_cache),
+                            summary = stringResource(R.string.provider_section_cache_summary)
+                        ) {
                         if (accountKind == null && type == ProviderType.OPENAI) {
                             SettingsDivider()
                             ProviderSwitchRow(
@@ -589,10 +621,28 @@ fun ProviderEditorScreen(
                                 onCheckedChange = { anthropicCacheBreakpoints = it }
                             )
                         }
-                        ProviderConcurrencyLimitSection(providerId, maxConcurrentRequests) {
-                            maxConcurrentRequests = it
-                            saveCurrent()
+                        if (type != ProviderType.OPENAI && type != ProviderType.ANTHROPIC) {
+                            SettingsRow(title = stringResource(R.string.provider_cache_automatic), subtitle = stringResource(R.string.provider_cache_automatic_hint))
                         }
+                        }
+                    ProviderMiddlewareOptionsGroup(
+                        raw = requestMiddleware,
+                        onChange = { requestMiddleware = it },
+                        supported = true
+                    )
+                    ProviderEditorSection(
+                        title = stringResource(R.string.provider_section_connection),
+                        summary = stringResource(R.string.provider_section_connection_summary)
+                    ) {
+                        SettingsRow(
+                            title = stringResource(R.string.provider_auth_scope_title),
+                            subtitle = stringResource(when {
+                                accountKind != null -> R.string.provider_auth_scope_account
+                                pluginProviderRef != null -> R.string.provider_auth_scope_plugin
+                                type == ProviderType.LOCAL -> R.string.provider_auth_scope_local
+                                else -> R.string.provider_auth_scope_api
+                            })
+                        )
                         if (accountKind == null) { SettingsDivider()
                         ProviderSwitchRow(
                             title = stringResource(R.string.provider_multi_key_title),
@@ -641,6 +691,10 @@ fun ProviderEditorScreen(
                             }
                         )
                     }
+                    ProviderEditorSection(
+                        title = stringResource(R.string.provider_section_dashboard_settings),
+                        summary = stringResource(R.string.provider_section_dashboard_settings_summary)
+                    ) {
                     // ── 自定义面板 (DIY) ──
                     ProviderDashboardGroup(
                         scriptPath = dashboardScriptPath,
@@ -658,6 +712,7 @@ fun ProviderEditorScreen(
                         },
                         onOpenParams = { showScriptParamsSheet = true },
                     )
+                    }
                 }
             } else {
                 Column(

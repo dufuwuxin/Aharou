@@ -45,6 +45,7 @@ class GeminiAdapter @Inject constructor(
 
     // 原生 generateContent 不发 generationConfig.temperature：Gemini 2.0 起服务端默认就是 1.0，与推荐值一致。
     override var temperature: Float? = null
+    override var topP: Float? = null
 
     private fun extraHeaders(): Map<String, String> =
         resolveCustomHeaders(customHeaders, logSessionId, apiKey)
@@ -601,6 +602,7 @@ class GeminiAdapter @Inject constructor(
         val generationConfig = mutableMapOf<String, Any>()
         buildThinkingConfig(reasoningEffort)?.let { generationConfig["thinkingConfig"] = it }
         maxOutputTokens?.takeIf { it > 0 }?.let { generationConfig["maxOutputTokens"] = it }
+        topP?.let { generationConfig["topP"] = it }
         if (generationConfig.isNotEmpty()) request["generationConfig"] = generationConfig
         return request
     }

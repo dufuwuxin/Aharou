@@ -16,7 +16,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 自定义模型元数据的本地缓存存储（存于 app 缓存目录，可随时被系统清理）。
+ * 自定义模型元数据的持久化存储（存于 app 文件目录，首次读取时迁移旧缓存）。
  * key 为「提供商ID:模型名」复合键；优先级高于拉取/内置元数据。
  */
 @Singleton
@@ -53,7 +53,12 @@ class CustomModelMetadataStore @Inject constructor(
     private fun key(providerId: String, model: String): String = "$providerId:$model"
 
     private fun read(): Map<String, ModelMetadata> {
-        val f = file()
+        val f = runCatching {
+            migrateCustomModelMetadata(File(context.cacheDir, FILE_NAME), file())
+        }.getOrElse {
+            FileLogger.w(TAG, "迁移自定义模型元数据失败", it)
+            file().takeIf { target -> target.exists() } ?: File(context.cacheDir, FILE_NAME)
+        }
         if (!f.isFile) return emptyMap()
         return runCatching {
             json.decodeFromString<Map<String, ModelMetadata>>(f.readText(Charsets.UTF_8))
@@ -71,10 +76,19 @@ class CustomModelMetadataStore @Inject constructor(
         }
     }
 
-    private fun file(): File = File(context.cacheDir, FILE_NAME)
+    private fun file(): File = File(context.filesDir, FILE_NAME)
 
     private companion object {
         const val TAG = "CustomModelMetadataStore"
         const val FILE_NAME = "custom-model-metadata.json"
     }
+}
+
+/** 目标存在时永不覆盖；复制失败时不删除仍可重试的旧配置。 */
+internal fun migrateCustomModelMetadata(legacy: File, target: File): File {
+    if (!target.exists() && legacy.isFile) {
+        legacy.copyTo(target, overwrite = false)
+        legacy.delete()
+    }
+    return target
 }

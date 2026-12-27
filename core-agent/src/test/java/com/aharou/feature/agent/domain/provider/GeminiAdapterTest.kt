@@ -204,6 +204,14 @@ class GeminiAdapterTest {
     }
 
     @Test
+    fun topP_isSentInGenerationConfigWhenConfigured() = runTest {
+        val api = FakeApi(textResponse())
+        adapter(api).apply { topP = 0.7f }.complete("sys", listOf(user("hi")))
+        val config = api.lastRequest?.get("generationConfig") as? Map<*, *>
+        assertEquals(0.7f, config?.get("topP"))
+    }
+
+    @Test
     fun assistant_history_replays_parts_snapshot_verbatim() = runTest {
         val api = FakeApi(textResponse())
         val snapshot = """[{"text":"上轮答案","thoughtSignature":"sig-a"},""" +

@@ -118,14 +118,14 @@ class SessionUseCase @Inject constructor(
             chatSessionDao.delete(child.id)
             messageArchiveStore.deleteSession(child.id)
             stewardSettings.forgetSession(child.id)
-            if (::modelRoutes.isInitialized) modelRoutes.markMember(child.id, false)
+            if (::modelRoutes.isInitialized) { modelRoutes.markMember(child.id, false); modelRoutes.bindSessionRoute(child.id, null) }
             deleted.add(child.id)
         }
         agentMessageDao.deleteBySession(id)
         chatSessionDao.delete(id)
         messageArchiveStore.deleteSession(id)
         stewardSettings.forgetSession(id)
-        if (::modelRoutes.isInitialized) modelRoutes.markMember(id, false)
+        if (::modelRoutes.isInitialized) { modelRoutes.markMember(id, false); modelRoutes.bindSessionRoute(id, null) }
         return deleted
     }
 
@@ -155,7 +155,7 @@ class SessionUseCase @Inject constructor(
         sessions.forEach { session -> messageArchiveStore.deleteSession(session.id) }
         sessions.forEach { session ->
             stewardSettings.forgetSession(session.id)
-            if (::modelRoutes.isInitialized) modelRoutes.markMember(session.id, false)
+            if (::modelRoutes.isInitialized) { modelRoutes.markMember(session.id, false); modelRoutes.bindSessionRoute(session.id, null) }
         }
         return sessions.size
     }
@@ -284,6 +284,7 @@ class SessionUseCase @Inject constructor(
     }
 
     suspend fun updateProviderModel(sessionId: String, providerId: String?, model: String?) {
+        if (::modelRoutes.isInitialized) modelRoutes.bindSessionRoute(sessionId, null)
         chatSessionDao.updateProviderModel(sessionId, providerId, model)
     }
 
