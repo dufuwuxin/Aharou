@@ -114,7 +114,8 @@ internal fun StatusTab(
     onNavigateToCredentials: () -> Unit = {}
 ) {
     val s = status
-    val clean = s == null || (s.staged.isEmpty() && s.unstaged.isEmpty() && s.untracked.isEmpty() && s.conflicted.isEmpty())
+    val clean = s == null ||
+        (s.staged.isEmpty() && s.unstaged.isEmpty() && s.untracked.isEmpty() && s.conflicted.isEmpty())
     val hasChanges = !clean
     var showUnstageAllConfirm by remember { mutableStateOf(false) }
     var showRevertAllConfirm by remember { mutableStateOf(false) }
@@ -156,7 +157,9 @@ internal fun StatusTab(
             path = file.path,
             actions = listOf(
                 FileAction.ViewDiff { onFileDiff(file.path) },
-                if (deleted) FileAction.RestoreFile { pendingRevert = RevertTarget(file.path, staged = false, deleted = true) }
+                if (deleted) FileAction.RestoreFile {
+                    pendingRevert = RevertTarget(file.path, staged = false, deleted = true)
+                }
                 else FileAction.Revert { pendingRevert = RevertTarget(file.path, staged = false, deleted = false) },
                 FileAction.CopyPath { onCopyPath(file.path) }
             )
@@ -171,9 +174,13 @@ internal fun StatusTab(
             path = path,
             actions = buildList {
                 add(FileAction.ViewDiff { onUntrackedDiff(path) })
-                add(FileAction.Ignore(context.getString(R.string.git_ignore_file, path.substringAfterLast('/'))) { onAddToGitignore("/$path") })
+                add(FileAction.Ignore(context.getString(R.string.git_ignore_file, path.substringAfterLast('/'))) {
+                    onAddToGitignore("/$path")
+                })
                 if (ext != null) {
-                    add(FileAction.Ignore(context.getString(R.string.git_ignore_extension, ext)) { onAddToGitignore("*.$ext") })
+                    add(FileAction.Ignore(context.getString(R.string.git_ignore_extension, ext)) {
+                        onAddToGitignore("*.$ext")
+                    })
                 }
                 add(FileAction.DeleteFile { pendingDelete = path })
                 add(FileAction.CopyPath { onCopyPath(path) })
@@ -184,7 +191,9 @@ internal fun StatusTab(
     fun untrackedDirMenu(path: String) = FileMenu(
         path = path,
         actions = listOf(
-            FileAction.Ignore(context.getString(R.string.git_ignore_dir, path.removeSuffix("/").substringAfterLast('/'))) {
+            FileAction.Ignore(
+                context.getString(R.string.git_ignore_dir, path.removeSuffix("/").substringAfterLast('/'))
+            ) {
                 onAddToGitignore("/${path.removeSuffix("/")}/")
             },
             FileAction.DeleteDir { pendingDelete = path },
@@ -360,7 +369,10 @@ internal fun StatusTab(
                                 )
                             }
                             TextButton(onClick = { showAbortMergeConfirm = true }, enabled = !busy) {
-                                Text(stringResource(R.string.git_action_abort_merge), color = MaterialTheme.colorScheme.error)
+                                Text(
+                                    stringResource(R.string.git_action_abort_merge),
+                                    color = MaterialTheme.colorScheme.error
+                                )
                             }
                         }
                     }
@@ -682,7 +694,8 @@ private fun StatusOverview(status: GitStatus?, clean: Boolean) {
                 Spacer(Modifier.width(Spacing.sm))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (clean) stringResource(R.string.git_clean) else stringResource(R.string.git_has_changes),
+                        text = if (clean) stringResource(R.string.git_clean)
+                        else stringResource(R.string.git_has_changes),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -726,11 +739,31 @@ private fun StatusOverview(status: GitStatus?, clean: Boolean) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 if (status != null && status.conflicted.isNotEmpty()) {
-                    StatusMetric(stringResource(R.string.git_conflicted_count, "").trim(), status.conflicted.size, MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                    StatusMetric(
+                        stringResource(R.string.git_conflicted_count, "").trim(),
+                        status.conflicted.size,
+                        MaterialTheme.colorScheme.error,
+                        Modifier.weight(1f)
+                    )
                 }
-                StatusMetric(stringResource(R.string.git_staged_label), staged, MaterialTheme.semanticColors.success, Modifier.weight(1f))
-                StatusMetric(stringResource(R.string.git_modified_label), modified, MaterialTheme.semanticColors.warning, Modifier.weight(1f))
-                StatusMetric(stringResource(R.string.git_untracked_label), untracked, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
+                StatusMetric(
+                    stringResource(R.string.git_staged_label),
+                    staged,
+                    MaterialTheme.semanticColors.success,
+                    Modifier.weight(1f)
+                )
+                StatusMetric(
+                    stringResource(R.string.git_modified_label),
+                    modified,
+                    MaterialTheme.semanticColors.warning,
+                    Modifier.weight(1f)
+                )
+                StatusMetric(
+                    stringResource(R.string.git_untracked_label),
+                    untracked,
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                    Modifier.weight(1f)
+                )
             }
         }
     }

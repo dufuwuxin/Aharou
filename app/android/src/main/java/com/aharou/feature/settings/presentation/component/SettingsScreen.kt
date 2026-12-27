@@ -263,7 +263,8 @@ fun SettingsScreen(
     }
     var section: SettingsSection by remember<kotlin.properties.ReadWriteProperty<Any?, SettingsSection>> {
         object : kotlin.properties.ReadWriteProperty<Any?, SettingsSection> {
-            override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): SettingsSection = sectionHistory.last()
+            override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): SettingsSection =
+                sectionHistory.last()
             override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: SettingsSection) {
                 sectionHistory = com.aharou.feature.settings.presentation.settingsNavigationPath(sectionHistory, value)
             }
@@ -483,7 +484,9 @@ fun SettingsScreen(
 
     // 首次（或公告内容更新后）进入「容器与镜像」页自动弹出使用说明；哈希比对在 ViewModel 完成。
     LaunchedEffect(section, containerAnnouncementOutdated) {
-        if (section == SettingsSection.Container && containerAnnouncementOutdated && containerAnnouncementText.isNotBlank()) {
+        if (section == SettingsSection.Container &&
+            containerAnnouncementOutdated && containerAnnouncementText.isNotBlank()
+        ) {
             showContainerAnnouncement = true
         }
     }
@@ -561,7 +564,10 @@ fun SettingsScreen(
                 viewModel = viewModel,
                 initialProvider = editingProvider,
                 presetPrefill = providerPresetPrefill,
-                initialTab = if (onboardingStep == OnboardingStep.PROVIDER_FETCH_MODELS || onboardingStep == OnboardingStep.SIMULATE_FETCH_DIALOG) 1 else 0,
+                initialTab = if (
+                    onboardingStep == OnboardingStep.PROVIDER_FETCH_MODELS ||
+                    onboardingStep == OnboardingStep.SIMULATE_FETCH_DIALOG
+                ) 1 else 0,
                 onboardingStep = onboardingStep,
                 onOnboardingModelAdded = onOnboardingModelAdded,
                 onOnboardingDismissFetchDialog = onOnboardingDismissFetchDialog,
@@ -682,14 +688,19 @@ fun SettingsScreen(
                                 )
                             }
                             IconButton(onClick = { showContainerAddSheet = true }) {
-                                Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.container_add_image))
+                                Icon(
+                                    FeatherIcons.Plus,
+                                    contentDescription = stringResource(R.string.container_add_image)
+                                )
                             }
                         }
                         SettingsSection.ContainerDownloads -> {
                             IconButton(onClick = { showImageSourceSheet = true }) {
                                 Icon(
                                     FeatherIcons.Globe,
-                                    contentDescription = stringResource(R.string.container_download_current_source_title),
+                                    contentDescription = stringResource(
+                                        R.string.container_download_current_source_title
+                                    ),
                                     tint = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -780,7 +791,10 @@ fun SettingsScreen(
                         }
                         SettingsSection.Log -> {
                             IconButton(onClick = { viewModel.refreshLogs() }) {
-                                Icon(FeatherIcons.RefreshCw, contentDescription = stringResource(R.string.settings_refresh_logs))
+                                Icon(
+                                    FeatherIcons.RefreshCw,
+                                    contentDescription = stringResource(R.string.settings_refresh_logs)
+                                )
                             }
                         }
                         SettingsSection.TokenStats -> {
@@ -864,7 +878,11 @@ fun SettingsScreen(
                         section = SettingsSection.ProviderEditor
                     },
                     onDelete = { viewModel.deleteProvider(it.id) },
-                    onAdd = { preset -> editingProviderId = null; providerPresetPrefill = preset; section = SettingsSection.ProviderEditor },
+                    onAdd = { preset ->
+                        editingProviderId = null;
+                        providerPresetPrefill = preset;
+                        section = SettingsSection.ProviderEditor
+                    },
                     onReorder = { fromIndex, toIndex ->
                         viewModel.reorderProviders(fromIndex, toIndex)
                     }
@@ -973,7 +991,9 @@ fun SettingsScreen(
                         onExport = { viewModel.exportSkill(entry) },
                         exporting = skillExportState is SkillExportState.Running,
                         members = subAgents, bindingSaveState = skillBindingSaveState,
-                        onSetMemberBinding = { member, bound -> viewModel.setSubAgentSkillBinding(member, entry.name, bound) },
+                        onSetMemberBinding = { member, bound ->
+                            viewModel.setSubAgentSkillBinding(member, entry.name, bound)
+                        },
                         onOpenMember = { member ->
                             editingSubAgent = member
                             subAgentEditorReturn = SettingsSection.SubAgents
@@ -1004,7 +1024,11 @@ fun SettingsScreen(
                             selectedSubAgent = card
                             section = SettingsSection.SubAgentDetail
                         } else {
-                            android.widget.Toast.makeText(context, context.getString(R.string.team_role_card_missing, name), android.widget.Toast.LENGTH_LONG).show()
+                            android.widget.Toast.makeText(
+                                context,
+                                context.getString(R.string.team_role_card_missing, name),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
                         }
                     })
                 SettingsSection.Tools -> ToolManagementSection(
@@ -1443,7 +1467,11 @@ private fun SkillImportResultDialog(state: SkillImportState, onDismiss: () -> Un
                             report.diagnostics.forEach { diagnostic ->
                                 Text(
                                     text = if (diagnostic.line != null && diagnostic.column != null) {
-                                        stringResource(R.string.skills_import_frontmatter_warning, diagnostic.line, diagnostic.column)
+                                        stringResource(
+                                            R.string.skills_import_frontmatter_warning,
+                                            diagnostic.line,
+                                            diagnostic.column
+                                        )
                                     } else {
                                         stringResource(R.string.skills_import_frontmatter_warning_unknown)
                                     },

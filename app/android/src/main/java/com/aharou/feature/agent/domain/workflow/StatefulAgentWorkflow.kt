@@ -476,7 +476,9 @@ class StatefulAgentWorkflow @Inject constructor(
             routeConfiguredProvider(it, currentContext.sessionId, session,
                 createStandaloneProvider(it, currentContext.sessionId), defaultModelSettingsRepository,
                 aiProviderRepository, routeNetworkState,
-                createProvider = { createStandaloneProvider(it, currentContext.sessionId) }, selectionOverride = workspaceRoute)
+                createProvider = { createStandaloneProvider(it, currentContext.sessionId) },
+                selectionOverride = workspaceRoute
+            )
         } ?: getEffectiveProvider(currentContext.sessionId)
         val aiProvider = routeRequestsPerRecipient(resolvedProvider, session, defaultModelSettingsRepository,
             sessionUseCase, routeSelectionOverride = workspaceRoute) {
@@ -486,7 +488,9 @@ class StatefulAgentWorkflow @Inject constructor(
                 routeConfiguredProvider(selected, currentContext.sessionId, session,
                     createStandaloneProvider(selected, currentContext.sessionId), defaultModelSettingsRepository,
                     aiProviderRepository, routeNetworkState,
-                    createProvider = { createStandaloneProvider(it, currentContext.sessionId) }, selectionOverride = workspaceRoute)
+                    createProvider = { createStandaloneProvider(it, currentContext.sessionId) },
+                    selectionOverride = workspaceRoute
+                )
             }
         }
         val metadata = modelMetadataService.configureChatModel(

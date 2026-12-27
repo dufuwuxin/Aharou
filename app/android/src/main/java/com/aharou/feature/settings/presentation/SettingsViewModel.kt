@@ -554,7 +554,11 @@ class SettingsViewModel @Inject constructor(
 
     /** 全部 profile（内置 Ubuntu 也作为普通一项持久化在列表里，首次启动自动写入）。 */
     val profiles: StateFlow<List<ContainerProfile>> = customProfiles
-        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, listOf(ContainerProfile.BUILTIN_UBUNTU))
+        .stateIn(
+            viewModelScope,
+            kotlinx.coroutines.flow.SharingStarted.Eagerly,
+            listOf(ContainerProfile.BUILTIN_UBUNTU)
+        )
 
     /** 各容器已识别的系统类型（profile id → os id），UI 据此显示对应系统图标。 */
     val containerOsMap: StateFlow<Map<String, String>> = containerOsDetector.osMap
@@ -665,11 +669,14 @@ class SettingsViewModel @Inject constructor(
             // 作用域迁移：仅当保存作用域与原来不同时，从原作用域移除旧条目，
             // 避免残留条目在合并时（项目优先）继续覆盖新作用域的配置。
             if (originalName != null && initialScope != null && initialScope != scope) {
-                val oldBase = if (initialScope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+                val oldBase = if (initialScope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+                else mcpConfigRepository.getProjectServers()
                 val oldUpdated = oldBase.filterNot { it.name == originalName }
-                if (initialScope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(oldUpdated) else mcpConfigRepository.setProjectServers(oldUpdated)
+                if (initialScope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(oldUpdated)
+                else mcpConfigRepository.setProjectServers(oldUpdated)
             }
-            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+            else mcpConfigRepository.getProjectServers()
             val ordered = LinkedHashMap<String, McpServerConfig>()
             base.forEach { ordered[it.name] = it }
             if (originalName != null && originalName != config.name) {
@@ -677,7 +684,8 @@ class SettingsViewModel @Inject constructor(
             }
             ordered[config.name] = config
             val updated = ordered.values.toList()
-            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated) else mcpConfigRepository.setProjectServers(updated)
+            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated)
+            else mcpConfigRepository.setProjectServers(updated)
             _mcpReloading.value = true
             try {
                 // 仅重连被改动的 server，其他 server 不受影响；重命名时先断开旧名。
@@ -693,9 +701,11 @@ class SettingsViewModel @Inject constructor(
 
     fun deleteMcpServer(name: String, scope: McpScope) {
         viewModelScope.launch {
-            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+            else mcpConfigRepository.getProjectServers()
             val updated = base.filterNot { it.name == name }
-            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated) else mcpConfigRepository.setProjectServers(updated)
+            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated)
+            else mcpConfigRepository.setProjectServers(updated)
             _mcpReloading.value = true
             try {
                 mcpManager.removeServer(name)
@@ -707,9 +717,11 @@ class SettingsViewModel @Inject constructor(
 
     fun setMcpServerEnabled(name: String, enabled: Boolean, scope: McpScope) {
         viewModelScope.launch {
-            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+            else mcpConfigRepository.getProjectServers()
             val updated = base.map { if (it.name == name) it.copy(enabled = enabled) else it }
-            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated) else mcpConfigRepository.setProjectServers(updated)
+            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated)
+            else mcpConfigRepository.setProjectServers(updated)
             _mcpReloading.value = true
             try {
                 mcpManager.reloadServer(name)
@@ -724,9 +736,11 @@ class SettingsViewModel @Inject constructor(
         val targets = names.filter { it.isNotBlank() }.toSet()
         if (targets.isEmpty()) return
         viewModelScope.launch {
-            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+            else mcpConfigRepository.getProjectServers()
             val updated = base.filterNot { it.name in targets }
-            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated) else mcpConfigRepository.setProjectServers(updated)
+            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated)
+            else mcpConfigRepository.setProjectServers(updated)
             _mcpReloading.value = true
             try {
                 targets.forEach { mcpManager.removeServer(it) }
@@ -741,9 +755,11 @@ class SettingsViewModel @Inject constructor(
         val targets = names.filter { it.isNotBlank() }.toSet()
         if (targets.isEmpty()) return
         viewModelScope.launch {
-            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+            else mcpConfigRepository.getProjectServers()
             val updated = base.map { if (it.name in targets) it.copy(enabled = enabled) else it }
-            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated) else mcpConfigRepository.setProjectServers(updated)
+            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated)
+            else mcpConfigRepository.setProjectServers(updated)
             _mcpReloading.value = true
             try {
                 targets.forEach { mcpManager.reloadServer(it) }
@@ -942,7 +958,10 @@ class SettingsViewModel @Inject constructor(
                 }
                 refreshSubAgents()
             }
-            _skillBindingSaveState.value = SkillBindingSaveState(skillName, if (error == null) SubAgentSaveState.Saved else SubAgentSaveState.Failed(error))
+            _skillBindingSaveState.value = SkillBindingSaveState(
+                skillName,
+                if (error == null) SubAgentSaveState.Saved else SubAgentSaveState.Failed(error)
+            )
         }
     }
 
@@ -1001,7 +1020,9 @@ class SettingsViewModel @Inject constructor(
      * 注意：续行自身以时间戳开头时（MCP 把服务端原始日志原样写进消息）仍会被当成头行，
      * 这是无标记格式的固有歧义，与上游行为一致。
      */
-    private val logLinePrefixRegex = Regex("""^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} (?:VERBOSE|DEBUG|INFO|WARN|ERROR) """)
+    private val logLinePrefixRegex = Regex(
+        """^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} (?:VERBOSE|DEBUG|INFO|WARN|ERROR) """
+    )
 
     /**
      * 按 MCP server 过滤日志：命中的标准日志行连同其后的堆栈续行一并保留。
@@ -1704,7 +1725,11 @@ class SettingsViewModel @Inject constructor(
                 .onFailure { error ->
                     // 函数参数 context: DashboardContext 遮蔽了类的 ApplicationContext；
                     // 且此处位于 launch{} 内，this 已变为 CoroutineScope，必须用类标签限定
-                    _providerDashboards.update { it + (provider.id to ProviderDashboardState.Error(error.message ?: this@SettingsViewModel.context.getString(R.string.dashboard_query_failed))) }
+                    _providerDashboards.update {
+                        it + (provider.id to ProviderDashboardState.Error(
+                            error.message ?: this@SettingsViewModel.context.getString(R.string.dashboard_query_failed)
+                        ))
+                    }
                 }
         }
     }

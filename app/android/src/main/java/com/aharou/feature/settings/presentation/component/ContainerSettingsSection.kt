@@ -200,7 +200,10 @@ internal fun ContainerSection(
             },
             onConfirm = { profile, setDefault ->
                 val id = "custom-${System.currentTimeMillis()}"
-                val final = profile.copy(id = id, name = profile.name.ifBlank { context.getString(R.string.container_custom_image) })
+                val final = profile.copy(
+                    id = id,
+                    name = profile.name.ifBlank { context.getString(R.string.container_custom_image) }
+                )
                 onSaveCustom(final)
                 if (setDefault) onSetDefaultContainer(final.id)
                 showAddSheetInternal = false
@@ -234,7 +237,9 @@ internal fun ContainerSection(
         AlertDialog(
             onDismissRequest = { deletingProfile = null },
             title = { Text(stringResource(R.string.container_delete_config)) },
-            text = { Text(stringResource(R.string.container_delete_confirm, deleting.name, deleteHint(context, deleting))) },
+            text = {
+                Text(stringResource(R.string.container_delete_confirm, deleting.name, deleteHint(context, deleting)))
+            },
             confirmButton = {
                 TextButton(onClick = {
                     deleteImageCopy(deleting)
@@ -242,7 +247,9 @@ internal fun ContainerSection(
                     deletingProfile = null
                 }) { Text(stringResource(R.string.common_delete)) }
             },
-            dismissButton = { TextButton(onClick = { deletingProfile = null }) { Text(stringResource(R.string.common_cancel)) } }
+            dismissButton = {
+                TextButton(onClick = { deletingProfile = null }) { Text(stringResource(R.string.common_cancel)) }
+            }
         )
     }
 
@@ -258,7 +265,9 @@ internal fun ContainerSection(
                     pendingSwitch = null
                 }) { Text(stringResource(R.string.common_switch)) }
             },
-            dismissButton = { TextButton(onClick = { pendingSwitch = null }) { Text(stringResource(R.string.common_cancel)) } }
+            dismissButton = {
+                TextButton(onClick = { pendingSwitch = null }) { Text(stringResource(R.string.common_cancel)) }
+            }
         )
     }
 
@@ -274,7 +283,9 @@ internal fun ContainerSection(
                     if (editingProfile?.id == target.id) editingProfile = null
                 }) { Text(stringResource(R.string.container_reset)) }
             },
-            dismissButton = { TextButton(onClick = { pendingReset = null }) { Text(stringResource(R.string.common_cancel)) } }
+            dismissButton = {
+                TextButton(onClick = { pendingReset = null }) { Text(stringResource(R.string.common_cancel)) }
+            }
         )
     }
 
@@ -562,7 +573,8 @@ internal fun ProfileEditSheet(
             ) {
                 Spacer(modifier = Modifier.size(36.dp))
                 Text(
-                    text = if (initial == null) stringResource(R.string.container_add_image) else stringResource(R.string.container_edit_image),
+                    text = if (initial == null) stringResource(R.string.container_add_image)
+                    else stringResource(R.string.container_edit_image),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
@@ -676,7 +688,9 @@ internal fun ProfileEditSheet(
                                         text = pickedName
                                             ?: if (pickedUri != null) stringResource(R.string.container_file_selected)
                                             else stringResource(R.string.container_select_image_file),
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.Medium
+                                        ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -804,7 +818,9 @@ private fun StringListEditor(
         items.forEachIndexed { index, value ->
             Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -904,7 +920,9 @@ private fun MountListEditor(
         items.forEachIndexed { index, (local, container) ->
             Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -1011,7 +1029,9 @@ private fun PairListEditor(
         items.forEachIndexed { index, (k, v) ->
             Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
