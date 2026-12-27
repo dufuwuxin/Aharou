@@ -74,6 +74,13 @@ jobs:
           build-root-directory: app
           dependency-graph: generate-submit-and-upload
           additional-arguments: '--no-configuration-cache --console=plain'
+      - name: Trace Gradle tool configuration origins
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports/dependencies
+          ./app/gradlew -p app :app:resolvableConfigurations :buildEnvironment :app:buildEnvironment \
+            --no-configuration-cache --console=plain 2>&1 | tee reports/dependencies/tool-configuration-origins.txt
       - name: Trace lint dependency origin
         shell: bash
         run: |
