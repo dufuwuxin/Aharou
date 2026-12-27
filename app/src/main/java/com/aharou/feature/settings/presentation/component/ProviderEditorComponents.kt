@@ -79,6 +79,11 @@ internal fun ProviderDetailOverview(
     val model = config.effectiveModel.ifBlank { stringResource(R.string.provider_detail_no_model) }
     SettingsGroup(modifier = Modifier.testTag("provider_detail_overview")) {
         SettingsRow(
+            title = config.name.ifBlank { stringResource(R.string.provider_new) },
+            subtitle = providerTypeLabel(config.type)
+        )
+        SettingsDivider()
+        SettingsRow(
             title = enabledLabel,
             subtitle = stringResource(R.string.provider_detail_enabled_hint),
             trailing = {

@@ -98,18 +98,19 @@ class ProviderEditorNavigationTest {
 
     @After fun clearServices() = unmockkStatic(EntryPointAccessors::class)
 
-    @Test fun modelShortcutAndConfigTabKeepDraftAndSaveAllExistingFields() {
+    @Test fun modelShortcutScrollsSinglePageAndKeepsDraftUntilSave() {
         val initial = fixture()
         open(initial)
+        compose.onNodeWithTag("provider_detail_tabs").assertDoesNotExist()
         compose.onNodeWithTag("provider_detail_enabled").assertIsOn().performClick().assertIsOff()
             .performClick().assertIsOn()
         compose.runOnIdle { assertEquals(emptyList<AIProviderConfig>(), saves) }
         compose.onNode(hasSetTextAction() and hasText(initial.name))
             .performScrollTo().performTextReplacement("Renamed fixture")
         compose.onNodeWithTag("provider_detail_models").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_detail_models").assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.provider_models_count, initial.models.size))
-            .assertIsDisplayed()
-        compose.onNodeWithText(compose.activity.getString(R.string.provider_config)).performClick()
+            .performScrollTo().assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("Renamed fixture")).performScrollTo().assertIsDisplayed()
         back()
         compose.runOnIdle {
@@ -125,12 +126,7 @@ class ProviderEditorNavigationTest {
         section.performScrollTo().assert(SemanticsMatcher.expectValue(
             SemanticsProperties.StateDescription, compose.activity.getString(R.string.provider_detail_state_collapsed)
         ))
-        println("middleware bounds=${section.fetchSemanticsNode().boundsInRoot}; " +
-            "viewport=${compose.activity.window.decorView.width}x${compose.activity.window.decorView.height}")
-        val headerBounds = section.fetchSemanticsNode().boundsInRoot
-        val tabBounds = compose.onNodeWithTag("provider_detail_tabs").fetchSemanticsNode().boundsInRoot
-        assertTrue("Middleware header must stay above floating tabs: header=$headerBounds; tabs=$tabBounds",
-            headerBounds.bottom <= tabBounds.top)
+        section.assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText(initial.requestMiddleware)).assertDoesNotExist()
         section.assertIsDisplayed().performClick()
         section.assert(SemanticsMatcher.expectValue(
@@ -154,6 +150,7 @@ class ProviderEditorNavigationTest {
     @Test fun overviewEnableSwitchKeepsPluginReferenceAndHiddenConfiguration() {
         val initial = fixture().copy(pluginProviderRef = "fixture-plugin:provider")
         open(initial)
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_section_type)).assertDoesNotExist()
         compose.onNodeWithTag("provider_detail_enabled").performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.provider_detail_source_plugin)).assertExists()
         back()

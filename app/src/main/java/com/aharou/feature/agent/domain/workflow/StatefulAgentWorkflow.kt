@@ -37,6 +37,8 @@ import com.aharou.feature.agent.domain.provider.AIProvider
 import com.aharou.feature.agent.domain.provider.AIResponse
 import com.aharou.feature.agent.domain.provider.AIStreamChunk
 import com.aharou.feature.agent.domain.provider.ProviderFailoverCoordinator
+import com.aharou.feature.agent.domain.provider.RequestRoute
+import com.aharou.feature.agent.domain.provider.RequestRoutingAIProvider
 import com.aharou.feature.agent.domain.provider.ProviderRequestLimiter
 import com.aharou.feature.localmodel.runtime.LocalLlmEngine
 import com.aharou.feature.localmodel.runtime.LocalProvider
@@ -261,6 +263,14 @@ class StatefulAgentWorkflow @Inject constructor(
             val previousResults: Map<String, ToolBatchResult> = emptyMap()
         ) : AgentSideEffect
     }
+    private suspend fun hasRequestRoute(sessionId: String?): Boolean {
+        val session = sessionId?.let { sessionUseCase.getSessionById(it) }
+        if (sessionId != null && defaultModelSettingsRepository.routeForSession(sessionId) != null) return true
+        val selection = session?.providerId?.takeIf(String::isNotBlank)
+            ?: defaultModelSettingsRepository.getDefaultProviderId()
+        return selection.startsWith("route:")
+    }
+
     private suspend fun getEffectiveProvider(sessionId: String?): AIProvider {
         val config = resolveProviderConfig(sessionId)
             ?: throw IllegalStateException("尚未配置 AI 供应商，请到设置中添加并选择一个")
@@ -509,7 +519,17 @@ class StatefulAgentWorkflow @Inject constructor(
             details = "operation=$promptStartedNs promptChars=${listOf(systemPrompt.system, systemPrompt.transientContext).filter { it.isNotBlank() }.joinToString("\n\n").length}")
         val chainConfig = workspaceModelChain.begin(currentContext.projectRoot, currentContext.sessionId,
             currentContext.agentDefinition == null && currentContext.sessionId?.let { sessionUseCase.getSessionById(it)?.parentId } == null)
-        val aiProvider = chainConfig?.let { createStandaloneProvider(it, currentContext.sessionId) } ?: getEffectiveProvider(currentContext.sessionId)
+        val resolvedProvider = chainConfig?.let { createStandaloneProvider(it, currentContext.sessionId) }
+            ?: getEffectiveProvider(currentContext.sessionId)
+        val aiProvider = if (hasRequestRoute(currentContext.sessionId)) {
+            RequestRoutingAIProvider(resolvedProvider) {
+                RequestRoute(getEffectiveProvider(currentContext.sessionId)) { winner ->
+                    defaultModelSettingsRepository.commitRoute(
+                        currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }, winner.providerId, winner.model
+                    )
+                }
+            }
+        } else resolvedProvider
         val metadata = modelMetadataService.configureChatModel(
             aiProvider, aiProviderRepository.getProviderById(aiProvider.providerId)?.type
         )
@@ -559,6 +579,12 @@ class StatefulAgentWorkflow @Inject constructor(
                             state = state.stopAtCallBudget()
                             actionQueue.clear()
                             FileLogger.w(TAG, "模型调用预算耗尽：${state.iterations} 次，结束当前轮次")
+                        } else if (aiProvider is RequestRoutingAIProvider) {
+                            val session = currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }
+                            state = defaultModelSettingsRepository.withRequestLock(session) {
+                                executeLlmEffect(state, currentContext, currentTools, bootstrapTask, systemPrompt,
+                                    aiProvider, llmBudget, actionQueue, emit, telemetry)
+                            }
                         } else state = executeLlmEffect(state, currentContext, currentTools, bootstrapTask, systemPrompt,
                             aiProvider, llmBudget, actionQueue, emit, telemetry)
                     }
@@ -642,8 +668,10 @@ class StatefulAgentWorkflow @Inject constructor(
         emit: suspend (AgentEvent) -> Unit,
         telemetry: AgentTurnTelemetry
     ): AgentSessionState {
+        (aiProvider as? RequestRoutingAIProvider)?.prepareRequest()
         var state = initialState.copy(messages = initialState.messages + drainInsertedUserMessages(currentContext.sessionId))
-        val providerInUse = workspaceModelChain.current(currentContext.sessionId)?.let { createStandaloneProvider(it, currentContext.sessionId) } ?: aiProvider
+        val providerInUse = if (aiProvider is RequestRoutingAIProvider) aiProvider
+            else workspaceModelChain.current(currentContext.sessionId)?.let { createStandaloneProvider(it, currentContext.sessionId) } ?: aiProvider
         budget.selectProvider("${providerInUse.providerId.length}:${providerInUse.providerId}:${providerInUse.model}")
         val callMetadata = modelMetadataService.configureChatModel(
             providerInUse, aiProviderRepository.getProviderById(providerInUse.providerId)?.type

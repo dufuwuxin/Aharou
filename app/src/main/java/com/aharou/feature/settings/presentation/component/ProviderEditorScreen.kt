@@ -30,8 +30,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -64,7 +62,6 @@ import com.aharou.core.ui.rememberListSelectionState
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +73,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clip
@@ -85,7 +83,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -108,8 +105,6 @@ import com.aharou.core.theme.Spacing
 import com.aharou.core.theme.semanticColors
 import com.aharou.core.ui.AppTextField
 import com.aharou.core.util.ProviderIconStore
-import com.aharou.core.ui.FloatingTabBar
-import com.aharou.core.ui.FloatingTabItem
 import com.aharou.feature.settings.data.local.CustomModelMetadataStore
 import com.aharou.feature.settings.data.local.ProviderPreset
 import com.aharou.feature.settings.domain.model.AIProviderConfig
@@ -228,12 +223,6 @@ fun ProviderEditorScreen(
     val scope = rememberCoroutineScope()
     var customMetadata by remember { mutableStateOf<Map<String, ModelMetadata>>(emptyMap()) }
     var editingModel by remember { mutableStateOf<String?>(null) }
-    val pagerState = rememberPagerState(initialPage = initialTab) { 2 }
-    LaunchedEffect(initialTab) {
-        if (pagerState.currentPage != initialTab) {
-            pagerState.animateScrollToPage(initialTab)
-        }
-    }
     var showTypeSheet by remember { mutableStateOf(false) }
     var showPluginProviderSheet by remember { mutableStateOf(false) }
     var showAddModelSheet by remember { mutableStateOf(false) }
@@ -281,13 +270,13 @@ fun ProviderEditorScreen(
     var showHeadersSheet by remember { mutableStateOf(false) }
     var showScriptParamsSheet by remember { mutableStateOf(false) }
     var fetchDialogKey by remember { mutableIntStateOf(0) }
-    // 两个 tab 的滚动状态提升到页面层，聚合出「是否正在滚动」供底部 tab栏滚动弱化（同 Git 页面）。
     val configScrollState = rememberScrollState()
     val modelsListState = rememberLazyListState()
     var modelsOrderDirty by remember { mutableStateOf(false) }
-    val tabsScrolling by remember {
-        derivedStateOf {
-            configScrollState.isScrollInProgress || modelsListState.isScrollInProgress
+    LaunchedEffect(initialTab) {
+        if (initialTab == 1) {
+            withFrameNanos { }
+            configScrollState.animateScrollTo(configScrollState.maxValue)
         }
     }
     val fetchState by viewModel.fetchState.collectAsStateWithLifecycle()
@@ -434,9 +423,6 @@ fun ProviderEditorScreen(
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     // 拉取/自动对齐会整体换列表，丢掉已不存在的模型，否则「已选 N 项」与可见行数对不上
     LaunchedEffect(models.toList()) { modelSelection.retain(models) }
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage == 0 && modelSelection.selectionMode) modelSelection.exit()
-    }
     if (showProxyPage || showKeysPage) {
         BackHandler {
             showProxyPage = false
@@ -466,7 +452,7 @@ fun ProviderEditorScreen(
                     }
                 },
                 actions = {
-                    if (pagerState.currentPage == 1 && models.isNotEmpty()) {
+                    if (models.isNotEmpty()) {
                         IconButton(onClick = {
                             if (modelSelection.selectionMode) modelSelection.exit() else modelSelection.enterSelectionMode()
                         }) {
@@ -477,37 +463,28 @@ fun ProviderEditorScreen(
                             )
                         }
                     }
-                    IconButton(onClick = {
-                        scope.launch { pagerState.animateScrollToPage(1) }
-                        showAddModelSheet = true
-                    }) {
+                    IconButton(onClick = { showAddModelSheet = true }) {
                         Icon(FeatherIcons.Plus, contentDescription = stringResource(R.string.provider_add_model))
                     }
                 }
             )
         },
     ) { padding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(configScrollState)
+                .imePadding()
+                .padding(horizontal = Spacing.lg)
         ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize()
-            ) { tab ->
-                if (tab == 0) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = 70.dp)
-                            .verticalScroll(configScrollState)
-                            .padding(horizontal = Spacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
                     ProviderDetailOverview(
                         config = currentConfig(), accountManaged = accountKind != null,
-                        onOpenModels = { scope.launch { pagerState.animateScrollToPage(1) } },
+                        onOpenModels = { scope.launch { configScrollState.animateScrollTo(configScrollState.maxValue) } },
                         onEnabledChange = { isEnabled = it }
                     )
                     if (accountKind == null) ProviderBasicGroup(
@@ -525,9 +502,23 @@ fun ProviderEditorScreen(
                         typeLabel = providerTypeLabel(type),
                         onOpenType = { showTypeSheet = true },
                         selectedPluginProviderLabel = pluginProviderLabel(pluginProviderRef, pluginProviders),
+                        pluginProviderSelected = pluginProviderRef != null,
                         onOpenPluginProvider = { showPluginProviderSheet = true },
                         accountMode = accountKind != null,
                     )
+                    if (accountKind == null) {
+                        SettingsGroupHeader(text = stringResource(R.string.provider_multi_key_manage))
+                        ProviderKeyPoolCard(
+                            enabled = multiKeyEnabled,
+                            keys = apiKeys,
+                            strategy = keyRotationStrategy,
+                            onEnabledChange = { enabled ->
+                                multiKeyEnabled = enabled
+                                if (enabled && apiKeys.isEmpty() && apiKey.isNotBlank()) apiKeys.add(ProviderKey(apiKey))
+                            },
+                            onManage = { showKeysPage = true },
+                        )
+                    }
                     accountKind?.let { kind -> SettingsGroup { ProviderTextFieldRow(label = stringResource(R.string.account_provider_display_name), value = name, onValueChange = { name = it }) }
                         ProviderAccountGroup(accountManager, currentConfig(), kind) { remoteModels ->
                             models.clear()
@@ -648,37 +639,7 @@ fun ProviderEditorScreen(
                                 else -> R.string.provider_auth_scope_api
                             })
                         )
-                        if (accountKind == null) { SettingsDivider()
-                        ProviderSwitchRow(
-                            title = stringResource(R.string.provider_multi_key_title),
-                            subtitle = stringResource(R.string.provider_multi_key_subtitle),
-                            checked = multiKeyEnabled,
-                            onCheckedChange = { enabled ->
-                                multiKeyEnabled = enabled
-                                // 开启时把已填的单 Key 带进列表，避免输入框隐藏后看起来「刚填的 Key 丢了」。
-                                if (enabled && apiKeys.isEmpty() && apiKey.isNotBlank()) apiKeys.add(ProviderKey(apiKey))
-                            }
-                        )
-                        if (multiKeyEnabled) {
-                            SettingsDivider()
-                            SettingsRow(
-                                icon = null,
-                                title = stringResource(R.string.provider_multi_key_manage),
-                                onClick = { showKeysPage = true },
-                                trailing = {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.provider_multi_key_summary,
-                                            apiKeys.count { it.value.isNotBlank() },
-                                            keyRotationStrategyLabel(keyRotationStrategy)
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            )
-                        }
-                        }; SettingsDivider()
+                        if (accountKind == null) SettingsDivider()
                         SettingsRow(
                             icon = null,
                             title = stringResource(R.string.proxy_title),
@@ -718,14 +679,12 @@ fun ProviderEditorScreen(
                         },
                         onOpenParams = { showScriptParamsSheet = true },
                     )
-                    }
                 }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = Spacing.lg)
-                ) {
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                    SettingsGroupHeader(text = stringResource(R.string.common_model))
                     if (modelSelection.selectionMode) {
                         SelectionActionBar(
                             selectedCount = modelSelection.selectedCount,
@@ -798,8 +757,8 @@ fun ProviderEditorScreen(
                     } else {
                         LazyColumn(
                             state = modelsListState,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(bottom = 70.dp)
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                            contentPadding = PaddingValues(bottom = Spacing.md)
                         ) {
                             itemsIndexed(
                                 items = models,
@@ -891,18 +850,6 @@ fun ProviderEditorScreen(
                         }
                     }
                 }
-            }
-            }
-            FloatingTabBar(
-                pagerState = pagerState,
-                items = listOf(
-                    FloatingTabItem(FeatherIcons.Sliders, stringResource(R.string.provider_config)),
-                    FloatingTabItem(FeatherIcons.Cpu, stringResource(R.string.common_model))
-                ),
-                maskColor = settingsPageBackground(),
-                isScrolling = tabsScrolling,
-                modifier = Modifier.align(Alignment.BottomCenter).testTag("provider_detail_tabs")
-            )
         }
     }
     if (showPluginProviderSheet) PluginProviderSelectionDialog(

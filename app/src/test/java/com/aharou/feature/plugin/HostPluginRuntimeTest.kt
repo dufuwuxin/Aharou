@@ -461,6 +461,31 @@ class HostPluginRuntimeTest {
         } finally { plugin.onUnload() }
     }
 
+    @Test fun sdkJavaScriptExampleRunsInNativeHost() {
+        val host = mockk<com.aharou.plugin.api.PluginHost>()
+        every { host.apiVersion() } returns 1
+        every { host.pluginDirectory() } returns temp.root.path
+        every { host.dataDirectory() } returns File(temp.root, "data").path
+        every { host.call("log", any()) } returns "null"
+        val source = sequenceOf(
+            File("app/src/main/assets/plugin-sdk/examples/js/plugin.js"),
+            File("src/main/assets/plugin-sdk/examples/js/plugin.js"),
+        ).first { it.isFile }.readText()
+        val plugin = com.aharou.feature.plugin.runtime.JavascriptHostPlugin(source)
+        try {
+            plugin.onLoad(host)
+            assertTrue(plugin.toolsJson().contains("\"name\":\"hello\""))
+            assertEquals(
+                "{\"message\":\"Hello from a JavaScript host plugin\"}",
+                plugin.executeTool("hello", "{}", "{}"),
+            )
+            assertTrue(plugin.onContext("{\"systemPrompt\":\"native\"}").contains("[Example trusted plugin context]"))
+            assertEquals("{}", plugin.onModelEvent("{}"))
+            assertEquals("{}", plugin.onModelRequest("{}"))
+            verify(exactly = 1) { host.call("log", any()) }
+        } finally { plugin.onUnload() }
+    }
+
     @Test fun viewWaitSuspendsMainAndRevocationRejectsQueuedViewBeforeCleanup() = runBlocking {
         val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "plugin-test-main") }.asCoroutineDispatcher()
         Dispatchers.setMain(dispatcher)
