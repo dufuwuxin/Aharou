@@ -4,11 +4,13 @@ import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.domain.container.CommandResult
 import com.aharou.feature.agent.domain.container.ContainerInstaller
 import com.aharou.feature.agent.domain.container.LinuxContainerEngine
+import com.aharou.feature.agent.domain.container.ProcessPluginBins
 import com.aharou.feature.agent.domain.container.RuntimeProcessStore
 import com.aharou.feature.plugin.data.PluginRecord
 import com.aharou.feature.plugin.data.PluginRecordStore
 import com.aharou.feature.plugin.domain.PluginManager
 import com.aharou.feature.plugin.domain.model.PluginManifest
+import com.aharou.feature.plugin.domain.model.PluginStatus
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -21,6 +23,7 @@ import io.mockk.verify
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -54,7 +57,13 @@ class PluginManagerRecoveryTest {
         every { engine.isContainerInstalled() } returns true
         every { processes.stale() } returns emptyList()
         coEvery { engine.runCommandSync(any(), any(), any()) } returns ""
-        coEvery { engine.runCommandSyncWithExit(any(), any(), any()) } returns CommandResult("fixture", 0)
+        coEvery { engine.runCommandSyncWithExit(any(), any(), any()) } answers {
+            val command = firstArg<String>()
+            if (command.contains("TAIXU_PLUGIN_PAYLOAD") && !command.startsWith("pkill ")) {
+                write("bin/new-only", "fixture-installed-process-binary")
+            }
+            CommandResult("fixture", if (command.startsWith("pkill ")) 1 else 0)
+        }
         records = PluginRecordStore(installer)
         manager = PluginManager(engine, installer, records, processes)
         root = manager.hostDir("fixture").apply { mkdirs() }
@@ -105,6 +114,77 @@ class PluginManagerRecoveryTest {
         assertEquals(listOf("fixture"), root.parentFile!!.listFiles()!!.map { it.name }.sorted())
     }
 
+    @Test fun bundledOfficialProcessPackagesInstallAndPtyLaunchThroughNativeTerminal() = runBlocking {
+        val names = listOf("android-cli", "lazygit", "yazi", "term-devtools", "rtk-suite-offline")
+        val packages = names.map { name ->
+            listOf(
+                File("app/src/main/assets/plugins/taixu-$name.txplugin"),
+                File("src/main/assets/plugins/taixu-$name.txplugin"),
+            ).firstOrNull { it.isFile } ?: throw AssertionError("Bundled Aharou PROCESS package is missing: $name")
+        }
+        val terminal = mockk<com.aharou.feature.terminal.domain.TerminalSessionManager>()
+        coEvery { terminal.startInteractiveCommand(any(), any(), any()) } answers {
+            "pty-${firstArg<String>().substringAfterLast('/')}"
+        }
+        coEvery { terminal.closeInteractiveCommand(any()) } just Runs
+        coEvery { engine.runCommandSyncWithExit(match { it.startsWith("pkill -f '") }, any(), any()) } returns CommandResult("", 1)
+        val processManager = PluginManager(engine, installer, records, processes, terminal = terminal)
+        val packageCommands = mapOf(
+            "taixu.android-cli" to listOf("android"),
+            "taixu.lazygit" to listOf("lazygit"),
+            "taixu.yazi" to listOf("yazi", "ya"),
+            "taixu.term-devtools" to listOf("fx", "btop"),
+            "taixu.rtk" to listOf("rtk"),
+        )
+        coEvery { engine.runCommandSyncWithExit(any(), any(), any()) } answers {
+            val command = firstArg<String>()
+            if (command.contains("TAIXU_PLUGIN_PAYLOAD") && !command.startsWith("pkill ")) {
+                val id = command.substringAfter("/root/.aharou/plugins/").substringBefore('/')
+                packageCommands[id].orEmpty().forEach { executableName ->
+                    File(processManager.hostDir(id), "bin/$executableName").apply {
+                        parentFile!!.mkdirs()
+                        writeText("installed fixture binary")
+                        check(setExecutable(true))
+                    }
+                }
+            } else if (command == "install-fixture" || command == "verify-fixture") {
+                write("bin/new-only", "fixture-installed-process-binary")
+            }
+            CommandResult("fixture", if (command.startsWith("pkill ")) 1 else 0)
+        }
+
+        packages.forEach { bundle ->
+            val manifest = ZipFile(bundle).use { zip ->
+                Json { ignoreUnknownKeys = true }.decodeFromString<PluginManifest>(
+                    zip.getInputStream(zip.getEntry("manifest.json")).bufferedReader().readText()
+                )
+            }
+            assertEquals(2, manifest.schemaVersion)
+            assertEquals("PROCESS", manifest.plugin?.execution)
+            assertEquals(manifest.plugin?.integrity?.keys, ZipFile(bundle).use { zip ->
+                zip.entries().asSequence().filter { it.name.startsWith("payload/") && !it.isDirectory }
+                    .map { it.name.removePrefix("payload/") }.toSet()
+            })
+            processManager.importAndInstallPackage(bundle).getOrThrow()
+            val installed = processManager.hostDir(manifest.id)
+            assertFalse(records.get(manifest.id)!!.enabled)
+            val expectedBinary = manifest.launchCommand.substringAfterLast('/')
+            assertEquals(manifest.commandLinks.toSet(), ProcessPluginBins.installed(installer.aharouDir, records)
+                .getValue("/root/.aharou/plugins/${manifest.id}/bin").list()!!.toSet())
+            if (manifest.isPty) {
+                processManager.launch(manifest.id).getOrThrow()
+                coVerify(exactly = 1) {
+                    terminal.startInteractiveCommand("/root/.aharou/plugins/${manifest.id}/bin/$expectedBinary", manifest.name, any())
+                }
+                val installedPlugin = processManager.listInstalled().first { it.manifest.id == manifest.id }
+                assertEquals(PluginStatus.RUNNING, installedPlugin.status)
+            }
+            processManager.uninstall(manifest.id).getOrThrow()
+            assertFalse(processManager.hostDir(manifest.id).exists())
+        }
+        assertEquals(listOf("fixture"), records.all().keys.toList())
+    }
+
     @Test fun invalidZipAndZipSlipNeverTouchInstalledFiles() = runBlocking {
         assertTrue(manager.importPackage(temp.newFile().apply { writeText("not a zip") }).isFailure)
         assertOldInstallation()
@@ -114,11 +194,99 @@ class PluginManagerRecoveryTest {
         assertNoTransactionFiles()
     }
 
+    @Test fun schema2ProcessPtyStagesVerifiedPayloadWithoutRunningInstallSteps() = runBlocking {
+        val manifest = manager.importPackage(processPtyArchive()).getOrThrow()
+        assertEquals(2, manifest.schemaVersion)
+        assertEquals("pty", manifest.launchType)
+        assertOldInstallation()
+        coVerify(exactly = 0) { engine.runCommandSyncWithExit(any(), any(), any()) }
+    }
+
+    @Test fun schema2ProcessPtyRejectsBadOrIncompleteIntegrityBeforeCreatingStage() = runBlocking {
+        val invalidPackages = listOf(
+            processPtyArchive(""""execution":"PROCESS"""),
+            processPtyArchive(""""integrity":{"payload/tool":"$fixtureSha"}"""),
+            processPtyArchive(""""execution":"PROCESS","integrity":{"payload/tool":"${"0".repeat(64)}"}"""),
+            processPtyArchive(""""execution":"PROCESS","integrity":{"payload/tool":"$fixtureSha","payload/missing":"$fixtureSha"}"""),
+            processPtyArchive(extra = true),
+            processPtyArchive(environment = """{"PATH":"/tmp"}"""),
+        )
+        invalidPackages.forEach { packageFile ->
+            assertTrue(manager.importPackage(packageFile).isFailure)
+            assertNoTransactionFiles()
+            assertOldInstallation()
+        }
+        coVerify(exactly = 0) { engine.runCommandSyncWithExit(any(), any(), any()) }
+    }
+
+    @Test fun schema2PtyUninstallClosesOnlyItsInteractiveTab() = runBlocking {
+        val terminal = mockk<com.aharou.feature.terminal.domain.TerminalSessionManager>()
+        coEvery { terminal.startInteractiveCommand(any(), any(), any()) } returns "term-plugin"
+        coEvery { terminal.closeInteractiveCommand("term-plugin") } just Runs
+        val ptyManager = PluginManager(engine, installer, records, processes, terminal = terminal)
+        ptyManager.importAndInstallPackage(processPtyArchive()).getOrThrow()
+        File(ptyManager.hostDir("fixture"), "bin/tool").apply {
+            parentFile!!.mkdirs()
+            writeText("installed fixture binary")
+            setExecutable(true)
+        }
+        ptyManager.launch("fixture").getOrThrow()
+        coVerify(exactly = 1) {
+            terminal.startInteractiveCommand("/root/.aharou/plugins/fixture/bin/tool", "Fixture", any())
+        }
+        ptyManager.uninstall("fixture").getOrThrow()
+        coVerify(exactly = 1) { terminal.closeInteractiveCommand("term-plugin") }
+        coVerify(exactly = 0) { terminal.closeInteractiveCommand(neq("term-plugin")) }
+        coVerify(exactly = 1) {
+            engine.runCommandSyncWithExit(match {
+                it.startsWith("pkill -f '") && it.contains("/root/[.]aharou/plugins/fixture/bin/")
+            }, any(), any())
+        }
+    }
+
+    private val fixtureSha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+
+    private fun processPtyArchive(
+        metadata: String = """"execution":"PROCESS","integrity":{"payload/tool":"$fixtureSha"}""",
+        extra: Boolean = false,
+        environment: String = "{}",
+    ): File = temp.newFile().also { file ->
+        ZipOutputStream(file.outputStream()).use { zip ->
+            val entries = mutableMapOf(
+                "manifest.json" to """{
+                    "schemaVersion":2, "id":"fixture", "version":"2", "name":"Fixture",
+                    "plugin":{$metadata}, "launchType":"pty", "launchCommand":"tool", "commandLinks":["tool"],
+                    "environment":$environment,
+                    "installSteps":["cp \"${'$'}TAIXU_PLUGIN_PAYLOAD/tool\" \"${'$'}TAIXU_TOOL_DIR/bin/tool\""],
+                    "verifyCommand":"test -d \"${'$'}TAIXU_TOOL_DATA\""
+                }""",
+                "payload/tool" to "hello",
+            )
+            if (extra) entries["payload/additional"] = "not declared"
+            entries.forEach { (path, content) ->
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(content.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+    }
+
     @Test fun importOnlyStagesAndKeepsLiveManifestRecordAndData() = runBlocking {
         assertEquals("2", manager.importPackage(archive()).getOrThrow().version)
         assertOldInstallation()
         coVerify(exactly = 0) { engine.runCommandSyncWithExit(any(), any(), any()) }
         verify(exactly = 0) { processes.stale() }
+    }
+
+    @Test fun cancelledImportAndInstallRestoresFilesAndRemovesItsStage() = runBlocking {
+        coEvery { engine.runCommandSyncWithExit(any(), any(), any()) } throws CancellationException("cancel install")
+        try {
+            manager.importAndInstallPackage(archive())
+            fail("Expected cancellation")
+        } catch (_: CancellationException) {
+            assertOldInstallation()
+            assertNoTransactionFiles()
+        }
     }
 
     @Test fun nonzeroInstallRestoresAllManagedFilesAndCanRetrySameStagedPackage() = runBlocking {

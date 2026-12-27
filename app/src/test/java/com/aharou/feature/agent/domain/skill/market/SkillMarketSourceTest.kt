@@ -59,6 +59,14 @@ class SkillMarketSourceTest {
     }
 
     @Test
+    fun androidOfficialSourceUsesOnlyPinnedDevelopmentSkillDirectories() {
+        assertEquals(setOf(
+            "camerax", "edge-to-edge", "jetpack-compose-performance",
+            "migrate-xml-views-to-jetpack-compose", "navigation-3", "testing-setup", "wear-compose-m3",
+        ), ANDROID_OFFICIAL_DEV_SKILL_DIRS)
+    }
+
+    @Test
     fun sourceLicenseIsPackagedWithoutReplacingSkillLicenseFile() {
         val sharedLicense = "Apache License".toByteArray()
         val skillLicense = "Skill-specific license".toByteArray()

@@ -17,7 +17,7 @@
     android:background="#F8F8F8"
     android:padding="12dp">
 
-    <!-- 顶部快捷入口：新建对话 / 打开聊天 / 语音通话 -->
+    <!-- 顶部快捷入口：新建对话 / 打开聊天 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

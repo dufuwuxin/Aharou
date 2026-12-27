@@ -112,6 +112,7 @@ class StatefulAgentWorkflowTest {
     private val workflow = spyk(StatefulAgentWorkflow(
         toolRegistry = registry,
         aiProviderRepository = providers,
+        pluginManager = mockk(relaxed = true),
         openAIApi = mockk(),
         anthropicApi = mockk(),
         geminiApi = mockk(),

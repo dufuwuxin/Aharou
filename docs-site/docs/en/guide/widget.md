@@ -13,11 +13,10 @@ The name of this entry differs slightly between launchers — usually under "Wid
 
 ## What It Shows
 
-Three quick buttons along the top:
+Two quick buttons along the top:
 
 - **New chat**: start a new session and open the chat page.
 - **Open chat**: open the app and return to the chat page.
-- **Voice call**: open the app and start a voice call right away.
 
 Below them, up to five **most recently updated sessions** (across workspaces, excluding subagent sessions), each showing the session title and a relative time (e.g. "5 minutes ago"). Tap one to jump into that session. When there are none, "No recent sessions" is shown.
 

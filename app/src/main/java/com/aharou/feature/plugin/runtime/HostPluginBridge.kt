@@ -37,7 +37,25 @@ class HostPluginBridge @Inject constructor(
     private val fileAccess: FileAccessProvider,
     private val receipts: ToolCallReceiptRepository,
 ) {
-    fun createHost(root: File, invocationContext: () -> AgentContext?): PluginHost = object : PluginHost {
+    fun createHost(root: File, invocationContext: () -> AgentContext?): PluginHost =
+        createHost(root, emptySet(), scoped = false, invocationContext)
+
+    fun createHost(
+        root: File,
+        declaredCapabilities: Set<String>,
+        scoped: Boolean,
+        invocationContext: () -> AgentContext?,
+    ): PluginHost = object : PluginHost {
+        private val legacyUnscoped = !scoped
+        private fun requireCapability(capability: String) {
+            val accepted = when (capability) {
+                "FILE_DATA_READ" -> setOf("FILE_DATA_READ", "WORKSPACE_READ")
+                "FILE_DATA_WRITE" -> setOf("FILE_DATA_WRITE", "WORKSPACE_WRITE")
+                "TOOL_INVOKE" -> setOf("TOOL_INVOKE", "EXTERNAL_TOOL")
+                else -> setOf(capability)
+            }
+            check(legacyUnscoped || accepted.any { it in declaredCapabilities }) { "PLUGIN_CAPABILITY_DENIED:$capability" }
+        }
         private val reflection = HostPluginReflection { context.applicationContext }
         private val gson = GsonBuilder().serializeNulls().create()
         @Volatile private var closed = false
@@ -45,22 +63,45 @@ class HostPluginBridge @Inject constructor(
         override fun apiVersion() = 1
         override fun pluginDirectory() = root.absolutePath
         override fun dataDirectory() = File(root, "data").apply { mkdirs() }.absolutePath
-        override fun applicationContext(): Any = context.applicationContext
+        override fun applicationContext(): Any {
+            requireCapability("APP_CONTEXT")
+            return context.applicationContext
+        }
         override fun call(operation: String, argumentsJson: String): String {
             check(!closed) { "Plugin host was released" }
             val args = Json.parseToJsonElement(argumentsJson).jsonObject
-            if (operation.startsWith("reflect.")) return reflection.call(operation, args)
+            if (operation.startsWith("reflect.")) {
+                requireCapability("REFLECTION")
+                if (operation == "reflect.context") requireCapability("APP_CONTEXT")
+                return reflection.call(operation, args)
+            }
             return when (operation) {
                 "host.capabilities" -> buildJsonObject {
                     put("apiVersion", apiVersion())
                     put("operations", buildJsonArray {
-                        listOf("host.capabilities", "file.read", "file.write", "log",
-                            "tool.list", "tool.describe", "tool.invoke", "config.get", "config.set",
-                            "reflect.context", "reflect.class", "reflect.new", "reflect.invoke",
-                            "reflect.get", "reflect.set", "reflect.release").forEach { add(it) }
+                        val operations = buildList {
+                            add("host.capabilities")
+                            add("log")
+                            if (legacyUnscoped || declaredCapabilities.any { it in setOf("TOOL_INVOKE", "EXTERNAL_TOOL") }) {
+                                add("tool.list")
+                                add("tool.describe")
+                            }
+                            if (legacyUnscoped || declaredCapabilities.any { it in setOf("FILE_DATA_READ", "WORKSPACE_READ") }) add("file.read")
+                            if (legacyUnscoped || declaredCapabilities.any { it in setOf("FILE_DATA_WRITE", "WORKSPACE_WRITE") }) add("file.write")
+                            if (legacyUnscoped || declaredCapabilities.any { it in setOf("TOOL_INVOKE", "EXTERNAL_TOOL") }) add("tool.invoke")
+                            if (legacyUnscoped || "CONFIG_READ" in declaredCapabilities) add("config.get")
+                            if (legacyUnscoped || "CONFIG_WRITE" in declaredCapabilities) add("config.set")
+                            if (legacyUnscoped || "REFLECTION" in declaredCapabilities) {
+                                addAll(listOf("reflect.class", "reflect.new", "reflect.invoke",
+                                    "reflect.get", "reflect.set", "reflect.release"))
+                                if (legacyUnscoped || "APP_CONTEXT" in declaredCapabilities) add("reflect.context")
+                            }
+                        }
+                        operations.forEach { add(it) }
                     })
                 }.toString()
                 "tool.list", "tool.describe" -> {
+                    requireCapability("TOOL_INVOKE")
                     val tools = invocationContext()?.let { registry.get().getDeferredTools(it) }.orEmpty()
                     if (operation == "tool.list") JsonArray(tools.map { describeTool(it) }).toString()
                     else {
@@ -70,11 +111,30 @@ class HostPluginBridge @Inject constructor(
                         describeTool(tool).toString()
                     }
                 }
-                "file.read" -> JsonPrimitive(resolve(args).readText(Charsets.UTF_8)).toString()
+                "file.read" -> {
+                    requireCapability("FILE_DATA_READ")
+                    val content = when {
+                        !legacyUnscoped && "WORKSPACE_READ" in declaredCapabilities -> {
+                            val active = requireNotNull(invocationContext()) { "workspace file access requires an active invocation context" }
+                            fileAccess.forWorkspace(active.projectRoot).readFile(args.getValue("path").jsonPrimitive.content)
+                        }
+                        else -> resolve(args).readText(Charsets.UTF_8)
+                    }
+                    JsonPrimitive(content).toString()
+                }
                 "file.write" -> {
-                    val file = resolve(args)
-                    file.parentFile?.mkdirs()
-                    file.writeText(args.getValue("content").jsonPrimitive.content, Charsets.UTF_8)
+                    requireCapability("FILE_DATA_WRITE")
+                    val content = args.getValue("content").jsonPrimitive.content
+                    if (!legacyUnscoped && "WORKSPACE_WRITE" in declaredCapabilities) {
+                        val active = requireNotNull(invocationContext()) { "workspace file access requires an active invocation context" }
+                        fileAccess.forWorkspace(active.projectRoot).writeFile(
+                            args.getValue("path").jsonPrimitive.content, content, overwrite = true, encoding = Charsets.UTF_8
+                        )
+                    } else {
+                        val file = resolve(args)
+                        file.parentFile?.mkdirs()
+                        file.writeText(content, Charsets.UTF_8)
+                    }
                     "null"
                 }
                 "log" -> {
@@ -85,9 +145,19 @@ class HostPluginBridge @Inject constructor(
                     FileLogger.i("HostPlugin", "${root.name}: $redacted")
                     "null"
                 }
-                "tool.invoke" -> invokeTool(args.getValue("name").jsonPrimitive.content,
-                    (args["arguments"] as? JsonObject).orEmpty(), requireNotNull(invocationContext()) { "tool.invoke requires an active tool invocation context" })
+                "tool.invoke" -> {
+                    requireCapability("TOOL_INVOKE")
+                    val name = args.getValue("name").jsonPrimitive.content
+                    val toolArguments = (args["arguments"] as? JsonObject).orEmpty()
+                    if (name == "config") {
+                        val action = toolArguments["action"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        requireCapability(if (action == "get" || action == "list") "CONFIG_READ" else "CONFIG_WRITE")
+                    }
+                    invokeTool(name, toolArguments,
+                        requireNotNull(invocationContext()) { "tool.invoke requires an active tool invocation context" })
+                }
                 "config.get", "config.set" -> {
+                    requireCapability(if (operation == "config.get") "CONFIG_READ" else "CONFIG_WRITE")
                     val configArgs = args.toMutableMap()
                     configArgs["action"] = JsonPrimitive(operation.substringAfter('.'))
                     if (operation == "config.set") {
@@ -107,8 +177,10 @@ class HostPluginBridge @Inject constructor(
         private fun resolve(args: JsonObject): File {
             val path = args.getValue("path").jsonPrimitive.content
             require(path.isNotBlank()) { "File path is empty" }
-            // Trusted plugins retain native filesystem capability; relative paths use persistent data/.
-            return if (File(path).isAbsolute) File(path) else File(dataDirectory(), path)
+            val data = File(dataDirectory()).canonicalFile
+            val target = File(path).let { if (it.isAbsolute) it.canonicalFile else File(data, path).canonicalFile }
+            require(legacyUnscoped || target.toPath().startsWith(data.toPath())) { "Plugin data path escapes its data directory" }
+            return target
         }
     }
 

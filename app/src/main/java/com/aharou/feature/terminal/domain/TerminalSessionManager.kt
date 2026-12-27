@@ -10,9 +10,11 @@ import com.aharou.feature.terminal.presentation.component.AppTerminalSessionClie
 import com.aharou.feature.workspace.data.repository.WorkspaceRepository
 import com.termux.terminal.TerminalSession
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,32 +56,46 @@ class TerminalSessionManager @Inject constructor(
     private val workspaceRepository: WorkspaceRepository,
     private val containerSettings: ContainerSettingsRepository
 ) : TerminalSessionProvider {
-    private companion object {
-        const val TAG = "TerminalSessionManager"
-        const val TRANSCRIPT_ROWS = 2000
+    companion object {
+        private const val TAG = "TerminalSessionManager"
+        private const val TRANSCRIPT_ROWS = 2000
         // 无视图挂载时用于「就地启动」会话的默认终端尺寸；视图挂载后会按真实尺寸 resize。
-        const val DEFAULT_COLUMNS = 80
-        const val DEFAULT_ROWS = 24
+        private const val DEFAULT_COLUMNS = 80
+        private const val DEFAULT_ROWS = 24
         /** 命令打印 `[command exited: N]` 后等待正常 onFinished 回调的缓冲（毫秒）。 */
-        const val EXIT_MARKER_GRACE_MS = 1_500L
+        private const val EXIT_MARKER_GRACE_MS = 1_500L
         /** 完成兜底监控轮询屏幕缓冲的间隔（毫秒）。旧值 200ms、且每轮都构建一遍 2000 行 transcript，
          *  长命令（构建/安装）期间持续占 CPU；现在每轮只读尾部若干行（见 [EXIT_MARKER_TAIL_ROWS]），
          *  间隔保持 1s，发现退出标记的延迟不变。 */
-        const val EXIT_MARKER_POLL_MS = 1_000L
+        private const val EXIT_MARKER_POLL_MS = 1_000L
         /**
          * 兜底监控每轮只读屏幕尾部这么多行（含已滚出屏幕的历史行）。
          *
          * 退出标记是命令退出前打印的最后一段内容，必然落在尾部；读完整 transcript（2000 行 × 80 列）
          * 再从中找它没有任何额外收益，只是每秒白烧一次 CPU。
          */
-        const val EXIT_MARKER_TAIL_ROWS = 60
+        private const val EXIT_MARKER_TAIL_ROWS = 60
         /**
          * getSelectedText 的列上界：TerminalBuffer 的 rows/columns 没有公开 getter，
          * 传一个必然大于真实列数的值，让它内部的钳制把 x2 收到 columns。
          */
-        const val TAIL_SELECT_MAX_COLUMNS = 4096
+        private const val TAIL_SELECT_MAX_COLUMNS = 4096
         /** 交互标签创建后多久仍无任何输出就 dump 容器诊断（proot 没起来/卡住时的主动取证）。 */
-        const val SILENT_DIAGNOSTIC_DELAY_MS = 10_000L
+        private const val SILENT_DIAGNOSTIC_DELAY_MS = 10_000L
+
+        internal fun isEnvironmentName(name: String): Boolean = name.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))
+
+        internal fun interactiveCommand(program: String, environment: Map<String, String>): String {
+            require(program.isNotBlank() && !program.startsWith('-') && '\u0000' !in program) { "无效的终端可执行文件" }
+            fun quote(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
+            return buildString {
+                for ((key, value) in environment) {
+                    require(isEnvironmentName(key) && '\u0000' !in value) { "无效的终端环境变量" }
+                    append("export ").append(key).append('=').append(quote(value)).append("; ")
+                }
+                append("exec ").append(quote(program))
+            }
+        }
     }
 
     private val _tabs = MutableStateFlow<List<TerminalTab>>(emptyList())
@@ -123,6 +139,34 @@ class TerminalSessionManager @Inject constructor(
      * 首次会触发 rootfs/proot 解压（幂等）；失败抛异常由调用方处理。
      */
     suspend fun createInteractiveTab(): String = createTab()
+
+    /** Launches a user-owned, foreground PTY tab rather than an agent background command. */
+    suspend fun startInteractiveCommand(program: String, title: String, environment: Map<String, String>): String {
+        val command = interactiveCommand(program, environment)
+        val workspace = resolveWorkspace(null)
+        ensureContainer(workspace)
+        var created: String? = null
+        try {
+            return withContext(Dispatchers.Main.immediate) {
+                val id = nextId()
+                val (session, client, injectedEnv) = buildSession(command, workspace)
+                created = id
+                addTab(TerminalTab(
+                    id = id, title = title, session = session, isBackground = false, command = null,
+                    workspacePath = workspace, client = client, runState = RunState.Running,
+                ).also { it.injectedEnv = injectedEnv + environment })
+                _activeTabId.value = id
+                id
+            }
+        } catch (cancelled: CancellationException) {
+            created?.let { withContext(NonCancellable) { closeInteractiveCommand(it) } }
+            throw cancelled
+        }
+    }
+
+    suspend fun closeInteractiveCommand(id: String) {
+        withContext(Dispatchers.Main.immediate) { closeTab(id) }
+    }
 
     private suspend fun createTab(workspacePath: String? = null): String {
         FileLogger.i(TAG, "新建交互终端标签：开始准备容器")

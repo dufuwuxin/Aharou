@@ -3,6 +3,7 @@ import com.aharou.core.util.FileLogger
 import com.aharou.core.util.LINE_TRUNCATED_NOTE
 import com.aharou.core.util.ProcessIdentity
 import com.aharou.R
+import com.aharou.feature.plugin.data.PluginRecordStore
 import com.aharou.feature.settings.data.repository.ExecutionMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -27,6 +28,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.aharou.core.util.ProcessLineReader
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,7 +50,8 @@ class LinuxContainerEngine @Inject constructor(
     private val profileResolver: ContainerProfileResolver,
     private val pathHomeResolver: com.aharou.feature.workspace.domain.PathHomeResolver,
     private val runtimeProcessStore: RuntimeProcessStore,
-    private val gradleHeapApplier: ContainerGradleHeapApplier
+    private val gradleHeapApplier: ContainerGradleHeapApplier,
+    private val pluginRecords: PluginRecordStore = PluginRecordStore(containerInstaller),
 ) : CommandEngine {
     /** 容器初始化的实时进度，供所有入口（终端页/AI/后台终端/MCP）共享同一份状态。 */
     private val _initProgress = MutableStateFlow<ContainerInitState>(ContainerInitState.Idle)
@@ -106,7 +109,8 @@ class LinuxContainerEngine @Inject constructor(
             val base = if (dir == AHAROU_BIN_DIR) aharouBin else java.io.File(rootfs, dir.trimStart('/'))
             val candidate = java.io.File(base, name)
             candidate.isFile && candidate.canExecute()
-        }
+        } || ProcessPluginBins.installed(containerInstaller.aharouDir, pluginRecords)
+            .values.any { ProcessPluginBins.isExecutable(it, name) }
     }
 
     companion object {
@@ -117,7 +121,6 @@ class LinuxContainerEngine @Inject constructor(
 
         /** PATH 中来自 aharou 目录绑定的那一段，物理上不在 rootfs 下。 */
         private const val AHAROU_BIN_DIR = "/root/.aharou/bin"
-
         /** 命令里的 URL 与 scp 形式（https://host、git@host:path），用于提前兑底域名解析。 */
         private val HOST_IN_COMMAND = Regex("""(?:https?://|git@)([A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,})""")
 
@@ -918,7 +921,8 @@ class LinuxContainerEngine @Inject constructor(
             // **刻意不设 PROOT_NO_SECCOMP**——这正是 Termux 自己用 proot 的方式；强制全量 ptrace
             // (PROOT_NO_SECCOMP=1) 反而在本设备触发过 ptrace(PEEKDATA) I/O error。
             // 前缀 /root/.aharou/bin：容器内环境工具（见 ContainerInstaller.extractEnvTool）。
-            "PATH" to CONTAINER_PATH,
+            "PATH" to (ProcessPluginBins.installed(containerInstaller.aharouDir, pluginRecords).keys.toList() + CONTAINER_PATH)
+                .joinToString(":"),
             "HOME" to "/root",
             // 宿主进程环境的 TMPDIR 指向 App 缓存目录（/data/user/0/<pkg>/cache），容器内 /data 未挂载、
             // 该路径不存在——mktemp/dpkg 等会因找不到临时目录失败，故显式覆盖为容器内 /tmp。

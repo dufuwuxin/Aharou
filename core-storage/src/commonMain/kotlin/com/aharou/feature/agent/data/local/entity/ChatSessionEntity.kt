@@ -11,7 +11,7 @@ import com.aharou.feature.agent.domain.model.ReasoningEffort
     tableName = "chat_sessions",
     // (parentId, isPinned, updatedAt)：parentId 用于子会话查询与 getAllRootSessions 的 parentId IS NULL 过滤，
     // 后两列让根会话列表（按置顶/更新时间排序）走索引顺序，免去全表扫描 + 临时排序。
-    indices = [Index(value = ["workspacePath"]), Index(value = ["parentId", "isPinned", "updatedAt"])]
+    indices = [Index(value = ["workspacePath"]), Index(value = ["parentId", "isPinned", "updatedAt"]), Index(value = ["forkParentSessionId", "updatedAt"])]
 )
 data class ChatSessionEntity(
     @PrimaryKey val id: String,
@@ -40,7 +40,11 @@ data class ChatSessionEntity(
     val goalStatus: String? = null,
     val goalTurnCount: Int = 0,
     val goalStartInputTokens: Int = 0,
-    val goalStartOutputTokens: Int = 0
+    val goalStartOutputTokens: Int = 0,
+    /** Message-level fork origin; separate from parentId, which remains reserved for subagents. */
+    val forkParentSessionId: String? = null,
+    /** The source message included by a message-level fork. */
+    val forkAnchorMessageId: String? = null
 ) {
     fun toDomain(): ChatSession = ChatSession(
         id = id,
@@ -58,7 +62,9 @@ data class ChatSessionEntity(
         lastInputTokens = lastInputTokens,
         isPinned = isPinned,
         parentId = parentId,
-        subagentType = subagentType
+        subagentType = subagentType,
+        forkParentSessionId = forkParentSessionId,
+        forkAnchorMessageId = forkAnchorMessageId
     )
 
     companion object {
@@ -78,7 +84,9 @@ data class ChatSessionEntity(
             lastInputTokens = session.lastInputTokens,
             isPinned = session.isPinned,
             parentId = session.parentId,
-            subagentType = session.subagentType
+            subagentType = session.subagentType,
+            forkParentSessionId = session.forkParentSessionId,
+            forkAnchorMessageId = session.forkAnchorMessageId
         )
     }
 }
