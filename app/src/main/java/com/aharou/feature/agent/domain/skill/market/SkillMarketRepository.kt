@@ -684,6 +684,7 @@ class SkillMarketRepository @Inject constructor(
             // dir 为空串 = 整个仓库就是这一个技能，它的附属文件也就是仓库全部文件
             files = files.filter { dir.isEmpty() || it.startsWith("$dir/") }
                 .map { if (dir.isEmpty()) it else it.removePrefix("$dir/") }
+                .let { if (sourceId == TAIXU_ANDROID_SOURCE_ID) it.filter { path -> path == SKILL_FILE } else it }
         ) }
         onUpdate?.invoke(base)
 
@@ -855,6 +856,7 @@ class SkillMarketRepository @Inject constructor(
         const val CACHE_TTL_MS = 12 * 60 * 60 * 1000L
         const val AHAROU_SOURCE_ID = "aharou"
         const val ANDROID_SOURCE_ID = "android_official"
+        const val TAIXU_ANDROID_SOURCE_ID = "taixu_android"
 
         val PINNED_ANDROID_SOURCE = SkillMarketSourceDef(
             kind = "directory",
