@@ -1,4 +1,6 @@
+import base64
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -6,14 +8,37 @@ import unittest
 from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ('gh_api_push', 'push_paths', 'push_tag')
 sys.path.insert(0, str(ROOT / '.github/scripts'))
-from push import push_paths  # noqa: E402
+with patch.object(socket, 'getaddrinfo', socket.getaddrinfo):
+    from push import push_paths  # noqa: E402
 
 
 class PushImportsTest(unittest.TestCase):
+    def test_blob_payload_preserves_encoding_and_content(self):
+        for content, encoding, expected in (
+            (b'', 'utf-8', ''),
+            (b'ASCII\n', 'utf-8', 'ASCII\n'),
+            ('中文 café'.encode('utf-8'), 'utf-8', '中文 café'),
+            (b'\xff', 'base64', '/w=='),
+            (b'\xc3', 'base64', 'ww=='),
+            (b'\0', 'base64', 'AA=='),
+            (b'a\0b', 'base64', 'YQBi'),
+            (bytes(range(256)), 'base64', base64.b64encode(bytes(range(256))).decode('ascii')),
+        ):
+            with self.subTest(content=content):
+                payload = push_paths._gh.blob_payload(content)
+                self.assertEqual({'content': expected, 'encoding': encoding}, payload)
+                restored = (
+                    base64.b64decode(payload['content'], validate=True)
+                    if encoding == 'base64'
+                    else payload['content'].encode('utf-8')
+                )
+                self.assertEqual(content, restored)
+
     def test_help_from_repo_outside_and_module(self):
         with tempfile.TemporaryDirectory() as outside:
             for name in SCRIPTS:
