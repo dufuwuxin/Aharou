@@ -1470,6 +1470,7 @@ class StatefulAgentWorkflow @Inject constructor(
     private fun buildModeReminder(mode: AgentMode): String? = when (mode) {
         AgentMode.PLAN -> promptProvider.resolvePrompt(MODE_REMINDER_PLAN_FILE)
         AgentMode.AUTO -> promptProvider.resolvePrompt(MODE_REMINDER_AUTO_FILE)
+        AgentMode.ALLOW -> promptProvider.resolvePrompt("agent/allow-mode.md")
         AgentMode.BUILD -> null
     }?.trim()?.takeIf { it.isNotBlank() }
 

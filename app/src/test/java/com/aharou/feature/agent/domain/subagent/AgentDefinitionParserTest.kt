@@ -30,9 +30,9 @@ class AgentDefinitionParserTest {
         File(tempFolder.root, name).apply { writeText(content) }
 
     @Test
-    fun parse_legacyAllowModeWritesBackAsAuto() {
+    fun parse_allowModeWritesBackWithoutDowngrade() {
         val role = requireNotNull(parseFile(write("legacy.md", "---\nmode: allow\n---\nWork")))
-        assertEquals(AgentMode.AUTO, role.mode)
+        assertEquals(AgentMode.ALLOW, role.mode)
         assertEquals(AgentMode.PLAN, role.mode?.limitedBy(AgentMode.PLAN))
         val serialized = AgentDefinitionParser.serialize(
             name = role.name, description = role.description, providerId = role.providerId,
@@ -40,8 +40,8 @@ class AgentDefinitionParserTest {
             allowedTools = role.allowedTools, disallowedTools = role.disallowedTools,
             inject = role.inject, prompt = role.prompt
         )
-        assertTrue(serialized.lineSequence().any { it == "mode: auto" })
-        assertFalse(serialized.lineSequence().any { it == "mode: allow" })
+        assertTrue(serialized.lineSequence().any { it == "mode: allow" })
+        assertFalse(serialized.lineSequence().any { it == "mode: auto" })
         assertNull(parseFile(write("unknown.md", "---\nmode: unknown\n---\nWork"))?.mode)
     }
 
