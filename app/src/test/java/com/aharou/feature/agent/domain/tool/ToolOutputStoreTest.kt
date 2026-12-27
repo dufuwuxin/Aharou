@@ -213,6 +213,7 @@ class ToolOutputStoreTest {
             assertFalse(processed.toTransportString().contains("output_path"))
             assertTrue(processed.toTransportString().contains("output_storage_error"))
             assertTrue(processed.toTransportString().contains("could not be saved"))
+            assertTrue(processed.toTransportString().contains("full output not saved"))
             if (processed is ToolResult.Error) assertEquals("ORIGINAL_CODE", processed.code)
         }
         assertTrue(archives.isEmpty())
@@ -316,6 +317,64 @@ class ToolOutputStoreTest {
     }
 
     @Test
+    fun structuredFieldLineNumbersAreNotOutputArchiveLineNumbers() {
+        val fieldText = numberedLines(count = 4_000, width = 20)
+        val original = ToolResult.Success(JsonObject(mapOf("payload" to JsonPrimitive(fieldText))))
+        val processed = store.process("test", "structured-lines", original) as ToolResult.Success
+        val data = processed.data.jsonObject
+        val preview = data.getValue("payload").jsonPrimitive.content
+        val marker = preview.substringAfter("...[output truncated; ").substringBefore("]...")
+        assertArchive(original, processed.data)
+        val archive = archives.getValue(data.getValue("output_path").jsonPrimitive.content)
+        assertEquals(fieldText, Json.parseToJsonElement(archive).jsonObject.getValue("data").jsonObject
+            .getValue("payload").jsonPrimitive.content)
+        assertTrue(markerStartLine(marker) > archive.reader().readLines().size)
+        assertTrue(marker.contains("field lines; not output_path file lines"))
+        assertOmittedRangeMatchesSlices(fieldText, preview)
+    }
+
+    @Test
+    fun partialAndErrorMessageLineNumbersIdentifyTheirMessageField() {
+        val message = numberedLines(count = 4_000, width = 20)
+        val partial = store.process(
+            "test", "partial-message-lines",
+            ToolResult.Partial(JsonObject(mapOf("done" to JsonPrimitive(false))), message)
+        ) as ToolResult.Partial
+        val error = store.process("test", "error-message-lines", ToolResult.Error(message, "FAILED")) as ToolResult.Error
+        val errorMetadata = Json.parseToJsonElement(error.message.substringAfterLast('\n')).jsonObject
+        val expected = "message field lines; not output_path file lines"
+        assertTrue(partial.message.contains(expected))
+        assertTrue(error.message.substringBeforeLast('\n').contains(expected))
+        listOf(partial.data.jsonObject, errorMetadata).forEach { metadata ->
+            val archive = archives.getValue(metadata.getValue("output_path").jsonPrimitive.content)
+            assertEquals(message, Json.parseToJsonElement(archive).jsonObject.getValue("message").jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun partialStringDataIsAFieldEvenWhenExpandedAsOutput() {
+        val text = numberedLines(count = 4_000, width = 20)
+        val original = ToolResult.Partial(JsonPrimitive(text), "incomplete")
+        val processed = store.process("test", "partial-string-lines", original) as ToolResult.Partial
+        assertArchive(original, processed.data)
+        val preview = processed.data.jsonObject.getValue("output").jsonPrimitive.content
+        assertTrue(preview.contains("field lines; not output_path file lines"))
+        assertOmittedRangeMatchesSlices(text, preview)
+    }
+
+    @Test
+    fun serializedDataFallbackLabelsPreviewLinesRatherThanArchiveLines() {
+        val input = JsonArray(List(10_000) { JsonPrimitive(123456) })
+        val original = ToolResult.Success(input)
+        val processed = store.process("test", "fallback-lines", original) as ToolResult.Success
+        assertArchive(original, processed.data)
+        assertBounded(processed)
+        val preview = processed.data.jsonObject.getValue("content").jsonPrimitive.content
+        assertTrue(preview.contains("serialized data preview lines; not output_path file lines"))
+        assertOmittedRangeMatchesSlices(input.toString(), preview)
+    }
+
+    @Test
     fun untruncatedResultsCarryNoLineMetadataAndStillCountLines() {
         val short = ToolResult.Success(JsonPrimitive("a\nb\nc"))
         assertSame(short, store.process("test", "short-lines", short))
@@ -337,6 +396,7 @@ class ToolOutputStoreTest {
         assertTrue(preview.startsWith("line 0001: "))
         assertTrue(preview.endsWith("line 4000: aaaaaaaa\n"))
         assertTrue(preview.contains("of 4000,"))
+        assertTrue(preview.contains("original text lines; read output_path at these lines"))
     }
 
     @Test
@@ -346,6 +406,7 @@ class ToolOutputStoreTest {
         assertTrue(crlfStored.truncated)
         assertEquals(4_000, crlfStored.totalLines)
         assertEquals(crlf, assertArchivedRaw(crlfStored))
+        assertTrue(crlfStored.preview.contains("original text lines; read output_path at these lines"))
         assertOmittedRangeMatchesSlices(crlf, crlfStored.preview)
         assertTrue(crlfStored.preview.endsWith("line 4000: aaaaaaaa\r\n"))
 

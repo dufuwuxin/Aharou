@@ -67,10 +67,16 @@ class ToolOutputStore @Inject constructor(
         if (textTransportString(result).length <= MAX_INLINE_CHARS) return result
 
         try {
-            val fullText = result.toArchiveText()
+            val originalText = ((result as? ToolResult.Success)?.data as? JsonPrimitive)
+                ?.takeIf { it.isString }?.content
+            val fullText = originalText ?: archiveJson.encodeToString(result)
             val stored = writeFullOutput(toolName, callId, fullText).toStoredOutput(measureText(fullText))
-            val structured = fitResult { chars -> previewResult(result, stored, chars, structured = true) }
-            return structured ?: fitResult { chars -> previewResult(result, stored, chars, structured = false) }
+            val structured = fitResult { chars ->
+                previewResult(result, stored, chars, structured = true, originalTextArchived = originalText != null)
+            }
+            return structured ?: fitResult { chars ->
+                previewResult(result, stored, chars, structured = false, originalTextArchived = false)
+            }
                 ?: metadataFallback(result, stored)
         } finally {
             // 缓存只为一次调用内部复用，别长期攥着几 MB 的正文。
@@ -138,7 +144,8 @@ class ToolOutputStore @Inject constructor(
             }
             val stored = writeFullOutput(toolName, callId, text).toStoredOutput(measured)
             val result = requireNotNull(fitResult { chars ->
-                ToolResult.Success(stored.copy(preview = buildPreview(text, chars)).toJsonObject("output"))
+                val preview = buildPreview(text, chars, PreviewLines.ORIGINAL_TEXT, stored.outputPath != null)
+                ToolResult.Success(stored.copy(preview = preview).toJsonObject("output"))
             }) { "Tool output storage metadata exceeds the text transport budget" } as ToolResult.Success
             val preview = (result.data as JsonObject).getValue("output") as JsonPrimitive
             return stored.copy(preview = preview.content)
@@ -147,26 +154,11 @@ class ToolOutputStore @Inject constructor(
         }
     }
 
-    /** 存档 JSON：字段顺序与传输串一致，只是带缩进、换行不再被转义。 */
+    // Pretty-print indents the JSON document but still escapes newlines inside string values.
     private val archiveJson = Json {
         classDiscriminator = "status"
         encodeDefaults = true
         prettyPrint = true
-    }
-
-    /**
-     * 存档用的可读文本：纯文本结果直接存正文（换行保留，`readFile` 能按行定位），
-     * 结构化结果存带缩进的 JSON——存传输串会把换行全转义成 `\n`，整份存档只剩一行，
-     * 截断标记里给出的行号就没法用来续读。
-     */
-    private fun ToolResult.toArchiveText(): String {
-        // 跨模块时 public val 无法 smart cast，先取到局部变量
-        val primitive = (this as? ToolResult.Success)?.data as? JsonPrimitive
-        return if (primitive != null && primitive.isString) {
-            primitive.content
-        } else {
-            archiveJson.encodeToString(this)
-        }
     }
 
     private fun metadataFallback(result: ToolResult, stored: StoredToolOutput): ToolResult {
@@ -211,19 +203,21 @@ class ToolOutputStore @Inject constructor(
         result: ToolResult,
         stored: StoredToolOutput,
         chars: Int,
-        structured: Boolean
+        structured: Boolean,
+        originalTextArchived: Boolean
     ): ToolResult = when (result) {
-        is ToolResult.Success -> result.copy(data = previewData(result.data, stored, chars, structured))
+        is ToolResult.Success -> result.copy(
+            data = previewData(result.data, stored, chars, structured, originalTextArchived)
+        )
         is ToolResult.Partial -> {
             val previewedData = previewData(result.data, stored, chars, structured)
             result.copy(
                 data = withMessageLines(previewedData, measureText(result.message).lines),
-                message = buildPreview(result.message, chars)
+                message = buildPreview(result.message, chars, PreviewLines.MESSAGE, stored.outputPath != null)
             )
         }
         is ToolResult.Error -> result.copy(
-            // 错误结果里正文就是 message，行数跟着 message 走；JSON 传输串本身是单行，拿它当行数没意义。
-            message = buildPreview(result.message, chars) + "\n" +
+            message = buildPreview(result.message, chars, PreviewLines.MESSAGE, stored.outputPath != null) + "\n" +
                 stored.copy(totalLines = measureText(result.message).lines).toJsonObject()
         )
     }
@@ -242,21 +236,24 @@ class ToolOutputStore @Inject constructor(
         data: JsonElement,
         stored: StoredToolOutput,
         chars: Int,
-        structured: Boolean
+        structured: Boolean,
+        originalTextArchived: Boolean = false
     ): JsonObject {
+        val hasArchive = stored.outputPath != null
         if (!structured) {
             val text = data.toString()
-            return stored.copy(preview = buildPreview(text, chars), totalLines = measureText(text).lines)
-                .toJsonObject("content")
+            val preview = buildPreview(text, chars, PreviewLines.SERIALIZED_DATA, hasArchive)
+            return stored.copy(preview = preview, totalLines = measureText(text).lines).toJsonObject("content")
         }
         if (data is JsonPrimitive && data.isString) {
+            val lines = if (originalTextArchived) PreviewLines.ORIGINAL_TEXT else PreviewLines.FIELD
             return stored.copy(
-                preview = buildPreview(data.content, chars),
+                preview = buildPreview(data.content, chars, lines, hasArchive),
                 totalLines = measureText(data.content).lines
             ).toJsonObject("output")
         }
         val mostLines = MostLines()
-        val preview = previewElement(data, chars, mostLines)
+        val preview = previewElement(data, chars, mostLines, hasArchive)
         val fields = if (preview is JsonObject) preview.toMutableMap() else mutableMapOf("content" to preview)
         addMetadata(fields, stored.copy(totalLines = mostLines.lines.takeIf { it > 0 } ?: stored.totalLines))
         return JsonObject(fields)
@@ -266,12 +263,17 @@ class ToolOutputStore @Inject constructor(
      * 递归截断各字段的字符串。多字段结果没有唯一的「正文」，顺手取行数最多的那个字段作为
      * `output_total_lines`——各字段自己的行数已经写在各自的截断标记里。
      */
-    private fun previewElement(element: JsonElement, chars: Int, mostLines: MostLines): JsonElement = when (element) {
-        is JsonObject -> JsonObject(element.mapValues { previewElement(it.value, chars, mostLines) })
-        is JsonArray -> JsonArray(element.map { previewElement(it, chars, mostLines) })
+    private fun previewElement(
+        element: JsonElement,
+        chars: Int,
+        mostLines: MostLines,
+        hasArchive: Boolean
+    ): JsonElement = when (element) {
+        is JsonObject -> JsonObject(element.mapValues { previewElement(it.value, chars, mostLines, hasArchive) })
+        is JsonArray -> JsonArray(element.map { previewElement(it, chars, mostLines, hasArchive) })
         is JsonPrimitive -> if (element.isString) {
             mostLines.lines = maxOf(mostLines.lines, measureText(element.content).lines)
-            JsonPrimitive(buildPreview(element.content, chars))
+            JsonPrimitive(buildPreview(element.content, chars, PreviewLines.FIELD, hasArchive))
         } else element
     }
 
@@ -378,7 +380,15 @@ class ToolOutputStore @Inject constructor(
         return if (start == end) "line $start of $total" else "lines $start-$end of $total"
     }
 
-    private fun buildPreview(text: String, chars: Int): String {
+    private enum class PreviewLines(val label: String) {
+        ORIGINAL_TEXT("original text lines"),
+        FIELD("field lines"),
+        MESSAGE("message field lines"),
+        SERIALIZED_DATA("serialized data preview lines"),
+        STORAGE_ERROR("storage error message lines")
+    }
+
+    private fun buildPreview(text: String, chars: Int, lines: PreviewLines, hasArchive: Boolean): String {
         if (text.length <= chars) return text
         var headEnd = (chars + 1) / 2
         var tailStart = text.length - chars / 2
@@ -398,7 +408,15 @@ class ToolOutputStore @Inject constructor(
             append(lineRangeLabel(omittedStartLine, omittedEndLine, measured.lines))
             append(", ")
             append(tailStart - headEnd)
-            append(" characters]...\n\n")
+            append(" characters; ")
+            append(lines.label)
+            when {
+                lines == PreviewLines.STORAGE_ERROR -> Unit
+                !hasArchive -> append("; full output not saved")
+                lines == PreviewLines.ORIGINAL_TEXT -> append("; read output_path at these lines")
+                else -> append("; not output_path file lines")
+            }
+            append("]...\n\n")
             append(text, tailStart, text.length)
         }
     }
@@ -424,7 +442,7 @@ class ToolOutputStore @Inject constructor(
             runCatching { FileLogger.w(TAG, "保存工具输出失败: ${e.message}", e) }
             StoredPathResult(storageError = buildPreview(
                 "Full output could not be saved: ${e.message ?: e.javaClass.simpleName}. Check storage access and retry.",
-                MAX_STORAGE_ERROR_CHARS
+                MAX_STORAGE_ERROR_CHARS, PreviewLines.STORAGE_ERROR, hasArchive = false
             ))
         }
     }
