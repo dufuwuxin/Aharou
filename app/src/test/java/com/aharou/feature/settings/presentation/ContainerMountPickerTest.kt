@@ -20,6 +20,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.aharou.R
 import com.aharou.core.theme.AIEditorTheme
 import com.aharou.core.translation.OfflineTranslation
@@ -213,9 +218,33 @@ class ContainerMountPickerTest {
             id = "custom-test", name = "Test container", rootfsSource = RootfsSource.Asset("ubuntu"),
             shellPath = "/bin/sh", extraBindings = listOf("$LOCAL:$GUEST"), isBuiltin = false
         )
+        // A plain owner avoids Hilt's Activity lookup while retaining Activity-owned cleanup.
+        val sectionOwner = object : ViewModelStoreOwner {
+            override val viewModelStore = compose.activity.viewModelStore
+        }
+        val factory = viewModelFactory {
+            initializer {
+                mockk<ContainerGradleHeapViewModel>(relaxed = true) {
+                    every { state } returns MutableStateFlow(ContainerGradleHeapUiState(2048, 4096, 2048))
+                }
+            }
+            initializer {
+                mockk<ContainerWorkspaceProfilesViewModel>(relaxed = true) {
+                    every { state } returns MutableStateFlow(ContainerWorkspaceProfilesUiState())
+                }
+            }
+        }
+        compose.runOnUiThread {
+            val provider = ViewModelProvider.create(sectionOwner, factory)
+            provider[ContainerGradleHeapViewModel::class]
+            provider[ContainerWorkspaceProfilesViewModel::class]
+        }
         compose.setContent {
             AIEditorTheme {
-                CompositionLocalProvider(LocalActivityResultRegistryOwner provides registry) {
+                CompositionLocalProvider(
+                    LocalActivityResultRegistryOwner provides registry,
+                    LocalViewModelStoreOwner provides sectionOwner
+                ) {
                     ContainerSection(
                         profiles = listOf(profile),
                         activeProfileId = profile.id,
@@ -229,9 +258,10 @@ class ContainerMountPickerTest {
             }
         }
 
+        val pickLocal = compose.onNodeWithContentDescription(compose.activity.getString(R.string.container_mount_pick_local))
+        pickLocal.assertDoesNotExist()
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.common_edit)).performClick()
-        compose.onNodeWithContentDescription(compose.activity.getString(R.string.container_mount_pick_local))
-            .assertExists()
+        pickLocal.assertExists()
     }
 
     private fun openEditor() {
