@@ -111,7 +111,10 @@ class ProviderEditorNavigationTest {
         val section = compose.onNodeWithTag("provider_detail_section_middleware")
         section.performScrollTo().assert(SemanticsMatcher.expectValue(
             SemanticsProperties.StateDescription, compose.activity.getString(R.string.provider_detail_state_collapsed)
-        )).performClick()
+        ))
+        println("middleware bounds=${section.fetchSemanticsNode().boundsInRoot}; " +
+            "viewport=${compose.activity.window.decorView.width}x${compose.activity.window.decorView.height}")
+        section.assertIsDisplayed().performClick()
         section.assert(SemanticsMatcher.expectValue(
             SemanticsProperties.StateDescription, compose.activity.getString(R.string.provider_detail_state_expanded)
         ))
