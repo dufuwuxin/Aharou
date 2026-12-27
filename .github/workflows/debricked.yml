@@ -38,6 +38,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+      - name: Validate Debricked token
+        env:
+          DEBRICKED_TOKEN: ${{ secrets.DEBRICKED_TOKEN }}
+        run: |
+          if [ -z "$DEBRICKED_TOKEN" ]; then
+            echo "::error::DEBRICKED_TOKEN is required to run the Debricked scan."
+            exit 1
+          fi
       - uses: debricked/actions@v4
         env:
           DEBRICKED_TOKEN: ${{ secrets.DEBRICKED_TOKEN }}

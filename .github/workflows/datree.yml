@@ -28,8 +28,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate Datree token
+        env:
+          DATREE_TOKEN: ${{ secrets.DATREE_TOKEN }}
+        run: |
+          if [ -z "$DATREE_TOKEN" ]; then
+            echo "::error::DATREE_TOKEN is required to run the Datree scan."
+            exit 1
+          fi
       - name: Run Datree policy check
-        continue-on-error: true
         uses: datreeio/action-datree@de67ae7a5133d719dc794e1b75682cd4c5f94d8a
         env:
           # In order to use the Datree action you will need to have a Datree token.
@@ -42,6 +49,7 @@ jobs:
           # Setting a SARIF output will generate a file named "datree.sarif" containing your test results
           cliArguments: "-o sarif"
       - name: Upload result to GitHub Code Scanning
+        if: success() && hashFiles('datree.sarif') != ''
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: datree.sarif

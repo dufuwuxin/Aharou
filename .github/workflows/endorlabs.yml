@@ -22,6 +22,14 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
+    - name: Validate Endor Labs namespace
+      env:
+        ENDORLABS_NAMESPACE: ${{ vars.ENDORLABS_NAMESPACE }}
+      run: |
+        if [ -z "$ENDORLABS_NAMESPACE" ]; then
+          echo "::error::Set the ENDORLABS_NAMESPACE repository variable to your Endor Labs tenant namespace."
+          exit 1
+        fi
     #### Package Build Instructions
     ### Use this section to define the build steps used by your software package.
     ### Endor Labs builds your software for you where possible but the required build tools must be made available.
@@ -36,16 +44,17 @@ jobs:
       if: github.event_name == 'pull_request'
       uses: endorlabs/github-action@b51bd06466b545f01a6ac788e3e1147695d3936c
       with:
-        namespace: "example" # Modify the namespace to your Endor Labs tenant namespace.
+        namespace: ${{ vars.ENDORLABS_NAMESPACE }}
         sarif_file: findings.sarif
     - name: Endor Labs scan monitor
       if: github.event_name == 'push'
       uses: endorlabs/github-action@b51bd06466b545f01a6ac788e3e1147695d3936c
       with:
-        namespace: "example" # Modify the namespace to your Endor Labs tenant namespace.
+        namespace: ${{ vars.ENDORLABS_NAMESPACE }}
         ci_run: "false"
         sarif_file: findings.sarif
     - name: Upload SARIF to github
+      if: success() && hashFiles('findings.sarif') != ''
       uses: github/codeql-action/upload-sarif@v3
       with:
         sarif_file: findings.sarif
