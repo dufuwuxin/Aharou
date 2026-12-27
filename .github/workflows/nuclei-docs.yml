@@ -1,0 +1,147 @@
+name: Nuclei docs preview scan
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'docs-site/**'
+      - '.github/workflows/nuclei-docs.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs-site/**'
+      - '.github/workflows/nuclei-docs.yml'
+
+permissions: {}
+
+jobs:
+  nuclei:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 22
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Prepare scan artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          : > nuclei-results.jsonl
+          : > nuclei-docs.log
+
+      - name: Install docs dependencies
+        working-directory: docs-site
+        run: npm ci --ignore-scripts
+
+      - name: Build docs
+        working-directory: docs-site
+        run: npm run build
+
+      - name: Install Nuclei
+        uses: projectdiscovery/nuclei-action@cc153d0541e1adf8a42bbe31c0a4fb2376147538 # v3.8.0
+        with:
+          version: v3.8.0
+          install-only: true
+
+      - name: Checkout pinned Nuclei templates
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: projectdiscovery/nuclei-templates
+          ref: e7a2f7f0267cc447568b0463bf398a85685e6793
+          path: nuclei-templates
+          persist-credentials: false
+
+      - name: Scan local docs preview
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          preview_dir="$GITHUB_WORKSPACE/docs-site/.vitepress/dist"
+          log_file="$GITHUB_WORKSPACE/nuclei-docs.log"
+          server_pid=""
+          scan_rc=""
+
+          cleanup() {
+            local exit_code=$?
+            if [[ -n "$server_pid" ]] && kill -0 "$server_pid" 2>/dev/null; then
+              kill "$server_pid" || true
+              wait "$server_pid" || true
+            fi
+            printf 'server_pid=%s\nscan_exit=%s\n' "$server_pid" "${scan_rc:-not-started}" >> "$log_file" || true
+            exit "$exit_code"
+          }
+          trap cleanup EXIT
+
+          if [[ ! -d "$preview_dir" ]]; then
+            printf 'missing preview directory: %s\n' "$preview_dir" | tee -a "$log_file" >&2
+            exit 1
+          fi
+
+          python3 -m http.server 4173 \
+            --bind 127.0.0.1 \
+            --directory "$preview_dir" \
+            >>"$log_file" 2>&1 &
+          server_pid=$!
+
+          curl --noproxy '*' \
+            --fail --silent --show-error \
+            --retry 20 --retry-connrefused --retry-delay 1 --retry-max-time 60 \
+            --max-time 5 \
+            http://127.0.0.1:4173/ >/dev/null
+
+          nuclei -version 2>&1 | tee -a "$log_file"
+          printf '%s\n' \
+            'target=http://127.0.0.1:4173' \
+            'template=nuclei-templates/http/misconfiguration/http-missing-security-headers.yaml' \
+            'rate_limit=5' \
+            'concurrency=1' | tee -a "$log_file"
+
+          set +e
+          nuclei -u http://127.0.0.1:4173 \
+            -t nuclei-templates/http/misconfiguration/http-missing-security-headers.yaml \
+            -disable-update-check \
+            -no-interactsh \
+            -jsonl \
+            -o nuclei-results.jsonl \
+            -rate-limit 5 \
+            -concurrency 1 \
+            -stats-json -stats-interval 1 \
+            -omit-raw \
+            2>&1 | tee -a "$log_file"
+          scan_rc=${PIPESTATUS[0]}
+          set -e
+          echo "nuclei_exit=$scan_rc" | tee -a "$log_file"
+          echo "result_lines=$(wc -l < nuclei-results.jsonl)" | tee -a "$log_file"
+          exit "$scan_rc"
+
+      - name: Record scan scope
+        if: always()
+        shell: bash
+        run: |
+          {
+            printf '%s\n' '## Nuclei local preview scan'
+            printf '%s\n' 'Scope: `docs-site/.vitepress/dist` served on this GitHub runner at `http://127.0.0.1:4173` only.'
+            printf '%s\n' 'This does not represent CDN or production deployment security headers.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Nuclei results and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuclei-docs-results
+          path: |
+            nuclei-results.jsonl
+            nuclei-docs.log
+          retention-days: 7
+          if-no-files-found: error

@@ -1,0 +1,88 @@
+name: AST diff
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '**/*.kt'
+      - '**/*.kts'
+      - '**/*.java'
+      - '**/*.py'
+      - '**/*.js'
+      - '**/*.ts'
+      - '**/*.c'
+      - '**/*.h'
+      - '**/*.cpp'
+      - '**/*.hpp'
+
+permissions: {}
+
+jobs:
+  astdiff:
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout pinned RefactoringMiner source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tsantalis/RefactoringMiner
+          ref: 1886d42945541acf438a79182bfbaadf4ef44876
+          path: refactoring-miner
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Build RefactoringMiner from source
+        working-directory: refactoring-miner
+        run: ./gradlew --no-daemon distZip
+
+      - name: Generate AST diff export
+        working-directory: refactoring-miner
+        env:
+          OAuthToken: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          OUTPUT_DIR: ${{ github.workspace }}/astdiff-output
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$PR_URL" =~ ^https://github\.com/[^/]+/[^/]+/pull/[0-9]+$ ]]; then
+            echo "::error::Unexpected pull request URL."
+            exit 1
+          fi
+
+          install -d -m 700 "$OUTPUT_DIR"
+          unzip -q build/distributions/RefactoringMiner-3.2.0.zip -d "$RUNNER_TEMP/refactoring-miner"
+          tool_dir="$RUNNER_TEMP/refactoring-miner/RefactoringMiner-3.2.0"
+
+          # The exporter resolves static resources relative to its working directory.
+          ln -s "$PWD/src" "$tool_dir/bin/src"
+          cd "$tool_dir/bin"
+
+          ./RefactoringMiner diff \
+            --url "$PR_URL" \
+            --export \
+            --out "$OUTPUT_DIR"
+          unset OAuthToken PR_URL
+
+          test -d "$OUTPUT_DIR/web"
+          test -s "$OUTPUT_DIR/jsons/refactorings.json"
+
+      - name: Upload AST diff results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: astdiff-results
+          path: |
+            astdiff-output/web
+            astdiff-output/jsons
+          if-no-files-found: error
+          retention-days: 7
