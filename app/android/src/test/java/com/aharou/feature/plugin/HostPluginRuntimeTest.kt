@@ -557,7 +557,7 @@ class HostPluginRuntimeTest {
         every { host.dataDirectory() } returns File(temp.root, "data").path
         every { host.call("log", any()) } returns "null"
         val source = sequenceOf(
-            File("app/src/main/assets/plugin-sdk/examples/js/plugin.js"),
+            File("app/android/src/main/assets/plugin-sdk/examples/js/plugin.js"),
             File("src/main/assets/plugin-sdk/examples/js/plugin.js"),
         ).first { it.isFile }.readText()
         val plugin = com.aharou.feature.plugin.runtime.JavascriptHostPlugin(source)
