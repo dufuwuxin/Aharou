@@ -161,10 +161,18 @@ class SkillMarketRepository @Inject constructor(
         onUpdate: ((List<MarketSkill>) -> Unit)? = null,
         useCache: Boolean = true
     ): MarketListing {
+        val bundled = if (sourceId == AHAROU_SOURCE_ID) {
+            withContext(Dispatchers.IO) { listBundledSkills() }
+        } else emptyList()
+        if (bundled.isNotEmpty()) onUpdate?.invoke(bundled)
         val definitions = sources()
-        val source = definitions[sourceId] ?: return MarketListing(emptyList())
+        val source = definitions[sourceId] ?: return MarketListing(bundled)
         if (source.isClawHub) return MarketListing(emptyList())
-        val primary = listSource(sourceId, useCache) { listFrom(sourceId, source, onUpdate) }
+        val primary = listSource(sourceId, useCache) {
+            listFrom(sourceId, source) { remote ->
+                onUpdate?.invoke((bundled + remote).distinctBy { it.name.lowercase() })
+            }
+        }
         if (sourceId != AHAROU_SOURCE_ID) return primary
 
         // Older cached catalogs may omit Android; a different revision needs a new allowlist review.
@@ -176,9 +184,35 @@ class SkillMarketRepository @Inject constructor(
             listFromDirectory(ANDROID_SOURCE_ID, androidSource, onUpdate = null, allowedDirs = ANDROID_OFFICIAL_DEV_SKILL_DIRS)
         }
         return MarketListing(
-            skills = (primary.skills + android.skills.map { it.copy(sourceId = AHAROU_SOURCE_ID) })
+            skills = (bundled + primary.skills + android.skills.map { it.copy(sourceId = AHAROU_SOURCE_ID) })
                 .distinctBy { it.name.lowercase() },
             failed = primary.failed || android.failed
+        )
+    }
+
+    private fun bundledFiles(dir: String): List<String> {
+        require(dir.startsWith("skills/") && dir.removePrefix("skills/").let {
+            it.isNotBlank() && '/' !in it && '\\' !in it && it != "." && it != ".."
+        })
+        fun collect(path: String): List<String> {
+            val children = context.assets.list(path).orEmpty()
+            return if (children.isEmpty()) listOf(path.removePrefix("$dir/"))
+            else children.flatMap { collect("$path/$it") }
+        }
+        return context.assets.list(dir).orEmpty().flatMap { collect("$dir/$it") }.sorted()
+    }
+
+    private fun listBundledSkills(): List<MarketSkill> = context.assets.list("skills").orEmpty().sorted().mapNotNull { name ->
+        val dir = "skills/$name"
+        val text = runCatching { context.assets.open("$dir/$SKILL_FILE").bufferedReader().use { it.readText() } }
+            .getOrNull() ?: return@mapNotNull null
+        val meta = SkillFrontmatter.parse(text, name, appLanguage)
+        val files = bundledFiles(dir)
+        MarketSkill(
+            sourceId = AHAROU_SOURCE_ID, repo = "dufuwuxin/Aharou", branch = "main", isDirectory = true,
+            dir = "app/src/main/assets/$dir", name = meta.name, displayName = meta.displayName,
+            description = meta.description, version = meta.version, author = meta.author, license = meta.license,
+            files = files, safety = SkillSafetyScan.scan(files, text), bundledAssetDir = dir
         )
     }
 
@@ -373,6 +407,11 @@ class SkillMarketRepository @Inject constructor(
      * 拉不到 SKILL.md 不算失败——[SkillDetail.skillMd] 为 null，由 UI 说明该源不提供在线预览。
      */
     suspend fun loadDetail(skill: MarketSkill): SkillDetail = withContext(Dispatchers.IO) {
+        if (skill.bundledAssetDir.isNotBlank()) {
+            val files = bundledFiles(skill.bundledAssetDir)
+            val text = context.assets.open("${skill.bundledAssetDir}/$SKILL_FILE").bufferedReader().use { it.readText() }
+            return@withContext SkillDetail(files, text, SkillSafetyScan.scan(files, text))
+        }
         if (skill.clawHubSlug.isNotBlank()) {
             val detail = clawHubClient.detail(skill.clawHubSlug)
             val selectedVersion = effectiveClawHubVersion(skill.version, detail?.skill?.version)
@@ -426,7 +465,13 @@ class SkillMarketRepository @Inject constructor(
         val coord = SkillRepoAccess.Coord(skill.host, skill.repo, skill.branch)
 
         // 两种源只是技能包的取得方式不同，拿到 zip 字节后完全同路。
-        val zipBytes: ByteArray? = if (skill.isDirectory) {
+        val zipBytes: ByteArray? = if (skill.bundledAssetDir.isNotBlank()) {
+            withContext(Dispatchers.IO) {
+                zipOf(bundledFiles(skill.bundledAssetDir).map { relative ->
+                    relative to context.assets.open("${skill.bundledAssetDir}/$relative").use { it.readBytes() }
+                })
+            }
+        } else if (skill.isDirectory) {
             val bytes = coroutineScope {
                 skill.files.map { relative ->
                     async(Dispatchers.IO) {
