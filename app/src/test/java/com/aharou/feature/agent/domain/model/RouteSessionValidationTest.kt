@@ -54,6 +54,9 @@ class RouteSessionValidationTest {
         coEvery { groups.get(group.id) } returns group
         coEvery { providers.getProviderById("a") } returns provider.copy(id = "a", models = listOf("A"), isEnabled = false)
         coEvery { providers.getProviderById("b") } returns provider.copy(selectedModel = "Other")
+        coEvery { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) } coAnswers {
+            thirdArg<List<ModelRouteMember>>().first()
+        }
 
         for (firstProviderMissing in listOf(false, true)) {
             if (firstProviderMissing) coEvery { providers.getProviderById("a") } returns null
@@ -74,6 +77,7 @@ class RouteSessionValidationTest {
         val failure = runCatching { defaults.resolveRoute(group.selectionId, "main", providers) }.exceptionOrNull()
         assertTrue(failure is IllegalStateException)
         assertEquals("MODEL_ROUTE_MODEL_UNAVAILABLE", failure?.message)
+        coVerify(exactly = 0) { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test fun removedGroupKeepsItsDistinctError() = runTest {
