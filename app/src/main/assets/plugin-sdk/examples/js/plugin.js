@@ -1,5 +1,5 @@
 // Trusted in-process plugin, not a sandbox. host.call takes and returns JSON text.
-var plugin = {
+globalThis.plugin = {
     onLoad: function (host) {
         host.call("log", JSON.stringify({message: "JavaScript example loaded"}));
     },
@@ -10,7 +10,7 @@ var plugin = {
             parameters: {type: "object", properties: {}, required: []}
         }]);
     },
-    executeTool: function (name, argumentsJson, contextJson) {
+    executeTool: function (name) {
         if (name !== "hello") throw new Error("Unknown example tool: " + name);
         return JSON.stringify({message: "Hello from a JavaScript host plugin"});
     },
