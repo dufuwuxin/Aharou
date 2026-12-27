@@ -21,7 +21,7 @@ data class PluginManifest(
     val category: String = "",
     /** 支持的 CPU 架构，如 ARM64。留空表示不限。 */
     val architectures: List<String> = emptyList(),
-    /** 声明的权限（NETWORK / WORKSPACE_READ / WORKSPACE_WRITE 等），仅作安装前提示，不强制拦截。 */
+    /** Requested host capabilities. Enforced only when hostRuntime.capabilityMode is SCOPED; PROCESS grants are currently descriptive. */
     val permissions: List<String> = emptyList(),
     /** 启动形态：v2 PROCESS 的 pty 使用交互终端。 */
     val launchType: String = "",
@@ -50,6 +50,8 @@ data class PluginManifest(
     val isPty: Boolean get() = isProcessV2 && launchType == "pty"
 }
 
+data class PluginSettingsPage(val id: String, val title: String, val description: String)
+
 @Serializable
 data class ProcessPluginSpec(
     val execution: String,
@@ -64,6 +66,8 @@ data class HostRuntimeSpec(
     val artifact: String = "",
     val apiVersion: Int = 1,
     val compileCommand: String = "",
+    /** legacy preserves v1 host access; SCOPED enforces only known manifest-declared host capabilities. */
+    val capabilityMode: String = "legacy",
 )
 
 /** 插件运行状态（内存态，不落盘）。 */
@@ -88,4 +92,5 @@ data class InstalledPlugin(
     /** 最近一次操作的说明（错误信息或就绪提示）。 */
     val detail: String = "",
     val enabled: Boolean = false,
+    val grantedCapabilities: Set<String> = emptySet(),
 )

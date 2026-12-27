@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CompletableDeferred
 import androidx.lifecycle.ViewModelStore
 import com.aharou.feature.plugin.domain.PluginManager
+import com.aharou.feature.agent.domain.command.SlashCommandRegistry
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +21,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PluginHostViewModelTest {
     private val manager = mockk<PluginManager>()
+    private val slashCommands = mockk<SlashCommandRegistry>(relaxed = true)
     private val owner = ViewModelStore()
     private val generations = MutableStateFlow<Map<String, Long>>(emptyMap())
     @Before fun setup() {
@@ -32,7 +34,7 @@ class PluginHostViewModelTest {
         coEvery { manager.setEnabled("fixture", true) } returns Result.success(Unit)
         coEvery { manager.compile("fixture") } returns Result.failure(IllegalStateException("bad compiler"))
         every { manager.compileOutput("fixture") } returns "fixture compiler stderr"
-        val model = PluginViewModel(manager, mockk<Context>()).also { owner.put("fixture", it) }
+        val model = PluginViewModel(manager, slashCommands, mockk<Context>()).also { owner.put("fixture", it) }
         model.setEnabled("fixture", true)
         advanceUntilIdle()
         coVerify { manager.setEnabled("fixture", true) }
@@ -52,13 +54,13 @@ class PluginHostViewModelTest {
         val view = mockk<View>()
         every { view.parent } returns parent
         generations.value = mapOf("fixture" to 1L)
-        coEvery { manager.createHostView("fixture", activity) } returns view
-        val model = PluginViewModel(manager, application).also { owner.put("fixture", it) }
+        coEvery { manager.createHostView("fixture", "default", activity) } returns view
+        val model = PluginViewModel(manager, slashCommands, application).also { owner.put("fixture", it) }
         model.openHostView("fixture", activity)
         advanceUntilIdle()
         assertSame(view, model.hostView.value)
         assertTrue(model.hostPanelOpen.value)
-        coVerify(exactly = 1) { manager.createHostView("fixture", activity) }
+        coVerify(exactly = 1) { manager.createHostView("fixture", "default", activity) }
         generations.value = emptyMap()
         advanceUntilIdle()
         assertFalse(model.hostPanelOpen.value)
@@ -82,12 +84,12 @@ class PluginHostViewModelTest {
         generations.value = mapOf("fixture" to 1L)
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
-        coEvery { manager.createHostView("fixture", any()) } coAnswers {
+        coEvery { manager.createHostView("fixture", "default", any()) } coAnswers {
             entered.complete(Unit)
             release.await()
             view
         }
-        val model = PluginViewModel(manager, mockk<Context>()).also { owner.put("fixture", it) }
+        val model = PluginViewModel(manager, slashCommands, mockk<Context>()).also { owner.put("fixture", it) }
         model.openHostView("fixture")
         entered.await()
         generations.value = mapOf("fixture" to 2L)

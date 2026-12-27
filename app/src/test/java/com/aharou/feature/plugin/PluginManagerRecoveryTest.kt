@@ -243,6 +243,11 @@ class PluginManagerRecoveryTest {
         }
         val ptyManager = PluginManager(engine, installer, records, processes, terminal = terminal)
         ptyManager.importAndInstallPackage(processPtyArchive()).getOrThrow()
+        File(ptyManager.hostDir("fixture"), "bin/tool").apply {
+            parentFile!!.mkdirs()
+            writeText("installed fixture binary")
+            setExecutable(true)
+        }
         ptyManager.launch("fixture").getOrThrow()
         coVerify(exactly = 1) {
             terminal.startInteractiveCommand("/root/.aharou/plugins/fixture/bin/tool", "Fixture", any())

@@ -185,7 +185,8 @@ class AIProviderRepositoryImpl @Inject constructor(
             fallbackProviderId = fallbackProviderId,
             fallbackModel = fallbackModel,
             fallbackChain = parseFallbackChain(fallbackChain),
-            requestMiddleware = requestMiddleware
+            requestMiddleware = requestMiddleware,
+            pluginProviderRef = pluginProviderRef
         ).sanitized().also { providerRequestLimiter.initializeLimit(it.id, it.maxConcurrentRequests) })
     }
 
@@ -227,7 +228,8 @@ class AIProviderRepositoryImpl @Inject constructor(
             fallbackProviderId = effectiveFallbackChain.firstOrNull()?.providerId ?: "",
             fallbackModel = effectiveFallbackChain.firstOrNull()?.model ?: fallbackModel,
             fallbackChain = encodeFallbackChain(effectiveFallbackChain),
-            requestMiddleware = requestMiddleware
+            requestMiddleware = requestMiddleware,
+            pluginProviderRef = pluginProviderRef
         )
     }
 }

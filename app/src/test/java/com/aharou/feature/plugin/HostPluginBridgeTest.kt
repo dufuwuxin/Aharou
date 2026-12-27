@@ -60,6 +60,20 @@ class HostPluginBridgeTest {
         assertTrue(java.io.File(host.dataDirectory(), "hello.txt").isFile)
     }
 
+    @Test fun declaredPluginCapabilitiesFilterOperationsAndConfineFileAccessToData() {
+        val host = bridge.createHost(temp.root, setOf("FILE_DATA_READ"), scoped = true) { null }
+        val operations = Json.parseToJsonElement(host.call("host.capabilities", "{}")).jsonObject
+            .getValue("operations").jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertTrue("file.read" in operations)
+        assertFalse("file.write" in operations)
+        assertTrue(runCatching {
+            host.call("file.write", """{"path":"denied.txt","content":"x"}""")
+        }.exceptionOrNull()?.message.orEmpty().contains("PLUGIN_CAPABILITY_DENIED:FILE_DATA_WRITE"))
+        assertTrue(runCatching {
+            host.call("file.read", """{"path":"/etc/passwd"}""")
+        }.isFailure)
+    }
+
     @Test fun hostCapabilitiesReportsActualSdkAndSupportedOperations() {
         val host = bridge.createHost(temp.root) { null }
         val capabilities = Json.parseToJsonElement(host.call("host.capabilities", "{}")).jsonObject

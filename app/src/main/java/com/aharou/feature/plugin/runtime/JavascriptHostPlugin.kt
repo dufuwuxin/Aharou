@@ -60,6 +60,14 @@ class JavascriptHostPlugin(private val source: String) : AharouPlugin {
     }
 
     override fun toolsJson(): String = invoke("toolsJson", "[]")
+    override fun commandsJson(): String = invoke("commandsJson", "[]")
+    override fun executeCommand(commandId: String, arguments: String): String = invoke("executeCommand", "", commandId, arguments)
+    override fun providersJson(): String = invoke("providersJson", "[]")
+    override fun completeProvider(providerId: String, requestJson: String, contextJson: String): String =
+        invoke("completeProvider", "", providerId, requestJson, contextJson)
+    override fun sessionComponentsJson(contextJson: String): String = invoke("sessionComponentsJson", "[]", contextJson)
+    override fun executeSessionComponentAction(componentId: String, actionId: String, contextJson: String): String =
+        invoke("executeSessionComponentAction", "[]", componentId, actionId, contextJson)
     override fun executeTool(name: String, argumentsJson: String, contextJson: String): String =
         invoke("executeTool", "null", name, argumentsJson, contextJson)
     override fun onContext(contextJson: String): String = invoke("onContext", contextJson, contextJson)

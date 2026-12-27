@@ -162,6 +162,8 @@ fun ProviderEditorScreen(
     onOnboardingDismissFetchDialog: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val pluginViewModel: com.aharou.feature.plugin.presentation.PluginViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val pluginProviders by pluginViewModel.providers.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val accountManager = rememberAccountProviderManager()
     val providerId = androidx.compose.runtime.saveable.rememberSaveable { initialProvider?.id ?: System.currentTimeMillis().toString() }
@@ -209,6 +211,7 @@ fun ProviderEditorScreen(
     var proxyPassword by remember { mutableStateOf(initialProvider?.proxyPassword ?: "") }
     var isEnabled by remember { mutableStateOf(initialProvider?.isEnabled ?: true) }
     var type by remember { mutableStateOf(initialProvider?.type ?: presetType ?: ProviderType.OPENAI) }
+    var pluginProviderRef by remember { mutableStateOf(initialProvider?.pluginProviderRef) }
     // 自定义图标：相册导入后存本地绝对路径，也可以直接是图片链接。
     var customIcon by remember { mutableStateOf(initialProvider?.customIcon ?: "") }
     // 备用模型链：按列表顺序轮询（失败切下一条），空列表表示不回退。
@@ -229,6 +232,7 @@ fun ProviderEditorScreen(
         }
     }
     var showTypeSheet by remember { mutableStateOf(false) }
+    var showPluginProviderSheet by remember { mutableStateOf(false) }
     var showAddModelSheet by remember { mutableStateOf(false) }
     var showFetchDialog by remember { mutableStateOf(false) }
     var showScriptPickerSheet by remember { mutableStateOf(false) }
@@ -330,9 +334,13 @@ fun ProviderEditorScreen(
         baseUrl = baseUrl.ifBlank { defaultProviderBaseUrl(type) },
         useFullUrl = useFullUrl,
         isEnabled = isEnabled,
-        defaultModel = if (accountKind != null) initialProvider?.defaultModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty() else initialProvider?.defaultModel ?: "",
+        defaultModel = if (pluginProviderRef != null || accountKind != null)
+            initialProvider?.defaultModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
+        else initialProvider?.defaultModel ?: "",
         models = models.toList(),
-        selectedModel = if (accountKind != null) initialProvider?.selectedModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty() else initialProvider?.selectedModel ?: "",
+        selectedModel = if (pluginProviderRef != null || accountKind != null)
+            initialProvider?.selectedModel?.takeIf { it in models } ?: models.firstOrNull().orEmpty()
+        else initialProvider?.selectedModel ?: "",
         useResponseApi = useResponseApi,
         anthropicCacheBreakpoints = anthropicCacheBreakpoints,
         openaiChatCacheKey = openaiChatCacheKey,
@@ -352,7 +360,8 @@ fun ProviderEditorScreen(
         // 备用链是唯一真相；旧的两个单选字段跟着镜像链上第一条，配置通道与老版本仍能读到
         fallbackChain = fallbackChain.toList(),
         fallbackProviderId = fallbackChain.firstOrNull()?.providerId ?: "",
-        fallbackModel = fallbackChain.firstOrNull()?.model ?: ""
+        fallbackModel = fallbackChain.firstOrNull()?.model ?: "",
+        pluginProviderRef = pluginProviderRef
     ).sanitized())
     // 新建场景下判断用户是否填写了实质内容：名称、API Key、Base URL 任一非空白，或已添加模型 / DIY 脚本参数。
     // 全空白时退出编辑页（防止新建一个名为「默认供应商」的空记录）。
@@ -502,6 +511,11 @@ fun ProviderEditorScreen(
                         onOpenHeaders = { showHeadersSheet = true },
                         typeLabel = providerTypeLabel(type),
                         onOpenType = { showTypeSheet = true },
+                        selectedPluginProviderLabel = pluginProviderRef?.let { ref ->
+                            pluginProviders.firstOrNull { "${it.pluginId}:${it.id}" == ref }?.let { "${it.name} · ${it.pluginId}" }
+                                ?: stringResource(R.string.provider_plugin_unavailable)
+                        },
+                        onOpenPluginProvider = { showPluginProviderSheet = true },
                         accountMode = accountKind != null,
                     )
                     accountKind?.let { kind -> SettingsGroup { ProviderTextFieldRow(label = stringResource(R.string.account_provider_display_name), value = name, onValueChange = { name = it }) }
@@ -858,6 +872,39 @@ fun ProviderEditorScreen(
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
+    }
+    if (showPluginProviderSheet) {
+        AlertDialog(
+            onDismissRequest = { showPluginProviderSheet = false },
+            title = { Text(stringResource(R.string.provider_plugin_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    TextButton(onClick = {
+                        pluginProviderRef = null
+                        showPluginProviderSheet = false
+                    }) { Text(stringResource(R.string.provider_plugin_builtin)) }
+                    pluginProviders.forEach { pluginProvider ->
+                        TextButton(onClick = {
+                            pluginProviderRef = "${pluginProvider.pluginId}:${pluginProvider.id}"
+                            models.clear()
+                            models.addAll(pluginProvider.models)
+                            if (initialProvider?.selectedModel !in pluginProvider.models) {
+                                modelsOrderDirty = false
+                            }
+                            showPluginProviderSheet = false
+                            saveCurrent()
+                        }) {
+                            Column(horizontalAlignment = Alignment.Start) {
+                                Text(pluginProvider.name)
+                                Text(stringResource(R.string.provider_plugin_model_count, pluginProvider.pluginId, pluginProvider.models.size),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPluginProviderSheet = false }) { Text(stringResource(R.string.common_ok)) } }
+        )
     }
     if (showTypeSheet) {
         ProviderTypeSelectionSheet(

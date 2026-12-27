@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.aharou.core.ui.AdaptiveModalBottomSheet
@@ -50,6 +51,8 @@ internal fun MessageActionsBottomSheet(
     onRegenerateClick: (() -> Unit)? = null,
     /** 从此处新建分支：以该消息（含）之前的历史另起会话。隐身会话不提供，传 null 即隐藏该项。 */
     onForkClick: (() -> Unit)? = null,
+    forks: List<com.aharou.feature.agent.domain.model.ChatSession> = emptyList(),
+    onSelectFork: (com.aharou.feature.agent.domain.model.ChatSession) -> Unit = {},
     // 让另一个模型复审：有正文的消息才提供，传 null 即隐藏该项。
     onCrossCheckClick: (() -> Unit)? = null,
     onContinueClick: (() -> Unit)? = null
@@ -125,6 +128,17 @@ internal fun MessageActionsBottomSheet(
                         onForkClick()
                     }
                 )
+            }
+
+            if (forks.isNotEmpty()) {
+                HorizontalDivider()
+                Text(stringResource(R.string.chat_forks_from_this_conversation),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs))
+                forks.forEach { fork ->
+                    MessageActionItem(icon = FeatherIcons.GitBranch, title = fork.title,
+                        onClick = { onDismiss(); onSelectFork(fork) })
+                }
             }
 
             // 重新生成：旧回答保留成变体，气泡下方用 ‹ n/N › 切换

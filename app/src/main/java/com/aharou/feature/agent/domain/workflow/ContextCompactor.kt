@@ -359,13 +359,12 @@ class ContextCompactor @Inject constructor(
                 val fixedOverhead = CompactionText.estimateRequest(systemPrompt, tools, emptyList())
                 val squeezableBudget = (threshold - fixedOverhead).coerceAtLeast(0)
                 val targetTokens = (squeezableBudget * COMPACTION_TARGET_PERCENT / 100.0).toInt()
-                val softThreshold = limits.warnTokens
                 val reachedHard = currentTokens >= threshold || currentTokens >= inputBudget
                 // A soft watermark is advisory: rewriting old request messages here destroys their cached prefix.
                 // Perform a deliberate budget checkpoint only at the hard watermark (or explicit force).
                 if (!force && !reachedHard) return@withTimeoutOrNull unchanged
                 if (!force && squeezableBudget > 0 && reachedHard) {
-                    val ladderTarget = if (reachedHard) targetTokens else softThreshold
+                    val ladderTarget = targetTokens
                     val ladder = withContext(trimDispatcher) {
                         trimPlanner.planTrim(messages, ladderTarget, sendsImages, systemPrompt, tools, ContextTrimPlanner.TRIM_KEEP_RECENT_ITERATIONS)
                     }
