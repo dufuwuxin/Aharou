@@ -15,6 +15,10 @@ import com.aharou.feature.agent.domain.receipt.ToolCallReceiptRepository
 import com.aharou.feature.agent.domain.provider.AIProvider
 import com.aharou.feature.agent.domain.provider.AIResponse
 import com.aharou.feature.agent.domain.provider.AIStreamChunk
+import com.aharou.feature.agent.domain.provider.RetryErrorInfo
+import com.aharou.feature.agent.domain.provider.RetryErrorKind
+import com.aharou.feature.settings.domain.model.ModelRouteGroup
+import com.aharou.feature.settings.domain.model.ModelRouteMember
 import com.aharou.feature.agent.domain.provider.ProviderFailoverCoordinator
 import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aharou.feature.agent.domain.session.SessionUseCase
@@ -57,7 +61,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import org.junit.Assert.assertFalse
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -109,6 +121,10 @@ class StatefulAgentWorkflowTest {
     }
 
 
+    private val defaultModelSettings = mockk<com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository>(relaxed = true) {
+        coEvery { resolveRouting(any(), any()) } returns null
+        coEvery { routeForSession(any()) } returns null
+    }
     private val workflow = spyk(StatefulAgentWorkflow(
         toolRegistry = registry,
         aiProviderRepository = providers,
@@ -125,9 +141,7 @@ class StatefulAgentWorkflowTest {
         modelMetadataService = metadata,
         compactionModelSettingsRepository = compactionSettings,
         titleModelSettingsRepository = mockk(),
-        defaultModelSettingsRepository = mockk {
-            coEvery { resolveRouting(any(), any()) } returns null
-        },
+        defaultModelSettingsRepository = defaultModelSettings,
         generalSettingsRepository = generalSettings,
         sessionUseCase = sessions,
         messagePersistenceUseCase = persistence,
@@ -138,6 +152,7 @@ class StatefulAgentWorkflowTest {
         failoverCoordinator = failoverCoordinator,
         providerRequestLimiter = com.aharou.feature.agent.domain.provider.ProviderRequestLimiter(),
         workspaceModelChain = workspaceModels,
+        routeNetworkState = mockk { every { isWifiConnected() } returns true },
         agentNotificationCenter = notifications,
         eventInjector = eventInjector,
         memoryCurator = mockk(),
@@ -656,6 +671,77 @@ class StatefulAgentWorkflowTest {
         assertTrue(turn.secondRoundMessages.filterIsInstance<AgentMessage.ToolResultMessage>().isNotEmpty())
     }
 
+    @Test
+    fun realRouteFactoryDoesNotInitializeCoolingBackupForHealthyPrimary() = runTest {
+        val response = AIResponse("healthy primary")
+        val expected = listOf(AIStreamChunk.TextDelta(response.content), AIStreamChunk.Final(response))
+        prepare(flowOf(*expected.toTypedArray()))
+        val backup = configureRetryRoute()
+        coEvery { workflow["createStandaloneProvider"](backup, "session") } throws
+            IllegalStateException("All backup keys are cooling down")
+        val routed = routeThroughRealFactory()
+        assertTrue(routed is com.aharou.feature.agent.domain.provider.RouteAIProvider)
+        assertEquals(config.id, routed.providerId)
+        coVerify(exactly = 0) { workflow["createStandaloneProvider"](backup, "session") }
+        val chunks = withTimeout(5_000) {
+            routed.completeStream("system", emptyList(), emptyList()).toList()
+        }
+        assertEquals(expected, chunks)
+        coVerify(exactly = 0) { workflow["createStandaloneProvider"](backup, "session") }
+        verify(exactly = 1) { provider.completeStream(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun realRouteFactoryInitializesCoolingBackupOnlyOnRetryWithoutBlockingPrimary() = runTest {
+        val backupAttempted = CompletableDeferred<Unit>()
+        val retry = AIStreamChunk.Retrying(1, 2, RetryErrorInfo(RetryErrorKind.NETWORK))
+        val response = AIResponse("primary recovered")
+        prepare(flow {
+            emit(retry)
+            backupAttempted.await()
+            emit(AIStreamChunk.TextDelta(response.content))
+            emit(AIStreamChunk.Final(response))
+        })
+        val backup = configureRetryRoute()
+        coEvery { workflow["createStandaloneProvider"](backup, "session") } answers {
+            backupAttempted.complete(Unit)
+            throw IllegalStateException("All backup keys are cooling down")
+        }
+        val routed = routeThroughRealFactory()
+        assertFalse(backupAttempted.isCompleted)
+        coVerify(exactly = 0) { workflow["createStandaloneProvider"](backup, "session") }
+        val chunks = withTimeout(5_000) {
+            routed.completeStream("system", emptyList(), emptyList()).toList()
+        }
+        assertTrue(backupAttempted.isCompleted)
+        assertEquals(listOf(AIStreamChunk.TextDelta(response.content), AIStreamChunk.Final(response)), chunks)
+        coVerify(exactly = 1) { workflow["createStandaloneProvider"](backup, "session") }
+        verify(exactly = 1) { provider.completeStream(any(), any(), any(), any()) }
+    }
+
+    private fun configureRetryRoute(): AIProviderConfig {
+        val backup = config.copy(id = "backup", name = "backup")
+        coEvery { sessions.updateProviderModel(any(), any(), any()) } returns Unit
+        coEvery { defaultModelSettings.routeForSession("session") } returns "retry-route"
+        coEvery { defaultModelSettings.getRouteGroup("retry-route") } returns ModelRouteGroup(
+            id = "retry-route", name = "retry route",
+            models = listOf(ModelRouteMember(config.id, config.effectiveModel), ModelRouteMember(backup.id, backup.effectiveModel)),
+            retryOtherOnFailure = true, raceAllModels = false,
+        )
+        coEvery { providers.getProviderById(config.id) } returns config
+        coEvery { providers.getProviderById(backup.id) } returns backup
+        return backup
+    }
+
+    private suspend fun routeThroughRealFactory(): AIProvider = suspendCoroutine { continuation ->
+        val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(
+            "routeProviderIfConfigured", AIProviderConfig::class.java, String::class.java,
+            AIProvider::class.java, Continuation::class.java,
+        ).apply { isAccessible = true }
+        val result = method.invoke(workflow, config, "session", provider, continuation)
+        if (result !== COROUTINE_SUSPENDED) continuation.resume(result as AIProvider)
+    }
+
     private fun prepare(chunks: Flow<AIStreamChunk>) {
         coEvery { sessions.getSessionById("session") } returns ChatSessionEntity("session", "Session", 0, 0,
             workspacePath = "/workspace", providerId = "provider", model = "model")
@@ -973,6 +1059,38 @@ class StatefulAgentWorkflowTest {
         assertEquals(listOf("tool_search"), turn.schemas.first().map { it.name })
         assertEquals(setOf("tool_search", "echo"), turn.schemas.last().map { it.name }.toSet())
         assertFalse(turn.finished.single().isError)
+    }
+
+    @Test
+    fun manualCompactionWithIndependentModelPreservesMainRequestBudget() = runTest {
+        prepare(flow {})
+        val tool = mockk<AgentTool> {
+            every { name } returns "readFile"
+            every { deferredLoading } returns false
+        }
+        registry.register("readFile", tool)
+        registry.activate(listOf("readFile"), context)
+        val history = listOf(AgentMessage.UserMessage(content = "one"),
+            AgentMessage.AssistantMessage(content = "two"), AgentMessage.UserMessage(content = "three"))
+        coEvery { persistence.buildHistory("session", "__manual_compress__") } returns history
+        val summaryConfig = config.copy(id = "summary-provider", selectedModel = "summary-model")
+        val summaryProvider = mockk<AIProvider>(relaxed = true) {
+            every { providerId } returns summaryConfig.id
+            every { model } returns summaryConfig.effectiveModel
+        }
+        coEvery { compactionSettings.getCompactionProviderId() } returns summaryConfig.id
+        coEvery { compactionSettings.getCompactionModel() } returns summaryConfig.effectiveModel
+        coEvery { providers.getProviderById(summaryConfig.id) } returns summaryConfig
+        coEvery { workflow["createStandaloneProvider"](summaryConfig, "session") } returns summaryProvider
+        val mainSystem = slot<String>()
+        val mainTools = slot<List<AgentTool>>()
+        coEvery { compactor.compactIfNeeded(history, summaryProvider, "session", true, provider,
+            capture(mainSystem), capture(mainTools), 0, null, any()) } returns CompactionResult(history, true)
+        assertTrue(workflow.compactSession("session") {})
+        assertEquals("system", mainSystem.captured)
+        assertEquals(listOf(tool), mainTools.captured)
+        coVerify(exactly = 1) { compactor.compactIfNeeded(history, summaryProvider, "session", true,
+            provider, "system", listOf(tool), 0, null, any()) }
     }
 
     @Test
