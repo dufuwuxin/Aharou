@@ -163,6 +163,79 @@ private fun AIStreamChunk.isUsableRouteOutput(): Boolean = when (this) {
     is AIStreamChunk.KeySwitched -> false
 }
 
+data class RequestRoute(
+    val provider: AIProvider,
+    val onSuccess: suspend (AIProvider) -> Unit = {},
+)
+
+/** Select a provider per request; commit route state only after a complete response. */
+class RequestRoutingAIProvider(
+    private val primary: AIProvider,
+    private val resolve: suspend () -> RequestRoute,
+) : AIProvider by primary {
+    private val prepared = AtomicReference<RequestRoute?>(null)
+    private val active = AtomicReference(primary)
+
+    override var model: String
+        get() = active.get().model
+        set(value) { active.get().model = value }
+
+    override var providerId: String
+        get() = active.get().providerId
+        set(value) { active.get().providerId = value }
+
+    override var maxOutputTokens: Int?
+        get() = active.get().maxOutputTokens
+        set(value) { active.get().maxOutputTokens = value }
+
+    override var temperature: Float?
+        get() = active.get().temperature
+        set(value) { active.get().temperature = value }
+
+    override var topP: Float?
+        get() = active.get().topP
+        set(value) { active.get().topP = value }
+
+    override var firstByteTimeoutMs: Long
+        get() = active.get().firstByteTimeoutMs
+        set(value) { active.get().firstByteTimeoutMs = value }
+
+    override var streamIdleTimeoutMs: Long
+        get() = active.get().streamIdleTimeoutMs
+        set(value) { active.get().streamIdleTimeoutMs = value }
+
+    override var maxNetworkRetries: Int
+        get() = active.get().maxNetworkRetries
+        set(value) { active.get().maxNetworkRetries = value }
+
+    suspend fun prepareRequest() {
+        resolve().also { prepared.set(it); active.set(it.provider) }
+    }
+
+    override suspend fun complete(
+        systemPrompt: String,
+        messages: List<AgentMessage>,
+        tools: List<AgentTool>,
+        reasoningEffort: String?,
+    ): AIResponse = completeStream(systemPrompt, messages, tools, reasoningEffort).collectFinalResponse()
+
+    override fun completeStream(
+        systemPrompt: String,
+        messages: List<AgentMessage>,
+        tools: List<AgentTool>,
+        reasoningEffort: String?,
+    ): Flow<AIStreamChunk> = channelFlow {
+        val route = prepared.getAndSet(null) ?: resolve()
+        active.set(route.provider)
+        var completed = false
+        route.provider.completeStream(systemPrompt, messages, tools, reasoningEffort).collect { chunk ->
+            send(chunk)
+            if (chunk is AIStreamChunk.Final && !chunk.response.isAborted) completed = true
+        }
+        if (completed) route.onSuccess(route.provider)
+    }
+}
+
 private suspend fun Flow<AIStreamChunk>.collectFinalResponse(): AIResponse {
     var final: AIResponse? = null
     val content = StringBuilder()
