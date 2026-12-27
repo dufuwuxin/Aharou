@@ -551,14 +551,12 @@ class SettingsViewModel @Inject constructor(
 
     private val _customProfiles = MutableStateFlow<List<ContainerProfile>>(emptyList())
     val customProfiles: StateFlow<List<ContainerProfile>> = _customProfiles.asStateFlow()
-
     /** 全部 profile（内置 Ubuntu 也作为普通一项持久化在列表里，首次启动自动写入）。 */
     val profiles: StateFlow<List<ContainerProfile>> = customProfiles
-        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, listOf(ContainerProfile.BUILTIN_UBUNTU))
-
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly,
+            listOf(ContainerProfile.BUILTIN_UBUNTU))
     /** 各容器已识别的系统类型（profile id → os id），UI 据此显示对应系统图标。 */
     val containerOsMap: StateFlow<Map<String, String>> = containerOsDetector.osMap
-
     /** 公告内容（跟随界面语言），与 [containerAnnouncementOutdated] 配套供弹窗渲染。 */
     private val _containerAnnouncementText = MutableStateFlow("")
     val containerAnnouncementText: StateFlow<String> = _containerAnnouncementText.asStateFlow()
@@ -659,17 +657,19 @@ class SettingsViewModel @Inject constructor(
         syncFlow(permissionRulesRepository.currentProjectRulesFlow, _projectRules)
         syncFlow(toolSafetySettingsRepository.disableSafetyInterceptionFlow, _disableSafetyInterception)
     }
-
     fun upsertMcpServer(originalName: String?, initialScope: McpScope?, config: McpServerConfig, scope: McpScope) {
         viewModelScope.launch {
             // 作用域迁移：仅当保存作用域与原来不同时，从原作用域移除旧条目，
             // 避免残留条目在合并时（项目优先）继续覆盖新作用域的配置。
             if (originalName != null && initialScope != null && initialScope != scope) {
-                val oldBase = if (initialScope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+                val oldBase = if (initialScope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+                    else mcpConfigRepository.getProjectServers()
                 val oldUpdated = oldBase.filterNot { it.name == originalName }
-                if (initialScope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(oldUpdated) else mcpConfigRepository.setProjectServers(oldUpdated)
+                if (initialScope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(oldUpdated)
+                else mcpConfigRepository.setProjectServers(oldUpdated)
             }
-            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+                else mcpConfigRepository.getProjectServers()
             val ordered = LinkedHashMap<String, McpServerConfig>()
             base.forEach { ordered[it.name] = it }
             if (originalName != null && originalName != config.name) {
@@ -677,7 +677,8 @@ class SettingsViewModel @Inject constructor(
             }
             ordered[config.name] = config
             val updated = ordered.values.toList()
-            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated) else mcpConfigRepository.setProjectServers(updated)
+            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated)
+            else mcpConfigRepository.setProjectServers(updated)
             _mcpReloading.value = true
             try {
                 // 仅重连被改动的 server，其他 server 不受影响；重命名时先断开旧名。
@@ -690,12 +691,13 @@ class SettingsViewModel @Inject constructor(
             }
         }
     }
-
     fun deleteMcpServer(name: String, scope: McpScope) {
         viewModelScope.launch {
-            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+                else mcpConfigRepository.getProjectServers()
             val updated = base.filterNot { it.name == name }
-            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated) else mcpConfigRepository.setProjectServers(updated)
+            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated)
+            else mcpConfigRepository.setProjectServers(updated)
             _mcpReloading.value = true
             try {
                 mcpManager.removeServer(name)
@@ -704,12 +706,13 @@ class SettingsViewModel @Inject constructor(
             }
         }
     }
-
     fun setMcpServerEnabled(name: String, enabled: Boolean, scope: McpScope) {
         viewModelScope.launch {
-            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+                else mcpConfigRepository.getProjectServers()
             val updated = base.map { if (it.name == name) it.copy(enabled = enabled) else it }
-            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated) else mcpConfigRepository.setProjectServers(updated)
+            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated)
+            else mcpConfigRepository.setProjectServers(updated)
             _mcpReloading.value = true
             try {
                 mcpManager.reloadServer(name)
@@ -718,15 +721,16 @@ class SettingsViewModel @Inject constructor(
             }
         }
     }
-
     /** 批量删除 MCP server：配置一次写回（列表只随这一次写入刷新），再逐个断开连接。 */
     fun deleteMcpServers(names: Collection<String>, scope: McpScope) {
         val targets = names.filter { it.isNotBlank() }.toSet()
         if (targets.isEmpty()) return
         viewModelScope.launch {
-            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+                else mcpConfigRepository.getProjectServers()
             val updated = base.filterNot { it.name in targets }
-            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated) else mcpConfigRepository.setProjectServers(updated)
+            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated)
+            else mcpConfigRepository.setProjectServers(updated)
             _mcpReloading.value = true
             try {
                 targets.forEach { mcpManager.removeServer(it) }
@@ -735,15 +739,16 @@ class SettingsViewModel @Inject constructor(
             }
         }
     }
-
     /** 批量启用/停用 MCP server：配置一次写回，再逐个重连受影响的 server。 */
     fun setMcpServersEnabled(names: Collection<String>, enabled: Boolean, scope: McpScope) {
         val targets = names.filter { it.isNotBlank() }.toSet()
         if (targets.isEmpty()) return
         viewModelScope.launch {
-            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers() else mcpConfigRepository.getProjectServers()
+            val base = if (scope == McpScope.GLOBAL) mcpConfigRepository.getGlobalServers()
+                else mcpConfigRepository.getProjectServers()
             val updated = base.map { if (it.name in targets) it.copy(enabled = enabled) else it }
-            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated) else mcpConfigRepository.setProjectServers(updated)
+            if (scope == McpScope.GLOBAL) mcpConfigRepository.setGlobalServers(updated)
+            else mcpConfigRepository.setProjectServers(updated)
             _mcpReloading.value = true
             try {
                 targets.forEach { mcpManager.reloadServer(it) }
@@ -752,7 +757,6 @@ class SettingsViewModel @Inject constructor(
             }
         }
     }
-
     /** 批量重连选中的 MCP server（只重连这些，不整体 reload）。 */
     fun reloadMcpServers(names: Collection<String>) {
         val targets = names.filter { it.isNotBlank() }.toSet()
@@ -923,7 +927,6 @@ class SettingsViewModel @Inject constructor(
 
     /** 当前已注册的全部工具名（含 MCP 动态工具），供编辑页勾选工具白名单与黑名单。 */
     fun availableToolNames(): List<String> = toolRegistry.getAvailableTools().map { it.name }
-
     fun setSubAgentSkillBinding(member: SubAgentUiEntry, skillName: String, bound: Boolean) {
         if (_skillBindingSaveState.value.state is SubAgentSaveState.Saving) return
         _skillBindingSaveState.value = SkillBindingSaveState(skillName, SubAgentSaveState.Saving)
@@ -942,10 +945,10 @@ class SettingsViewModel @Inject constructor(
                 }
                 refreshSubAgents()
             }
-            _skillBindingSaveState.value = SkillBindingSaveState(skillName, if (error == null) SubAgentSaveState.Saved else SubAgentSaveState.Failed(error))
+            _skillBindingSaveState.value = SkillBindingSaveState(skillName,
+                if (error == null) SubAgentSaveState.Saved else SubAgentSaveState.Failed(error))
         }
     }
-
     fun deleteSubAgent(name: String, scope: AgentDefinitionScope) {
         if (_subAgentDeleting.value != null) return
         _subAgentDeleting.value = name
@@ -992,7 +995,6 @@ class SettingsViewModel @Inject constructor(
         if (!line.contains("[Mcp")) return false
         return line.contains("[$serverName]") || line.contains("mcp__${serverName}__")
     }
-
     /**
      * 标准日志行的开头（时间 + 等级），用于区分堆栈续行。与 FileLogger 落盘格式对齐：
      * 头行固定以 `yyyy-MM-dd HH:mm:ss.SSS LEVEL [tag] ` 起头，堆栈续行（`\tat ...`、`Caused by:`）不带该前缀。
@@ -1001,8 +1003,8 @@ class SettingsViewModel @Inject constructor(
      * 注意：续行自身以时间戳开头时（MCP 把服务端原始日志原样写进消息）仍会被当成头行，
      * 这是无标记格式的固有歧义，与上游行为一致。
      */
-    private val logLinePrefixRegex = Regex("""^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} (?:VERBOSE|DEBUG|INFO|WARN|ERROR) """)
-
+    private val logLinePrefixRegex = Regex(
+        """^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} (?:VERBOSE|DEBUG|INFO|WARN|ERROR) """)
     /**
      * 按 MCP server 过滤日志：命中的标准日志行连同其后的堆栈续行一并保留。
      * 堆栈续行本身不含 tag 与 server 名，逐行匹配会把报错的堆栈整段丢掉。
@@ -1690,7 +1692,6 @@ class SettingsViewModel @Inject constructor(
         }
         val current = _providerDashboards.value[provider.id]
         if ((!force && current is ProviderDashboardState.Success) || (current is ProviderDashboardState.Loading)) return
-
         // 已有 Success 时不切 Loading，避免 UI 高度塌缩再恢复（收起→展开闪烁）
         val showLoading = current !is ProviderDashboardState.Success
         viewModelScope.launch {
@@ -1704,15 +1705,14 @@ class SettingsViewModel @Inject constructor(
                 .onFailure { error ->
                     // 函数参数 context: DashboardContext 遮蔽了类的 ApplicationContext；
                     // 且此处位于 launch{} 内，this 已变为 CoroutineScope，必须用类标签限定
-                    _providerDashboards.update { it + (provider.id to ProviderDashboardState.Error(error.message ?: this@SettingsViewModel.context.getString(R.string.dashboard_query_failed))) }
+                    _providerDashboards.update { it + (provider.id to ProviderDashboardState.Error(
+                        error.message ?: this@SettingsViewModel.context.getString(R.string.dashboard_query_failed))) }
                 }
         }
     }
-
     fun deleteGlobalRule(rule: PermissionRule) {
         viewModelScope.launch { permissionRulesRepository.removeGlobalRule(rule) }
     }
-
     fun deleteProjectRule(rule: PermissionRule) {
         val name = currentProjectName.value ?: return
         viewModelScope.launch { permissionRulesRepository.removeProjectRule(name, rule) }

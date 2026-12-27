@@ -114,7 +114,8 @@ internal fun StatusTab(
     onNavigateToCredentials: () -> Unit = {}
 ) {
     val s = status
-    val clean = s == null || (s.staged.isEmpty() && s.unstaged.isEmpty() && s.untracked.isEmpty() && s.conflicted.isEmpty())
+    val clean = s == null || (s.staged.isEmpty() && s.unstaged.isEmpty() &&
+        s.untracked.isEmpty() && s.conflicted.isEmpty())
     val hasChanges = !clean
     var showUnstageAllConfirm by remember { mutableStateOf(false) }
     var showRevertAllConfirm by remember { mutableStateOf(false) }
@@ -129,7 +130,6 @@ internal fun StatusTab(
     var pendingDelete by remember { mutableStateOf<String?>(null) }
     // 采用某一侧会用该版本覆盖工作区文件，先经确认弹窗再执行。
     var pendingConflict by remember { mutableStateOf<ConflictTarget?>(null) }
-
     fun conflictedMenu(file: GitFileChange) = FileMenu(
         path = file.path,
         actions = listOf(
@@ -140,7 +140,6 @@ internal fun StatusTab(
             FileAction.CopyPath { onCopyPath(file.path) }
         )
     )
-
     fun stagedMenu(file: GitFileChange) = FileMenu(
         path = file.path,
         actions = listOf(
@@ -149,49 +148,48 @@ internal fun StatusTab(
             FileAction.CopyPath { onCopyPath(file.path) }
         )
     )
-
     fun unstagedMenu(file: GitFileChange): FileMenu {
         val deleted = file.statusCode.firstOrNull() == 'D'
         return FileMenu(
             path = file.path,
             actions = listOf(
                 FileAction.ViewDiff { onFileDiff(file.path) },
-                if (deleted) FileAction.RestoreFile { pendingRevert = RevertTarget(file.path, staged = false, deleted = true) }
+                if (deleted) FileAction.RestoreFile {
+                    pendingRevert = RevertTarget(file.path, staged = false, deleted = true) }
                 else FileAction.Revert { pendingRevert = RevertTarget(file.path, staged = false, deleted = false) },
                 FileAction.CopyPath { onCopyPath(file.path) }
             )
         )
     }
-
     val context = androidx.compose.ui.platform.LocalContext.current
-
     fun untrackedFileMenu(path: String): FileMenu {
         val ext = path.substringAfterLast('.', "").takeIf { it.isNotBlank() }
         return FileMenu(
             path = path,
             actions = buildList {
                 add(FileAction.ViewDiff { onUntrackedDiff(path) })
-                add(FileAction.Ignore(context.getString(R.string.git_ignore_file, path.substringAfterLast('/'))) { onAddToGitignore("/$path") })
+                add(FileAction.Ignore(context.getString(R.string.git_ignore_file,
+                    path.substringAfterLast('/'))) { onAddToGitignore("/$path") })
                 if (ext != null) {
-                    add(FileAction.Ignore(context.getString(R.string.git_ignore_extension, ext)) { onAddToGitignore("*.$ext") })
+                    add(FileAction.Ignore(context.getString(R.string.git_ignore_extension, ext)) {
+                        onAddToGitignore("*.$ext") })
                 }
                 add(FileAction.DeleteFile { pendingDelete = path })
                 add(FileAction.CopyPath { onCopyPath(path) })
             }
         )
     }
-
     fun untrackedDirMenu(path: String) = FileMenu(
         path = path,
         actions = listOf(
-            FileAction.Ignore(context.getString(R.string.git_ignore_dir, path.removeSuffix("/").substringAfterLast('/'))) {
+            FileAction.Ignore(context.getString(R.string.git_ignore_dir,
+                path.removeSuffix("/").substringAfterLast('/'))) {
                 onAddToGitignore("/${path.removeSuffix("/")}/")
             },
             FileAction.DeleteDir { pendingDelete = path },
             FileAction.CopyPath { onCopyPath(path) }
         )
     )
-
     // 状态页可能包含上千个文件行：外层必须是懒加载列表，否则首帧会一次性组合全部行把主线程卡死。
     // 分组卡片外观靠逐行拼接实现（见 [FileGroupRow]），未跟踪目录的子文件展平进主列表——
     // LazyColumn 内嵌纵向 LazyColumn 会因无限高约束直接抛异常。
@@ -360,13 +358,13 @@ internal fun StatusTab(
                                 )
                             }
                             TextButton(onClick = { showAbortMergeConfirm = true }, enabled = !busy) {
-                                Text(stringResource(R.string.git_action_abort_merge), color = MaterialTheme.colorScheme.error)
+                                Text(stringResource(R.string.git_action_abort_merge),
+                                    color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
                 }
             }
-
             if (ss.staged.isNotEmpty()) {
                 item(key = "staged-header") {
                     GroupHeaderWithAction(
@@ -682,7 +680,8 @@ private fun StatusOverview(status: GitStatus?, clean: Boolean) {
                 Spacer(Modifier.width(Spacing.sm))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (clean) stringResource(R.string.git_clean) else stringResource(R.string.git_has_changes),
+                        text = if (clean) stringResource(R.string.git_clean)
+                            else stringResource(R.string.git_has_changes),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -721,21 +720,22 @@ private fun StatusOverview(status: GitStatus?, clean: Boolean) {
                     SyncPill(ahead = status.ahead, behind = status.behind)
                 }
             }
-
             Spacer(Modifier.height(Spacing.md))
-
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 if (status != null && status.conflicted.isNotEmpty()) {
-                    StatusMetric(stringResource(R.string.git_conflicted_count, "").trim(), status.conflicted.size, MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                    StatusMetric(stringResource(R.string.git_conflicted_count, "").trim(),
+                        status.conflicted.size, MaterialTheme.colorScheme.error, Modifier.weight(1f))
                 }
-                StatusMetric(stringResource(R.string.git_staged_label), staged, MaterialTheme.semanticColors.success, Modifier.weight(1f))
-                StatusMetric(stringResource(R.string.git_modified_label), modified, MaterialTheme.semanticColors.warning, Modifier.weight(1f))
-                StatusMetric(stringResource(R.string.git_untracked_label), untracked, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
+                StatusMetric(stringResource(R.string.git_staged_label), staged,
+                    MaterialTheme.semanticColors.success, Modifier.weight(1f))
+                StatusMetric(stringResource(R.string.git_modified_label), modified,
+                    MaterialTheme.semanticColors.warning, Modifier.weight(1f))
+                StatusMetric(stringResource(R.string.git_untracked_label), untracked,
+                    MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
             }
         }
     }
 }
-
 /** 领先/落后远程的同步状态胶囊。 */
 @Composable
 private fun SyncPill(ahead: Int, behind: Int) {

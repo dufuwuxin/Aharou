@@ -63,12 +63,11 @@ class RemoteSshConnection internal constructor(
 
     @Volatile
     private var sshClient: SSHClient? = null
-
-    class BootstrapTarget internal constructor(internal val client: SSHClient, internal val home: String, internal val config: RemoteConnectionConfig)
+    class BootstrapTarget internal constructor(internal val client: SSHClient,
+        internal val home: String, internal val config: RemoteConnectionConfig)
     @Volatile private var bootstrap: BootstrapTarget? = null
     fun bootstrapTarget(): BootstrapTarget? = bootstrap?.takeIf { isConnected() }
     fun isCurrentBootstrap(target: BootstrapTarget): Boolean = bootstrap === target && isConnected()
-
     /**
      * 独立的 SFTP 通道：与 exec 各用一条 SSH transport。sshj 的 SFTP 有间歇性 Buffer 溢出
      * （hierynomus/sshj#461），共用 transport 时崩溃会一并拖垮 Bash/终端；分开后只影响文件通道，
@@ -627,7 +626,6 @@ class RemoteSshConnection internal constructor(
             }.onFailure { FileLogger.w(TAG, "更新 workspace 符号链接失败: $ws", it) }
         }
     }
-
     /**
      * 把内置文档同步到远程 ~/.aharou/docs/，让远程模式下 AI 也能像本地模式一样
      * 查阅 ~/.aharou/docs/ 下的设置说明文档。每次连接/重连后全量覆盖，使 App 升级后
@@ -636,7 +634,8 @@ class RemoteSshConnection internal constructor(
      * @param docs 相对 docs/ 的路径（可含子目录，如 guide/terminal.md）→ 文件内容。
      */
     suspend fun uploadDocs(docs: Map<String, ByteArray>, target: BootstrapTarget) {
-        check(assetUpgrade?.state?.value?.choice != BuiltinAssetUpgradeCoordinator.Choice.PENDING) { "BUILTIN_ASSET_UPGRADE_PENDING" }
+        check(assetUpgrade?.state?.value?.choice !=
+            BuiltinAssetUpgradeCoordinator.Choice.PENDING) { "BUILTIN_ASSET_UPGRADE_PENDING" }
         if (assetUpgrade?.canUpgrade == false) return
         assetUpgrade?.installIfAllowed()
         val selected = assetUpgrade?.selectedFiles("docs") ?: docs
@@ -648,7 +647,6 @@ class RemoteSshConnection internal constructor(
             }
         }
     }
-
     /**
      * 释放 App 内置资源（子代理定义、面板示例脚本等）到远程 `~/.aharou/<subdir>/`。
      * 仅补齐服务器上缺失的文件、**不覆盖已存在**（保留用户修改），脚本赋可执行位。
@@ -665,7 +663,8 @@ class RemoteSshConnection internal constructor(
     ) {
         val managed = rootDir == ".aharou" && destSubdir in setOf("agents", "teams", "skills")
         if (managed) {
-            check(assetUpgrade?.state?.value?.choice != BuiltinAssetUpgradeCoordinator.Choice.PENDING) { "BUILTIN_ASSET_UPGRADE_PENDING" }
+            check(assetUpgrade?.state?.value?.choice !=
+                BuiltinAssetUpgradeCoordinator.Choice.PENDING) { "BUILTIN_ASSET_UPGRADE_PENDING" }
             if (assetUpgrade?.canUpgrade == false) return
             assetUpgrade?.installIfAllowed()
         }
@@ -710,9 +709,9 @@ class RemoteSshConnection internal constructor(
         RemoteBuiltinAssetStore(RemoteBuiltinAssetStore.SftpAccess(client, "${target.home.trimEnd('/')}/.aharou") {
             check(isCurrentBootstrap(target)) { "SSH_CONNECTION_CHANGED" }
         }, assetUpgrade?.state?.value?.versionCode ?: com.aharou.BuildConfig.VERSION_CODE)
-
     /** Builtin-only namespace, byte-checked over the pinned SFTP channel; user skills are untouched. */
-    suspend fun uploadBuiltinSkillResources(files: Map<String, ByteArray>, target: BootstrapTarget) = withContext(Dispatchers.IO) {
+    suspend fun uploadBuiltinSkillResources(files: Map<String, ByteArray>,
+        target: BootstrapTarget) = withContext(Dispatchers.IO) {
         check(isCurrentBootstrap(target)) { "SSH_CONNECTION_CHANGED" }
         val retained = assetUpgrade?.selectedFiles("skills")
         val selected = if (retained == null) files else files.keys.associateWith { name ->
@@ -740,7 +739,8 @@ class RemoteSshConnection internal constructor(
                 for (part in dest.trimStart('/').split('/')) {
                     current += "/$part"
                     val attrs = try { client.lstat(current) } catch (failure: net.schmizz.sshj.sftp.SFTPException) {
-                        if (failure.statusCode == net.schmizz.sshj.sftp.Response.StatusCode.NO_SUCH_FILE) null else throw failure
+                        if (failure.statusCode ==
+                            net.schmizz.sshj.sftp.Response.StatusCode.NO_SUCH_FILE) null else throw failure
                     }
                     check(attrs?.type != net.schmizz.sshj.sftp.FileMode.Type.SYMLINK) { "BUILTIN_SKILL_SYMLINK" }
                 }

@@ -244,7 +244,8 @@ class LinuxContainerEngine @Inject constructor(
         try {
             while (true) {
                 val line = reader.readLine() ?: break
-                emit(CommandEvent.Line(if (line.truncated) "${line.text}\n$LINE_TRUNCATED_NOTE" else line.text, injectedEnv))
+                emit(CommandEvent.Line(if (line.truncated) "${line.text}\n$LINE_TRUNCATED_NOTE" else line.text,
+                    injectedEnv))
             }
             val exitCode = awaitExit(process, timedOut)
             watchdog.cancel()
@@ -268,7 +269,8 @@ class LinuxContainerEngine @Inject constructor(
             // 非 IO 异常也转成一行提示 + Exit，避免 flow 异常终止丢掉已输出内容。
             watchdog.cancel()
             if (timedOut.get()) {
-                FileLogger.w(TAG, "命令超时(${effectiveTimeout}ms)，输出等待已中断(readLine 异常): ${sanitizeCommandForLog(command)}", e)
+                FileLogger.w(TAG,
+                    "命令超时(${effectiveTimeout}ms)，输出等待已中断(readLine 异常): ${sanitizeCommandForLog(command)}", e)
                 emit(CommandEvent.Line(timeoutNotice(effectiveTimeout), injectedEnv))
                 emit(CommandEvent.Exit(null, injectedEnv))
             } else {
@@ -286,7 +288,6 @@ class LinuxContainerEngine @Inject constructor(
             terminateTree(process, identity, command)
         }
     }.flowOn(Dispatchers.IO)
-
     /**
      * 在容器内同步执行命令并返回输出。首次调用会触发 rootfs 安装（幂等）。
      *
@@ -360,7 +361,6 @@ class LinuxContainerEngine @Inject constructor(
         val r = execCaptured(command, projectPath, timeoutMs, profile, unbounded = true)
         CommandResult(r.output, r.exitCode, r.truncated, r.injectedEnv)
     }
-
     /**
      * 在容器内同步执行命令并捕获输出。**假定 rootfs 已安装**（不做懒安装/配置），
      * 供 [runCommandSync]（先 [ensureInstalled]）与初始化脚本执行（先 [installRootfsIfNeed]）复用，
@@ -385,7 +385,8 @@ class LinuxContainerEngine @Inject constructor(
             val process = started.process
             injectedEnv = started.injectedEnv
             val identity = ProcessIdentity.capture(process)
-                ?: ProcessIdentity.childPids().minus(childrenBefore).minOrNull()?.let { ProcessIdentity.Handle(it, null) }
+                ?: ProcessIdentity.childPids().minus(childrenBefore).minOrNull()?.let {
+                    ProcessIdentity.Handle(it, null) }
             identity?.let { runtimeProcessStore.record(it.pid, it.startTimeTicks, sanitizeCommandForLog(command)) }
             val timedOut = AtomicBoolean(false)
             val reader = ProcessLineReader(process.inputStream) { process.isAlive }
@@ -404,7 +405,6 @@ class LinuxContainerEngine @Inject constructor(
                     }
                 }
             }
-
             // 限幅累积：超大输出只保留开头+结尾，避免撑爆内存与模型上下文。
             // 不限幅模式（unbounded）保留连续开头、到 MAX_UNBOUNDED_CHARS 为止，
             // 超限即停止并置 truncated（调用方如 git 据此提示「输出过大」）。
@@ -892,7 +892,6 @@ class LinuxContainerEngine @Inject constructor(
             TawcrootRuntime.enabled(profile)
         )
     }
-
     /** 容器内进程的标准环境变量（proot loader / 动态库 / PATH / HOME 等）。 */
     private fun buildContainerEnv(
         profile: ContainerProfile,
@@ -921,7 +920,8 @@ class LinuxContainerEngine @Inject constructor(
             // **刻意不设 PROOT_NO_SECCOMP**——这正是 Termux 自己用 proot 的方式；强制全量 ptrace
             // (PROOT_NO_SECCOMP=1) 反而在本设备触发过 ptrace(PEEKDATA) I/O error。
             // 前缀 /root/.aharou/bin：容器内环境工具（见 ContainerInstaller.extractEnvTool）。
-            "PATH" to (listOf(CONTAINER_PATH) + ProcessPluginBins.installed(containerInstaller.aharouDir, pluginRecords).keys)
+            "PATH" to (listOf(CONTAINER_PATH) + ProcessPluginBins.installed(containerInstaller.aharouDir,
+                pluginRecords).keys)
                 .joinToString(":"),
             "HOME" to "/root",
             // 宿主进程环境的 TMPDIR 指向 App 缓存目录（/data/user/0/<pkg>/cache），容器内 /data 未挂载、
