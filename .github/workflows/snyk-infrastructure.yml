@@ -32,11 +32,29 @@ jobs:
       actions: read # only required for a private repository by github/codeql-action/upload-sarif to get the Action run status
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Validate Snyk IaC inputs
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+          SNYK_IAC_FILE: ${{ vars.SNYK_IAC_FILE }}
+        run: |
+          if [ -z "$SNYK_TOKEN" ]; then
+            echo "::error::SNYK_TOKEN is required to run the Snyk IaC scan."
+            exit 1
+          fi
+          if [ -z "$SNYK_IAC_FILE" ] || [ ! -f "$SNYK_IAC_FILE" ]; then
+            echo "::error::Set SNYK_IAC_FILE to an existing supported Terraform, Kubernetes, or CloudFormation file."
+            exit 1
+          fi
+          repo_root=$(pwd -P)
+          iac_file=$(realpath -e -- "$SNYK_IAC_FILE") || exit 1
+          case "$iac_file" in
+            "$repo_root"/*) ;;
+            *) echo "::error::SNYK_IAC_FILE must remain inside the checked-out repository."; exit 1 ;;
+          esac
       - name: Run Snyk to check configuration files for security issues
         # Snyk can be used to break the build when it detects security issues.
         # In this case we want to upload the issues to GitHub Code Scanning
-        continue-on-error: true
         uses: snyk/actions/iac@14818c4695ecc4045f33c9cee9e795a788711ca4
         env:
           # In order to use the Snyk Action you will need to have a Snyk API token.
@@ -47,8 +65,9 @@ jobs:
           # Add the path to the configuration file that you would like to test.
           # For example `deployment.yaml` for a Kubernetes deployment manifest
           # or `main.tf` for a Terraform configuration file
-          file: your-file-to-test.yaml
+          file: ${{ vars.SNYK_IAC_FILE }}
       - name: Upload result to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('snyk.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: snyk.sarif

@@ -27,9 +27,27 @@ jobs:
       security-events: write # for github/codeql-action/upload-sarif to upload SARIF results
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Validate Datree inputs
+        env:
+          DATREE_TOKEN: ${{ secrets.DATREE_TOKEN }}
+          DATREE_CONFIG_PATH: ${{ vars.DATREE_CONFIG_PATH }}
+        run: |
+          if [ -z "$DATREE_TOKEN" ]; then
+            echo "::error::DATREE_TOKEN is required to run the Datree scan."
+            exit 1
+          fi
+          if [ -z "$DATREE_CONFIG_PATH" ] || [ ! -f "$DATREE_CONFIG_PATH" ]; then
+            echo "::error::Set DATREE_CONFIG_PATH to an existing Kubernetes or Helm manifest."
+            exit 1
+          fi
+          repo_root=$(pwd -P)
+          config_path=$(realpath -e -- "$DATREE_CONFIG_PATH") || exit 1
+          case "$config_path" in
+            "$repo_root"/*) ;;
+            *) echo "::error::DATREE_CONFIG_PATH must remain inside the checked-out repository."; exit 1 ;;
+          esac
       - name: Run Datree policy check
-        continue-on-error: true
         uses: datreeio/action-datree@de67ae7a5133d719dc794e1b75682cd4c5f94d8a
         env:
           # In order to use the Datree action you will need to have a Datree token.
@@ -38,10 +56,11 @@ jobs:
         with:
           # Add the path to the configuration file/s that you would like to test.
           # See https://github.com/datreeio/action-datree#usage for all available options.
-          path: test-file.yaml
+          path: ${{ vars.DATREE_CONFIG_PATH }}
           # Setting a SARIF output will generate a file named "datree.sarif" containing your test results
           cliArguments: "-o sarif"
       - name: Upload result to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('datree.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: datree.sarif
