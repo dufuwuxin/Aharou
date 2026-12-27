@@ -537,6 +537,9 @@ class StatefulAgentWorkflowTest {
     @Test
     fun explicitRouteTakesPriorityOverConfiguredWorkspaceChain() = runTest {
         prepare(flow { emit(AIStreamChunk.Final(AIResponse("route response"))) })
+        val routeGroup = com.aharou.feature.settings.domain.model.ModelRouteGroup("bound", "Bound", listOf(
+            com.aharou.feature.settings.domain.model.ModelRouteMember("provider", "model")
+        ))
         val chainConfig = config.copy(id = "workspace", selectedModel = "workspace-model", models = listOf("workspace-model"))
         val chainProvider = mockk<AIProvider>(relaxed = true)
         every { chainProvider.providerId } returns "workspace"
@@ -548,11 +551,7 @@ class StatefulAgentWorkflowTest {
         coEvery { sessions.getSessionById("session") } returns ChatSessionEntity("session", "Session", 0, 0,
             workspacePath = "/workspace", providerId = "route:bound", model = "")
         coEvery { defaultModelSettingsRepository.resolveRouting(any(), any()) } returns config
-        coEvery { defaultModelSettingsRepository.isRouteSelection(any()) } returns true
-        coEvery { defaultModelSettingsRepository.withRequestLock<Any?>(any(), any()) } coAnswers {
-            secondArg<suspend () -> Any?>().invoke()
-        }
-        coEvery { defaultModelSettingsRepository.commitRoute(any(), "provider", "model", null) } returns true
+
         var routeCalls = 0
         every { provider.completeStream(any(), any(), any(), any()) } returns flow {
             routeCalls++

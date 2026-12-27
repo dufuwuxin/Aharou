@@ -15,12 +15,13 @@ internal suspend fun routeRequestsPerRecipient(
     session: ChatSessionEntity?,
     defaults: DefaultModelSettingsRepository,
     sessionUseCase: SessionUseCase,
+    routeSelectionOverride: String? = null,
     resolveProvider: suspend () -> AIProvider,
 ): AIProvider {
-    if (!defaults.isRouteSelection(session)) return provider
+    if (routeSelectionOverride == null && !defaults.isRouteSelection(session)) return provider
     return RequestRoutingAIProvider(provider) {
         RequestRoute(resolveProvider()) { winner ->
-            defaults.commitRoute(session?.let { sessionUseCase.getSessionById(it.id) }, winner.providerId, winner.model)
+            defaults.commitRoute(session?.let { sessionUseCase.getSessionById(it.id) }, winner.providerId, winner.model, routeSelectionOverride)
         }
     }
 }
@@ -34,8 +35,9 @@ internal suspend fun routeConfiguredProvider(
     providers: AIProviderRepository,
     networkState: RouteNetworkState,
     createProvider: suspend (AIProviderConfig) -> AIProvider,
+    selectionOverride: String? = null,
 ): AIProvider {
-    val selection = session?.providerId?.takeIf(String::isNotBlank) ?: defaults.getDefaultProviderId()
+    val selection = selectionOverride ?: session?.providerId?.takeIf(String::isNotBlank) ?: defaults.getDefaultProviderId()
     val routeId = sessionId?.let { defaults.routeForSession(it) } ?: ModelRouteGroup.idFromSelection(selection) ?: return primary
     val group = defaults.getRouteGroup(routeId) ?: return primary
     val candidates = group.models.mapNotNull { member ->
@@ -59,7 +61,7 @@ internal suspend fun routeConfiguredProvider(
         retryAlternativesOnRetry = group.retryOtherOnFailure,
         onSuccess = { winner ->
             val member = routed.firstOrNull { it.second === winner }?.first
-            if (member != null && sessionId != null) defaults.commitRoute(session, member.id, member.effectiveModel)
+            if (member != null && sessionId != null) defaults.commitRoute(session, member.id, member.effectiveModel, selectionOverride)
         },
     )
 }
