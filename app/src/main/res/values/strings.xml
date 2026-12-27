@@ -4904,4 +4904,21 @@
     <string name="file_analysis_size">文件大小：%1$d 字节</string>
     <string name="file_analysis_capabilities">可用分析：%1$s</string>
     <string name="file_analysis_archive_sizes">压缩后 %1$s 字节 · 原大小 %2$s 字节</string>
+    <string name="skill_add_intro">选择技能来源，或编写自己的工作流程。</string>
+    <string name="skill_add_destination">保存到哪里</string>
+    <string name="skill_add_scope_project_hint">保存到当前工作区，只在这个工作区加载。</string>
+    <string name="skill_add_scope_global_hint">保存到全局技能目录，供各工作区使用。</string>
+    <string name="skill_add_find_existing">查找现成技能</string>
+    <string name="skill_add_import_existing">导入已有文件</string>
+    <string name="skill_add_write_new">编写新技能</string>
+    <string name="skill_add_market_hint">浏览官方与社区技能，也可粘贴仓库地址。</string>
+    <string name="skill_add_manual_hint">填写名称和指令，保留你自己的执行习惯。</string>
+    <string name="skill_add_opening">正在打开所选方式…</string>
+    <string name="skill_add_editor_intro">先填写名称和指令；标签、工具与附属文件可按需补充。</string>
+    <string name="skill_add_name_required">请填写技能名称。</string>
+    <string name="skill_add_name_hint">名称同时用于技能目录，最多 64 个字符。</string>
+    <string name="skill_add_instructions_required">填写需要执行的流程、边界和交付要求。</string>
+    <string name="skill_add_saving">正在保存，请稍候…</string>
+    <string name="skill_add_resources_optional">工具声明与附属文件（可选）</string>
+    <string name="skill_add_resource_pending">还有未暂存的附属文件，请先暂存后保存。</string>
 </resources>
