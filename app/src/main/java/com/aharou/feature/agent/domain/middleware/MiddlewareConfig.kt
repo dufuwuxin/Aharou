@@ -22,7 +22,9 @@ data class MiddlewareConfig(
     val enabled: Boolean = true,
     val version: Int = 1,
     val sanitizeSystemPrompt: Boolean = false,
-    val stripAssistantThink: Boolean = false
+    val stripAssistantThink: Boolean = false,
+    val anthropicCacheOneHour: Boolean = false,
+    val parallelToolCalls: Boolean? = null
 )
 
 @Serializable

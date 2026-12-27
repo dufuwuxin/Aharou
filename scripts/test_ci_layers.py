@@ -217,6 +217,51 @@ class CiLayersTest(unittest.TestCase):
         self.assertIn('"com.android.tools/r8/9.1.57"', text)
         self.assertLess(text.index("Verify and restore combination dependency identity"), text.index("Verify built-in team evidence fixtures"))
 
+    def test_main_cipulse_readonly_contract(self):
+        text = (ROOT / ".github/workflows/main.yml").read_text()
+        jobs = re.findall(r"^  cipulse:\n(.*?)(?=^  [\w-]+:\n|\Z)", text, re.MULTILINE | re.DOTALL)
+        self.assertEqual(len(jobs), 1, "Expected exactly one cipulse job")
+        job = jobs[0]
+        self.assertIn("    name: CI duration report\n    if: github.event_name == 'workflow_dispatch'\n", job)
+        self.assertIn("    runs-on: ubuntu-latest\n    timeout-minutes: 10\n", job)
+        self.assertEqual(re.findall(r"^    permissions:\n((?:      [^\n]+\n)+)", job, re.MULTILINE), [
+            "      contents: read\n      actions: read\n"])
+        self.assertEqual(re.findall(r"uses: (\S+)", job), [
+            "techvaness/CiPulse@0fb3db3203f9e951043b1fe29747cd73ff2d0dc0",
+            "actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f"])
+        self.assertEqual(job.count("      - name:"), 2)
+        audit, artifact = re.split(r"^      - name: .+\n", job, flags=re.MULTILINE)[1:]
+        self.assertIn("        id: audit\n", audit)
+        for setting in ("repo: ${{ github.repository }}", "workflow: ci.yml", "runs: '50'",
+                        "issue: 'never'", "summary: 'true'", "workflow-rules: 'false'", "fail-on: 'never'"):
+            self.assertIn("          " + setting + "\n", audit)
+        self.assertIn("          name: ci-duration-report\n", artifact)
+        self.assertIn("          path: |\n            ${{ steps.audit.outputs.report-json }}\n"
+                      "            ${{ steps.audit.outputs.report-html }}\n", artifact)
+        for setting in ("retention-days: 7", "if-no-files-found: error"):
+            self.assertIn("          " + setting + "\n", artifact)
+        self.assertNotRegex(job, r"continue-on-error|secrets\b|checkout@|\bwrite\b")
+
+    def test_main_readonly_review_contract(self):
+        text = (ROOT / ".github/workflows/main.yml").read_text()
+        review = text[text.index("  git-whatelse:\n"):text.index("  aislop:\n")]
+        self.assertIn("cynkai/git-whatelse@192b6c95a03c753870f4677eac723be9adee851a", review)
+        self.assertIn("if: github.event_name == 'pull_request'", review)
+        self.assertIn("ref: ${{ github.event.pull_request.base.sha }}", review)
+        self.assertIn("fetch-depth: 0", review)
+        self.assertIn('run: git fetch --no-tags origin "$PR_HEAD_SHA"', review)
+        self.assertIn("head: ${{ github.event.pull_request.head.sha }}", review)
+        for setting in ('require-full-history: "true"', 'pr-comment: "false"', 'use-config: "false"'):
+            self.assertIn(setting, review)
+        self.assertIn("contents: read", review)
+        self.assertIn("persist-credentials: false", review)
+        self.assertIn("timeout-minutes: 10", review)
+        self.assertNotIn("continue-on-error", review)
+        self.assertNotIn("secrets.", review)
+        self.assertNotIn("write", review)
+        for ref in re.findall(r"uses: [^\s@]+@([^\s]+)", review):
+            self.assertRegex(ref, r"^[0-9a-f]{40}$")
+
     def test_workflow_dependencies_and_original_gates(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         for dependency in ("foundation", "feature-tests", "combination"):

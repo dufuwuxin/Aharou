@@ -130,6 +130,94 @@ class OpenAIAdapterTest {
     }
 
     @Test
+    fun explicitOutputLimit_isSeparateFromMetadataForChatAndResponses() = runTest {
+        for (responses in listOf(false, true)) {
+            for (stream in listOf(false, true)) {
+                for (limit in listOf<Int?>(null, 17)) {
+                    val api = api()
+                    val chatRequest = slot<ChatCompletionRequest>()
+                    val responsesRequest = slot<Map<String, Any?>>()
+                    if (responses) {
+                        if (stream) {
+                            every { api.streamResponses(any(), any(), any(), capture(responsesRequest)) } returns
+                                sseCall("data: [DONE]")
+                        } else {
+                            coEvery { api.createResponses(any(), any(), any(), capture(responsesRequest)) } returns
+                                com.google.gson.JsonObject().apply { addProperty("status", "completed") }
+                        }
+                    } else {
+                        if (stream) {
+                            every { api.streamChatCompletion(any(), any(), any(), capture(chatRequest)) } returns
+                                sseCall("data: [DONE]")
+                        } else {
+                            coEvery { api.createChatCompletion(any(), any(), any(), capture(chatRequest)) } returns response()
+                        }
+                    }
+                    val adapter = adapter(api).apply {
+                        useResponseApi = responses
+                        maxOutputTokens = 8192
+                        maxOutputTokensOverride = limit
+                    }
+                    if (stream) adapter.completeStream("", emptyList()).toList() else adapter.complete("", emptyList())
+                    val body = com.google.gson.Gson().toJsonTree(
+                        if (responses) responsesRequest.captured else chatRequest.captured
+                    ).asJsonObject
+                    val field = if (responses) "max_output_tokens" else "max_tokens"
+                    assertEquals(limit != null, body.has(field))
+                    assertEquals(limit, body.get(field)?.asInt)
+                    assertTrue(!body.has(if (responses) "max_tokens" else "max_output_tokens"))
+                    assertEquals(8192, adapter.maxOutputTokens!!)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun parallelToolCalls_chatAndResponses_completeAndStream_preserveFalseAndOmitWithoutTools() = runTest {
+        val tool = mockk<AgentTool>()
+        every { tool.name } returns "test_tool"
+        every { tool.description } returns "Test tool"
+        every { tool.toJsonSchema() } returns mapOf("type" to "object")
+        for (responses in listOf(false, true)) {
+            for (stream in listOf(false, true)) {
+                for ((hasTools, parallel) in listOf(true to null, true to true, true to false, false to true, false to false)) {
+                    val api = api()
+                    val chatRequest = slot<ChatCompletionRequest>()
+                    val responsesRequest = slot<Map<String, Any?>>()
+                    if (responses) {
+                        if (stream) {
+                            every { api.streamResponses(any(), any(), any(), capture(responsesRequest)) } returns
+                                sseCall("data: [DONE]")
+                        } else {
+                            coEvery { api.createResponses(any(), any(), any(), capture(responsesRequest)) } returns
+                                com.google.gson.JsonObject().apply { addProperty("status", "completed") }
+                        }
+                    } else {
+                        if (stream) {
+                            every { api.streamChatCompletion(any(), any(), any(), capture(chatRequest)) } returns
+                                sseCall("data: [DONE]")
+                        } else {
+                            coEvery { api.createChatCompletion(any(), any(), any(), capture(chatRequest)) } returns response()
+                        }
+                    }
+                    val adapter = adapter(api).apply {
+                        useResponseApi = responses
+                        parallelToolCalls = parallel
+                    }
+                    val tools = if (hasTools) listOf(tool) else emptyList()
+                    if (stream) adapter.completeStream("", emptyList(), tools).toList()
+                    else adapter.complete("", emptyList(), tools)
+                    val body = com.google.gson.Gson().toJsonTree(
+                        if (responses) responsesRequest.captured else chatRequest.captured
+                    ).asJsonObject
+                    assertEquals(hasTools && parallel != null, body.has("parallel_tool_calls"))
+                    assertEquals(parallel.takeIf { hasTools }, body.get("parallel_tool_calls")?.asBoolean)
+                }
+            }
+        }
+    }
+
+    @Test
     fun serviceTier_responsesComplete_andStream_matchHeaderBodyAndEndpoint() = runTest {
         for (tier in listOf(null, "fast", "ultrafast")) {
             for (stream in listOf(false, true)) {

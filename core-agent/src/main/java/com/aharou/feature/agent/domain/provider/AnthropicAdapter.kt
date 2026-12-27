@@ -48,6 +48,10 @@ class AnthropicAdapter @Inject constructor(
 
     /** 是否启用显式缓存断点（cache_control）。默认开启；第三方兼容网关严格校验未知字段时由设置项关闭。 */
     var cacheBreakpointsEnabled: Boolean = true
+    var cacheOneHourEnabled: Boolean = false
+
+    private val cacheBreakpoint: Map<String, String>
+        get() = if (cacheOneHourEnabled) CACHE_BREAKPOINT + ("ttl" to "1h") else CACHE_BREAKPOINT
 
     /** 自定义请求头：占位符替换后写出，完全覆盖同名默认头。 */
     override var customHeaders: Map<String, String> = emptyMap()
@@ -75,7 +79,7 @@ class AnthropicAdapter @Inject constructor(
                 description = tool.description,
                 input_schema = tool.toJsonSchema(),
                 // 断点预算有限（每请求最多 4 个），tools 只打最后一个。
-                cache_control = if (cacheBreakpointsEnabled && index == tools.lastIndex) CACHE_BREAKPOINT else null
+                cache_control = if (cacheBreakpointsEnabled && index == tools.lastIndex) cacheBreakpoint else null
             )
         }
 
@@ -159,7 +163,7 @@ class AnthropicAdapter @Inject constructor(
                 name = tool.name,
                 description = tool.description,
                 input_schema = tool.toJsonSchema(),
-                cache_control = if (cacheBreakpointsEnabled && index == tools.lastIndex) CACHE_BREAKPOINT else null
+                cache_control = if (cacheBreakpointsEnabled && index == tools.lastIndex) cacheBreakpoint else null
             )
         }
 
@@ -573,14 +577,14 @@ class AnthropicAdapter @Inject constructor(
                 val msg = result[idx]
                 val newContent = when (val c = msg.content) {
                     is String -> listOf(
-                        AnthropicContentBlock(type = "text", text = c, cache_control = CACHE_BREAKPOINT)
+                        AnthropicContentBlock(type = "text", text = c, cache_control = cacheBreakpoint)
                     )
                     is List<*> -> {
                         val blocks = c.map { it as AnthropicContentBlock }
                         val lastText = blocks.indexOfLast { it.type == "text" }
                         if (lastText >= 0) {
                             blocks.mapIndexed { i, b ->
-                                if (i == lastText) b.copy(cache_control = CACHE_BREAKPOINT) else b
+                                if (i == lastText) b.copy(cache_control = cacheBreakpoint) else b
                             }
                         } else {
                             blocks
@@ -603,7 +607,7 @@ class AnthropicAdapter @Inject constructor(
             mapOf(
                 "type" to "text",
                 "text" to systemPrompt,
-                "cache_control" to CACHE_BREAKPOINT
+                "cache_control" to cacheBreakpoint
             )
         )
     }

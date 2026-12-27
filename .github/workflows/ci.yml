@@ -75,6 +75,16 @@ jobs:
           path: ${{ matrix.report }}/**
           retention-days: 7
           if-no-files-found: error
+      - name: Summarize foundation tests
+        if: ${{ !cancelled() && matrix.report != '' }}
+        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        with:
+          name: Foundation (${{ matrix.module }})
+          path: ${{ matrix.report }}/TEST-*.xml
+          reporter: java-junit
+          use-actions-summary: 'true'
+          fail-on-error: 'true'
+          fail-on-empty: 'true'
 
   feature-tests:
     name: App feature regressions
@@ -94,7 +104,9 @@ jobs:
       - name: Set up verification
         uses: ./.github/actions/setup-verification
       - name: Check CI layering contract
-        run: python3 scripts/test_ci_layers.py
+        run: |
+          python3 scripts/test_ci_layers.py
+          python3 scripts/test_ci_reporting.py
       # All domains use :app:testArmsoloDebugUnitTest, NOT independently compiled features.
       # Gradle reuses the app compilation between steps; each domain archives its own XML.
       - name: Test agent domain
@@ -249,6 +261,16 @@ jobs:
           path: /tmp/unit.log
           retention-days: 7
           if-no-files-found: warn
+      - name: Summarize disjoint feature tests
+        if: ${{ !cancelled() }}
+        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        with:
+          name: App domains and core-agent
+          path: app/build/test-results/ciGroups/*/TEST-*.xml,core-agent/build/test-results/test/TEST-*.xml
+          reporter: java-junit
+          use-actions-summary: 'true'
+          fail-on-error: 'true'
+          fail-on-empty: 'true'
 
   combination:
     name: Combined quality gates

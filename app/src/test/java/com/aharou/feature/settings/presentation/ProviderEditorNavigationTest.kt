@@ -47,6 +47,9 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.aharou.feature.agent.domain.middleware.RequestMiddleware
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -191,6 +194,63 @@ class ProviderEditorNavigationTest {
     private fun back() = compose.onNodeWithContentDescription(
         compose.activity.getString(R.string.common_back)
     ).performClick()
+
+    @Test
+    fun openaiShortcutSavesFalseAndPreservesNestedRaw() {
+        val raw = """{"enabled":false,"modelMap":{"alias":"actual"},"future":{"keep":[false,null]}}"""
+        open(fixture().copy(type = ProviderType.OPENAI, requestMiddleware = raw))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_parallel_tool_calls").performScrollTo().performClick()
+        compose.onNodeWithText("禁用").performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.runOnIdle {
+            val saved = RequestMiddleware.shortcutRoot(saves.single().requestMiddleware)
+            assertEquals(JsonPrimitive(false), saved["parallelToolCalls"])
+            assertEquals(RequestMiddleware.shortcutRoot(raw), kotlinx.serialization.json.JsonObject(saved - "parallelToolCalls"))
+        }
+    }
+
+    @Test
+    fun openaiShortcutDefaultClearsExplicitFalse() {
+        open(fixture().copy(type = ProviderType.OPENAI, requestMiddleware = """{"parallelToolCalls":false}"""))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_parallel_tool_calls").performScrollTo().performClick()
+        compose.onNodeWithText("跟随服务端").performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.runOnIdle { assertEquals(null, RequestMiddleware.parseConfig(saves.single().requestMiddleware)?.parallelToolCalls) }
+    }
+
+    @Test
+    fun cacheHourPreferenceSavesWithoutEnablingBreakpoints() {
+        open(fixture().copy(type = ProviderType.ANTHROPIC, anthropicCacheBreakpoints = false, requestMiddleware = "{}"))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_anthropic_cache_one_hour").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.runOnIdle {
+            assertEquals(true, RequestMiddleware.parseConfig(saves.single().requestMiddleware)?.anthropicCacheOneHour)
+            assertEquals(false, saves.single().anthropicCacheBreakpoints)
+        }
+    }
+
+    @Test
+    fun malformedRawDisablesShortcutInsteadOfResettingIt() {
+        open(fixture().copy(type = ProviderType.OPENAI, requestMiddleware = "{"))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_parallel_tool_calls").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("请求中间件 JSON、字段类型或版本无效。请先修正原文，快捷设置不会覆盖原配置。").assertExists()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.runOnIdle { assertTrue(saves.all { it.requestMiddleware == "{" }) }
+    }
+
+    @Test fun geminiHidesNativeShortcuts() = assertNoShortcut(ProviderType.GEMINI)
+    @Test fun localHidesNativeShortcuts() = assertNoShortcut(ProviderType.LOCAL)
+
+    private fun assertNoShortcut(type: ProviderType) {
+        open(fixture().copy(type = type))
+        compose.onNodeWithTag("provider_detail_section_middleware").performScrollTo().performClick()
+        compose.onNodeWithTag("provider_parallel_tool_calls").assertDoesNotExist()
+        compose.onNodeWithTag("provider_anthropic_cache_one_hour").assertDoesNotExist()
+    }
 
     private fun fixture() = AIProviderConfig(
         id = "provider-navigation-fixture",

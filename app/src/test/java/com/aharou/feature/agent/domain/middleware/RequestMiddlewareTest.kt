@@ -365,6 +365,29 @@ class RequestMiddlewareTest {
     }
 
     @Test
+    fun shortcut_patch_preserves_wrapped_raw_and_nullable_defaults() {
+        val raw = """{"version":1,"enabled":false,"future":{"nested":[false,null]},"parallelToolCalls":false}"""
+        val wrapped = JsonPrimitive(JsonPrimitive(raw).toString()).toString()
+        val original = RequestMiddleware.shortcutRoot(wrapped)
+        assertEquals(JsonPrimitive(false), original["parallelToolCalls"])
+        val patched = RequestMiddleware.shortcutRoot(RequestMiddleware.patchShortcut(wrapped, "anthropicCacheOneHour", true))
+        assertEquals(original, JsonObject(patched - "anthropicCacheOneHour"))
+        val cleared = RequestMiddleware.patchShortcut(patched.toString(), "parallelToolCalls", null)
+        assertFalse(RequestMiddleware.shortcutRoot(cleared).containsKey("parallelToolCalls"))
+        assertNull(RequestMiddleware.parseConfig(cleared)?.parallelToolCalls)
+        assertEquals(true, RequestMiddleware.parseConfig(cleared)?.anthropicCacheOneHour)
+        assertEquals(false, RequestMiddleware.parseConfig(cleared)?.enabled)
+    }
+
+    @Test
+    fun shortcut_patch_rejects_unknown_keys_and_null_cache_preference() {
+        assertTrue(runCatching { RequestMiddleware.patchShortcut("{}", "unknown", true) }.isFailure)
+        assertTrue(runCatching { RequestMiddleware.patchShortcut("{}", "anthropicCacheOneHour", null) }.isFailure)
+        assertEquals(false, RequestMiddleware.parseConfig("{}")?.anthropicCacheOneHour)
+        assertNull(RequestMiddleware.parseConfig("{}")?.parallelToolCalls)
+    }
+
+    @Test
     fun parseConfig_acceptsDoubleEncodedJson() {
         // 配置通道的字符串字段可能把整段 JSON 再编码一次，落盘成 "{\"systemPrompt\":\"x\"}"
         val wrapped = "\"{\\\"systemPrompt\\\":\\\"先输出[MW-OK]\\\"}\""

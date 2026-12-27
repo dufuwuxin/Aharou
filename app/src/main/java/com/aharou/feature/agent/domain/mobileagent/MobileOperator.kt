@@ -7,6 +7,9 @@ import com.aharou.feature.agent.data.local.entity.LlmCallRecordEntity
 import com.aharou.feature.agent.data.remote.anthropic.AnthropicApi
 import com.aharou.feature.agent.data.remote.gemini.GeminiApi
 import com.aharou.feature.agent.data.remote.openai.OpenAIApi
+import com.aharou.feature.agent.domain.middleware.applyProviderMiddleware
+import com.aharou.feature.agent.domain.middleware.applyProviderParamOverrides
+import com.aharou.feature.agent.domain.middleware.projectMiddlewareTransport
 import com.aharou.feature.agent.domain.model.AgentMessage
 import android.os.SystemClock
 import com.aharou.feature.agent.domain.privacy.maskIfNeeded
@@ -520,7 +523,9 @@ class MobileOperator @Inject constructor(
         }
         provider.apiKey = providerKeyRotator.activeKey(config, sessionId) ?: return null
         provider.baseUrl = config.baseUrl
-        provider.model = config.effectiveModel
+        provider.model = applyProviderMiddleware(
+            config.requestMiddleware, config.id, config.type.name, config.effectiveModel, "",
+        ).actualModel
         provider.useFullUrl = config.useFullUrl
         provider.useResponseApi = config.useResponseApi
         provider.providerId = config.id
@@ -529,10 +534,15 @@ class MobileOperator @Inject constructor(
         val metadata = modelMetadataService.resolve(config.id, config.type, config.effectiveModel)
         provider.maxOutputTokens = metadata.outputTokens
         provider.temperature = if (metadata.supportsCustomTemperature) fixedTemperature(config.effectiveModel) else null
+        applyProviderParamOverrides(
+            config.requestMiddleware, config.id, config.type.name, config.effectiveModel, provider, provider.model,
+        )
         provider.firstByteTimeoutMs = generalSettingsRepository.firstByteTimeoutMs()
         provider.streamIdleTimeoutMs = generalSettingsRepository.streamIdleTimeoutMs()
         provider.maxNetworkRetries = generalSettingsRepository.maxNetworkRetries()
-        return providerRequestLimiter.wrap(config.id, config.maxConcurrentRequests, provider)
+        return providerRequestLimiter.wrap(
+            config.id, config.maxConcurrentRequests, projectMiddlewareTransport(config.requestMiddleware, provider),
+        )
     }
 
     companion object {

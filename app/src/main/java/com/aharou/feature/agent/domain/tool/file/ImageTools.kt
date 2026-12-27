@@ -11,6 +11,9 @@ import com.aharou.feature.agent.data.remote.gemini.GeminiApi
 import com.aharou.feature.agent.data.remote.openai.OpenAIApi
 import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.model.AgentImage
+import com.aharou.feature.agent.domain.middleware.applyProviderMiddleware
+import com.aharou.feature.agent.domain.middleware.applyProviderParamOverrides
+import com.aharou.feature.agent.domain.middleware.projectMiddlewareTransport
 import com.aharou.feature.agent.domain.model.AgentMessage
 import com.aharou.feature.agent.domain.ocr.TesseractOcrEngine
 import com.aharou.feature.agent.domain.provider.AIProvider
@@ -95,7 +98,7 @@ class ViewImageTool @Inject constructor(
         "detail" to ToolParameter(
             name = "detail",
             type = ParameterType.STRING,
-            description = "清晰度：high（默认，大图压缩到最长边 1536）；original（原样直传，多张大图可能超限失败）；low（压缩到最长边 512 省 token）。",
+            description = "清晰度：high（默认，大图压缩到最长边 1536）；original（仅支持 JPEG/PNG/WebP/GIF，原图最大 4 MiB）；low（压缩到最长边 512 省 token）。",
             required = false,
             enum = listOf("low", "high", "original")
         )
@@ -161,7 +164,7 @@ class ViewImageTool @Inject constructor(
     }
 
     private suspend fun createSession(access: FileAccessProvider, images: List<String>, prompt: String, detail: String, sessionId: String?): ToolResult {
-        // 按 detail 档位逐张编码：original 全部原样；high 小图原样、大图压缩；low 全部压缩。
+        // 按 detail 档位逐张编码：original 支持格式且不超 4 MiB 才原样；high 小图原样、大图压缩；low 全部压缩。
         val encoded = mutableListOf<AgentImage>()
         for (path in images) {
             when (val r = encodeImage(access, path, detail)) {
@@ -355,7 +358,9 @@ class ViewImageTool @Inject constructor(
         }
         provider.apiKey = config.firstUsableApiKey
         provider.baseUrl = config.baseUrl
-        provider.model = config.effectiveModel
+        provider.model = applyProviderMiddleware(
+            config.requestMiddleware, config.id, config.type.name, config.effectiveModel, "",
+        ).actualModel
         provider.useFullUrl = config.useFullUrl
         provider.useResponseApi = config.useResponseApi
         provider.providerId = config.id
@@ -364,10 +369,15 @@ class ViewImageTool @Inject constructor(
         val metadata = modelMetadataService.resolve(config.id, config.type, config.effectiveModel)
         provider.maxOutputTokens = metadata.outputTokens
         provider.temperature = if (metadata.supportsCustomTemperature) fixedTemperature(config.effectiveModel) else null
+        applyProviderParamOverrides(
+            config.requestMiddleware, config.id, config.type.name, config.effectiveModel, provider, provider.model,
+        )
         provider.firstByteTimeoutMs = generalSettingsRepository.firstByteTimeoutMs()
         provider.streamIdleTimeoutMs = generalSettingsRepository.streamIdleTimeoutMs()
         provider.maxNetworkRetries = generalSettingsRepository.maxNetworkRetries()
-        return providerRequestLimiter.wrap(config.id, config.maxConcurrentRequests, provider)
+        return providerRequestLimiter.wrap(
+            config.id, config.maxConcurrentRequests, projectMiddlewareTransport(config.requestMiddleware, provider),
+        )
     }
 
     private fun encodeImage(access: FileAccessProvider, path: String, detail: String): EncodeOutcome {
@@ -386,13 +396,22 @@ class ViewImageTool @Inject constructor(
                 return EncodeOutcome.Fail("不是支持的图片文件: $path", "UNSUPPORTED_IMAGE")
             }
 
-            val originalOk = sourceMime in ORIGINAL_MIME_TYPES
+            val originalOk = ImageCompressor.supportsOriginalMime(sourceMime)
             val encoded = when (detail) {
+                "original" -> when {
+                    !originalOk -> return EncodeOutcome.Fail("原图格式不受支持: $sourceMime", "UNSUPPORTED_IMAGE")
+                    !ImageCompressor.originalSizeWithinLimit(fileSize) -> return EncodeOutcome.Fail("原图超过 4 MiB 上限", "IMAGE_TOO_LARGE")
+                    else -> originalImage(access, path, bounds, sourceMime, fileSize)
+                }
                 "low" -> encodeJpeg(file, ImageCompressor.LOW_MAX_EDGE, ImageCompressor.LOW_TARGET_BYTES, detail)
-                else -> if (originalOk && fileSize <= MAX_ORIGINAL_BYTES) {
+                else -> if (
+                    originalOk &&
+                    maxOf(bounds.width, bounds.height) <= ImageCompressor.HIGH_MAX_EDGE &&
+                    fileSize <= ImageCompressor.HIGH_TARGET_BYTES
+                ) {
                     originalImage(access, path, bounds, sourceMime, fileSize)
                 } else {
-                    encodeJpeg(file, ImageCompressor.HIGH_MAX_EDGE, ImageCompressor.HIGH_TARGET_BYTES, detail)
+                    encodeJpeg(file, ImageCompressor.HIGH_MAX_EDGE, ImageCompressor.HIGH_TARGET_BYTES, "high")
                 }
             }
             EncodeOutcome.Ok(
@@ -459,8 +478,6 @@ class ViewImageTool @Inject constructor(
     private companion object {
         const val TAG = "ImageTools"
         const val MAX_IMAGES = 5
-        const val MAX_ORIGINAL_BYTES = 4 * 1024 * 1024
         val SUPPORTED_DETAILS = setOf("low", "high", "original")
-        val ORIGINAL_MIME_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
     }
 }

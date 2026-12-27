@@ -2,7 +2,10 @@ package com.aharou.feature.agent.domain.middleware
 
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.domain.provider.AIProvider
+import com.aharou.feature.agent.domain.provider.AnthropicAdapter
+import com.aharou.feature.agent.domain.provider.OpenAIAdapter
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /**
  * 把声明式中间件的 `paramOverrides` 落到 provider 实例上。
@@ -20,10 +23,12 @@ fun applyProviderParamOverrides(
     providerType: String,
     model: String,
     provider: AIProvider,
+    actualModel: String = model,
 ) {
     val config = RequestMiddleware.parseConfig(rawConfig)?.takeIf { it.enabled } ?: return
-    if (config.paramOverrides.isEmpty()) return
-    val ctx = MiddlewareContext(providerId, providerType, model, model)
+    if (provider is AnthropicAdapter) provider.cacheOneHourEnabled = config.anthropicCacheOneHour
+    if (provider is OpenAIAdapter) provider.parallelToolCalls = config.parallelToolCalls
+    val ctx = MiddlewareContext(providerId, providerType, model, actualModel)
     for (rule in config.paramOverrides) {
         if (!ruleMatches(rule, ctx)) continue
         when (rule.path.trim().lowercase()) {
@@ -35,9 +40,16 @@ fun applyProviderParamOverrides(
                 val value = (rule.value as? JsonPrimitive)?.content?.toIntOrNull()
                 if (rule.op == ParamOp.REMOVE) {
                     provider.maxOutputTokens = null
+                    if (provider is OpenAIAdapter) provider.maxOutputTokensOverride = null
                 } else if (value != null) {
                     provider.maxOutputTokens = value
+                    if (provider is OpenAIAdapter) provider.maxOutputTokensOverride = value
                 }
+            }
+            "parallel_tool_calls" -> if (provider is OpenAIAdapter) {
+                val value = (rule.value as? JsonPrimitive)?.booleanOrNull
+                if (rule.op == ParamOp.REMOVE) provider.parallelToolCalls = null
+                else if (value != null) provider.parallelToolCalls = value
             }
             else -> FileLogger.w("ProviderParamOverrides", "跳过不支持的参数路径：${rule.path}")
         }

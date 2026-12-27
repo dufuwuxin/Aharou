@@ -25,6 +25,7 @@ import com.aharou.feature.agent.domain.tool.file.runFileOpWithTimeout
 import com.aharou.core.util.FileLogger
 import com.aharou.core.util.LineDiff
 import com.aharou.feature.workspace.domain.FileAccessProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -341,7 +342,10 @@ class EditFileTool @Inject constructor(
     ): ToolResult? {
         val recorded = versions.get(sessionId, key) ?: return null
         val current = runCatching { runFileOpWithTimeout { access.fingerprint(path) } }
-            .onFailure { FileLogger.w(TAG, "edit_file 无法计算当前指纹，跳过版本校验: $key", it) }
+            .onFailure {
+                if (it is CancellationException) throw it
+                FileLogger.w(TAG, "edit_file 无法计算当前指纹，跳过版本校验: $key", it)
+            }
             .getOrNull() ?: return null
         if (recorded == current) return null
         FileLogger.w(TAG, "edit_file 拒绝过期写: $key（记录版本与当前不一致）")
@@ -461,6 +465,8 @@ class EditFileTool @Inject constructor(
                     "hunks" to hunksJson
                 ))
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             FileLogger.e(TAG, "edit_file 异常", e)
             ToolResult.Error(e.message ?: "编辑文件失败", "EDIT_ERROR")

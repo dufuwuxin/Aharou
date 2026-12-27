@@ -29,6 +29,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  cipulse:
+    name: CI duration report
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Describe CI duration
+        id: audit
+        uses: techvaness/CiPulse@0fb3db3203f9e951043b1fe29747cd73ff2d0dc0 # v1.0.0
+        with:
+          repo: ${{ github.repository }}
+          workflow: ci.yml
+          runs: '50'
+          issue: 'never'
+          summary: 'true'
+          workflow-rules: 'false'
+          fail-on: 'never'
+      - name: Upload CI duration report
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ci-duration-report
+          path: |
+            ${{ steps.audit.outputs.report-json }}
+            ${{ steps.audit.outputs.report-html }}
+          retention-days: 7
+          if-no-files-found: error
+
   lint:
     name: Super-Linter
     runs-on: ubuntu-latest
@@ -50,6 +80,34 @@ jobs:
           MULTI_STATUS: "false"
           ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: "false"
           VALIDATE_JSCPD: "false"
+
+  git-whatelse:
+    name: Git history companion-file review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted base history
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch exact pull request head
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git fetch --no-tags origin "$PR_HEAD_SHA"
+      - name: Suggest companion files from Git history
+        uses: cynkai/git-whatelse@192b6c95a03c753870f4677eac723be9adee851a
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          require-full-history: "true"
+          pr-comment: "false"
+          use-config: "false"
+          summary-notice: "true"
 
   aislop:
     name: aislop AI-code quality gate

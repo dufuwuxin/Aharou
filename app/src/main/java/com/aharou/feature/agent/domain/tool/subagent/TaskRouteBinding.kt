@@ -23,7 +23,7 @@ class TaskRouteBinding @Inject constructor(
 
     suspend fun prepare(parent: ChatSessionEntity, provider: String?, model: String?): Selection {
         val selection = parent.providerId?.takeIf { it.isNotBlank() } ?: defaults.getDefaultProviderId()
-        val id = ModelRouteGroup.idFromSelection(selection)
+        val id = groups.routeForSession(parent.id) ?: ModelRouteGroup.idFromSelection(selection)
         if (id == null) return Selection(RouteModelBinding(provider, model), parent.id, null, false)
         val group = groups.get(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
         val ordered = provider == null && model == null
@@ -42,10 +42,21 @@ class TaskRouteBinding @Inject constructor(
 
     suspend fun saveMember(session: ChatSessionEntity, selection: Selection, save: suspend () -> Unit) {
         if (selection.group == null) { save(); return }
-        groups.markMember(session.id, true)
-        try { save() }
-        catch (failure: Throwable) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { groups.markMember(session.id, false) }
+        try {
+            groups.markMember(session.id, true)
+            if (selection.ordered) groups.bindSessionRoute(session.id, requireNotNull(selection.group).id)
+            save()
+        } catch (failure: Throwable) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                if (selection.ordered) {
+                    try { groups.bindSessionRoute(session.id, null) } catch (cleanupFailure: Throwable) {
+                        if (cleanupFailure !== failure) failure.addSuppressed(cleanupFailure)
+                    }
+                }
+                try { groups.markMember(session.id, false) } catch (cleanupFailure: Throwable) {
+                    if (cleanupFailure !== failure) failure.addSuppressed(cleanupFailure)
+                }
+            }
             throw failure
         }
     }
