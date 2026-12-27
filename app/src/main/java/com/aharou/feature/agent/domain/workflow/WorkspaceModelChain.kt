@@ -34,6 +34,12 @@ class WorkspaceModelChain @Inject constructor(
 
     fun configured(session: String?): Boolean = session != null && plans.containsKey(session)
 
+    fun routeSelection(session: String?): String? {
+        val plan = session?.let(plans::get) ?: return null
+        return plan.chain.getOrNull(plan.cursor)?.providerId
+            ?.takeIf { com.aharou.feature.settings.domain.model.ModelRouteGroup.idFromSelection(it) != null }
+    }
+
     suspend fun current(session: String?): AIProviderConfig? {
         val plan = session?.let(plans::get) ?: return null
         return resolveFrom(session, plan) ?: error("工作区模型列表已耗尽")
@@ -48,10 +54,15 @@ class WorkspaceModelChain @Inject constructor(
     private suspend fun resolveFrom(session: String, plan: Plan): AIProviderConfig? {
         for (index in plan.cursor until plan.chain.size) {
             val target = plan.chain[index]
-            val config = providers.getProviderById(target.providerId) ?: continue
-            if (!config.isEnabled || !config.hasUsableApiKey || target.model.isBlank()) continue
+            val config = if (com.aharou.feature.settings.domain.model.ModelRouteGroup.idFromSelection(target.providerId) != null) {
+                defaultModels.resolveRoute(target.providerId, session, providers)
+            } else {
+                val provider = providers.getProviderById(target.providerId) ?: continue
+                if (!provider.isEnabled || !provider.hasUsableApiKey || target.model.isBlank()) continue
+                provider.copy(selectedModel = target.model)
+            }
             plans[session] = plan.copy(cursor = index)
-            return config.copy(selectedModel = target.model)
+            return config
         }
         plans[session] = plan.copy(cursor = plan.chain.size)
         return null

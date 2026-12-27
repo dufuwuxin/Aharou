@@ -58,10 +58,13 @@ class RouteSessionValidationTest {
         val main = child.copy(id = "main", parentId = null, providerId = group.selectionId, model = "g")
         coEvery { groups.get(group.id) } returns group
         coEvery { providers.getProviderById("a") } returns provider.copy(id = "a", models = listOf("A"), isEnabled = false)
-        coEvery { providers.getProviderById("b") } returns provider.copy(selectedModel = "Other")
+        coEvery { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) } coAnswers {
+            thirdArg<List<ModelRouteMember>>().first()
+        }
 
         for (firstProviderMissing in listOf(false, true)) {
             if (firstProviderMissing) coEvery { providers.getProviderById("a") } returns null
+            coEvery { providers.getProviderById("b") } returns provider.copy(id = "b", selectedModel = "Other")
             val selected = requireNotNull(defaults.resolveRouting(main, providers))
             assertEquals("b", selected.id)
             assertEquals("B", selected.effectiveModel)
@@ -72,13 +75,12 @@ class RouteSessionValidationTest {
         val group = ModelRouteGroup("g", "Group", listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")))
         coEvery { groups.get(group.id) } returns group
         coEvery { providers.getProviderById("a") } returns null
-        coEvery { providers.getProviderById("b") } returns provider.copy(models = listOf("Other"))
-        coEvery { providers.getProviderById("a") } returns null
         coEvery { providers.getProviderById("b") } returns null
 
         val failure = runCatching { defaults.resolveRoute(group.selectionId, "main", providers) }.exceptionOrNull()
         assertTrue(failure is IllegalArgumentException)
         assertEquals("MODEL_ROUTE_MODEL_UNAVAILABLE", failure?.message)
+        coVerify(exactly = 0) { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test fun removedGroupKeepsItsDistinctError() = runTest {
@@ -130,10 +132,17 @@ class RouteSessionValidationTest {
         val selections = mockk<DefaultModelSettingsRepository>()
         val sessions = mockk<SessionUseCase>()
         val main = child.copy(id = "main", parentId = null, providerId = "route:g", model = "g")
+        coEvery { groups.routeForSession("main") } returns null
+        coEvery { groups.get("g") } returns group
+        coEvery { providers.getProviderById("a") } returns provider.copy(id = "a", models = listOf("A"))
+        coEvery { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) } coAnswers {
+            thirdArg<List<ModelRouteMember>>().first()
+        }
         coEvery { sessions.getSessionById("main") } returns main
         coEvery { selections.isRouteSelection(main) } returns true
         val chain = WorkspaceModelChain(settings, providers).apply { defaultModels = selections; this.sessions = sessions }
-        assertNull(chain.begin("/project", "main", true))
+        val error = runCatching { chain.begin("/project", "main", true) }.exceptionOrNull()
+        assertEquals("MODEL_ROUTE_PROVIDER_REMOVED", error?.message)
         assertNull(chain.current("main"))
         coVerify(exactly = 0) { settings.get(any()) }
     }
