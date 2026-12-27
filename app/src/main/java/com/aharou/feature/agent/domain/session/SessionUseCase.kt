@@ -284,7 +284,7 @@ class SessionUseCase @Inject constructor(
     }
 
     suspend fun updateProviderModel(sessionId: String, providerId: String?, model: String?) {
-        if (::modelRoutes.isInitialized) modelRoutes.bindSessionRoute(sessionId, null)
+        if (::modelRoutes.isInitialized) modelRoutes.clearSessionRouteAllocations(sessionId)
         chatSessionDao.updateProviderModel(sessionId, providerId, model)
     }
 

@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aharou.core.theme.Spacing
 import com.aharou.core.theme.semanticColors
+import com.aharou.core.ui.AppSwitch
 import com.aharou.feature.settings.domain.model.KeyRotationStrategy
 import com.aharou.feature.settings.domain.model.MAX_KEY_WEIGHT
 import com.aharou.feature.settings.domain.model.ProviderKey
@@ -118,6 +119,63 @@ import androidx.compose.ui.res.stringResource
 import com.aharou.R
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+
+@Composable
+internal fun ProviderKeyPoolCard(
+    enabled: Boolean,
+    keys: List<ProviderKey>,
+    strategy: KeyRotationStrategy,
+    onEnabledChange: (Boolean) -> Unit,
+    onManage: () -> Unit
+) {
+    SettingsGroup {
+        SettingsRow(
+            title = stringResource(R.string.provider_multi_key_title),
+            subtitle = stringResource(R.string.provider_multi_key_subtitle),
+            onClick = { onEnabledChange(!enabled) },
+            trailing = {
+                AppSwitch(
+                    checked = enabled,
+                    onCheckedChange = { onEnabledChange(it) },
+                    modifier = Modifier.size(48.dp)
+                )
+            }
+        )
+        if (enabled) {
+            SettingsDivider()
+            if (keys.isEmpty()) {
+                SettingsRow(
+                    title = stringResource(R.string.provider_multi_key_empty),
+                    onClick = onManage
+                )
+            } else {
+                keys.forEachIndexed { index, key ->
+                    SettingsRow(
+                        title = stringResource(R.string.provider_multi_key_item, index + 1),
+                        subtitle = key.value.maskedKeyPreview().takeIf(String::isNotBlank),
+                        onClick = onManage
+                    )
+                    if (index != keys.lastIndex) SettingsDivider()
+                }
+            }
+            SettingsDivider()
+            SettingsRow(
+                title = stringResource(R.string.provider_multi_key_manage),
+                subtitle = stringResource(
+                    R.string.provider_multi_key_summary,
+                    keys.count { it.value.isNotBlank() },
+                    stringResource(
+                        when (strategy) {
+                            KeyRotationStrategy.SEQUENTIAL -> R.string.provider_multi_key_strategy_sequential
+                            KeyRotationStrategy.ROUND_ROBIN -> R.string.provider_multi_key_strategy_round_robin
+                        }
+                    )
+                ),
+                onClick = onManage
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

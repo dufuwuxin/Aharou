@@ -58,6 +58,75 @@ class ModelRouteGroupRepositoryTest {
         }
     }
 
+    @Test fun recipientsSharingARouteGroupGetDistinctModelsAndStableBindingsAcrossRepositories() = runTest {
+        val route = existing.copy(
+            models = listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B"), ModelRouteMember("c", "C")),
+            strategy = ModelRouteStrategy.ORDERED,
+        )
+        val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(route))))
+        val firstRepository = ModelRouteGroupRepository(store)
+        val secondRepository = ModelRouteGroupRepository(store)
+        val group = firstRepository.get(route.id)!!
+
+        val first = firstRepository.allocateRecipient("recipient-one", group, group.models)
+        val second = secondRepository.allocateRecipient("recipient-two", group, group.models)
+        val firstAgain = secondRepository.allocateRecipient("recipient-one", group, group.models)
+        val anotherProjectRecipient = secondRepository.allocateRecipient("recipient-three", group, group.models)
+        val reopened = ModelRouteGroupRepository(store).allocateRecipient("recipient-one", group, group.models)
+
+        assertEquals(ModelRouteMember("a", "A"), first)
+        assertEquals(ModelRouteMember("b", "B"), second)
+        assertEquals(ModelRouteMember("c", "C"), anotherProjectRecipient)
+        assertEquals(first, firstAgain)
+        assertEquals(first, reopened)
+    }
+
+    @Test fun concurrentRecipientReservationsUseDistinctMembers() = runTest {
+        val route = existing.copy(models = listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")))
+        val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(route))))
+        val first = ModelRouteGroupRepository(store)
+        val second = ModelRouteGroupRepository(store)
+        val group = first.get(route.id)!!
+
+        val assignments = listOf(
+            async { first.allocateRecipient("recipient-one", group, group.models) },
+            async { second.allocateRecipient("recipient-two", group, group.models) },
+        ).awaitAll()
+
+        assertEquals(setOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")), assignments.toSet())
+    }
+
+    @Test fun clearingSessionBindingAndDeletingGroupRemoveRecipientAllocations() = runTest {
+        val route = existing.copy(models = listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")))
+        val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(route))))
+        val repository = ModelRouteGroupRepository(store)
+        repository.allocateRecipient("session", route, route.models)
+        repository.bindSessionRoute("session", route.id)
+        repository.bindSessionRoute("other-session", route.id)
+        assertTrue(store.current.value.asMap().keys.any { it.name.startsWith("recipient_route_") })
+
+        repository.clearSessionRouteAllocations("session")
+        assertNull(repository.recipientAllocation("session", route.id))
+        assertEquals(route.id, repository.routeForSession("other-session"))
+
+        repository.allocateRecipient("other-session", route, route.models)
+        assertTrue(repository.delete(route.id))
+        assertNull(repository.routeForSession("other-session"))
+        assertFalse(store.current.value.asMap().keys.any { it.name.startsWith("recipient_route_") })
+    }
+
+    @Test fun failedRecipientCanBeReassignedAndThenRemainsBoundToReplacement() = runTest {
+        val route = existing.copy(models = listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")))
+        val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(route))))
+        val repository = ModelRouteGroupRepository(store)
+        val first = repository.allocateRecipient("recipient", route, route.models)
+        val replacement = repository.allocateRecipient("recipient", route, route.models, excluded = first, replaceExisting = true)
+
+        assertEquals(ModelRouteMember("a", "A"), first)
+        assertEquals(ModelRouteMember("b", "B"), replacement)
+        assertEquals(replacement, repository.allocateRecipient("recipient", route, route.models))
+    }
+
     @Test fun corruptConfigurationFailsReadsAndEveryMutationWithoutReplacingPreferences() = runTest {
         val invalid = listOf(
             "{broken",

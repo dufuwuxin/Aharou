@@ -1,8 +1,10 @@
 package com.aharou.feature.agent.domain.workflow
 
+import com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository
 import com.aharou.feature.settings.data.repository.WorkspaceModelChainRepository
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.FallbackTarget
+import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import io.mockk.every
@@ -17,6 +19,7 @@ class WorkspaceModelChainTest {
     private val settings = mockk<WorkspaceModelChainRepository> { every { revision(any()) } returns 0L }
     private val providers = mockk<AIProviderRepository>()
     private val router = WorkspaceModelChain(settings, providers)
+    private val defaultModels = mockk<DefaultModelSettingsRepository>()
     private fun provider(id: String) = AIProviderConfig(id = id, name = id, type = ProviderType.OPENAI,
         apiKey = "test-key", baseUrl = "https://example.invalid", defaultModel = "default")
 
@@ -57,6 +60,17 @@ class WorkspaceModelChainTest {
         coEvery { providers.getProviderById("b") } returns null
         assertTrue(runCatching { router.begin("/one", "s", true) }.isFailure)
     }
+    @Test fun routeGroupWorkspaceEntryUsesRequestRouteAndExposesItsSelection() = runTest {
+        val group = ModelRouteGroup("g", "Shared", listOf())
+        coEvery { settings.get("/project") } returns listOf(FallbackTarget(group.selectionId, group.id))
+        coEvery { defaultModels.resolveRoute(group.selectionId, "session", providers) } returns provider("a").copy(selectedModel = "model-a")
+        router.defaultModels = defaultModels
+
+        assertEquals("model-a", router.begin("/project", "session", true)?.effectiveModel)
+        assertEquals(group.selectionId, router.routeSelection("session"))
+        coVerify(exactly = 1) { defaultModels.resolveRoute(group.selectionId, "session", providers) }
+    }
+
     @Test fun savingSameChainResetsNextTurnButPreservesTheRunningPlan() = runTest {
         var revision = 0L
         every { settings.revision("/one") } answers { revision }
