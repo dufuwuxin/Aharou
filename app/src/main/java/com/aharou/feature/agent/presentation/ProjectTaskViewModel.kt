@@ -144,6 +144,22 @@ class ProjectTaskViewModel @Inject constructor(
         mutable.update { it.copy(projects = stores.values.flatMap { store -> store.projects }.sortedByDescending { it.createdAt }) }
     }
 
+    /** Explicit plan/task links only; workspace equality alone does not make a session project-owned. */
+    fun projectSessionIdsByProject(): Map<String, Set<String>> = buildMap {
+        repository.snapshots.value.values.forEach { snapshot ->
+            snapshot.projects.forEach { project ->
+                val linked = project.flowSessionIds.toMutableSet()
+                snapshot.tasks.asSequence()
+                    .filter { it.projectId == project.id }
+                    .forEach { task ->
+                        linked.addAll(task.sessionIds)
+                        linked.addAll(task.processSessionIds)
+                    }
+                if (linked.isNotEmpty()) put(project.id, linked)
+            }
+        }
+    }
+
     fun workspace(path: String) {
         if (path == mutable.value.workspace && !mutable.value.loading) return
         if (path != anticipatedWorkspace) selectionEpoch++

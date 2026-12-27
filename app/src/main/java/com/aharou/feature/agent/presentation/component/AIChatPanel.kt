@@ -140,6 +140,7 @@ fun AIChatPanel(
     workspaceViewModel: WorkspaceViewModel? = null,
     /** 从会话详情页顶部返回到会话列表页；null 表示当前没有该入口（如大屏常驻侧栏场景）。 */
     onBackToSessions: (() -> Unit)? = null,
+    onOpenSidebar: (() -> Unit)? = null,
     onCreateTask: (() -> Unit)? = null,
     /** 大屏右栏当前开的是终端 / Git 时，顶栏对应图标高亮。 */
     terminalActive: Boolean = false,
@@ -1160,6 +1161,7 @@ fun AIChatPanel(
                 outputTokens = sessionOutputTokens,
                 sessionId = currentSessionId,
                 onBackToSessions = onBackToSessions,
+                onOpenSidebar = onOpenSidebar,
                 onNavigateToTerminal = onNavigateToTerminal,
                 onNavigateToGit = onNavigateToGit,
                 onNavigateToBrowser = onNavigateToBrowser,

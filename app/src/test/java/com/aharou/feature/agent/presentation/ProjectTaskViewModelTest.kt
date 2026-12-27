@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 
@@ -58,6 +59,27 @@ class ProjectTaskViewModelTest {
         flows.state.value.tasks.forEach { flows.cancelExecution(it.taskId, it.workspace) }
         dispatcher.scheduler.runCurrent()
         Dispatchers.resetMain()
+    }
+
+    @Test fun projectSessionIndexIncludesOnlyExplicitProjectLinks() = runTest(dispatcher) {
+        val project = ProjectPlan(id = "p", workspace = "/first", title = "p", flowSessionIds = listOf("flow-session"))
+        val secondProject = ProjectPlan(id = "q", workspace = "/first", title = "q")
+        val tasks = listOf(
+            projectTask.copy(sessionIds = listOf("task-session"), processSessionIds = listOf("process-session")),
+            projectTask.copy(id = "other", projectId = "other-project", sessionIds = listOf("other-session")),
+            projectTask.copy(id = "branch", projectId = "p", isRequirementBranch = true, sessionIds = listOf("draft-session")),
+        )
+        (repository.snapshots as MutableStateFlow<Map<String, ProjectTaskSnapshot>>).value = mapOf(
+            "/first" to ProjectTaskSnapshot(projects = listOf(project, secondProject), tasks = tasks),
+            "/other" to ProjectTaskSnapshot(projects = listOf(ProjectPlan(id = "other-project", workspace = "/other", title = "other")),
+                tasks = listOf(projectTask.copy(id = "other-project-task", projectId = "other-project", sessionIds = listOf("foreign-linked"))))
+        )
+
+        assertEquals(
+            mapOf("p" to setOf("flow-session", "task-session", "process-session", "draft-session"),
+                "other-project" to setOf("foreign-linked")),
+            viewModel.projectSessionIdsByProject(),
+        )
     }
 
     @Test fun previewAndRuleFallbackNeverAutomaticallyStartExecution() = runTest(dispatcher) {

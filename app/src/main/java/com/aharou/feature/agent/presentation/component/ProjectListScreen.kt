@@ -33,13 +33,15 @@ import com.aharou.feature.agent.presentation.ProjectTaskViewModel
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronDown
 import compose.icons.feathericons.ChevronRight
+import compose.icons.feathericons.Plus
 import compose.icons.feathericons.Search
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ProjectListScreen(viewModel: ProjectTaskViewModel, createRequested: Boolean,
     onCreateConsumed: () -> Unit, onOpenProject: (String) -> Unit, onOpenTask: (String) -> Unit,
-    onNewSession: () -> Unit, sessionsContent: @Composable () -> Unit) {
+    onNewSession: () -> Unit, sessionsContent: @Composable () -> Unit,
+    showSessionsSection: Boolean = true) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var deletingProject by remember { mutableStateOf<com.aharou.feature.agent.domain.task.ProjectPlan?>(null) }
     var menuProject by remember { mutableStateOf<ProjectPlan?>(null) }
@@ -209,11 +211,12 @@ fun ProjectListScreen(viewModel: ProjectTaskViewModel, createRequested: Boolean,
                     }
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = Spacing.sm))
-            Text(stringResource(R.string.project_sessions), style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() })
-            // The existing session browser owns its scrolling list and needs a bounded viewport.
-            Box(Modifier.fillMaxWidth().weight(1f)) { sessionsContent() }
+            if (showSessionsSection) {
+                HorizontalDivider(Modifier.padding(vertical = Spacing.sm))
+                Text(stringResource(R.string.project_sessions), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() })
+                Box(Modifier.fillMaxWidth().weight(1f)) { sessionsContent() }
+            }
         }
         val createLabel = stringResource(R.string.project_create_menu)
         Box(Modifier.align(Alignment.BottomEnd).padding(Spacing.lg)) {

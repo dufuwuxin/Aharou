@@ -190,6 +190,8 @@ fun SettingsScreen(
     /** 顶层分组过滤：默认空列表展示全部；「配置」页传 listOf(SettingsSection.AiGroup) 只展 AI 组。 */
     menuGroups: List<SettingsSection> = emptyList(),
     onRootChange: (Boolean) -> Unit = {},
+    /** 非空时作为 drawer index 选中的 full-page root；第一层返回由 NavHost 接管。 */
+    standaloneSection: SettingsSection? = null,
 ) {
     val scope = rememberCoroutineScope()
     val providers by viewModel.providers.collectAsStateWithLifecycle()
@@ -262,8 +264,9 @@ fun SettingsScreen(
 
 
     // 单组页（如「配置」只展 AI 组）直接落到该组内容页，不再多一层可点的分组标题行；全量设置页从菜单开始。
-    var sectionHistory by rememberSaveable {
-        mutableStateOf(listOf(if (menuGroups.size == 1) menuGroups.first() else SettingsSection.Menu))
+    var sectionHistory by rememberSaveable(standaloneSection, menuGroups) {
+        mutableStateOf(standaloneSection?.let(::listOf)
+            ?: listOf(if (menuGroups.size == 1) menuGroups.first() else SettingsSection.Menu))
     }
     var section: SettingsSection by remember<kotlin.properties.ReadWriteProperty<Any?, SettingsSection>> {
         object : kotlin.properties.ReadWriteProperty<Any?, SettingsSection> {
@@ -382,7 +385,8 @@ fun SettingsScreen(
     // 返回目标：null 表示没有上一层，返回动作交还上层导航（退出设置页）。
     // 大屏左菜单常驻，一级分区页没有「上一层」——回菜单只会得到一个空占位。
     // 返回键与顶栏返回箭头共用这一份判定，不再各写一套（之前两处不一致，镜像下载页返回会直接跳回菜单）。
-    val parentSection: SettingsSection? = sectionHistory.dropLast(1).lastOrNull() ?: when (section) {
+    val parentSection: SettingsSection? = if (standaloneSection != null && sectionHistory.size == 1) null else
+        sectionHistory.dropLast(1).lastOrNull() ?: when (section) {
         SettingsSection.Menu -> null
         SettingsSection.AiGroup -> if (section == configHome) null else SettingsSection.Menu
         SettingsSection.ConfigAudit, SettingsSection.ShadowScreen -> SettingsSection.SpecialPermissions
@@ -627,7 +631,7 @@ fun SettingsScreen(
             // 它的构造即触发一次全盘统计，不能提到 SettingsScreen 顶层（那样每次进设置页都会扫盘）。
             val storageViewModel: com.aharou.feature.settings.presentation.StorageViewModel? =
                 if (current == SettingsSection.Storage) androidx.hilt.navigation.compose.hiltViewModel() else null
-            val isRoot = current == SettingsSection.Menu || current == configHome
+            val isRoot = standaloneSection == null && (current == SettingsSection.Menu || current == configHome)
             Scaffold(
         containerColor = settingsPageBackground(),
         topBar = {
@@ -652,13 +656,11 @@ fun SettingsScreen(
                 ),
                 navigationIcon = {
                     // 大屏一级分区页不给返回箭头：左栏菜单随时可切，退出设置的入口在左栏顶部。
-                    if (!isRoot && (!expanded || parentSection != null)) {
+                    if (!isRoot && (parentSection != null || standaloneSection != null)) {
                         IconButton(onClick = {
-                            if (backDispatcher != null) backDispatcher.onBackPressed()
-                            else {
-                                val parent = parentSection
-                                if (parent != null) section = parent else onNavigateBack()
-                            }
+                            if (standaloneSection != null && sectionHistory.size == 1) onNavigateBack()
+                            else if (backDispatcher != null) backDispatcher.onBackPressed()
+                            else parentSection?.let { section = it } ?: onNavigateBack()
                         }) {
                             Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back))
                         }
