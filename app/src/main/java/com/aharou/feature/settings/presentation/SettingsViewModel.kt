@@ -459,7 +459,7 @@ class SettingsViewModel @Inject constructor(
 
     // ── 技能与技能市场：整块在 [SkillSettingsController] ──
     val skills: StateFlow<List<SkillUiEntry>> get() = skillController.skills
-    val skillSaveState: StateFlow<SkillSaveState> get() = skillController.saveState
+    val skillSaveState: StateFlow<SkillSaveRequest> get() = skillController.saveState
     val skillImportState: StateFlow<SkillImportState> get() = skillController.importState
     val skillDeleting: StateFlow<String?> get() = skillController.deleting
     val skillMoving: StateFlow<String?> get() = skillController.moving

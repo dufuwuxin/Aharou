@@ -16,6 +16,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aharou.core.config.BuiltinSkillEditCapability
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -50,6 +53,8 @@ internal fun SkillMarketDetailSection(
     onInstall: (MarketSkill) -> Unit
 ) {
     val skill = state.ui.skill
+    val builtinEditAllowed by BuiltinSkillEditCapability.enabled.collectAsStateWithLifecycle()
+    val bundledReadOnly = skill.bundledAssetDir.isNotBlank() && !builtinEditAllowed
     val detail = state.detail
     val safety = detail?.safety
     val clawHubSkill = detail?.clawHubDetail?.skill
@@ -204,22 +209,30 @@ internal fun SkillMarketDetailSection(
                     )
                     FilterChip(
                         selected = scope == SkillScope.GLOBAL,
+                        enabled = !bundledReadOnly,
                         onClick = { onScopeChange(SkillScope.GLOBAL) },
                         label = { Text(stringResource(R.string.skills_scope_global)) }
                     )
                     FilterChip(
                         selected = scope == SkillScope.PROJECT,
+                        enabled = !bundledReadOnly,
                         onClick = { onScopeChange(SkillScope.PROJECT) },
                         label = { Text(stringResource(R.string.skills_scope_project)) }
                     )
                 }
+                if (bundledReadOnly) Text(
+                    stringResource(R.string.skill_add_bundled_market_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Button(
                     onClick = { onInstall(skill.copy(version = effectiveClawHubVersion(skill.version, clawHubSkill?.version))) },
-                    enabled = skill.clawHubSlug.isBlank() || canInstallClawHubModeration(detail?.moderation),
+                    enabled = !bundledReadOnly && (skill.clawHubSlug.isBlank() || canInstallClawHubModeration(detail?.moderation)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = when {
+                            bundledReadOnly -> stringResource(R.string.skills_builtin)
                             state.ui.hasUpdate -> stringResource(R.string.skills_market_detail_update)
                             state.ui.installed -> stringResource(R.string.skills_market_detail_reinstall)
                             else -> stringResource(R.string.skills_market_detail_install)

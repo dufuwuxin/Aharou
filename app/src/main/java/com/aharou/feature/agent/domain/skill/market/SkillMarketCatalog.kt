@@ -57,8 +57,13 @@ class SkillMarketCatalog @Inject constructor(
     /** UI 专用快速同步读取：内存缓存 → 磁盘缓存 → assets 内置，再叠加用户自定义源。纯本地 IO。 */
     fun load(): SkillMarketData {
         val base = loadBase()
-        val custom = customSourceRepository.all()
-        return if (custom.isEmpty()) base else base.copy(sources = base.sources + custom)
+        val official = if ("aharou" !in base.sources) runCatching {
+            context.assets.open(ASSET_FILE).bufferedReader().use { reader ->
+                json.decodeFromString<SkillMarketData>(reader.readText()).sources["aharou"]
+            }
+        }.getOrNull() else null
+        val defaults = official?.let { mapOf("aharou" to it) }.orEmpty()
+        return base.copy(sources = defaults + base.sources + customSourceRepository.all())
     }
 
     private fun loadBase(): SkillMarketData {

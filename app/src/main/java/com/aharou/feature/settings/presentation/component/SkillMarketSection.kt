@@ -338,6 +338,11 @@ private fun MarketSkillRow(
         Spacer(modifier = Modifier.width(Spacing.sm))
 
         when {
+            skill.bundledAssetDir.isNotBlank() -> Text(
+                text = stringResource(R.string.skills_builtin),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.semanticColors.subtleText
+            )
             ui.hasUpdate -> TextButton(onClick = { onInstall(skill) }) {
                 Text(stringResource(R.string.skills_market_update))
             }

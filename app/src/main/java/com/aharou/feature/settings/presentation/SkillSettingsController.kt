@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,8 +63,8 @@ class SkillSettingsController @Inject constructor(
     /** 技能配置变更信号（含外部改动）：主 ViewModel 据此刷新列表。 */
     val changes: Flow<Unit> = skillConfigRepository.changes
 
-    private val _saveState = MutableStateFlow<SkillSaveState>(SkillSaveState.Idle)
-    val saveState: StateFlow<SkillSaveState> = _saveState.asStateFlow()
+    private val _saveState = MutableStateFlow(SkillSaveRequest(0, SkillSaveState.Idle))
+    val saveState: StateFlow<SkillSaveRequest> = _saveState.asStateFlow()
 
     private val _importState = MutableStateFlow<SkillImportState>(SkillImportState.Idle)
     val importState: StateFlow<SkillImportState> = _importState.asStateFlow()
@@ -303,24 +304,27 @@ class SkillSettingsController @Inject constructor(
      * 保存技能。[originalName] 为编辑前的名称，新建时为 null；
      * 结果转成 [saveState]，编辑页据此退回列表或就地报错。
      */
-    fun saveSkill(form: SkillForm, skillScope: SkillScope, originalName: String? = null) {
-        if (_saveState.value is SkillSaveState.Saving) return
-        _saveState.value = SkillSaveState.Saving
-        scope.launch {
-            val error = withContext(Dispatchers.IO) {
+    fun saveSkill(form: SkillForm, skillScope: SkillScope, originalName: String? = null){
+        val current = _saveState.value
+        if (current.state is SkillSaveState.Saving) return
+        val saving = SkillSaveRequest(current.id + 1, SkillSaveState.Saving)
+        if (!_saveState.compareAndSet(current, saving)) return
+        scope.launch{
+            val error = withContext(Dispatchers.IO){
                 skillRepository.save(form, skillScope, originalName)
             }
-            _saveState.value = if (error == null) {
+            val result = SkillSaveRequest(saving.id, if (error == null){
                 SkillSaveState.Saved
             } else {
                 SkillSaveState.Failed(error)
-            }
-            if (error == null) refreshSkills()
+            })
+            if (!_saveState.compareAndSet(saving, result)) return@launch
+            if (error == null)refreshSkills()
         }
     }
 
-    fun clearSaveState() {
-        _saveState.value = SkillSaveState.Idle
+    fun clearSaveState(){
+        _saveState.update { SkillSaveRequest(it.id + 1, SkillSaveState.Idle) }
     }
 
     /**
