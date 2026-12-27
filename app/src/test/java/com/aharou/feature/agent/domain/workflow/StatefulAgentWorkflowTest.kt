@@ -132,6 +132,7 @@ class StatefulAgentWorkflowTest {
         defaultModelSettingsRepository = mockk {
             coEvery { resolveRouting(any(), any()) } returns null
             coEvery { routeForSession(any()) } returns null
+            coEvery { advanceRoute(any()) } returns false
         },
         generalSettingsRepository = generalSettings,
         sessionUseCase = sessions,
