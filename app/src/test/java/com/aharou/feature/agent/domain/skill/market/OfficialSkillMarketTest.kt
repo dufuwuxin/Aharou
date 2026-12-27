@@ -1,10 +1,19 @@
 package com.aharou.feature.agent.domain.skill.market
 
 import android.app.Application
+import com.aharou.core.config.BuiltinSkillEditCapability
+import com.aharou.feature.agent.domain.skill.BuiltinSkillSource
+import com.aharou.feature.agent.domain.skill.GlobalDirectorySkillSource
+import com.aharou.feature.agent.domain.skill.ProjectDirectorySkillSource
+import com.aharou.feature.agent.domain.skill.Skill
+import com.aharou.feature.agent.domain.skill.SkillConfigRepository
 import com.aharou.feature.agent.domain.skill.SkillImportError
 import com.aharou.feature.agent.domain.skill.SkillImportReport
 import com.aharou.feature.agent.domain.skill.SkillRepository
 import com.aharou.feature.agent.domain.skill.SkillScope
+import com.aharou.feature.agent.domain.skill.SkillTypeRepository
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository
+import com.aharou.feature.workspace.domain.FileAccessProvider
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -32,7 +41,31 @@ class OfficialSkillMarketTest {
     }
     private val installs = mockk<SkillInstallRepository>(relaxed = true)
     private val skills = mockk<SkillRepository>(relaxed = true)
-    private fun repository() = SkillMarketRepository(catalog, installs, skills, mockk(relaxed = true), context)
+    private fun repository(skillRepository: SkillRepository = skills) =
+        SkillMarketRepository(catalog, installs, skillRepository, mockk(relaxed = true), context)
+
+    private fun realSkillRepository(fileAccess: FileAccessProvider): SkillRepository {
+        val builtin = mockk<BuiltinSkillSource> {
+            every { listSkills() } returns listOf(Skill("security-audit", "", instructions = "Built-in skill"))
+        }
+        val global = mockk<GlobalDirectorySkillSource> {
+            every { skillsRoot } returns "~/.aharou/skills"
+            every { listSkills() } returns emptyList()
+        }
+        val project = mockk<ProjectDirectorySkillSource> {
+            every { skillsRoot } returns "/isolated/project/.aharou/skills"
+            every { listSkills() } returns emptyList()
+        }
+        return SkillRepository(
+            builtin,
+            global,
+            project,
+            mockk<SkillConfigRepository>(relaxed = true),
+            fileAccess,
+            mockk<AgentDefinitionRepository>(relaxed = true),
+            mockk<SkillTypeRepository>(relaxed = true)
+        )
+    }
 
     @Test
     fun missingRemoteCatalogStillListsAndPublishesBundledSkills() = runBlocking {
@@ -84,24 +117,30 @@ class OfficialSkillMarketTest {
         }
     }
     @Test
-    funbundledInstallUnderDefaultBuiltinPermissionIsRejectedWithReportedFailure() = runBlocking {
-        val repo = repository()
-        val skill = repo.listSkills("aharou").skills.first { it.name == "security-audit" }
-        com.aharou.core.config.BuiltinSkillEditCapability.setEnabled(false)
+    fun bundledInstallWithDefaultBuiltinPermissionIsRejectedWithoutWrites() = runBlocking {
+        val fileAccess = mockk<FileAccessProvider>(relaxed = true)
+        every { fileAccess.checked() } returns fileAccess
+        every { fileAccess.exists(any()) } returns false
+        every { fileAccess.listFilesRecursive(any(), any()) } returns emptyList()
+        every { fileAccess.requireResourcePath(any(), any()) } returns Unit
+        every { fileAccess.toDisplayPath(any()) } answers { firstArg() }
+        val repo = repository(realSkillRepository(fileAccess))
+        BuiltinSkillEditCapability.setEnabled(false)
         try {
-            every { skills.skillFingerprint("security-audit", SkillScope.GLOBAL) } returns null
-            every {
-                skills.importZip(any(), "security-audit", SkillScope.GLOBAL, false)
-            } answers {
-                throw java.nio.file.FileAlreadyExistsException("skills/security-audit/SKILL.md")
-            }
+            val listing = repo.listSkills("aharou")
+            val skill = listing.skills.first { it.name == "security-audit" }
+            assertFalse(listing.failed)
+            assertTrue(repo.loadDetail(skill).skillMd.orEmpty().contains("name: security-audit"))
+
             val report = repo.install(skill, SkillScope.GLOBAL)
+
             assertTrue(report.imported.isEmpty())
-            assertEquals(SkillImportError.FILE_CONFLICT, report.failures.single().error)
+            assertEquals(SkillImportError.IO_FAILED, report.failures.single().error)
             assertEquals("security-audit", report.failures.single().name)
-            verify(exactly = 1) { skills.importZip(any(), "security-audit", SkillScope.GLOBAL, false) }
+            verify(exactly = 0) { fileAccess.writeBytes(any(), any(), any()) }
+            verify(exactly = 0) { fileAccess.writeFile(any(), any(), any(), any()) }
         } finally {
-            com.aharou.core.config.BuiltinSkillEditCapability.setEnabled(false)
+            BuiltinSkillEditCapability.setEnabled(false)
         }
     }
 }
