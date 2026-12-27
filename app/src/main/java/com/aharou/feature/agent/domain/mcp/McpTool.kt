@@ -112,8 +112,10 @@ class McpTool(
                 }
                 if (fresh == null) return ToolResult.Error("MCP 服务器正在回收，且重新连接失败")
                 client = fresh
-                executionRegistered = onExecutionStateChanged?.invoke(true) ?: true
-                if (!executionRegistered) return ToolResult.Error("MCP 服务器仍在回收，请重试")
+                if (!executionRegistered) {
+                    executionRegistered = onExecutionStateChanged?.invoke(true) ?: true
+                    if (!executionRegistered) return ToolResult.Error("MCP 服务器仍在回收，请重试")
+                }
             }
             try {
                 callOn(client, args)

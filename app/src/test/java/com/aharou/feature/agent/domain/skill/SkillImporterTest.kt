@@ -272,9 +272,41 @@ class SkillImporterTest {
             val report = SkillImporter.importArchive(racingAccess, root.path, emptySet(), bytes.inputStream(), "demo")
 
             assertTrue(report.imported.isEmpty())
-            assertEquals(SkillImportError.FILE_CONFLICT, report.failures.single().error)
+            assertEquals(SkillImportError.PARTIAL_IMPORT, report.failures.single().error)
             assertEquals("concurrent user file", target.readText())
-            assertFalse(File(root, "demo/SKILL.md").exists())
+            assertTrue(File(root, "demo/SKILL.md").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun importArchive_preservesConcurrentEditDuringLaterWriteFailure() {
+        val root = tempRoot()
+        try {
+            val instruction = File(root, "demo/SKILL.md")
+            val license = File(root, "demo/ANDROID-SKILLS-LICENSE.txt")
+            var changed = false
+            val racingAccess = object : com.aharou.feature.workspace.domain.FileAccessProvider by provider {
+                override fun writeBytes(path: String, bytes: ByteArray, overwrite: Boolean) {
+                    if (path == license.absolutePath) throw java.io.IOException("simulated later file write failure")
+                    provider.writeBytes(path, bytes, overwrite)
+                    if (!changed && path == instruction.absolutePath) {
+                        changed = true
+                        provider.writeBytes(path, "user edit".toByteArray(), overwrite = true)
+                    }
+                }
+            }
+            val bytes = zipOf(
+                "demo/SKILL.md" to "---\nname: demo\n---\nAndroid skill",
+                "demo/ANDROID-SKILLS-LICENSE.txt" to "upstream license"
+            )
+            val report = SkillImporter.importArchive(racingAccess, root.path, emptySet(), bytes.inputStream(), "demo")
+
+            assertTrue(report.imported.isEmpty())
+            assertEquals(SkillImportError.PARTIAL_IMPORT, report.failures.single().error)
+            assertEquals("user edit", instruction.readText())
+            assertFalse(license.exists())
         } finally {
             root.deleteRecursively()
         }

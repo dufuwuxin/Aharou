@@ -30,6 +30,33 @@ class ConversationMapProjectionTest {
         assertFalse(result.hasMore)
     }
 
+    @Test fun countsLoadedOrdinaryMessagesInEachTurn() {
+        val records = listOf(
+            message("u1", MessageRole.USER),
+            message("a1", MessageRole.ASSISTANT),
+            message("marker", MessageRole.USER).copy(isCompactionMarker = true),
+            message("t1", MessageRole.TOOL),
+            message("summary", MessageRole.USER).copy(isContextSummary = true),
+            message("a2", MessageRole.ASSISTANT),
+            message("failure", MessageRole.TOOL).copy(isCompactionFailure = true),
+            message("u2", MessageRole.USER),
+            message("loop", MessageRole.TOOL).copy(isSamplingLoopStop = true),
+            message("t2", MessageRole.TOOL),
+            message("background", MessageRole.USER).copy(isBackgroundNotification = true),
+            message("t3", MessageRole.TOOL)
+        )
+
+        val result = projectConversationMap(records, true)
+
+        assertEquals(listOf("u1", "u2"), result.nodes.map { it.id })
+        assertEquals(listOf("u1", "u2"), result.nodes.map { it.startMessageId })
+        assertEquals(listOf(4, 3), result.nodes.map { it.messageCount })
+        assertEquals(listOf(2, 0), result.nodes.map { it.assistantCount })
+        assertEquals(listOf(1, 2), result.nodes.map { it.toolCount })
+        assertEquals(records.size, result.loadedMessageCount)
+        assertTrue(result.hasMore)
+    }
+
     @Test fun userMessagesKeepStableIdsAcrossInsertionsAndReordering() {
         val original = listOf(message("u1", MessageRole.USER), message("u2", MessageRole.USER))
         val before = projectConversationMap(original, false).nodes
@@ -50,12 +77,33 @@ class ConversationMapProjectionTest {
         assertEquals(-1, findChatMessageIndex(rendered, "missing"))
     }
 
-    @Test fun duplicateIdsUseFirstUserOccurrence() {
-        val result = projectConversationMap(
-            listOf(message("u", MessageRole.USER, "first"), message("u", MessageRole.USER, "later")), false
+    @Test fun skipsLeadingMessagesAndDeduplicatesAcrossTurnsWithoutLosingUserAnchors() {
+        val leading = message("leading", MessageRole.ASSISTANT)
+        val reply = message("reply", MessageRole.ASSISTANT)
+        val tool = message("tool", MessageRole.TOOL)
+        val records = listOf(
+            leading,
+            message("leading-tool", MessageRole.TOOL),
+            message("u1", MessageRole.USER, "first"),
+            leading,
+            reply,
+            reply,
+            message("u1", MessageRole.USER, "later"),
+            tool,
+            message("u2", MessageRole.TOOL),
+            message("u2", MessageRole.USER),
+            reply,
+            tool
         )
-        assertEquals(1, result.nodes.size)
-        assertEquals("first", result.nodes.single().userSummary)
+
+        val result = projectConversationMap(records, true)
+
+        assertEquals(listOf("u1", "u2"), result.nodes.map { it.startMessageId })
+        assertEquals("first", result.nodes.first().userSummary)
+        assertEquals(listOf(3, 1), result.nodes.map { it.messageCount })
+        assertEquals(listOf(1, 0), result.nodes.map { it.assistantCount })
+        assertEquals(listOf(1, 0), result.nodes.map { it.toolCount })
+        assertEquals(6, result.loadedMessageCount)
     }
 
     @Test fun summariesAreBoundedAndWhitespaceIsCollapsed() {

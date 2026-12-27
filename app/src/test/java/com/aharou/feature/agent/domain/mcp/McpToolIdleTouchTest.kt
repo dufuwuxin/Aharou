@@ -104,6 +104,7 @@ class McpToolIdleTouchTest {
 
     @Test
     fun evictedWorkspaceToolReconnectsWhenSwitchedBack() = runTest {
+        val gate = McpCallEvictionGate()
         var activeWorkspace = "workspace-a"
         var staleCalls = 0
         var freshCalls = 0
@@ -121,7 +122,13 @@ class McpToolIdleTouchTest {
         val tool = McpTool(
             staleClient,
             descriptor,
-            onReconnect = { if (activeWorkspace == "workspace-a") freshClient else null },
+            onReconnect = {
+                assertTrue(gate.hasActiveCalls("stdio"))
+                if (activeWorkspace == "workspace-a") freshClient else null
+            },
+            onExecutionStateChanged = { active ->
+                if (active) gate.beginCall("stdio") else { gate.endCall("stdio"); true }
+            },
             reconnectClosedClient = { activeWorkspace == "workspace-a" && !staleClient.isOpen },
         )
 
@@ -132,6 +139,8 @@ class McpToolIdleTouchTest {
         assertEquals(listOf(descriptor), staleClient.tools)
         assertEquals(0, staleCalls)
         assertEquals(1, freshCalls)
+        assertTrue(gate.claimEviction("stdio"))
+        gate.finishEviction("stdio")
     }
 
     @Test
