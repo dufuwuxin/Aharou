@@ -292,12 +292,14 @@ class SkillRepository @Inject constructor(
         expectedWorkspace: String? = null,
         authorizeWrite: (String) -> Unit = {},
         boundAccess: FileAccessProvider? = null,
+        includeDiagnostics: Boolean = false,
     ): SkillImportReport = synchronized(com.aharou.core.config.BuiltinSkillEditCapability) {
         val access = boundAccess ?: (expectedWorkspace?.let(fileAccess::forWorkspace) ?: fileAccess).checked()
         val root = skillsRoot(scope)
         val existing = importEntries(access, root)
         SkillImporter.importMarkdown(
-            guardedImportAccess(scope, access, root, existing, authorizeWrite), root, existing.map { it.name.lowercase() }.toSet(), text, fallbackName, overwrite, ::mayModify
+            guardedImportAccess(scope, access, root, existing, authorizeWrite), root, existing.map { it.name.lowercase() }.toSet(),
+            text, fallbackName, overwrite, ::mayModify, includeDiagnostics
         )
     }
 
