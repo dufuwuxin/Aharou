@@ -17,11 +17,17 @@ import com.aharou.core.ui.AppTextField
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
+import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import com.aharou.feature.settings.presentation.ModelRouteGroupViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+
+@Composable
+private fun routeStrategyLabel(strategy: ModelRouteStrategy): String = stringResource(
+    if (strategy == ModelRouteStrategy.WEIGHTED) R.string.route_group_strategy_weighted else R.string.route_group_strategy_round_robin
+)
 
 @Composable
 internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: () -> Unit,
@@ -37,8 +43,8 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
     BackHandler { if (editing) editing = false else onBack() }
     if (editing) {
         key(editingId) {
-            ModelRouteEditor(groups.firstOrNull { it.id == editingId }, providers, onBack = { editing = false }, onSave = { name, models ->
-                if (editingId == null) viewModel.create(name, models) else viewModel.update(requireNotNull(editingId), name, models)
+            ModelRouteEditor(groups.firstOrNull { it.id == editingId }, providers, onBack = { editing = false }, onSave = { name, models, strategy ->
+                if (editingId == null) viewModel.create(name, models, strategy) else viewModel.update(requireNotNull(editingId), name, models, strategy)
                 editing = false
             })
         }
@@ -58,8 +64,10 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(Spacing.md), contentPadding = PaddingValues(bottom = Spacing.xl)) {
             groups.forEach { group -> item(key = group.id) {
                 SettingsGroup {
-                    SettingsRow(title = group.name, subtitle = group.models.mapIndexed { index, member -> "${index + 1}. ${member.model}" }.joinToString("\n"),
-                        onClick = { editingId = group.id; editing = true })
+                    SettingsRow(title = group.name, subtitle = "${routeStrategyLabel(group.strategy)} · " +
+                        group.models.mapIndexed { index, member ->
+                            "${index + 1}. ${member.model}" + if (group.strategy == ModelRouteStrategy.WEIGHTED) " ×${member.weight}" else ""
+                        }.joinToString("\n"), onClick = { editingId = group.id; editing = true })
                     Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.md), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = { scope.launch {
                             try { viewModel.select(group.id); error = false }
@@ -87,10 +95,12 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
 
 @Composable
 private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProviderConfig>, onBack: () -> Unit,
-    onSave: suspend (String, List<ModelRouteMember>) -> Unit) {
+    onSave: suspend (String, List<ModelRouteMember>, ModelRouteStrategy) -> Unit) {
     fun memberKey(provider: String, model: String) = Json.encodeToString(listOf(provider, model))
     var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
     var selected by rememberSaveable { mutableStateOf(initial?.models.orEmpty().map { memberKey(it.providerId, it.model) }) }
+    var weights by remember(initial) { mutableStateOf(initial?.models.orEmpty().associate { memberKey(it.providerId, it.model) to it.weight }) }
+    var strategy by rememberSaveable { mutableStateOf(initial?.strategy ?: ModelRouteStrategy.ROUND_ROBIN) }
     var expandedProviderIds by remember { mutableStateOf(emptySet<String>()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
@@ -102,7 +112,11 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
             TextButton(enabled = !saving && name.isNotBlank() && selected.isNotEmpty(), modifier = Modifier.testTag("route_group_save"), onClick = {
                 saving = true
                 scope.launch {
-                    try { onSave(name.trim(), selected.map { key -> Json.decodeFromString<List<String>>(key).let { ModelRouteMember(it[0], it[1]) } }) }
+                    try {
+                        onSave(name.trim(), selected.map { key ->
+                            Json.decodeFromString<List<String>>(key).let { ModelRouteMember(it[0], it[1], weights[key] ?: 1) }
+                        }, strategy)
+                    }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { error = true }
                     finally { saving = false }
@@ -110,6 +124,15 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
             }) { Text(stringResource(R.string.common_save)) }
         }
         AppTextField(name, { name = it }, label = stringResource(R.string.common_name), modifier = Modifier.fillMaxWidth().testTag("route_group_name"))
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.padding(vertical = Spacing.sm)) {
+            ModelRouteStrategy.entries.forEach { option ->
+                FilterChip(selected = strategy == option, enabled = !saving, onClick = { strategy = option },
+                    modifier = Modifier.testTag("route_group_strategy_${option.name.lowercase()}"),
+                    label = { Text(routeStrategyLabel(option)) })
+            }
+        }
+        Text(stringResource(if (strategy == ModelRouteStrategy.WEIGHTED) R.string.route_group_weighted_hint else R.string.route_group_round_robin_hint),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (error) Text(stringResource(R.string.route_group_failed), color = MaterialTheme.colorScheme.error)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(Spacing.sm), contentPadding = PaddingValues(vertical = Spacing.md)) {
             selected.forEachIndexed { index, encoded -> item(key = "selected:$index:$encoded") {
@@ -117,9 +140,18 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
                 SettingsGroup {
                     SettingsRow(title = "${index + 1}. ${values[1]}", subtitle = providers.firstOrNull { it.id == values[0] }?.name ?: values[0],
                         trailing = {
-                            TextButton(enabled = !saving && index > 0, onClick = { selected = selected.toMutableList().apply { add(index - 1, removeAt(index)) } }) { Text(stringResource(R.string.route_group_move_up)) }
+                            if (strategy == ModelRouteStrategy.WEIGHTED) {
+                                val weight = weights[encoded] ?: 1
+                                TextButton(enabled = !saving && weight > 1, modifier = Modifier.testTag("route_group_weight_down_$index"),
+                                    onClick = { weights = weights + (encoded to weight - 1) }) { Text(stringResource(R.string.route_group_weight_decrease)) }
+                                Text(stringResource(R.string.route_group_weight, weight))
+                                TextButton(enabled = !saving && weight < 1000, modifier = Modifier.testTag("route_group_weight_up_$index"),
+                                    onClick = { weights = weights + (encoded to weight + 1) }) { Text(stringResource(R.string.route_group_weight_increase)) }
+                            } else {
+                                TextButton(enabled = !saving && index > 0, onClick = { selected = selected.toMutableList().apply { add(index - 1, removeAt(index)) } }) { Text(stringResource(R.string.route_group_move_up)) }
+                            }
                             TextButton(enabled = !saving, modifier = Modifier.testTag("route_group_remove_$index"),
-                                onClick = { selected = selected.toMutableList().apply { removeAt(index) } }) { Text(stringResource(R.string.common_delete)) }
+                                onClick = { selected = selected.toMutableList().apply { removeAt(index) }; weights = weights - encoded }) { Text(stringResource(R.string.common_delete)) }
                         })
                 }
             } }
@@ -134,7 +166,13 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
                     provider.models.forEach { model -> item(key = "model:${memberKey(provider.id, model)}") {
                         val encoded = memberKey(provider.id, model)
                         FilterChip(selected = encoded in selected, enabled = !saving, onClick = {
-                            selected = if (encoded in selected) selected - encoded else selected + encoded
+                            if (encoded in selected) {
+                                selected = selected - encoded
+                                weights = weights - encoded
+                            } else {
+                                selected = selected + encoded
+                                weights = weights + (encoded to 1)
+                            }
                         }, label = { Text(model) }, modifier = Modifier.testTag("route_model_${provider.id}_$model"))
                     } }
                 }

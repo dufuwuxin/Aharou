@@ -10,6 +10,7 @@ import com.aharou.core.datastore.preferencesCorruptionHandler
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteGroupCodec
 import com.aharou.feature.settings.domain.model.ModelRouteMember
+import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -62,8 +63,12 @@ class ModelRouteGroupRepository internal constructor(
 
     suspend fun get(id: String): ModelRouteGroup? = snapshot().firstOrNull { it.id == id }
 
-    suspend fun create(name: String, models: List<ModelRouteMember>): ModelRouteGroup {
-        val group = ModelRouteGroup(UUID.randomUUID().toString(), name.trim(), models).let(ModelRouteGroupCodec::validate)
+    suspend fun create(
+        name: String,
+        models: List<ModelRouteMember>,
+        strategy: ModelRouteStrategy = ModelRouteStrategy.ROUND_ROBIN,
+    ): ModelRouteGroup {
+        val group = ModelRouteGroup(UUID.randomUUID().toString(), name.trim(), models, strategy).let(ModelRouteGroupCodec::validate)
         dataStore.edit { preferences ->
             val current = preferences.readGroups()
             preferences[GROUPS_KEY] = ModelRouteGroupCodec.encode(current + group)
@@ -71,8 +76,13 @@ class ModelRouteGroupRepository internal constructor(
         return group
     }
 
-    suspend fun update(id: String, name: String, models: List<ModelRouteMember>): ModelRouteGroup {
-        val nextGroup = ModelRouteGroup(id, name.trim(), models).let(ModelRouteGroupCodec::validate)
+    suspend fun update(
+        id: String,
+        name: String,
+        models: List<ModelRouteMember>,
+        strategy: ModelRouteStrategy = ModelRouteStrategy.ROUND_ROBIN,
+    ): ModelRouteGroup {
+        val nextGroup = ModelRouteGroup(id, name.trim(), models, strategy).let(ModelRouteGroupCodec::validate)
         dataStore.edit { preferences ->
             val current = preferences.readGroups()
             require(current.any { it.id == id }) { "model route group not found: $id" }

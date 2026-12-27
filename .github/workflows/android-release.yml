@@ -175,6 +175,7 @@ jobs:
           python3 scripts/test_translation_app_download.py
           python3 scripts/test_translation_quality.py --bridge-test
           python3 scripts/test_void_toolchain.py
+          python3 scripts/test_cpp_toolchain.py
           python3 scripts/test_build_logging.py
           python3 scripts/test_code_structure.py
           python3 scripts/test_settings_navigation.py
