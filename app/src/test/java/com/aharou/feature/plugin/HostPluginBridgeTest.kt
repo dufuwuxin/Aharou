@@ -39,7 +39,7 @@ class HostPluginBridgeTest {
     @get:Rule val temp = TemporaryFolder()
     private val registry = ToolRegistry()
     private val policy = mockk<ToolPermissionPolicyEngine>()
-    private val bridge = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy, ToolPermissionManager(), mockk(), mockk(), mockk())
+    private val bridge = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy, ToolPermissionManager(), mockk(), mockk())
 
     @Test fun closingHostRevokesItsReflectionHandlesAndNoOtherHost() {
         val one = bridge.createHost(temp.root) { null }
@@ -404,7 +404,7 @@ class HostPluginBridgeTest {
                     ToolResult.Success(JsonNull)
                 }
                 tools.bindDiscoveryTools(listOf(configTool), context)
-                hostBridge = HostPluginBridge(app, Lazy { tools }, policy, ToolPermissionManager(), mockk(), mockk(), mockk())
+                hostBridge = HostPluginBridge(app, Lazy { tools }, policy, ToolPermissionManager(), mockk(), mockk())
                 val cleanups = AtomicInteger()
                 val cleaned = CompletableDeferred<Unit>()
                 every { loader.load(any(), any()) } answers {
