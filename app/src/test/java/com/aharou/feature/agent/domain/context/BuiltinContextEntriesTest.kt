@@ -603,28 +603,7 @@ class BuiltinContextEntriesTest {
             assertEquals(actual.id, library.search(expected.title, null).single { it.title == expected.title }.id)
             assertEquals(expected.content, memory.loadContent(expected.title, null, MemoryScope.GLOBAL))
         }
-        for (role in listOf<String?>(null, "fixture-member")) {
-            val preview = library.preview(null, "审计内置 AI 节点", "audit", roleName = role)
-            for (expected in defaults) {
-                if (expected.id == nodeAuditId) {
-                    val omittedAuditEntries = preview.omitted.filter { it.first.title == nodeAuditTitle }.map { it.second }
-                    val fullTitles = preview.full.map { it.title }
-                    assertTrue(
-                        "audit omitted=$omittedAuditEntries; full=$fullTitles; rendered=${preview.rendered.length}",
-                        preview.full.any { it.title == nodeAuditTitle })
-                    assertTrue(preview.rendered.contains(expected.content))
-                } else {
-                    assertFalse(preview.full.any { it.title == expected.title })
-                    assertFalse(preview.indexed.any { it.title == expected.title })
-                    assertFalse(preview.rendered.contains(expected.content))
-                    assertTrue(preview.omitted.any { it.first.title == expected.title &&
-                        it.second == "search only: explicit retrieval required" })
-                }
-            }
-            val routine = library.preview(null, "普通 Kotlin 开发问题", "routine", roleName = role)
-            assertFalse(routine.full.any { it.id == nodeAuditId })
-            assertFalse(routine.rendered.contains(defaults.single { it.id == nodeAuditId }.content))
-        }
+        assertAuditPreviewLifecycle(library, defaults)
         for (expected in defaults) {
             val entry = library.list(null).single { it.title == expected.title }
             val body = "user-edited-${expected.id}"
@@ -655,6 +634,36 @@ class BuiltinContextEntriesTest {
                 assertNull(memory.loadContent("user-renamed-${expected.id}", null, MemoryScope.GLOBAL))
             }
             assertEquals(receipt, File(temp.root, ".context-defaults-v1").readText())
+        }
+    }
+
+    private fun assertAuditPreviewLifecycle(
+        library: ContextLibraryRepository,
+        defaults: List<BuiltinContextEntries.Default>,
+    ) {
+        for (role in listOf<String?>(null, "fixture-member")) {
+            val preview = library.preview(null, "审计内置 AI 节点", "audit", roleName = role)
+            for (expected in defaults) {
+                if (expected.id == nodeAuditId) {
+                    val omittedAuditEntries = preview.omitted
+                        .filter { it.first.title == nodeAuditTitle }
+                        .map { it.second }
+                    val fullTitles = preview.full.map { it.title }
+                    assertTrue(
+                        "audit omitted=$omittedAuditEntries; full=$fullTitles; rendered=${preview.rendered.length}",
+                        preview.full.any { it.title == nodeAuditTitle })
+                    assertTrue(preview.rendered.contains(expected.content))
+                } else {
+                    assertFalse(preview.full.any { it.title == expected.title })
+                    assertFalse(preview.indexed.any { it.title == expected.title })
+                    assertFalse(preview.rendered.contains(expected.content))
+                    assertTrue(preview.omitted.any { it.first.title == expected.title &&
+                        it.second == "search only: explicit retrieval required" })
+                }
+            }
+            val routine = library.preview(null, "普通 Kotlin 开发问题", "routine", roleName = role)
+            assertFalse(routine.full.any { it.id == nodeAuditId })
+            assertFalse(routine.rendered.contains(defaults.single { it.id == nodeAuditId }.content))
         }
     }
 
