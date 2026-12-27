@@ -78,7 +78,7 @@ The initialization menu only pops up the first time you enter the terminal. To i
 | General development | Base tools + Node.js + Python 3 |
 | Python development | Base tools + Python 3 + pip |
 | Node.js / frontend development | Base tools + Node.js + npm |
-| Kotlin / Android development | Base tools + JDK 17 + Android SDK |
+| Kotlin / Android development | Base tools + JDK 21 + Android API 37.2 / Build Tools 37.0.0 |
 | Flutter development | Base tools + JDK + Android SDK + Flutter SDK |
 | Java development | Base tools + JDK |
 | Go development | Base tools + Go |

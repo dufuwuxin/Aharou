@@ -11,23 +11,24 @@
 | 项 | 值 |
 | --- | --- |
 | 系统 | Debian GNU/Linux 12 (bookworm) aarch64 |
-| JDK | OpenJDK 17 |
-| Gradle | 项目 wrapper 自带，无需系统安装 |
-| SDK | Android 36 / build-tools 35.0.0 |
-| aapt2 | ARM64 静态编译版 35.0.2（社区构建） |
+| Android Platform | API 37.2, Build Tools 37.0.0 |
+| Android Gradle | AGP 9.4.1, Gradle 9.8.1, Kotlin 2.5.0 |
+| Gradle | 项目 wrapper 9.8.1，自带，无需系统安装 |
+| SDK | Android API 37.2 / Build Tools 37.0.0 |
+| aapt2 | ARM64 static build android-sdk-tools 37.0.0 |
 
 ## 1. 安装基础依赖
 
 ```bash
 apt update
-apt install -y openjdk-17-jdk-headless curl wget unzip ripgrep
+apt install -y openjdk-21-jdk-headless curl wget unzip ripgrep
 ```
 
 验证 JDK：
 
 ```bash
-/usr/lib/jvm/java-17-openjdk-arm64/bin/java -version
-# 应输出 openjdk version "17..."
+/usr/lib/jvm/java-21-openjdk-arm64/bin/java -version
+# 应输出 openjdk version "21..."
 ```
 
 ## 2. 安装 Android SDK
@@ -37,21 +38,21 @@ apt install -y openjdk-17-jdk-headless curl wget unzip ripgrep
 ```bash
 # 唯一手工步骤：获取 sdkmanager 本体（从镜像下载）
 mkdir -p ~/android/sdk && cd ~/android/sdk
-curl -fL -C - -o clt.zip https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-13114758_latest.zip
+curl -fL -C - -o clt.zip https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-17093898_latest.zip
 unzip -q clt.zip
 mkdir -p cmdline-tools/latest && mv cmdline-tools/* cmdline-tools/latest/
 
 # 组件全部走镜像安装（自动处理目录布局与许可接受）
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64
 export ANDROID_HOME=$HOME/android/sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
 export SDK_TEST_BASE_URL=https://mirrors.cloud.tencent.com/AndroidSDK/
 
-yes | sdkmanager --install "platforms;android-36" "build-tools;35.0.0" "platform-tools"
+yes | sdkmanager --install "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
 ```
 
 ::: tip 版本说明
-按目标项目的 `compileSdk` 和 `buildToolsVersion` 选择组件版本，本文示例为 Android 36 / build-tools 35.0.0。
+按目标项目的 `compileSdk` 和 `buildToolsVersion` 选择组件版本，本文示例为 API 37.2 / build-tools 37.0.0。
 :::
 
 ::: tip 镜像与官方源
@@ -64,15 +65,15 @@ yes | sdkmanager --install "platforms;android-36" "build-tools;35.0.0" "platform
 
 ```bash
 mkdir -p ~/android/sdk && cd ~/android/sdk
-curl -O https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+curl -O https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
 unzip -q commandlinetools-linux-*.zip
 mkdir -p cmdline-tools/latest && mv cmdline-tools/* cmdline-tools/latest/
 
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64
 export ANDROID_HOME=$HOME/android/sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
 
-yes | sdkmanager --install "platforms;android-36" "build-tools;35.0.0" "platform-tools"
+yes | sdkmanager --install "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
 ```
 
 ### 备选：从镜像手工组装 SDK
@@ -81,29 +82,29 @@ yes | sdkmanager --install "platforms;android-36" "build-tools;35.0.0" "platform
 
 | 组件 | 镜像地址 |
 | --- | --- |
-| commandlinetools | `https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-13114758_latest.zip` |
-| platform-36 | `https://mirrors.cloud.tencent.com/AndroidSDK/platform-36_r01.zip` |
-| build-tools 35.0.0 | `https://mirrors.cloud.tencent.com/AndroidSDK/build-tools_r35_linux.zip` |
-| platform-tools | `https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r35.0.2-linux.zip` |
+| commandlinetools | `https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-17093898_latest.zip` |
+| platform-37.2 | `https://mirrors.cloud.tencent.com/AndroidSDK/platform-37.2_r02.zip` |
+| Build Tools 37.0.0 | `https://mirrors.cloud.tencent.com/AndroidSDK/build-tools_r37_linux.zip` |
+| platform-tools | `https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r37.0.4-linux.zip` |
 
 ```bash
 cd /workspace
-curl -L -O https://mirrors.cloud.tencent.com/AndroidSDK/platform-36_r01.zip
-curl -L -O https://mirrors.cloud.tencent.com/AndroidSDK/build-tools_r35_linux.zip
-curl -L -O https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r35.0.2-linux.zip
+curl -L -O https://mirrors.cloud.tencent.com/AndroidSDK/platform-37.2_r02.zip
+curl -L -O https://mirrors.cloud.tencent.com/AndroidSDK/build-tools_r37_linux.zip
+curl -L -O https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools_r37.0.4-linux.zip
 
-# 1) build-tools：zip 解压出的目录是 android-15/，把内容移到 build-tools/35.0.0/
-unzip build-tools_r35_linux.zip -d ~/android/sdk
-mkdir -p ~/android/sdk/build-tools/35.0.0
-mv ~/android/sdk/android-15/* ~/android/sdk/build-tools/35.0.0/
+# 1) build-tools：zip 解压出的目录是 android-37.0/，把内容移到 build-tools/37.0.0/
+unzip build-tools_r37_linux.zip -d ~/android/sdk
+mkdir -p ~/android/sdk/build-tools/37.0.0
+mv ~/android/sdk/android-37.0/* ~/android/sdk/build-tools/37.0.0/
 
-# 2) platform：解压出 android-36/
-unzip platform-36_r01.zip -d ~/android/sdk
+# 2) platform：解压出 android-37.2/
+unzip platform-37.2_r02.zip -d ~/android/sdk
 mkdir -p ~/android/sdk/platforms
-mv ~/android/sdk/android-36 ~/android/sdk/platforms/android-36
+mv ~/android/sdk/android-37.2 ~/android/sdk/platforms/android-37.2
 
 # 3) platform-tools：解压即得 platform-tools/，无需移动
-unzip platform-tools_r35.0.2-linux.zip -d ~/android/sdk
+unzip platform-tools_r37.0.4-linux.zip -d ~/android/sdk
 
 ls ~/android/sdk   # 应看到 build-tools/ platforms/ platform-tools/ 三个目录
 ```
@@ -112,7 +113,7 @@ ls ~/android/sdk   # 应看到 build-tools/ platforms/ platform-tools/ 三个目
 
 Google 官方的 `aapt2`、`adb` 等工具是 x86_64 编译的，在 aarch64 上跑不起来，需要换成社区维护的 ARM64 静态编译版本。
 
-从 `https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip` 下载。下载慢或失败时，可以在原链接前加 GitHub 代理前缀（实测可用，2026-08）：
+从 `https://github.com/lzhiyong/android-sdk-tools/releases/download/37.0.0/android-sdk-tools-static-aarch64-37.0.0.zip` 下载。下载慢或失败时，可以在原链接前加 GitHub 代理前缀（实测可用，2026-08）：
 
 | 加速服务 | 用法 |
 | --- | --- |
@@ -121,23 +122,23 @@ Google 官方的 `aapt2`、`adb` 等工具是 x86_64 编译的，在 aarch64 上
 
 ```bash
 # 示例：走 gh-proxy.com 加速下载
-curl -L -O https://gh-proxy.com/https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip
+curl -fL -o "$HOME/android-sdk-tools-static-aarch64-37.0.0.zip" https://gh-proxy.com/https://github.com/lzhiyong/android-sdk-tools/releases/download/37.0.0/android-sdk-tools-static-aarch64.zip
 # 容器能直连 GitHub 时可直接下载
-# curl -L -O https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip
-unzip /workspace/android-sdk-tools-static-aarch64.zip -d ~/armtools35
+curl -fL -o "$HOME/android-sdk-tools-static-aarch64-37.0.0.zip" https://github.com/lzhiyong/android-sdk-tools/releases/download/37.0.0/android-sdk-tools-static-aarch64.zip
+unzip "$HOME/android-sdk-tools-static-aarch64-37.0.0.zip" -d ~/armtools37
 ```
 
 替换 SDK 里的二进制：
 
 ```bash
-cp -p ~/armtools35/build-tools/* ~/android/sdk/build-tools/35.0.0/
-cp -p ~/armtools35/platform-tools/* ~/android/sdk/platform-tools/
+cp -p ~/armtools37/build-tools/* ~/android/sdk/build-tools/37.0.0/
+cp -p ~/armtools37/platform-tools/* ~/android/sdk/platform-tools/
 ```
 
 验证 `aapt2` 可执行：
 
 ```bash
-~/android/sdk/build-tools/35.0.0/aapt2 version
+~/android/sdk/build-tools/37.0.0/aapt2 version
 # 应输出版本号，不报错
 ```
 
@@ -157,7 +158,7 @@ aapt2 覆盖配置写到全局文件，不要写进项目的 `gradle.properties`
 
 ```bash
 mkdir -p ~/.gradle
-echo "android.aapt2FromMavenOverride=/root/android/sdk/build-tools/35.0.0/aapt2" > ~/.gradle/gradle.properties
+echo "android.aapt2FromMavenOverride=/root/android/sdk/build-tools/37.0.0/aapt2" > ~/.gradle/gradle.properties
 ```
 
 ### apt 源（可选）
@@ -171,15 +172,15 @@ URIs: http://mirrors.ustc.edu.cn/debian-security
 
 ### 下载 Gradle 发行版（可选）
 
-项目用 Gradle wrapper 时不需要系统 Gradle，但从零搭建新项目时要先有一个发行版。官方源 `https://services.gradle.org/distributions/gradle-8.11.1-bin.zip` 慢的话可用镜像：
+项目用 Gradle wrapper 时不需要系统 Gradle，但从零搭建新项目时要先有一个发行版。官方源 `https://services.gradle.org/distributions/gradle-9.8.1-bin.zip` 慢的话可用镜像：
 
-- 华为云：`https://mirrors.huaweicloud.com/gradle/gradle-8.11.1-bin.zip`
-- 腾讯云：`https://mirrors.cloud.tencent.com/gradle/gradle-8.11.1-bin.zip`
+- 华为云：`https://mirrors.huaweicloud.com/gradle/gradle-9.8.1-bin.zip`
+- 腾讯云：`https://mirrors.cloud.tencent.com/gradle/gradle-9.8.1-bin.zip`
 
 ```bash
-curl -L -o /workspace/gradle.zip https://mirrors.huaweicloud.com/gradle/gradle-8.11.1-bin.zip
+curl -L -o /workspace/gradle.zip https://mirrors.huaweicloud.com/gradle/gradle-9.8.1-bin.zip
 unzip gradle.zip -d /workspace/tools
-/workspace/tools/gradle-8.11.1/bin/gradle --version   # 用它跑构建或生成 wrapper
+/workspace/tools/gradle-9.8.1/bin/gradle --version   # 用它跑构建或生成 wrapper
 ```
 
 ## 5. 编译
@@ -197,9 +198,9 @@ at: 2026-11-04T21:00
 ```bash
 cd /workspace
 mkdir -p .aharou && printf 'authorized_by: 手动\nquote: "本地编译"\nat: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > .aharou/build-allowed
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64 \
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64 \
 ANDROID_HOME=/root/android/sdk \
-./gradlew :app:assembleUniversalDebug
+./gradlew :app:assembleArmsoloDebug
 ```
 
 依赖下载慢时，可以在 `settings.gradle.kts` 的 `dependencyResolutionManagement.repositories` 里改用阿里云镜像（AGP 默认从 `google()` / `mavenCentral()` 拉依赖）：
@@ -222,7 +223,7 @@ app/build/outputs/apk/<flavor>/debug/app-<flavor>-debug.apk
 
 | 现象 | 原因 | 解决 |
 | --- | --- | --- |
-| `JAVA_HOME is not set` | 未设环境变量 | 命令行加 `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64` |
+| `JAVA_HOME is not set` | 未设环境变量 | 命令行加 `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64` |
 | `SDK location not found` | 缺 local.properties | 创建 `local.properties` 写入 `sdk.dir=/root/android/sdk` |
 | `aapt2 syntax error` | 用了 x86 版 aapt2 | 确认 `~/.gradle/gradle.properties` 里的 `aapt2FromMavenOverride` 指向 ARM 版 |
 | `Failed to install build-tools` | AGP 联网验证失败 | 确认本地已装项目所需的 build-tools 版本 |
@@ -234,7 +235,7 @@ app/build/outputs/apk/<flavor>/debug/app-<flavor>-debug.apk
 在内置 Alpine 容器里编译 Android 应用，可能遇到 `Failed to delete /tmp/tempdir_*`。原因是 AGP 的 apkzlib 里 `TemporaryFile` 用 `File.delete()` 删临时目录，这个操作在 PRoot 环境下可能失败。自定义 Debian 镜像不受影响。
 
 ::: warning 版本相关
-下述代码针对 Gradle 8.11.1 / AGP 8.x 中的 apkzlib（包名 `com.android.tools.build.apkzlib.bytestorage.TemporaryFile`）。不同版本的包路径与内部结构可能不同，请按实际使用的 jar 反编译结构调整。
+下述代码针对 Gradle 9.8.1 / AGP 9.4.1 中的 apkzlib（包名 `com.android.tools.build.apkzlib.bytestorage.TemporaryFile`）。不同版本的包路径与内部结构可能不同，请按实际使用的 jar 反编译结构调整。
 :::
 
 把 `File.delete()` 换成 `Files.delete()`（走 unlinkat 绕过底层删除失效）：

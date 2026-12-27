@@ -2,54 +2,50 @@
 # Android SDK 安装共享逻辑：供 scenarios/android.sh 与 scenarios/flutter.sh 共用。
 # 参考「进阶教程 · 在容器中编译 Android 应用」。
 
-ANDROID_CLT_URL="https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-13114758_latest.zip"
+ANDROID_CLT_URL="https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-17093898_latest.zip"
 ANDROID_MIRROR="https://mirrors.cloud.tencent.com/AndroidSDK/"
-ARM_TOOLS_URL="https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip"
+ARM_TOOLS_URL="https://github.com/lzhiyong/android-sdk-tools/releases/download/37.0.0/android-sdk-tools-static-aarch64.zip"
 ARM_TOOLS_PROXY_URL="https://gh-proxy.com/$ARM_TOOLS_URL"
 
-# ── 探测 JDK 的 JAVA_HOME：优先 17（AGP / 教程基线），其次 21；发行版路径各异，逐个候选 + 从 java 反推 ──
+# ── 探测 JDK 21 的 JAVA_HOME；发行版路径各异，逐个候选 + 从 java 反推 ──
 java_home_dir() {
-    for v in 17 21; do
-        for d in /usr/lib/jvm/java-$v-openjdk-* /usr/lib/jvm/java-$v-* /usr/lib/jvm/openjdk-$v* /usr/lib/jvm/openjdk$v /usr/lib/jvm/java-1.$v.0-*; do
-            [ -x "$d/bin/java" ] && { echo "$d"; return 0; }
-        done
+    for d in /usr/lib/jvm/java-21-openjdk-* /usr/lib/jvm/java-21-* /usr/lib/jvm/openjdk-21* /usr/lib/jvm/openjdk21 /usr/lib/jvm/java-1.21.0-*; do
+        [ -x "$d/bin/java" ] && { echo "$d"; return 0; }
     done
     if command -v java >/dev/null 2>&1; then
+        version=$(java -version 2>&1 | sed -n '1s/.*"\([0-9][0-9]*\)\(\.[0-9][0-9]*\)*".*/\1/p')
+        [ "$version" = 21 ] || return 1
         jp=$(readlink -f "$(command -v java)" 2>/dev/null)
         case "$jp" in */bin/java) echo "${jp%/bin/java}"; return 0 ;; esac
     fi
     return 1
 }
 
-# ── apt 下要安装的 JDK 包名：优先 17，源里没有则回退 21（Debian 13 / Ubuntu 26.04 只有 21）──
+# ── apt 下只安装项目要求的 JDK 21。──
 apt_jdk_pkg() {
-    for p in openjdk-17-jdk-headless openjdk-21-jdk-headless; do
-        if apt-cache policy "$p" 2>/dev/null | grep -q '^  Candidate: [0-9]'; then
-            echo "$p"; return 0
-        fi
-    done
-    echo "openjdk-17-jdk-headless"
+    if apt-cache policy openjdk-21-jdk-headless 2>/dev/null | grep -q '^  Candidate: [0-9]'; then
+        echo "openjdk-21-jdk-headless"; return 0
+    fi
+    echo "openjdk-21-jdk-headless"
 }
 
-# Android 场景按实际发行版选择 JDK；不把 apt 包名传给其它包管理器。
+# Android 场景统一要求 JDK 21；不把 apt 包名传给其它包管理器。
 android_jdk_pkg() {
     case "$PMGR" in
         apt) apt_jdk_pkg ;;
         xbps)
-            for p in openjdk17 openjdk21; do
-                [ -n "$(pkg_versions "$p" | head -1)" ] && { echo "$p"; return 0; }
-            done
+            [ -n "$(pkg_versions openjdk21 | head -1)" ] && { echo openjdk21; return 0; }
             return 1
             ;;
-        apk) echo openjdk17-jdk ;;
-        dnf|yum) echo java-17-openjdk-devel ;;
-        pacman) echo jdk17-openjdk ;;
+        apk) echo openjdk21-jdk ;;
+        dnf|yum) echo java-21-openjdk-devel ;;
+        pacman) echo jdk21-openjdk ;;
         *) return 1 ;;
     esac
 }
 
 # ── 安装 Android SDK：cmdline-tools + sdkmanager 组件。
-#    $1=平台版本（空格分隔，如 "36"）、$2=build-tools 版本（空格分隔，如 "33.0.1 35.0.0"）。
+#    $1=平台版本（空格分隔，如 "37.2"）、$2=build-tools 版本（空格分隔，如 "35.0.0 37.0.0"）。
 #    组件走腾讯云镜像（SDK_TEST_BASE_URL 覆盖 sdkmanager 仓库根）。幂等：已装则跳过。──
 install_android_sdk() {
     platforms="$1"
@@ -70,7 +66,7 @@ install_android_sdk() {
             rm -f clt.zip
         ) || { echo "${C_RED}commandline-tools 下载/解压失败。${C_RESET}"; return 1; }
     fi
-    jh=$(java_home_dir) || { echo "${C_RED}未找到 JDK 17，无法继续。${C_RESET}"; return 1; }
+    jh=$(java_home_dir) || { echo "${C_RED}未找到 JDK 21，无法继续。${C_RESET}"; return 1; }
     export JAVA_HOME="$jh"
     export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
     export PATH="$sdk/cmdline-tools/latest/bin:$sdk/platform-tools:$PATH"
@@ -94,7 +90,7 @@ install_android_tools_arm64() {
     [ "$(uname -m)" = "aarch64" ] || return 0
     sdk="$HOME/android/sdk"
     [ -d "$sdk/build-tools" ] || return 1
-    zip="$HOME/.aicode-cache/android-sdk-tools-static-aarch64.zip"
+    zip="$HOME/.aicode-cache/android-sdk-tools-static-aarch64-37.0.0.zip"
     mkdir -p "$HOME/.aicode-cache" || return 1
     if [ ! -f "$zip" ]; then
         echo "下载 ARM64 原生二进制（aapt2 / adb 等）..."
@@ -103,7 +99,7 @@ install_android_tools_arm64() {
             return 1
         }
     fi
-    tmp="$HOME/.aicode-cache/armtools35"
+    tmp="$HOME/.aicode-cache/armtools37"
     rm -rf "$tmp"
     mkdir -p "$tmp" || return 1
     unzip -q -o "$zip" -d "$tmp" || return 1
@@ -146,7 +142,7 @@ write_android_profile() {
         echo "export ANDROID_SDK_ROOT=\"$sdk\""
         echo "export PATH=\"$sdk/cmdline-tools/latest/bin:$sdk/platform-tools:\$PATH\""
     } > /etc/profile.d/aicode-android.sh || return 1
-    if [ -x "$sdk/build-tools/35.0.0/aapt2" ]; then
+    if [ -x "$sdk/build-tools/37.0.0/aapt2" ]; then
         mkdir -p "$HOME/.gradle" || return 1
         gp="$HOME/.gradle/gradle.properties"
         if [ -f "$gp" ]; then
@@ -156,7 +152,7 @@ write_android_profile() {
         else
             : > "$gp.tmp" || return 1
         fi
-        echo "android.aapt2FromMavenOverride=$sdk/build-tools/35.0.0/aapt2" >> "$gp.tmp" || return 1
+        echo "android.aapt2FromMavenOverride=$sdk/build-tools/37.0.0/aapt2" >> "$gp.tmp" || return 1
         mv "$gp.tmp" "$gp" || return 1
     fi
     # 当前会话立即可用

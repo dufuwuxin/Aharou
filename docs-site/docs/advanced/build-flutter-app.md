@@ -14,28 +14,23 @@ ARM64 容器默认可直接构建 **debug APK**（JIT 模式，原生支持 ARM6
 
 ## 环境基线
 
-| 项 | 值 |
+| 平台 | SDK / 运行时 |
 | --- | --- |
-| 系统 | Debian GNU/Linux 12 (bookworm) aarch64（PRoot） |
-| JDK | OpenJDK 17（headless） |
-| Flutter | 3.27.4 stable（git clone 指定 tag） |
-| Dart | 3.6.2（linux-arm64） |
-| Gradle | 项目 wrapper 自带（8.3），无需系统安装 |
-| SDK | platforms android-35，build-tools 33.0.1 + 35.0.0，platform-tools |
-| aapt2 | ARM64 静态编译版（lzhiyong/android-sdk-tools） |
+| Android应用 | API 37.2 / Build Tools 37.0.0 / JDK 21 |
+| 本Flutter 3.27示例 | API 35、Build Tools 33.0.1 / JDK 21；这是独立Flutter示例，不是本应用构建基线。 |
 
 ## 1. 安装基础依赖
 
 ```bash
 apt update
-apt install -y openjdk-17-jdk-headless curl unzip zip git
+apt install -y openjdk-21-jdk-headless curl unzip zip git
 ```
 
 验证 JDK：
 
 ```bash
 java -version
-# openjdk version "17..."
+# 应输出 openjdk version "21..."
 ```
 
 ## 2. 安装 Android SDK
@@ -50,7 +45,7 @@ unzip -q clt.zip
 mkdir -p cmdline-tools/latest && mv cmdline-tools/* cmdline-tools/latest/
 
 # 组件全部走镜像安装（自动处理目录布局与许可接受）
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64
 export ANDROID_HOME=$HOME/android/sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
 export SDK_TEST_BASE_URL=https://mirrors.cloud.tencent.com/AndroidSDK/
@@ -76,7 +71,7 @@ curl -O https://dl.google.com/android/repository/commandlinetools-linux-13114758
 unzip -q commandlinetools-linux-*.zip
 mkdir -p cmdline-tools/latest && mv cmdline-tools/* cmdline-tools/latest/
 
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64
 export ANDROID_HOME=$HOME/android/sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
 
@@ -232,7 +227,7 @@ unset PUB_HOSTED_URL    # 使用官方 pub.dev（一般可直连）；pub.flutte
 ## 6. 编译
 
 ```bash
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64
 export PATH=$PATH:~/.local/flutter-3.27.4/bin
 export FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn   # 引擎产物等走中国镜像（默认推荐）
 unset PUB_HOSTED_URL    # 使用官方 pub.dev（默认推荐，可直连）

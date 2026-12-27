@@ -59,7 +59,7 @@
 - 原生包市场：原插件页保留已安装与导入启停卸载，移除包管理页签，原包后端保留；提供Operit2及DSH公开市场页签，真实分页/类型筛选/当前页搜索/详情/最新版本资产及校验和，文件通过系统文档选择器保存；技能复用GLOBAL导入且不覆盖同名，取消选择不下载。ToolPkg、脚本及MCP只下载，不冒称具备Operit宿主API或已安装运行。没有发布资产时显式区分GitHub指定分支/子目录的源码ZIP，不冒充市场发布版本；缺校验和标未核验。
 - WARN/MAX：预警先精简工具历史，MAX 触发压缩且在实际发送前拒绝仍超限的请求；不删除持久历史。模型目录新增官方单文件 Qwen2.5 3B Q4_K_M、7B Q3_K_M，未设备推理不冒充已测。
 
-- 本地 JavaScript 纯计算：`eval_javascript` 经原生注册器与 `tool_search` 按需发现，使用原有工具授权系统，不增加默认注入或宿主权限。返回最后表达式的 JSON 值及 console 日志；源码、输出、日志、内存、栈与原生执行时限均有界，不提供 DOM/Node/Java/网络/文件/进程桥。没有独立脚本运行 UI，不增加影子屏；手机端加载、执行和性能尚未验证。QuickJS 1.0.15 需要 Kotlin 2.4 元数据；编译器已同步升级至 2.3.21、R8 至已发布的 9.1.57，仍需真实构建与 JNI 测试验收。
+- 本地 JavaScript 纯计算：`eval_javascript` 经原生注册器与 `tool_search` 按需发现，使用原有工具授权系统，不增加默认注入或宿主权限。返回最后表达式的 JSON 值及 console 日志；源码、输出、日志、内存、栈与原生执行时限均有界，不提供 DOM/Node/Java/网络/文件/进程桥。没有独立脚本运行 UI，不增加影子屏；手机端加载、执行和性能尚未验证。QuickJS 1.0.15 needs Kotlin 2.4 metadata; compilation uses Kotlin 2.5.0 and pinned R8 9.6.1. A real Android build and JNI tests are still required.
 
 - 原生记忆库：从侧栏「功能 → 记忆库」进入，`ContextLibrarySection` 提供内容库、注入预览及关系图谱；规则、临时存放、长期、角色注入、主代理注入五类支持文件夹与搜索编辑，不提供旧页面跳转或来源开关。应用管理的注入文字（含内置默认文字）先写入原生库，用户可查看、编辑、停用与删除，不从旧提示文件或角色正文回退。
 - 原生条目工具：`memory` 的 `library_list/library_search/library_read/library_save/library_delete` 使用条目ID和版本；`save` 支持 `category/folder/context_kind/context_load`，临时内容绑定真实调用会话，待确认状态保留。

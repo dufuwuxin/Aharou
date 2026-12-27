@@ -134,7 +134,7 @@ rootfs 解压结束、在把容器标成「已安装」之前，App 会自己验
 | 通用开发 | 基础工具 + Node.js + Python 3 |
 | Python 开发 | 基础工具 + Python 3 + pip |
 | Node.js / 前端开发 | 基础工具 + Node.js + npm |
-| Kotlin / Android 开发 | 基础工具 + JDK 17 + Android SDK |
+| Kotlin / Android 开发 | 基础工具 + JDK 21 + Android SDK API 37.2 / Build Tools 37.0.0 |
 | Flutter 开发 | 基础工具 + JDK + Android SDK + Flutter SDK |
 | Java 开发 | 基础工具 + JDK |
 | Go 开发 | 基础工具 + Go |
@@ -206,7 +206,7 @@ Void Linux 的 aarch64 glibc 根文件系统已接入镜像同步：在官方索
 
 继续使用现有 PRoot 执行后端，不会替换、自动切换或删除已有容器。官方来源：[Void 下载页](https://voidlinux.org/download/)。手动导入时选择完整 aarch64 glibc rootfs tarball；OCI 镜像层不能直接当 rootfs 压缩包导入，需先正确导出文件系统。
 
-环境安装菜单识别 XBPS，保持 Void 原有签名仓库，不写入 Alpine、Arch 等其它发行版的软件源。Android 场景选择仓库实际可用的 JDK 17 或 21，安装 SDK 后替换并执行检查 ARM64 的 aapt2、adb；失败不会显示环境就绪。Python 场景补齐头文件及基础编译工具，Rust 场景安装 rust、cargo 和基础编译工具。
+本仓库 Android 场景安装 JDK 21 并使用 API 37.2 与 Build Tools 37.0.0；不回退使用 JDK 17。Python 场景补齐头文件及基础编译工具，Rust 场景安装 rust、cargo 和基础编译工具。
 
 C / C++ 场景只支持内置 ARM64 Ubuntu 24.04：安装 GCC/glibc 原生工具链、Clang/clangd/LLVM/LLD、musl-gcc、GNU MinGW x86/i686，并从 LLVM-MinGW 官方 GitHub Release 下载已固定 SHA-256 的 ARM64 工具链。LLVM-MinGW 可交叉编译 i686、x86-64、ARMv7 和 AArch64 Windows；首次安装还需下载约 75 MB 压缩包。工具通过终端和 Agent 的容器 PATH 提供；后续可以在同一菜单重试，已有校验通过的版本会复用。该场景要求 apt/root 与网络可用，不支持 Alpine/musl rootfs 上运行 LLVM-MinGW，也不会更换发行版或自动修改其它 Profile。
 

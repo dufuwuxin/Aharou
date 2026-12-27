@@ -214,13 +214,13 @@ class CiLayersTest(unittest.TestCase):
         self.assertIn("name: combination-jvm-dependencies", text)
         self.assertIn("Missing resolved JVM dependency", text)
         self.assertIn("Combination dependency digest mismatch", text)
-        self.assertIn('"com.android.tools/r8/9.1.57"', text)
+        self.assertIn('"com.android.tools/r8/9.6.1"', text)
         self.assertLess(text.index("Verify and restore combination dependency identity"), text.index("Verify built-in team evidence fixtures"))
 
     def test_main_readonly_review_contract(self):
         text = (ROOT / ".github/workflows/main.yml").read_text()
         review = text[text.index("  git-whatelse:\n"):text.index("  aislop:\n")]
-        self.assertIn("cynkai/git-whatelse@192b6c95a03c753870f4677eac723be9adee851a", review)
+        self.assertIn("cynkai/git-whatelse@2ceb45b5837e5c47f70a4e4609dde688e145a5cd", review)
         self.assertIn("if: github.event_name == 'pull_request'", review)
         self.assertIn("ref: ${{ github.event.pull_request.base.sha }}", review)
         self.assertIn("fetch-depth: 0", review)
@@ -236,6 +236,52 @@ class CiLayersTest(unittest.TestCase):
         self.assertNotIn("write", review)
         for ref in re.findall(r"uses: [^\s@]+@([^\s]+)", review):
             self.assertRegex(ref, r"^[0-9a-f]{40}$")
+
+    def test_external_actions_have_one_commit_per_action(self):
+        github = ROOT / ".github"
+        files = [*(github / "workflows").glob("*.y*ml"), *(github / "actions").rglob("action.y*ml")]
+        pins = {}
+        for path in sorted(files):
+            for ref in re.findall(r'''(?m)^\s*(?:-\s+)?uses:\s*['"]?([^'"\s]+)''', path.read_text()):
+                if ref.startswith(("./", "docker://")):
+                    continue
+                action, _, commit = ref.partition("@")
+                self.assertRegex(commit, r"^[0-9a-f]{40}$", f"{path.name}: {ref}")
+                self.assertEqual(pins.setdefault(action, commit), commit, f"{path.name}: {action}")
+        self.assertIn("actions/checkout", pins)
+
+    def test_shared_android_toolchain_versions(self):
+        jdk_gradle = (ROOT / ".github/actions/setup-jdk-gradle/action.yml").read_text(encoding="utf-8")
+        android = (ROOT / ".github/actions/setup-android-build/action.yml").read_text(encoding="utf-8")
+        verification = (ROOT / ".github/actions/setup-verification/action.yml").read_text(encoding="utf-8")
+        wrapper = (ROOT / "gradle/wrapper/gradle-wrapper.properties").read_text(encoding="utf-8")
+        self.assertIn("actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880", jdk_gradle)
+        self.assertIn("java-version: '27.0.1+1.4'", jdk_gradle)
+        self.assertIn("gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb", jdk_gradle)
+        self.assertIn("gradle-9.9.4-bin.zip", wrapper)
+        self.assertIn("distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b", wrapper)
+        self.assertIn("actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", android)
+        self.assertIn("python-version: '3.15.3'", android)
+        self.assertIn("uses: ./.github/actions/setup-android-build", verification)
+        self.assertIn("platforms;android-37.2 build-tools;37.0.0", android)
+        for module in ("app", "benchmark", "core-storage", "terminal-emulator", "terminal-view"):
+            with self.subTest(module=module):
+                config = (ROOT / module / "build.gradle.kts").read_text(encoding="utf-8")
+                self.assertIn("version = release(37)", config)
+                self.assertIn("minorApiLevel = 2", config)
+                self.assertIn('buildToolsVersion = "37.0.0"', config)
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        plugin = ci.split("Verify host plugin SDK and real DEX compilation", 1)[1].split("\n          PY", 1)[0]
+        self.assertIn("import subprocess", plugin)
+        self.assertIn("platforms/android-37.2/android.jar", plugin)
+        self.assertIn("build-tools/37.0.0/d8", plugin)
+        build = (ROOT / "build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('id("com.android.application") version "9.5.3"', build)
+        self.assertIn('kotlin("plugin.compose") version "2.5.0"', build)
+        self.assertIn('id("com.google.dagger.hilt.android") version "2.61"', build)
+        storage = (ROOT / "core-storage/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('id("com.android.kotlin.multiplatform.library")', storage)
+        self.assertIn('id("com.android.kotlin.multiplatform.library") version "9.5.3"', build)
 
     def test_workflow_dependencies_and_original_gates(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

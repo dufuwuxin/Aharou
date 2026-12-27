@@ -168,13 +168,13 @@
 
 | 组件 | 方案 | 状态 |
 |---|---|---|
-| JDK | Alpine openjdk17（aarch64 原生） | ✅ 已装 |
-| Android SDK | 手拼：build-tools 36 + platform 36 + licenses（腾讯镜像） | 进行中 |
-| aapt2/aidl/zipalign | **qemu-x86_64** + Ubuntu glibc rootfs（Google 不提供 aarch64 版） | 验证中 |
-| Gradle | 8.14（工程自带 wrapper，走腾讯镜像） | 待跑 |
+| JDK | 本地 Android 开发容器用 JDK 21 | Android CI 用 Temurin JDK 27 |
+| Android SDK | API 37.2 + Build Tools 37.0.0（Google 官方当前稳定版） | 已统一到Android CI |
+| aapt2/aidl/zipalign | Google SDK Build Tools 37.0.0 / aarch64 android-sdk-tools 37.0.0 | ARM64 本地构建待验证 |
+| Gradle | 9.8.1（KGP2.5.0支持的最高版本） | 已升级，云端构建待验证 |
 | Maven 源 | google()→阿里镜像；central/jitpack 直连；**dl.google.com/maven.google.com 在沙箱不可达** | 待适配 |
 
-**循环**：改码 → `assembleUniversalDebug` → APK → 装机实测。
+**循环**：改码 → `./gradlew :app:assembleArmsoloDebug` → APK → 装机实测。
 
 ---
 

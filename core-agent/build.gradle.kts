@@ -2,7 +2,7 @@ plugins {
     // 不带版本：Kotlin Gradle Plugin 已由 :app 的 kotlin("android") 带进根 classpath，
     // 这里再写 version 会报「already on the classpath」。
     kotlin("jvm")
-    kotlin("plugin.serialization") version "2.3.21"
+    kotlin("plugin.serialization")
 }
 
 java {
@@ -35,10 +35,12 @@ dependencies {
     api("com.squareup.retrofit2:retrofit:2.11.0")
     api("com.squareup.retrofit2:converter-gson:2.11.0")
     api("com.squareup.okhttp3:okhttp:4.12.0")
-    api("com.google.code.gson:gson:2.10.1")
+    api("com.google.code.gson:gson:2.15.0")
     api("javax.inject:javax.inject:1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
-    testImplementation("io.mockk:mockk:1.14.11")
+    testImplementation("io.mockk:mockk:1.14.13")
+    testRuntimeOnly("net.bytebuddy:byte-buddy:1.18.17")
+    testRuntimeOnly("net.bytebuddy:byte-buddy-agent:1.18.17")
 }

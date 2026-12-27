@@ -3,10 +3,9 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    kotlin("android")
 
     kotlin("plugin.compose")
-    kotlin("plugin.serialization") version "2.3.21"
+    kotlin("plugin.serialization")
     id("com.google.dagger.hilt.android")
     id("com.google.devtools.ksp")
     // 声明本模块是 baseline profile 的被测方：插件会把 benchmark 模块产出的 profile
@@ -92,14 +91,19 @@ val syncAiDocs = tasks.register<Sync>("syncAiDocs") {
         include("**/*.md")
         // index.md 是文档站首页（hero 布局的 frontmatter），对 AI 没有意义
         exclude("index.md")
+        into("docs")
     }
-    into(layout.buildDirectory.dir("generated/aiDocs/docs"))
+    into(aiDocsGeneratedDir)
 }
 
 android {
     namespace = "com.aharou"
-    compileSdk = 36
-    buildToolsVersion = "35.0.0"
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+    buildToolsVersion = "37.0.0"
 
     signingConfigs {
         create("release") {
@@ -150,8 +154,6 @@ android {
     sourceSets {
         getByName("armsolo") { assets.srcDir("src/_armAssets") }
         getByName("armsolo") { jniLibs.srcDir("src/_armJniLibs") }
-        // 文档不放在 app/src/main/assets 下，改由 syncAiDocs 从 docs-site/docs 生成后并入
-        getByName("main") { assets.srcDir(aiDocsGeneratedDir) }
     }
 
     buildTypes {
@@ -308,9 +310,9 @@ gradle.projectsEvaluated {
     tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
 }
 
-// Hilt 2.58 keeps AGP 8 support; its parser must also read the runtime dependency metadata.
+// Hilt 2.61 supports AGP 9; its parser must also read the runtime dependency metadata.
 configurations.matching { it.name.startsWith("hiltAnnotationProcessor") }.configureEach {
-    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")
+    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
 }
 
 dependencies {
@@ -344,14 +346,14 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.9.0")
 
     // Hilt 依赖注入
-    implementation("com.google.dagger:hilt-android:2.58")
-    ksp("com.google.dagger:hilt-compiler:2.58")
+    implementation("com.google.dagger:hilt-android:2.61")
+    ksp("com.google.dagger:hilt-compiler:2.61")
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
 
     // Room 数据库
-    implementation("androidx.room:room-runtime:2.7.1")
-    implementation("androidx.room:room-ktx:2.7.1")
-    ksp("androidx.room:room-compiler:2.7.1")
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
 
     // DataStore
     implementation("androidx.datastore:datastore-preferences:1.1.4")
@@ -471,14 +473,17 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("org.json:json:20240303")
     // 迁移测试：MigrationTestHelper + Robolectric（在 JVM 上跑 Room 迁移，需真实 resources）
-    testImplementation("androidx.room:room-testing:2.7.1")
-    testImplementation("org.robolectric:robolectric:4.15.1")
+    testImplementation("androidx.room:room-testing:2.8.5")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core-ktx:1.6.1")
     testImplementation("androidx.test.ext:junit:1.1.5")
     // 协程测试：runTest 虚拟时间（替代 runBlocking）+ Dispatchers.setMain（ViewModel 测试基建）
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     // MockK：Kotlin 原生 mock（coEvery/coVerify 协程支持），用于 ViewModel/Repository 依赖打桩
-    testImplementation("io.mockk:mockk:1.14.11")
+    testImplementation("io.mockk:mockk:1.14.13")
+    // MockK 传递的 Byte Buddy 1.18.2 无法读取 JDK 27 字节码。
+    testRuntimeOnly("net.bytebuddy:byte-buddy:1.18.17")
+    testRuntimeOnly("net.bytebuddy:byte-buddy-agent:1.18.17")
 }
 
 ksp {
@@ -522,7 +527,12 @@ val syncPluginSdk = tasks.register<Sync>("syncPluginSdk") {
     }
     into(pluginSdkAssets)
 }
-android.sourceSets.getByName("main").assets.srcDir(pluginSdkAssets)
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(syncAiDocs) { it.destinationDirectory }
+        variant.sources.assets?.addGeneratedSourceDirectory(syncPluginSdk) { it.destinationDirectory }
+    }
+}
 tasks.named("preBuild") { dependsOn(syncPluginSdk) }
 
 afterEvaluate {

@@ -22,7 +22,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Analyze the pull request
-        uses: Aletheore/Aletheore@8e8dabe2981bd141c38fb842f48936bfe8a824f1 # v0.14.1
+        uses: Aletheore/Aletheore@6bbefc80f1f8d7daf63d9b842931d94320183f10 # v0.17.0
         with:
           base-ref: ${{ github.event.pull_request.base.sha }}
           head-ref: ${{ github.event.pull_request.head.sha }}
@@ -36,7 +36,7 @@ jobs:
       contents: read
     steps:
       - name: Check out repository contents
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
