@@ -20,6 +20,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.aharou.core.ui.AppTextField
+import com.aharou.core.ui.SegmentedTabs
+import com.aharou.feature.agent.domain.mcp.McpHttpTransport
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +58,8 @@ private const val AUTHORIZATION_HEADER = "Authorization"
 internal fun McpHttpFields(
     url: String,
     onUrlChange: (String) -> Unit,
+    httpTransport: McpHttpTransport,
+    onHttpTransportChange: (McpHttpTransport) -> Unit,
     headers: SnapshotStateList<Pair<String, String>>
 ) {
     AppTextField(
@@ -67,6 +71,26 @@ internal fun McpHttpFields(
         modifier = Modifier.fillMaxWidth()
     )
 
+    Spacer(modifier = Modifier.height(12.dp))
+
+    Text(
+        text = stringResource(R.string.mcp_http_protocol),
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    SegmentedTabs(
+        selected = if (httpTransport == McpHttpTransport.STREAMABLE_HTTP) 0 else 1,
+        labels = listOf(
+            stringResource(R.string.mcp_streamable_http),
+            stringResource(R.string.mcp_legacy_sse)
+        ),
+        onSelect = { index ->
+            onHttpTransportChange(
+                if (index == 0) McpHttpTransport.STREAMABLE_HTTP else McpHttpTransport.LEGACY_SSE
+            )
+        }
+    )
     Spacer(modifier = Modifier.height(12.dp))
 
     // ── 鉴权：Bearer 令牌快捷输入 ──

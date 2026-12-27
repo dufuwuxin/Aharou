@@ -198,6 +198,7 @@
 | 移除 server | `component/McpSettingsSection.kt:246` | 有 | `manageMcp` `action=remove`、`config` `remove mcp.servers`（`ConfigMcpFields.kt:254`） | 无 |
 | 列出 server | `McpSettingsSection.kt:245`（列表行） | 有 | `manageMcp` `action=list`、`config get mcp.servers` | 无 |
 | 编辑 server 参数 | `McpSettingsSection.kt:245`（`onEdit`） | 有 | `config` `action=set path=mcp.servers.<id>.<段>`（`ConfigMcpFields.kt:67-98`） | 无 |
+| 选择 HTTP MCP 传输协议 | MCP 编辑页 HTTP 设置（`McpHttpFields.kt`） | 有 | `config` `mcp.servers.<id>.transport`（`ConfigMcpFields.kt`） | Streamable HTTP 默认，Legacy SSE 可选 |
 | 启用/停用 server | `SettingsScreen.kt:1077`（`setMcpServerEnabled`） | 有 | `config` `mcp.servers.<id>.enabled`（`ConfigMcpFields.kt:174`） | 无 |
 | 设置 STDIO 空闲回收时长 | MCP 设置页「STDIO 空闲回收」（`McpSettingsSection.kt`） | 有 | `config` `mcp.client.idle_timeout_minutes`（`ConfigMcpFields.kt`）；可选 1、3、5、10、30、60 分钟，默认 10 分钟 | 全局设置，仅回收空闲 STDIO；HTTP/SSE 不受影响，keepAlive 开启时不回收 |
 | 重连接 / 刷新连接 | `SettingsScreen.kt:755`（`viewModel.reloadMcp()`） | 无 | 未找到（`config set enabled` 是否触发重连未核实） | **缺口**：连不上时只能改配置或等下轮会话，没有“立刻重连”的动作 |

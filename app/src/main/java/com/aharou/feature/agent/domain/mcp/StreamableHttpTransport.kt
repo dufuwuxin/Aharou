@@ -53,6 +53,10 @@ class StreamableHttpTransport(
         }
     }
 
+    private val httpClient = client.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
     private val idCounter = AtomicLong(0)
 
     @Volatile
@@ -75,7 +79,7 @@ class StreamableHttpTransport(
         var bearer = authProvider?.accessToken()
         var refreshed = false
         while (true) {
-            val resp = awaitCall(client.newCall(buildRequest(bodyJson, bearer)))
+            val resp = awaitCall(httpClient.newCall(buildRequest(bodyJson, bearer)))
             try {
                 resp.header("Mcp-Session-Id")?.let { if (it.isNotBlank()) sessionId = it }
 
@@ -108,7 +112,7 @@ class StreamableHttpTransport(
         val bodyJson = json.encodeToString(JsonRpcNotification.serializer(), payload)
         FileLogger.d(TAG, "→ notify [$method]")
         val bearer = authProvider?.accessToken()
-        awaitCall(client.newCall(buildRequest(bodyJson, bearer))).use { resp ->
+        awaitCall(httpClient.newCall(buildRequest(bodyJson, bearer))).use { resp ->
             // 通知按 spec 服务端通常返回 202 且无 body；非 2xx 仅记日志，不阻断流程。
             if (!resp.isSuccessful) {
                 FileLogger.w(TAG, "通知 $method 返回 HTTP ${resp.code}")

@@ -53,8 +53,11 @@ MCP 页面提供全局 **STDIO 空闲回收**时长设置，默认 **10 分钟**
 ### 远程 HTTP
 
 - **名称**：别名，比如 `fetch`、`github`。
-- **服务器地址**：远程服务端的 Streamable HTTP 链接。
-- **自定义请求头**：键值对，用来填认证 Token 这类固定头部。
+- **服务器地址** 远程 MCP 服务的 HTTP 地址。
+- **传输协议** 默认使用 Streamable HTTP，也可以选择 Legacy SSE。缺少 `transport` 字段的旧配置继续使用 Streamable HTTP。
+- **自定义请求头** 使用键值对填写认证 Token 等固定头部。
+
+Legacy SSE 会先通过 GET 建立事件流并读取服务端发来的 `endpoint` 事件，再向同源地址 POST MCP 消息。
 
 ### 本地 stdio
 
