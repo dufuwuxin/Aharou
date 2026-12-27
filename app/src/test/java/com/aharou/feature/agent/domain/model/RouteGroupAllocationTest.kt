@@ -38,6 +38,20 @@ class RouteGroupAllocationTest {
         assertSame(cancellation, thrown)
     }
 
+    @Test fun `ordinary strategy signal failure falls back to list order`() = runTest {
+        val signals = object : RouteStrategySignals {
+            override suspend fun recentTokens(): Map<ModelRouteMember, Long> =
+                throw IllegalStateException("usage lookup failed")
+            override suspend fun recentDurationMillis() = emptyMap<ModelRouteMember, Double>()
+            override suspend fun pricePerMillion() = emptyMap<ModelRouteMember, Double>()
+            override suspend fun contextWindowTokens() = emptyMap<ModelRouteMember, Int>()
+        }
+        val allocation = RouteGroupAllocation(signals)
+        val measured = group.copy(strategy = com.aharou.feature.settings.domain.model.ModelRouteStrategy.LEAST_USED)
+
+        assertNull(allocation.rankedOrder(measured))
+    }
+
     @Test fun `members follow slot one onward and wrap to the main slot`() {
         val allocation = RouteGroupAllocation(null)
         assertEquals(listOf(b, c, a, b, c), List(5) { allocation.assign("parent", group) })

@@ -4,6 +4,7 @@ import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
 import com.aharou.feature.settings.domain.model.ModelRouteStrategy
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -111,6 +112,8 @@ class RouteGroupAllocation @Inject constructor(
                 ModelRouteStrategy.SMALL_FIRST -> sortByMap(group, impl.contextWindowTokens()) { it }
                 ModelRouteStrategy.FREE_FIRST -> sortByMap(group, impl.pricePerMillion()) { price -> if (price <= 0.0) 0.0 else 1.0 }
             }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
         } catch (_: Exception) {
             null
         }

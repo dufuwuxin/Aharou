@@ -6,6 +6,7 @@ import com.aharou.feature.agent.domain.model.RouteModelBinding
 import com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository
 import com.aharou.feature.settings.data.repository.ModelRouteGroupRepository
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
+import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
@@ -50,6 +51,9 @@ class TaskRouteBinding @Inject constructor(
     }
 
     fun committed(selection: Selection) {
-        if (selection.ordered) allocation.advance(selection.parentId, requireNotNull(selection.group))
+        if (selection.ordered) {
+            val group = requireNotNull(selection.group)
+            if (group.strategy != ModelRouteStrategy.DRAIN) allocation.advance(selection.parentId, group)
+        }
     }
 }
