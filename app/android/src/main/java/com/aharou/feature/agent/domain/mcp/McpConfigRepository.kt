@@ -405,6 +405,24 @@ class McpConfigRepository @Inject constructor(
         writeProjectLocked(workspacePath, next)
     }
 
+    internal fun currentWorkspacePath(): String = workspaceRepository.currentPath()
+
+    /** 条件检查与单条写回共用仓储锁；调用方须在异步操作前固定 scope 与 workspacePath。 */
+    internal suspend fun updateEntryAtomically(
+        name: String,
+        scope: McpScope,
+        workspacePath: String,
+        transform: (McpServerConfig) -> McpServerConfig?
+    ): McpUpdateOutcome = mutex.withLock {
+        val file = if (scope == McpScope.GLOBAL) globalFile else projectFileForPath(workspacePath)
+        val servers = parse(withContext(Dispatchers.IO) { load(file) })
+        val index = servers.indexOfFirst { it.name == name }
+        if (index < 0) return@withLock McpUpdateOutcome.NOT_FOUND
+        val updated = transform(servers[index]) ?: return@withLock McpUpdateOutcome.NO_CHANGE
+        val next = servers.toMutableList().apply { this[index] = updated }
+        if (scope == McpScope.GLOBAL) writeGlobalLocked(next) else writeProjectLocked(workspacePath, next)
+    }
+
     private suspend fun writeGlobalLocked(servers: List<McpServerConfig>): McpUpdateOutcome {
         val json = withContext(Dispatchers.IO) { serialize(servers) }
         return if (withContext(Dispatchers.IO) { writeFile(globalFile, json) }) {
@@ -735,6 +753,9 @@ enum class McpUpdateOutcome {
 
     /** transform 返回 null：目标项不存在，调用方应报「未找到」。 */
     NOT_FOUND,
+
+    /** 条件更新被拒绝；未写入，调用方不可当作提交成功。 */
+    NO_CHANGE,
 
     /** 落盘失败；内存与磁盘都保持原状。 */
     WRITE_FAILED
