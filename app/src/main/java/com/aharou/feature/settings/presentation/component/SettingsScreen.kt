@@ -275,6 +275,7 @@ fun SettingsScreen(
     }
     // 单组页的「主页」= 该组：组内子页返回一律回这个组，不落到其它组（全量设置页 configHome=null，行为不变）。
     val configHome = if (menuGroups.size == 1) menuGroups.first() else null
+    var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
     // 市场列表的滚动位置：放在这一层，进技能详情页再返回时不会跳回第一条
     val marketListState = rememberLazyListState()
     var logReturnSection by remember { mutableStateOf(SettingsSection.Menu) }
@@ -289,12 +290,15 @@ fun SettingsScreen(
     LaunchedEffect(onboardingStep) {
         when (onboardingStep) {
             OnboardingStep.CONFIG_PROVIDER -> {
+                settingsSearchQuery = ""
                 section = SettingsSection.AiGroup
             }
             OnboardingStep.PROVIDER_ADD -> {
+                settingsSearchQuery = ""
                 section = SettingsSection.Providers
             }
             OnboardingStep.PROVIDER_CONFIG_INFO -> {
+                settingsSearchQuery = ""
                 if (section != SettingsSection.ProviderEditor) {
                     val deepseek = providers.firstOrNull { it.name.contains("deepseek", ignoreCase = true) }
                         ?: providers.firstOrNull()
@@ -313,6 +317,7 @@ fun SettingsScreen(
             }
             OnboardingStep.PROVIDER_FETCH_MODELS,
             OnboardingStep.SIMULATE_FETCH_DIALOG -> {
+                settingsSearchQuery = ""
                 if (section != SettingsSection.ProviderEditor) {
                     val deepseek = providers.firstOrNull { it.name.contains("deepseek", ignoreCase = true) }
                         ?: providers.firstOrNull()
@@ -505,19 +510,26 @@ fun SettingsScreen(
     // 同理，各分区的列表滚动用 SaveableStateHolder 按分区名接住；编辑类页面走独立分支不接，保证每次都是干净表单。
     val sectionStateHolder = rememberSaveableStateHolder()
     val menuBody: @Composable () -> Unit = {
-        SettingsMenu(
-            scrollState = menuScrollState,
-            onOpen = openSection,
-            themeMode = themeMode,
-            terminalSettings = terminalSettings,
-            onOpenTerminalSettings = { openSection(SettingsSection.Terminal) }
-        )
+        SettingsQuickSearch(
+            menuGroups = menuGroups,
+            query = settingsSearchQuery,
+            onQueryChange = { settingsSearchQuery = it },
+            openSection = openSection,
+        ) {
+            SettingsMenu(
+                scrollState = menuScrollState,
+                onOpen = openSection,
+                themeMode = themeMode,
+                terminalSettings = terminalSettings,
+                onOpenTerminalSettings = { openSection(SettingsSection.Terminal) }
+            )
+        }
     }
 
     androidx.compose.runtime.SideEffect { onRootChange(sectionHistory.size == 1) }
     Row(modifier = Modifier.fillMaxSize()) {
         // 大屏：菜单常驻左栏，右栏只换详情，不再整页来回切。
-        if (expanded) {
+        if (expanded && configHome == null) {
             Column(
                 modifier = Modifier
                     .width(SettingsMenuWidth)
@@ -806,8 +818,15 @@ fun SettingsScreen(
         ) {
             when (current) {
                 // 大屏菜单已常驻左栏，右栏在没选中分区时给个占位提示
-                SettingsSection.Menu -> if (expanded) SettingsDetailPlaceholder() else menuBody()
-                SettingsSection.AiGroup -> SettingsAiGroupScreen(onOpen = openSection)
+                SettingsSection.Menu -> if (expanded && configHome == null) SettingsDetailPlaceholder() else menuBody()
+                SettingsSection.AiGroup -> SettingsQuickSearch(
+                    menuGroups = menuGroups,
+                    query = settingsSearchQuery,
+                    onQueryChange = { settingsSearchQuery = it },
+                    openSection = openSection,
+                ) {
+                    SettingsAiGroupScreen(onOpen = openSection)
+                }
                 SettingsSection.SpecialPermissions -> SpecialPermissionsSection(onOpen = openSection)
                 SettingsSection.ConfigAudit -> ConfigAuditSection()
                 SettingsSection.ShadowScreen -> ShadowScreenSection()
