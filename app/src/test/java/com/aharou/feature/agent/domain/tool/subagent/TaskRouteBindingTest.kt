@@ -34,8 +34,9 @@ class TaskRouteBindingTest {
     private val sessionRoutes = mutableMapOf<String, String>()
     private val defaults = mockk<DefaultModelSettingsRepository>()
     private val providers = mockk<AIProviderRepository>()
-    private val allocation = RouteGroupAllocation(null)
-    private val resolver = TaskRouteBinding(groups, defaults, providers, allocation)
+    private val assignments = mutableMapOf<Pair<String, String>, ModelRouteMember>()
+    private val allocatedMembers = mutableSetOf<String>()
+    private val resolver = TaskRouteBinding(groups, defaults, providers, RouteGroupAllocation(null))
     private fun parent(id: String = "main", provider: String? = "route:g") = ChatSessionEntity(id = id, title = "main", workspacePath = "/project", createdAt = 1, updatedAt = 1, providerId = provider, model = "g")
     private fun prepare() {
         val configs = group.models.map { AIProviderConfig(it.providerId, it.providerId, ProviderType.OPENAI, "fixture", baseUrl = "https://example.invalid", defaultModel = it.model, models = listOf(it.model)) }
@@ -47,45 +48,87 @@ class TaskRouteBindingTest {
             if (routeId == null) sessionRoutes.remove(sessionId) else sessionRoutes[sessionId] = routeId
             Unit
         }
-        coEvery { groups.markMember(any(), any()) } returns Unit
+        coEvery { groups.markMember(any(), any()) } answers {
+            val id = firstArg<String>()
+            if (secondArg<Boolean>()) allocatedMembers += id else allocatedMembers -= id
+        }
+        coEvery { groups.isAllocatedMember(any()) } answers { firstArg<String>() in allocatedMembers }
+        coEvery { groups.clearRecipientAllocation(any(), any()) } answers {
+            assignments.remove(secondArg<String>() to firstArg<String>())
+            Unit
+        }
+        coEvery { groups.allocateRecipient(any(), any(), any(), any(), any(), any()) } coAnswers {
+            val recipient = firstArg<String>()
+            val route = secondArg<ModelRouteGroup>()
+            val available = thirdArg<List<ModelRouteMember>>()
+            val preferred = arg<ModelRouteMember?>(3)
+            val excluded = arg<ModelRouteMember?>(4)
+            val replace = arg<Boolean>(5)
+            val key = route.id to recipient
+            val existing = assignments[key]?.takeIf { it in available && !replace && it != excluded }
+            val choices = if (excluded != null && available.any { it != excluded }) available.filterNot { it == excluded } else available
+            val selected = existing ?: preferred?.takeIf { it in choices } ?: choices.minByOrNull { candidate ->
+                assignments.values.count { it == candidate }
+            } ?: available.first()
+            assignments[key] = selected
+            selected
+        }
         coEvery { providers.getProviderById(any()) } answers { configs.firstOrNull { it.id == firstArg<String>() } }
         every { providers.getAllProviders() } returns flowOf(configs)
         coEvery { defaults.getDefaultProviderId() } returns "route:g"
     }
 
-    @Test fun rejectedOrFailedCreationDoesNotConsumeAGroupPosition() = runTest {
+    @Test fun recipientsSharingRouteGroupGetDifferentModelsAndKeepTheirAssignments() = runTest {
         prepare()
-        assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent(), null, null).binding)
-        val accepted = resolver.prepare(parent(), null, null)
-        assertEquals(RouteModelBinding("b", "B"), accepted.binding)
-        resolver.committed(accepted)
-        val next = resolver.prepare(parent(), null, null)
-        assertEquals(RouteModelBinding("c", "C"), next.binding)
-        resolver.committed(next)
-        assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null).binding)
-        assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent("other"), null, null).binding)
+        val first = resolver.prepare(parent(), null, null, recipientId = "recipient:coder")
+        val firstSession = parent("child-one").copy(parentId = "main", providerId = first.binding.providerId, model = first.binding.model)
+        resolver.saveMember(firstSession, first) {}
+        val second = resolver.prepare(parent(), null, null, recipientId = "recipient:researcher")
+        val secondSession = parent("child-two").copy(parentId = "main", providerId = second.binding.providerId, model = second.binding.model)
+        resolver.saveMember(secondSession, second) {}
+
+        assertEquals(RouteModelBinding("a", "A"), first.binding)
+        assertEquals(RouteModelBinding("b", "B"), second.binding)
+        assertEquals(first.binding, resolver.prepare(firstSession, null, null, recipientId = "recipient:coder").binding)
+        assertEquals(second.binding, resolver.prepare(secondSession, null, null, recipientId = "recipient:researcher").binding)
+        assertEquals("g", groups.routeForSession(firstSession.id))
+        assertEquals("g", groups.routeForSession(secondSession.id))
     }
 
-    @Test fun fixedRoleOnlyModelAndProviderResolveConcreteBindingsWithoutSpendingSlots() = runTest {
+    @Test fun recipientAssignmentsShareRoutePoolAndManualModelsDoNotReserveSlots() = runTest {
         prepare()
-        val fixed = resolver.prepare(parent(), null, "C")
+        val first = resolver.prepare(parent(), null, null, recipientId = "recipient:project-one-coder")
+        val second = resolver.prepare(parent(), null, null, recipientId = "recipient:project-two-coder")
+        assertEquals(RouteModelBinding("a", "A"), first.binding)
+        assertEquals(RouteModelBinding("b", "B"), second.binding)
+
+        val fixed = resolver.prepare(parent(), null, "C", recipientId = "recipient:fixed")
         assertEquals(RouteModelBinding("c", "C"), fixed.binding)
-        resolver.committed(fixed)
-        assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent(), "b", null).binding)
-        assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent(), null, null).binding)
+        val next = resolver.prepare(parent(), null, null, recipientId = "recipient:next")
+        assertEquals(RouteModelBinding("c", "C"), next.binding)
     }
 
-    @Test fun parentFollowingTheDefaultGroupUsesItsOwnAllocation() = runTest {
+    @Test fun failedSessionWriteReleasesOnlyItsRecipientReservation() = runTest {
         prepare()
-        assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent(provider = null), null, null).binding)
+        val selected = resolver.prepare(parent(), null, null, recipientId = "recipient:coder")
+        val child = parent("new-child").copy(parentId = "main", providerId = selected.binding.providerId, model = selected.binding.model)
+        val failure = IOException("injected DAO failure")
+        val result = runCatching { resolver.saveMember(child, selected) { throw failure } }
+
+        assertTrue(result.isFailure)
+        assertSame(failure, result.exceptionOrNull())
+        assertNull(groups.routeForSession(child.id))
+        assertFalse(groups.isAllocatedMember(child.id))
+        assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null, recipientId = "recipient:coder").binding)
     }
 
-    @Test fun drainKeepsUsingCurrentMemberAfterSuccessfulCommit() = runTest {
+    @Test fun drainKeepsRecipientBindingAfterSuccessfulCreation() = runTest {
         prepare()
         coEvery { groups.get("g") } returns group.copy(strategy = com.aharou.feature.settings.domain.model.ModelRouteStrategy.DRAIN)
-        val first = resolver.prepare(parent(), null, null)
-        resolver.committed(first)
-        assertEquals(first.binding, resolver.prepare(parent(), null, null).binding)
+        val first = resolver.prepare(parent(), null, null, recipientId = "recipient:coder")
+        val session = parent("child").copy(parentId = "main", providerId = first.binding.providerId, model = first.binding.model)
+        resolver.saveMember(session, first) {}
+        assertEquals(first.binding, resolver.prepare(session, null, null, recipientId = "recipient:coder").binding)
     }
 
     @Test fun failedSessionWriteRemovesItsPersistentRouteMarkerAndDoesNotAdvance() = runTest {
@@ -109,7 +152,7 @@ class TaskRouteBindingTest {
         assertNull(groups.routeForSession(child.id))
         assertEquals(group.id, groups.routeForSession("main"))
         assertEquals("other-group", groups.routeForSession("other-child"))
-        assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent(), null, null).binding)
+        assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null).binding)
     }
 
     @Test fun corruptGroupStorageFailsWithoutFallbackOrSpendingAnOrderedSlot() = runTest {
@@ -119,7 +162,7 @@ class TaskRouteBindingTest {
         assertSame(failure, runCatching { resolver.prepare(parent(), null, null) }.exceptionOrNull())
         coVerify(exactly = 0) { providers.getProviderById(any()) }
         coEvery { groups.get("g") } returns group
-        assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent(), null, null).binding)
+        assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null).binding)
     }
 
     @Test fun missingGroupOrUnavailableModelFailsBeforeAConcreteMemberIsCreated() = runTest {
@@ -127,7 +170,9 @@ class TaskRouteBindingTest {
         coEvery { groups.get("g") } returns null
         assertTrue(runCatching { resolver.prepare(parent(), null, null) }.isFailure)
         coEvery { groups.get("g") } returns group
+        coEvery { providers.getProviderById("a") } returns null
         coEvery { providers.getProviderById("b") } returns null
+        coEvery { providers.getProviderById("c") } returns null
         assertTrue(runCatching { resolver.prepare(parent(), null, null) }.isFailure)
     }
 
@@ -139,11 +184,10 @@ class TaskRouteBindingTest {
 
         val selected = resolver.prepare(winner, null, null)
 
-        assertEquals(RouteModelBinding("b", "B"), selected.binding)
+        assertEquals(RouteModelBinding("a", "A"), selected.binding)
         assertEquals(group, selected.group)
         assertTrue(selected.ordered)
-        resolver.committed(selected)
-        assertEquals(RouteModelBinding("c", "C"), resolver.prepare(winner, null, null).binding)
+        assertEquals(RouteModelBinding("a", "A"), resolver.prepare(winner, null, null).binding)
         assertEquals(RouteModelBinding(null, null), resolver.prepare(parent("other", "a"), null, null).binding)
     }
 
@@ -162,11 +206,9 @@ class TaskRouteBindingTest {
         assertEquals(1, saves)
         assertEquals(group.id, routeAtSave)
         assertEquals(group.id, groups.routeForSession(child.id))
-        assertEquals("b", child.providerId)
-        assertEquals("B", child.model)
-        assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent(), null, null).binding)
-        resolver.committed(selected)
-        assertEquals(RouteModelBinding("c", "C"), resolver.prepare(parent(), null, null).binding)
+        assertEquals("a", child.providerId)
+        assertEquals("A", child.model)
+        assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null).binding)
         coVerify(exactly = 1) { groups.bindSessionRoute(child.id, group.id) }
         coVerify(exactly = 1) { groups.markMember(child.id, true) }
     }
@@ -184,7 +226,6 @@ class TaskRouteBindingTest {
             var saves = 0
 
             resolver.saveMember(child, selected) { saves++ }
-            resolver.committed(selected)
 
             assertEquals(override.third, selected.binding)
             assertFalse(selected.ordered)
@@ -193,7 +234,7 @@ class TaskRouteBindingTest {
             coVerify(exactly = 0) { groups.bindSessionRoute(child.id, any()) }
         }
         assertTrue(sessionRoutes.isEmpty())
-        assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent(), null, null).binding)
+        assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null).binding)
     }
 
     @Test fun cancelledInheritedSessionWritePropagatesAndReclaimsOnlyTheChildRoute() = runTest {
@@ -250,7 +291,7 @@ class TaskRouteBindingTest {
         assertNull(groups.routeForSession(child.id))
         assertEquals(group.id, groups.routeForSession("main"))
         assertEquals("other-group", groups.routeForSession("other-child"))
-        assertEquals(RouteModelBinding("b", "B"), resolver.prepare(parent(), null, null).binding)
+        assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null).binding)
         assertEquals(group.id, routeAtSave)
         coVerify(exactly = 1) { groups.bindSessionRoute(child.id, group.id) }
         coVerify(exactly = 1) { groups.bindSessionRoute(child.id, null) }

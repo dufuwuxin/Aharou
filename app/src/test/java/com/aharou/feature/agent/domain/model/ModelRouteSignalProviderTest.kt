@@ -57,12 +57,11 @@ class ModelRouteSignalProviderTest {
                     coEvery { providers.getProviderById("provider") } throws failure
                 }
                 val signals = ModelRouteSignalProvider(mockk<LlmCallRecordDao>(), metadata, providers)
-                signals.bind(group)
 
                 if (price) {
-                    assertEquals(emptyMap<ModelRouteMember, Double>(), signals.pricePerMillion())
+                    assertEquals(emptyMap<ModelRouteMember, Double>(), signals.pricePerMillion(group))
                 } else {
-                    assertEquals(emptyMap<ModelRouteMember, Int>(), signals.contextWindowTokens())
+                    assertEquals(emptyMap<ModelRouteMember, Int>(), signals.contextWindowTokens(group))
                 }
                 coVerify(exactly = 1) { providers.getProviderById("provider") }
                 coVerify(exactly = if (metadataLookup) 1 else 0) {
@@ -90,10 +89,9 @@ class ModelRouteSignalProviderTest {
             coEvery { providers.getProviderById("provider") } throws cancellation
         }
         val signals = ModelRouteSignalProvider(mockk<LlmCallRecordDao>(), metadata, providers)
-        signals.bind(group)
 
         val thrown = try {
-            if (price) signals.pricePerMillion() else signals.contextWindowTokens()
+            if (price) signals.pricePerMillion(group) else signals.contextWindowTokens(group)
             null
         } catch (error: CancellationException) {
             error

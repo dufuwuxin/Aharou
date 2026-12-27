@@ -272,25 +272,29 @@ class TaskTool @Inject constructor(
                     return conflictError(conflictId, writePaths, WriteLease.NEXT_CREATE, context.projectRoot)
                 }
             }
-            val route = if (::modelRoutes.isInitialized) modelRoutes.prepare(parentSession,
-                explicitProviderId ?: roleProviderId, explicitModel ?: definition?.model) else null
-            // 等待派发锁或解析路由期间，用户可能已调低深度上限。
+            // 等待派发锁期间，用户可能已调低深度上限；在分配共享 recipient 槽位前先拒绝。
             depthError(depth)?.let { return it }
-            val spawned = sessionUseCase.newSubSessionEntity(
+            val child = sessionUseCase.newSubSessionEntity(
                 title = description,
                 parentId = parentSessionId,
                 parent = parentSession,
                 subagentType = definition?.name ?: DEFAULT_SUBAGENT_TYPE,
-                providerId = route?.binding?.providerId ?: explicitProviderId ?: roleProviderId,
-                model = route?.binding?.model ?: explicitModel ?: definition?.model,
+                providerId = explicitProviderId ?: roleProviderId,
+                model = explicitModel ?: definition?.model,
                 reasoningEffort = definition?.reasoningEffort?.let { effort ->
                     ReasoningEffort.entries.firstOrNull { it.apiValue == effort }?.name
                 },
                 mode = definition?.mode
-            ).also { created ->
-                if (route == null) sessionUseCase.upsertSession(created) else modelRoutes.saveMember(created, route) { sessionUseCase.upsertSession(created) }
-                route?.let { modelRoutes.committed(it) }
-                // 写路径租约：派发时声明了才登记；未声明则不限制（保持旧行为）。锁内登记，后续并发派发才看得见。
+            )
+            val route = if (::modelRoutes.isInitialized) modelRoutes.prepare(
+                parentSession,
+                explicitProviderId ?: roleProviderId,
+                explicitModel ?: definition?.model,
+                recipientId = child.id,
+            ) else null
+            val spawned = (route?.let { child.copy(providerId = it.binding.providerId, model = it.binding.model) } ?: child).also { created ->
+                if (route == null) sessionUseCase.upsertSession(created)
+                else modelRoutes.saveMember(created, route) { sessionUseCase.upsertSession(created) }
                 writePaths?.let { subAgentWriteLease.register(created.id, it) }
             }
         val subSessionId = spawned.id
