@@ -71,6 +71,72 @@ jobs:
       - name: Run aislop quality gate
         run: npx --yes aislop@0.24.0 ci
 
+  fixmyslop:
+    name: Kotlin AI-slop linter
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        path: [app/src, core-agent/src, core-storage/src, desktop/src, benchmark/src, terminal-emulator/src, terminal-view/src]
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan changed Kotlin and Java files
+        uses: MrSpideyNihal/FixMySlop@d2b8ab2960f9cbcab54e4d3df12073fe8d4444b8 # v0.3.3
+        with:
+          path: ${{ matrix.path }}
+          fail-on: high
+          changed-only: "true"
+          upload-sarif: "false"
+
+  uxkin-ui-check:
+    name: UXKIN changed web UI checks
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check changed web UI files
+        uses: uxkin/ui-check@1dba74ee6a8e63611f99539470c37667ace1a149
+        with:
+          paths: docs-site/.vitepress/**/*.ts,docs-site/.vitepress/**/*.vue,docs-site/landing/**/*.css,docs-site/public/landing/**/*.html,docs-site/public/landing/**/*.css,design-preview/**/*.html
+          fail-on: error
+
+  gosqlx-migrations:
+    name: Validate SQLite migration syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Validate migration SQL
+        uses: ajitpratap0/GoSQLX@fba514d902b0ead0bf73380721ce2030c957090f
+        with:
+          files: app/src/main/assets/migrations/*.sql
+          validate: "true"
+          dialect: sqlite
+          gosqlx-version: v1.18.0
+
   jscpd:
     name: jscpd duplicate-code report
     runs-on: ubuntu-latest
