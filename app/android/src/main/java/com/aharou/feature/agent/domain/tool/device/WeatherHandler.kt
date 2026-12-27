@@ -24,7 +24,7 @@ import org.json.JSONObject
  */
 @Singleton
 class WeatherHandler @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+    @param:ApplicationContext context: Context,
     private val location: LocationHandler,
 ) {
 

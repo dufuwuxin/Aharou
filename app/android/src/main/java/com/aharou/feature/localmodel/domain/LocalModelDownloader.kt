@@ -41,7 +41,7 @@ private const val BYTE_MASK = 0xFF
  * - 回 416 说明服务端认为区间已满足，视为下完，交给上层按字节数核对。
  */
 class LocalModelDownloader @Inject constructor(
-    @param:ApplicationContext private val context: Context,
+    @param:ApplicationContext context: Context,
 ) {
     /**
      * 走 [AppProxy] 的代理认证器，与容器镜像、语音模型下载一致——用户配了代理就该用上，

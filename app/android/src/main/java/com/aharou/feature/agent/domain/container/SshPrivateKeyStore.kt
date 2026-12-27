@@ -16,7 +16,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class SshPrivateKeyStore @Inject constructor(
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext context: Context
 ) {
     private companion object {
         const val TAG = "SshPrivateKeyStore"
