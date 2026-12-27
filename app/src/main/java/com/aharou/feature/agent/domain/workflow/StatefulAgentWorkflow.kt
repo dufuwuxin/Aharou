@@ -138,6 +138,7 @@ class StatefulAgentWorkflow @Inject constructor(
     private val failoverCoordinator: ProviderFailoverCoordinator,
     private val providerRequestLimiter: ProviderRequestLimiter,
     private val workspaceModelChain: WorkspaceModelChain,
+    private val routeNetworkState: RouteNetworkState,
     private val agentNotificationCenter: AgentNotificationCenter,
     private val eventInjector: AgentEventInjector,
     private val memoryCurator: MemoryCurator,
@@ -265,7 +266,48 @@ class StatefulAgentWorkflow @Inject constructor(
             ?: throw IllegalStateException("尚未配置 AI 供应商，请到设置中添加并选择一个")
         if (!config.hasUsableApiKey) throw IllegalStateException("「${config.name}」未填写 API Key")
         if (config.effectiveModel.isBlank()) throw IllegalStateException("「${config.name}」未选择模型")
-        return createStandaloneProvider(config, sessionId)
+        val provider = createStandaloneProvider(config, sessionId)
+        return routeProviderIfConfigured(config, sessionId, provider)
+    }
+
+    private suspend fun routeProviderIfConfigured(
+        selected: AIProviderConfig, sessionId: String?, primary: AIProvider
+    ): AIProvider {
+        val session = sessionId?.let(sessionUseCase::getSessionById)
+        val selection = session?.providerId?.takeIf(String::isNotBlank)
+            ?: defaultModelSettingsRepository.getDefaultProviderId()
+        val routeId = sessionId?.let(defaultModelSettingsRepository::routeForSession)
+            ?: com.aharou.feature.settings.domain.model.ModelRouteGroup.idFromSelection(selection)
+            ?: return primary
+        val group = defaultModelSettingsRepository.getRouteGroup(routeId) ?: return primary
+        val candidates = group.models.mapNotNull { member ->
+            val config = aiProviderRepository.getProviderById(member.providerId) ?: return@mapNotNull null
+            if (!config.isEnabled || !config.hasUsableApiKey || member.model !in config.models) return@mapNotNull null
+            config.copy(selectedModel = member.model)
+        }
+        val shouldRace = group.raceEnabledOn(routeNetworkState.isWifiConnected())
+        if (!shouldRace && !group.retryOtherOnFailure) return primary
+        if (candidates.size < 2 && !group.retryOtherOnFailure) return primary
+        val routedCandidates = candidates.map { member ->
+            val provider = if (member.id == selected.id && member.effectiveModel == selected.effectiveModel) primary
+                else createStandaloneProvider(member, sessionId)
+            member to provider
+        }
+        val routePrimaryIndex = routedCandidates.indexOfFirst {
+            it.first.id == selected.id && it.first.effectiveModel == selected.effectiveModel
+        }
+        val routePrimary = routedCandidates.getOrNull(routePrimaryIndex) ?: (selected to primary)
+        val alternatives = routedCandidates.filterIndexed { index, _ -> index != routePrimaryIndex }.map { it.second }
+        return com.aharou.feature.agent.domain.provider.RouteAIProvider(
+            routePrimary.second, alternatives, raceAll = shouldRace, retryAlternativesOnRetry = group.retryOtherOnFailure,
+            onWinner = { winner ->
+                val member = routedCandidates.firstOrNull { it.second === winner }?.first
+                if (member != null) sessionId?.let { sid ->
+                    sessionUseCase.updateProviderModel(sid, member.id, member.effectiveModel)
+                    defaultModelSettingsRepository.bindSessionRoute(sid, routeId)
+                }
+            }
+        )
     }
 
     override fun resetModelOverride(sessionId: String) = failoverCoordinator.deactivate(sessionId)

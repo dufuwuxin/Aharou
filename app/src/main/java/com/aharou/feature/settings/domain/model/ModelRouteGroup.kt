@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -19,8 +20,12 @@ data class ModelRouteGroup(
     val name: String,
     val models: List<ModelRouteMember>,
     val strategy: ModelRouteStrategy = ModelRouteStrategy.ROUND_ROBIN,
+    val retryOtherOnFailure: Boolean = false,
+    val raceAllModels: Boolean = false,
+    val raceWifiOnly: Boolean = true,
 ) {
     val selectionId: String get() = "route:$id"
+    fun raceEnabledOn(isWifi: Boolean): Boolean = raceAllModels && (!raceWifiOnly || isWifi)
 
     companion object {
         fun idFromSelection(selectionId: String): String? =
@@ -34,6 +39,9 @@ data class ModelRouteGroupForm(
     val name: String,
     val models: List<ModelRouteMember>,
     val strategy: ModelRouteStrategy = ModelRouteStrategy.ROUND_ROBIN,
+    val retryOtherOnFailure: Boolean = false,
+    val raceAllModels: Boolean = false,
+    val raceWifiOnly: Boolean = true,
 )
 
 /** Stable JSON codec shared by DataStore and the config bridge. */
@@ -47,6 +55,9 @@ object ModelRouteGroupCodec {
                 put("name", JsonPrimitive(group.name))
                 put("models", members(group.models))
                 put("strategy", JsonPrimitive(group.strategy.name.lowercase()))
+                put("retryOtherOnFailure", JsonPrimitive(group.retryOtherOnFailure))
+                put("raceAllModels", JsonPrimitive(group.raceAllModels))
+                put("raceWifiOnly", JsonPrimitive(group.raceWifiOnly))
             })
         }
     }.toString()
@@ -61,6 +72,9 @@ object ModelRouteGroupCodec {
                 models = decodeMembers(value["models"] ?: error("models is required")),
                 strategy = value["strategy"]?.jsonPrimitive?.content?.let(::parseStrategy)
                     ?: ModelRouteStrategy.ROUND_ROBIN,
+                retryOtherOnFailure = value.booleanOrDefault("retryOtherOnFailure", false),
+                raceAllModels = value.booleanOrDefault("raceAllModels", false),
+                raceWifiOnly = value.booleanOrDefault("raceWifiOnly", true),
             ))
         }
     }
@@ -69,11 +83,14 @@ object ModelRouteGroupCodec {
         put("name", JsonPrimitive(group.name))
         put("models", members(group.models))
         put("strategy", JsonPrimitive(group.strategy.name.lowercase()))
+        put("retryOtherOnFailure", JsonPrimitive(group.retryOtherOnFailure))
+        put("raceAllModels", JsonPrimitive(group.raceAllModels))
+        put("raceWifiOnly", JsonPrimitive(group.raceWifiOnly))
     }
 
     fun parseForm(raw: String): ModelRouteGroupForm {
         val value = json.parseToJsonElement(raw).jsonObject
-        require(value.keys.all { it in setOf("name", "models", "strategy") } && value.keys.containsAll(setOf("name", "models"))) {
+        require(value.keys.all { it in setOf("name", "models", "strategy", "retryOtherOnFailure", "raceAllModels", "raceWifiOnly") } && value.keys.containsAll(setOf("name", "models"))) {
             "model route form fields are invalid"
         }
         val form = ModelRouteGroupForm(
@@ -81,6 +98,9 @@ object ModelRouteGroupCodec {
             models = decodeMembers(value["models"] ?: error("models is required")),
             strategy = value["strategy"]?.let { parseStrategy(it.jsonPrimitive.content) }
                 ?: ModelRouteStrategy.ROUND_ROBIN,
+            retryOtherOnFailure = value.booleanOrDefault("retryOtherOnFailure", false),
+            raceAllModels = value.booleanOrDefault("raceAllModels", false),
+            raceWifiOnly = value.booleanOrDefault("raceWifiOnly", true),
         )
         require(form.name.isNotBlank()) { "name must not be blank" }
         require(form.name.length <= 80) { "name is too long" }
@@ -125,6 +145,9 @@ object ModelRouteGroupCodec {
             ModelRouteMember(value.requiredText("providerId"), value.requiredText("model"), weight)
                 .also { require(it.providerId.isNotBlank() && it.model.isNotBlank()) }
         }
+
+    private fun JsonObject.booleanOrDefault(key: String, default: Boolean): Boolean =
+        this[key]?.let { it.jsonPrimitive.booleanOrNull ?: error("$key must be a boolean") } ?: default
 
     private fun JsonObject.requiredText(key: String): String =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: error("$key must be a string")

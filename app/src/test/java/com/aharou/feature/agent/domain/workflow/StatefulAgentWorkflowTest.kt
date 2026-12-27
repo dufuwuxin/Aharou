@@ -138,6 +138,7 @@ class StatefulAgentWorkflowTest {
         failoverCoordinator = failoverCoordinator,
         providerRequestLimiter = com.aharou.feature.agent.domain.provider.ProviderRequestLimiter(),
         workspaceModelChain = workspaceModels,
+        routeNetworkState = mockk { every { isWifiConnected() } returns true },
         agentNotificationCenter = notifications,
         eventInjector = eventInjector,
         memoryCurator = mockk(),
