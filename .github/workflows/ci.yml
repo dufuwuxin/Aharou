@@ -550,16 +550,24 @@ jobs:
       - name: Record Android release runtime dependencies
         run: |
           ./gradlew :app:dependencies --configuration armsoloReleaseRuntimeClasspath --console=plain > release-runtime-dependencies.txt
-          if grep -q ' FAILED' release-runtime-dependencies.txt; then
-            cat release-runtime-dependencies.txt
+          ./gradlew buildEnvironment --console=plain > buildscript-dependencies.txt
+          ./gradlew :benchmark:dependencies --configuration benchmarkRuntimeClasspath --console=plain > benchmark-runtime-dependencies.txt
+          if grep -q ' FAILED' release-runtime-dependencies.txt buildscript-dependencies.txt benchmark-runtime-dependencies.txt; then
+            cat release-runtime-dependencies.txt buildscript-dependencies.txt benchmark-runtime-dependencies.txt
             exit 1
           fi
+          test -s release-runtime-dependencies.txt
+          test -s buildscript-dependencies.txt
+          test -s benchmark-runtime-dependencies.txt
 
       - name: Upload Android release runtime dependencies
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-runtime-dependencies
-          path: release-runtime-dependencies.txt
+          path: |
+            release-runtime-dependencies.txt
+            buildscript-dependencies.txt
+            benchmark-runtime-dependencies.txt
           retention-days: 7
           if-no-files-found: error
 
