@@ -74,14 +74,19 @@ internal fun ProxySection(
     onSetUsername: (String) -> Unit,
     onSetPassword: (String) -> Unit,
     onSetNoProxy: (String) -> Unit,
-    showNoProxy: Boolean = true
+    showNoProxy: Boolean = true,
+    scrollable: Boolean = true
 ) {
     var showTypeSheet by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
+            .then(
+                if (scrollable) {
+                    Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+            )
             .padding(horizontal = Spacing.lg)
             .padding(bottom = Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)

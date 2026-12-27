@@ -134,6 +134,23 @@ class ProviderEditorNavigationTest {
         assertTrue(compose.onAllNodesWithText(thirdKeyLabel).fetchSemanticsNodes().isNotEmpty())
     }
 
+    @Test fun proxyFieldsAndConnectivityTestStayInsideConnectionSection() {
+        open(fixture())
+        val connection = compose.onNodeWithTag("provider_detail_section_connection").performScrollTo()
+        if (connection.fetchSemanticsNode().config[SemanticsProperties.StateDescription] ==
+            compose.activity.getString(R.string.provider_detail_state_collapsed)
+        ) connection.performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.proxy_title))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.proxy_enable))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.proxy_username))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.proxy_test_title))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("provider_detail_tabs").assertDoesNotExist()
+    }
+
     @Test fun expandingEditingAndCollapsingMiddlewareKeepsDraftUntilBackSave() {
         val initial = fixture()
         open(initial)

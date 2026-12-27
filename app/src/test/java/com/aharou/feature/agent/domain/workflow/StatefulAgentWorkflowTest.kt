@@ -550,6 +550,7 @@ class StatefulAgentWorkflowTest {
         coEvery { chainSettings.get("/workspace") } returns listOf(
             com.aharou.feature.settings.domain.model.FallbackTarget("workspace", "workspace-model"))
         coEvery { providers.getProviderById("workspace") } returns chainConfig
+        every { keyRotator.activeKey(chainConfig, "session") } returns null
         coEvery { workflow["createStandaloneProvider"](testConfig, "session") } returns provider
         coEvery { sessions.getSessionById("session") } returns ChatSessionEntity("session", "Session", 0, 0,
             workspacePath = "/workspace", providerId = "route:bound", model = "")

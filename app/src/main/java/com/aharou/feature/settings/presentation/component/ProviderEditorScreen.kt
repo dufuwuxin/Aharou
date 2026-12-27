@@ -267,7 +267,6 @@ fun ProviderEditorScreen(
             }
         }
     }
-    var showProxyPage by remember { mutableStateOf(false) }
     var showKeySettings by rememberSaveable(providerId) { mutableStateOf(false) }
     var providerOptionsExpanded by androidx.compose.runtime.saveable.rememberSaveable(providerId) { mutableStateOf(false) }
     var showHeadersSheet by remember { mutableStateOf(false) }
@@ -427,9 +426,7 @@ fun ProviderEditorScreen(
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     // 拉取/自动对齐会整体换列表，丢掉已不存在的模型，否则「已选 N 项」与可见行数对不上
     LaunchedEffect(models.toList()) { modelSelection.retain(models) }
-    if (showProxyPage) {
-        BackHandler { showProxyPage = false }
-    } else if (showKeySettings) {
+    if (showKeySettings) {
         BackHandler { showKeySettings = false }
     } else if (modelSelection.selectionMode) {
         BackHandler { modelSelection.exit() }
@@ -664,21 +661,39 @@ fun ProviderEditorScreen(
                             })
                         )
                         SettingsDivider()
-                        SettingsRow(
-                            icon = null,
-                            title = stringResource(R.string.proxy_title),
-                            onClick = { showProxyPage = true },
-                            trailing = {
-                                Text(
-                                    text = if (proxyEnabled) {
-                                        "${proxyTypeLabel(proxyType)} ${proxyHost}:${proxyPort}"
-                                    } else {
-                                        stringResource(R.string.provider_proxy_off)
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                        SettingsGroupHeader(text = stringResource(R.string.proxy_title))
+                        ProxySection(
+                            config = ProxyConfig(
+                                enabled = proxyEnabled,
+                                type = proxyType,
+                                host = proxyHost,
+                                port = proxyPort,
+                                username = proxyUsername,
+                                password = proxyPassword
+                            ),
+                            onTestProxy = { url ->
+                                viewModel.testProxy(
+                                    ProxyConfig(
+                                        enabled = true,
+                                        type = proxyType,
+                                        host = proxyHost,
+                                        port = proxyPort,
+                                        username = proxyUsername,
+                                        password = proxyPassword
+                                    ),
+                                    url
                                 )
-                            }
+                            },
+                            testState = proxyTestState,
+                            onSetEnabled = { proxyEnabled = it },
+                            onSetType = { proxyType = it },
+                            onSetHost = { proxyHost = it },
+                            onSetPort = { proxyPort = it },
+                            onSetUsername = { proxyUsername = it },
+                            onSetPassword = { proxyPassword = it },
+                            onSetNoProxy = {},
+                            showNoProxy = false,
+                            scrollable = false
                         )
                     }
                     ProviderEditorSection(
@@ -892,39 +907,6 @@ fun ProviderEditorScreen(
             selected = type,
             onSelected = { type = it },
             onDismiss = { showTypeSheet = false }
-        )
-    }
-    if (showProxyPage) {
-        ProviderProxyPage(
-            config = ProxyConfig(
-                enabled = proxyEnabled,
-                type = proxyType,
-                host = proxyHost,
-                port = proxyPort,
-                username = proxyUsername,
-                password = proxyPassword
-            ),
-            testState = proxyTestState,
-            onBack = { showProxyPage = false },
-            onSetEnabled = { proxyEnabled = it },
-            onSetType = { proxyType = it },
-            onSetHost = { proxyHost = it },
-            onSetPort = { proxyPort = it },
-            onSetUsername = { proxyUsername = it },
-            onSetPassword = { proxyPassword = it },
-            onTestProxy = { url ->
-                viewModel.testProxy(
-                    ProxyConfig(
-                        enabled = true,
-                        type = proxyType,
-                        host = proxyHost,
-                        port = proxyPort,
-                        username = proxyUsername,
-                        password = proxyPassword
-                    ),
-                    url
-                )
-            }
         )
     }
     if (showScriptPickerSheet) {
