@@ -137,13 +137,16 @@ class EditFileTool @Inject constructor(
             if (occurrences == 0) {
                 return EditApplication.Failure(
                     "NO_MATCH",
-                    "第 ${i + 1} 个编辑未在文件中找到 old_string，请确认内容（含缩进）与当前文件完全一致；换行差异（LF/CRLF）已自动兼容"
+                    "第 ${i + 1} 个编辑未在文件中找到 old_string，请用 readFile 读取小窗口并扩展唯一上下文；换行差异（LF/CRLF）已自动兼容。整批编辑未写盘，前序编辑仅发生于内存中。"
                 )
             }
             if (occurrences > 1 && !e.replaceAll) {
+                val (lines, omitted) = matchStartLines(current, matches, 5)
+                val lineLabel = if (i == 0) "匹配起始行" else "前序内存编辑后的拟议起始行（不是磁盘行号）"
+                val omittedNote = if (omitted) "；另有匹配起始行省略" else ""
                 return EditApplication.Failure(
                     "MULTIPLE_MATCHES",
-                    "第 ${i + 1} 个编辑的 old_string 在文件中匹配到 $occurrences 处，请提供更长的唯一上下文，或对该编辑设置 replace_all=true"
+                    "第 ${i + 1} 个编辑的 old_string 在文件中匹配到 $occurrences 处，$lineLabel（1 起）: ${lines.joinToString(", ")}$omittedNote。整批编辑未写盘；请用 readFile 读取小窗口并扩展唯一上下文，不要用 replace_all 作为恢复捷径。"
                 )
             }
 
@@ -174,6 +177,28 @@ class EditFileTool @Inject constructor(
             totalReplacements += if (e.replaceAll) occurrences else 1
         }
         return EditApplication.Success(current, hunks, totalReplacements)
+    }
+
+    /** 最多收集 [limit] 个不同匹配起始行，同时标记是否还有省略行。 */
+    private fun matchStartLines(
+        content: String,
+        matches: List<Pair<Int, Int>>,
+        limit: Int
+    ): Pair<List<Int>, Boolean> {
+        val lines = ArrayList<Int>(limit)
+        var matchIndex = 0
+        var line = 1
+        var omitted = false
+        content.forEachIndexed { index, char ->
+            while (matchIndex < matches.size && matches[matchIndex].first == index) {
+                if (lines.lastOrNull() != line) {
+                    if (lines.size < limit) lines.add(line) else omitted = true
+                }
+                matchIndex++
+            }
+            if (char == '\n') line++
+        }
+        return lines to omitted
     }
 
     /**
