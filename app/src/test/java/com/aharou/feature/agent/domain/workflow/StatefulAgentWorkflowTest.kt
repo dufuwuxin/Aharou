@@ -776,11 +776,49 @@ class StatefulAgentWorkflowTest {
         coVerify(exactly = 1) { pluginProviders.create("fixture:provider", "session") }
         verify(exactly = 1) { failoverCoordinator.bindOrigin(any(), pluginConfig) }
         coVerify(exactly = 1) { failoverCoordinator.nextForProvider("session", any()) }
+        coVerify(exactly = 0) { defaultModelSettingsRepository.advanceRoute(any(), any()) }
+    }
+
+    @Test
+    fun failedRecipientRouteStillAdvancesItsBindingBeforeProviderFallback() = runTest {
+        prepare(flow { throw java.io.IOException("quota exceeded") })
+        val session = ChatSessionEntity("session", "Session", 0, 0,
+            workspacePath = "/workspace", providerId = "route:bound", model = "bound")
+        coEvery { sessions.getSessionById("session") } returns session
+        coEvery { defaultModelSettingsRepository.isRouteSelection(session) } returns true
+        coEvery { defaultModelSettingsRepository.resolveRouting(session, providers) } returns config
+        coEvery { defaultModelSettingsRepository.getDefaultProviderId() } returns "provider"
+        coEvery { defaultModelSettingsRepository.withRequestLock<Any?>(any(), any()) } coAnswers {
+            secondArg<suspend () -> Any?>().invoke()
+        }
+        val backupConfig = config.copy(id = "backup", selectedModel = "backup", models = listOf("backup"))
+        coEvery { providers.getProviderById(backupConfig.id) } returns backupConfig
+        val backup = mockk<AIProvider>(relaxed = true)
+        every { backup.providerId } returns "backup"
+        every { backup.model } returns "backup"
+        every { backup.completeStream(any(), any(), any(), any()) } returns flow {
+            emit(AIStreamChunk.Final(AIResponse("route fallback")))
+        }
+        coEvery { workflow["createStandaloneProvider"](backupConfig, "session") } returns backup
+        coEvery { failoverCoordinator.nextForProvider("session", any()) } returns backupConfig
+        val events = mutableListOf<AgentEvent>()
+
+        workflow.executeEvents("request", context, emptyList()).collect {
+            events += it
+            if (it is AgentEvent.AssistantText) it.persisted?.complete(Unit)
+        }
+
+        coVerify(exactly = 1) { defaultModelSettingsRepository.advanceRoute(session, providers) }
+        coVerify(exactly = 1) { failoverCoordinator.nextForProvider("session", any()) }
+        verify(exactly = 1) { backup.completeStream(any(), any(), any(), any()) }
+        assertTrue(events.filterIsInstance<AgentEvent.AssistantText>().any { it.content == "route fallback" })
+        assertTrue(events.none { it is AgentEvent.Failed })
     }
 
     @Test
     fun candidateSwitchRetainsInsertedMessageAndRecomputesWindow() = runTest {
         prepare(flow { throw java.io.IOException("retries exhausted") })
+        coEvery { defaultModelSettingsRepository.advanceRoute(any(), any()) } throws IllegalStateException("unrelated route must not advance")
         val backupConfig = config.copy(selectedModel = "backup")
         val backup = mockk<AIProvider>(relaxed = true)
         every { backup.providerId } returns config.id
@@ -815,6 +853,7 @@ class StatefulAgentWorkflowTest {
             it.inputBudget == com.aharou.feature.settings.domain.model.ModelContextPolicy.effectiveInputBudget(smaller)
         })
         coVerify(exactly = 0) { failoverCoordinator.next(any(), any()) }
+        coVerify(exactly = 0) { defaultModelSettingsRepository.advanceRoute(any(), any()) }
         coVerify { metadata.resolve(config.id, ProviderType.OPENAI, "backup") }
     }
 

@@ -867,9 +867,13 @@ class StatefulAgentWorkflow @Inject constructor(
             flushMaskTail()
             if (finalResponse == null && !captureSnapshot().hasSnapshotData() &&
                 (workspaceModelChain.configured(currentContext.sessionId) || e.isKeySwitchFailure() || e.isQuotaExhausted())) {
-                defaultModelSettingsRepository.advanceRoute(currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }, aiProviderRepository)
                 val target = if (workspaceModelChain.configured(currentContext.sessionId)) workspaceModelChain.next(currentContext.sessionId)
-                    else failoverCoordinator.nextForProvider(currentContext.sessionId, providerInUse)
+                else {
+                    if (providerInUse is RequestRoutingAIProvider) {
+                        defaultModelSettingsRepository.advanceRoute(currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }, aiProviderRepository)
+                    }
+                    failoverCoordinator.nextForProvider(currentContext.sessionId, providerInUse)
+                }
                 if (target != null) {
                     callError = e.message ?: e.javaClass.simpleName
                     telemetry.llmStreamFailed(callId, callError ?: "unknown", 0)

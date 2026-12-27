@@ -31,11 +31,13 @@ class TaskRouteBinding @Inject constructor(
         model: String?,
         recipientId: String = parent.id,
     ): Selection {
-        val selection = parent.providerId?.takeIf { it.isNotBlank() } ?: defaults.getDefaultProviderId()
-        val id = groups.routeForSession(parent.id) ?: ModelRouteGroup.idFromSelection(selection)
+        val selectedGroup = provider?.let { ModelRouteGroup.idFromSelection(it) }
+        val fixedProvider = provider.takeIf { selectedGroup == null }
+        val selection = provider?.takeIf { selectedGroup != null } ?: parent.providerId?.takeIf { it.isNotBlank() } ?: defaults.getDefaultProviderId()
+        val id = selectedGroup ?: groups.routeForSession(parent.id) ?: ModelRouteGroup.idFromSelection(selection)
         if (id == null) return Selection(RouteModelBinding(provider, model), recipientId, null, false)
         val group = groups.get(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
-        val ordered = provider == null && model == null
+        val ordered = fixedProvider == null && model == null
         val binding = if (ordered) {
             val available = (allocation.rankedOrder(group) ?: group.models).filter { member ->
                 val config = providers.getProviderById(member.providerId)
@@ -49,7 +51,7 @@ class TaskRouteBinding @Inject constructor(
             RouteModelBinding(member.providerId, member.model)
         } else {
             val all = providers.getAllProviders().first()
-            val chosenProvider = provider ?: group.models.firstOrNull { it.model == model }?.providerId
+            val chosenProvider = fixedProvider ?: group.models.firstOrNull { it.model == model }?.providerId
                 ?: all.firstOrNull { model in it.models && it.isEnabled && it.hasUsableApiKey }?.id
                 ?: error("MODEL_ROUTE_FIXED_MODEL_UNAVAILABLE")
             val config = all.firstOrNull { it.id == chosenProvider } ?: error("MODEL_ROUTE_PROVIDER_REMOVED")

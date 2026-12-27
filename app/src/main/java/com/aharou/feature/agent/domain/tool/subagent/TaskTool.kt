@@ -25,6 +25,7 @@ import com.aharou.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.agent.domain.tool.stripToolTitle
 import com.aharou.feature.agent.presentation.MessageRole
+import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -257,7 +258,13 @@ class TaskTool @Inject constructor(
         val explicitModel = (args["model"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
         val explicitProvider = (args["provider"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
         val explicitProviderId = explicitProvider?.let { resolveProviderId(it) }
-        val roleProviderId = if (explicitProvider != null) null else definition?.providerId?.takeIf(String::isNotBlank)?.let { resolveProviderId(it) ?: return ToolResult.Error("Role provider is no longer available", "ROLE_PROVIDER_NOT_FOUND") }
+        val roleRouteId = definition?.providerId?.let { ModelRouteGroup.idFromSelection(it) }
+        val roleProviderId = if (explicitProvider != null) null else definition?.providerId?.takeIf(String::isNotBlank)?.let {
+            if (roleRouteId != null) it
+            else resolveProviderId(it) ?: return ToolResult.Error("Role provider is no longer available", "ROLE_PROVIDER_NOT_FOUND")
+        }
+        // 组选择器保存的 model 是组标识，不是固定模型覆盖。
+        val roleModel = definition?.model.takeIf { roleRouteId == null }
         if (explicitProvider != null && explicitProviderId == null) {
             return ToolResult.Error(
                 "找不到提供商: $explicitProvider（可写 providerId，或设置里显示的提供商名称）",
@@ -280,7 +287,7 @@ class TaskTool @Inject constructor(
                 parent = parentSession,
                 subagentType = definition?.name ?: DEFAULT_SUBAGENT_TYPE,
                 providerId = explicitProviderId ?: roleProviderId,
-                model = explicitModel ?: definition?.model,
+                model = explicitModel ?: roleModel,
                 reasoningEffort = definition?.reasoningEffort?.let { effort ->
                     ReasoningEffort.entries.firstOrNull { it.apiValue == effort }?.name
                 },
@@ -289,7 +296,7 @@ class TaskTool @Inject constructor(
             val route = if (::modelRoutes.isInitialized) modelRoutes.prepare(
                 parentSession,
                 explicitProviderId ?: roleProviderId,
-                explicitModel ?: definition?.model,
+                explicitModel ?: roleModel,
                 recipientId = child.id,
             ) else null
             val spawned = (route?.let { child.copy(providerId = it.binding.providerId, model = it.binding.model) } ?: child).also { created ->

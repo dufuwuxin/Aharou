@@ -1,8 +1,19 @@
 package com.aharou.feature.agent.domain.tool.subagent
 
 import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
+import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.model.RouteGroupAllocation
 import com.aharou.feature.agent.domain.model.RouteModelBinding
+import com.aharou.feature.agent.domain.session.SessionUseCase
+import com.aharou.feature.agent.domain.subagent.AgentDefinition
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionEntry
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionScope
+import com.aharou.feature.agent.domain.subagent.CommunicationEnabledSource
+import com.aharou.feature.agent.domain.subagent.MaxRunningSource
+import com.aharou.feature.agent.domain.subagent.SubAgentEventBus
+import com.aharou.feature.agent.domain.subagent.SubAgentWriteLease
+import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository
 import com.aharou.feature.settings.data.repository.ModelRouteGroupDataException
 import com.aharou.feature.settings.data.repository.ModelRouteGroupRepository
@@ -24,10 +35,22 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 import java.io.IOException
 
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class TaskRouteBindingTest {
     private val group = ModelRouteGroup("g", "Ordered", listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B"), ModelRouteMember("c", "C")))
     private val groups = mockk<ModelRouteGroupRepository>()
@@ -76,6 +99,67 @@ class TaskRouteBindingTest {
         coEvery { providers.getProviderById(any()) } answers { configs.firstOrNull { it.id == firstArg<String>() } }
         every { providers.getAllProviders() } returns flowOf(configs)
         coEvery { defaults.getDefaultProviderId() } returns "route:g"
+    }
+
+    private fun taskTool(role: AgentDefinition, parent: ChatSessionEntity, saved: MutableList<ChatSessionEntity>): TaskTool {
+        val sessions = mockk<SessionUseCase>()
+        val definitions = mockk<AgentDefinitionRepository>()
+        val registry = TeamRunRegistry()
+        val bus = SubAgentEventBus(MaxRunningSource { 10 }, CommunicationEnabledSource { true }, registry)
+        coEvery { sessions.getSessionById(parent.id) } returns parent
+        every { definitions.listEnabled() } returns listOf(AgentDefinitionEntry(role, AgentDefinitionScope.GLOBAL))
+        every { sessions.newSubSessionEntity(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            parent.copy(id = "child-${saved.size}", parentId = parent.id, subagentType = role.name,
+                providerId = arg<String?>(4) ?: parent.providerId, model = arg<String?>(5) ?: parent.model)
+        }
+        coEvery { sessions.upsertSession(any()) } answers { saved += firstArg<ChatSessionEntity>() }
+        return TaskTool(sessions, mockk(), mockk(), bus, definitions, mockk(), providers,
+            SubAgentWriteLease(), mockk(), registry).also { it.modelRoutes = resolver }
+    }
+
+    @Test fun roleRouteCreatesIndependentRecipientsThroughTheRealTaskCallChain() = runTest {
+        prepare()
+        val parent = parent(provider = "a")
+        sessionRoutes[parent.id] = "unrelated-parent-group"
+        val saved = mutableListOf<ChatSessionEntity>()
+        val tool = taskTool(AgentDefinition("coder", "", providerId = "route:g", model = "g", prompt = "role"), parent, saved)
+        val context = AgentContext(null, null, parent.workspacePath, null, sessionId = parent.id)
+
+        repeat(2) {
+            assertTrue(tool.createProjectMember("task", "work", "coder", context) is ToolResult.Success)
+        }
+
+        assertEquals(listOf(RouteModelBinding("a", "A"), RouteModelBinding("b", "B")),
+            saved.map { RouteModelBinding(it.providerId, it.model) })
+        for (child in saved) {
+            assertEquals("g", sessionRoutes[child.id])
+            assertEquals(ModelRouteMember(child.providerId!!, child.model!!), assignments["g" to child.id])
+            assertTrue(child.id in allocatedMembers)
+        }
+        assertEquals("unrelated-parent-group", sessionRoutes[parent.id])
+        coVerify(exactly = 0) { providers.getProviderById("route:g") }
+    }
+
+    @Test fun ordinaryExplicitOverridesStillBypassTheRoleRouteThroughTaskCreation() = runTest {
+        prepare()
+        val parent = parent()
+        val saved = mutableListOf<ChatSessionEntity>()
+        val tool = taskTool(AgentDefinition("coder", "", providerId = "route:g", model = "g", prompt = "role"), parent, saved)
+        val context = AgentContext(null, null, parent.workspacePath, null, sessionId = parent.id)
+        val overrides = listOf(
+            mapOf("provider" to JsonPrimitive("b")),
+            mapOf("provider" to JsonPrimitive("b"), "model" to JsonPrimitive("B")),
+            mapOf("model" to JsonPrimitive("C")),
+        )
+        for (override in overrides) {
+            val args = mapOf("agent" to JsonPrimitive("coder"), "prompt" to JsonPrimitive("work")) + override
+            assertTrue(tool.createSubagent(args, context) is ToolResult.Success)
+        }
+
+        assertEquals(listOf(RouteModelBinding("b", "B"), RouteModelBinding("b", "B"), RouteModelBinding("c", "C")),
+            saved.map { RouteModelBinding(it.providerId, it.model) })
+        assertTrue(assignments.isEmpty())
+        assertTrue(saved.none { it.id in sessionRoutes })
     }
 
     @Test fun recipientsSharingRouteGroupGetDifferentModelsAndKeepTheirAssignments() = runTest {
