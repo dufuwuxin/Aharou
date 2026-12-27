@@ -7,6 +7,7 @@ import com.aharou.feature.settings.domain.model.ModelRouteMember
 import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /**
@@ -128,6 +129,8 @@ class RouteGroupStrategyTest {
         val allocation = RouteGroupAllocation(broken)
         assertEquals(a.providerId, allocation.peekOrdered("s", group(ModelRouteStrategy.CHEAPEST)).providerId)
     }
+
+    private fun modelFor(id: String) = models.first { it.providerId == id }.model
 
     private fun provider(id: String, model: String, enabled: Boolean = true, apiKey: String = "k") = AIProviderConfig(
         id = id, name = id, type = ProviderType.OPENAI, apiKey = apiKey, baseUrl = "https://x.invalid",
