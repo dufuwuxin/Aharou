@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import queue
+import re
 import shutil
 import subprocess
 import tarfile
@@ -20,6 +21,9 @@ NODE_VERSION = "24.22.2"
 PACKAGE_ROOT = {"typescript": "", "shell": "server", "yaml": "", "vue": "packages/language-server"}
 ENTRY = {"typescript": "lib/cli.mjs", "shell": "out/cli.js", "yaml": "bin/yaml-language-server",
          "vue": "bin/vue-language-server.js"}
+NODE_PACKAGE_NAME = re.compile(
+    r"(?:@[a-zA-Z0-9._-]+/(?!\.{1,2}$)[a-zA-Z0-9._-]+|[a-zA-Z0-9-][a-zA-Z0-9._-]*)"
+)
 
 
 def extract_source(bundle: Path, destination: Path) -> Path:
@@ -62,6 +66,9 @@ def package_node(package: Path, target: Path, extra: tuple[str, ...] = ()) -> Pa
         # Peer packages present in the locked installation can be required at runtime.
         peers = dict(meta.get("peerDependencies", {}))
         for name in dict.fromkeys([*required, *optional, *peers, *extras]):
+            if (not isinstance(name, str) or len(name) > 214 or name in {"node_modules", "favicon.ico"}
+                    or NODE_PACKAGE_NAME.fullmatch(name) is None):
+                raise ValueError(f"invalid Node dependency name: {name!r}")
             try:
                 dependency = resolve(module, name)
             except ValueError:

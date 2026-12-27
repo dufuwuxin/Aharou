@@ -78,6 +78,118 @@ class BuildTests(unittest.TestCase):
             self.assertEqual("module.exports=1", (link / "index.js").read_text())
             self.assertEqual([], build.audit_payload(moved))
 
+    def test_node_dependency_names_are_validated_before_optional_fallback(self):
+        cases = (
+            ("dependencies", "../../outside", False),
+            ("dependencies", "../../../../escape", False),
+            ("optionalDependencies", "../../outside", False),
+            ("peerDependencies", "../../outside", True),
+            ("extra", "../../outside", False),
+            ("dependencies", "<absolute>", False),
+            ("dependencies", "@scope/../../../outside", False),
+            ("dependencies", r"bad\\name", False),
+            ("dependencies", "", False),
+            ("dependencies", ".", False),
+            ("dependencies", "..", False),
+            ("dependencies", "@scope/.", False),
+            ("dependencies", "@scope/..", False),
+        )
+        for section, raw_name, optional_peer in cases:
+            with self.subTest(section=section, name=raw_name), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                source = root / "install/workspace/project/app"
+                source.mkdir(parents=True)
+                (source / "node_modules").mkdir()
+                if raw_name.startswith("@scope/"):
+                    (source / "node_modules/@scope").mkdir()
+                name = str(root / "outside") if raw_name == "<absolute>" else raw_name
+                if raw_name in {"../../outside", "../../../../escape", "<absolute>", "@scope/../../../outside"}:
+                    candidate = Path(name) if raw_name == "<absolute>" else source / "node_modules" / name
+                    candidate = candidate.resolve()
+                    candidate.mkdir(parents=True)
+                    (candidate / "package.json").write_text("{}")
+                    (candidate / "private-marker").write_text("must not be copied")
+                metadata = {} if section == "extra" else {section: {name: "1"}}
+                if optional_peer:
+                    metadata["peerDependenciesMeta"] = {name: {"optional": True}}
+                (source / "package.json").write_text(json.dumps(metadata))
+                payload = root / "payload"
+                payload.mkdir()
+
+                def outside_snapshot(root=root, payload=payload):
+                    return {
+                        path.relative_to(root): ("link", os.readlink(path)) if path.is_symlink() else
+                        ("file", path.read_bytes()) if path.is_file() else ("dir",)
+                        for path in root.rglob("*") if not path.is_relative_to(payload)
+                    }
+
+                before = outside_snapshot()
+                extra = (name,) if section == "extra" else ()
+                with self.assertRaisesRegex(ValueError, "invalid Node dependency name"):
+                    build.package_node(source, payload, extra)
+                self.assertEqual(before, outside_snapshot())
+
+    def test_scoped_and_legacy_names_are_preserved(self):
+        for name in ("@scope/_pkg", "@_scope/pkg", "@scope/.pkg", "JSONStream"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                source = root / "source"
+                dependency = source / "node_modules" / name
+                dependency.mkdir(parents=True)
+                (dependency / "package.json").write_text(json.dumps({"name": name}))
+                (dependency / "index.js").write_text(name)
+                (source / "package.json").write_text(json.dumps({"dependencies": {name: "1"}}))
+                payload = root / "payload"
+                payload.mkdir()
+                module = build.package_node(source, payload)
+                self.assertEqual(name, (module / "node_modules" / name / "index.js").read_text())
+                self.assertEqual([], build.audit_payload(payload))
+
+    def test_scoped_pnpm_dependency_cycles_and_missing_optional_packages_survive_move(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "source"
+            scoped_store = source / "node_modules/.pnpm/scoped@1/node_modules/@scope/pkg"
+            scoped_store.mkdir(parents=True)
+            scoped_link = source / "node_modules/@scope/pkg"
+            scoped_link.parent.mkdir(parents=True)
+            scoped_link.symlink_to(os.path.relpath(scoped_store, scoped_link.parent))
+            packages = {
+                scoped_store: {"name": "@scope/pkg", "dependencies": {"cycle-a": "1"}},
+                source / "node_modules/cycle-a": {"name": "cycle-a", "dependencies": {"cycle-b": "1"}},
+                source / "node_modules/cycle-b": {"name": "cycle-b", "dependencies": {"cycle-a": "1"}},
+            }
+            for path, metadata in packages.items():
+                path.mkdir(parents=True, exist_ok=True)
+                (path / "package.json").write_text(json.dumps(metadata))
+                (path / "index.js").write_text(metadata["name"])
+            (source / "package.json").write_text(json.dumps({
+                "name": "fixture-app",
+                "dependencies": {"@scope/pkg": "1"},
+                "optionalDependencies": {"missing-optional": "1"},
+                "peerDependencies": {"missing-peer": "1"},
+                "peerDependenciesMeta": {"missing-peer": {"optional": True}},
+            }))
+            payload = root / "payload"
+            payload.mkdir()
+            module = build.package_node(source, payload)
+            relative = module.relative_to(payload)
+            moved = root / "moved"
+            payload.rename(moved)
+            main = moved / relative
+            scoped = main / "node_modules/@scope/pkg"
+            cycle_a = scoped / "node_modules/cycle-a"
+            cycle_b = cycle_a / "node_modules/cycle-b"
+            cycle_back = cycle_b / "node_modules/cycle-a"
+            for link in (scoped, cycle_a, cycle_b, cycle_back):
+                self.assertTrue(link.is_symlink())
+                self.assertFalse(os.path.isabs(os.readlink(link)))
+            self.assertEqual("@scope/pkg", (scoped / "index.js").read_text())
+            self.assertEqual("cycle-a", (cycle_back / "index.js").read_text())
+            self.assertFalse((main / "node_modules/missing-optional").exists())
+            self.assertFalse((main / "node_modules/missing-peer").exists())
+            self.assertEqual([], build.audit_payload(moved))
+
     def test_direct_transitive_import_is_linked_into_relocated_root(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
