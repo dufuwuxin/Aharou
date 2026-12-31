@@ -65,6 +65,9 @@ class RepositoryLayoutTest(unittest.TestCase):
         self.assertTrue((ROOT / command[0]).is_file())
         docs = (workflows / "docs-quality.yml").read_text()
         self.assertIn("working-directory: .github/docs-site", docs)
+        docs_config = (ROOT / ".github/docs-site/.vitepress/config.ts").read_text()
+        self.assertEqual(2, docs_config.count("edit/main/.github/docs-site/docs/:path"))
+        self.assertNotIn("edit/main/docs-site/docs/:path", docs_config)
         self.assertIn("node scripts/test-safe-markdown-path.mjs", docs)
         self.assertTrue((ROOT / ".github/docs-site/scripts/test-safe-markdown-path.mjs").is_file())
         for filename in ("docs-quality.yml", "nuclei-docs.yml"):

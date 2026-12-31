@@ -920,6 +920,7 @@ class LinuxContainerEngine @Inject constructor(
             // **刻意不设 PROOT_NO_SECCOMP**——这正是 Termux 自己用 proot 的方式；强制全量 ptrace
             // (PROOT_NO_SECCOMP=1) 反而在本设备触发过 ptrace(PEEKDATA) I/O error。
             // 前缀 /root/.aharou/bin：容器内环境工具（见 ContainerInstaller.extractEnvTool）。
+            // Keep container commands first so plugin command links cannot shadow tools such as git or curl.
             "PATH" to (listOf(CONTAINER_PATH) + ProcessPluginBins.installed(containerInstaller.aharouDir,
                 pluginRecords).keys)
                 .joinToString(":"),

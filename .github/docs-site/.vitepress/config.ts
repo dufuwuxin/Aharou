@@ -92,7 +92,7 @@ export default defineConfig({
         sidebarMenuLabel: 'Menu',
         returnToTopLabel: 'Back to top',
         editLink: {
-          pattern: 'https://github.com/dufuwuxin/Aharou/edit/main/docs-site/docs/:path',
+          pattern: 'https://github.com/dufuwuxin/Aharou/edit/main/.github/docs-site/docs/:path',
           text: 'Edit this page on GitHub'
         },
         footer: {
@@ -256,7 +256,7 @@ export default defineConfig({
     sidebarMenuLabel: '菜单',
     returnToTopLabel: '回到顶部',
     editLink: {
-      pattern: 'https://github.com/dufuwuxin/Aharou/edit/main/docs-site/docs/:path',
+      pattern: 'https://github.com/dufuwuxin/Aharou/edit/main/.github/docs-site/docs/:path',
       text: '在 GitHub 上编辑此页'
     },
     footer: {

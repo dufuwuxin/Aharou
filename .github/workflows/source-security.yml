@@ -139,19 +139,19 @@ jobs:
           allowed_suppressions = {
               "PY033": {
                   ".github/scripts/check_skills.py": {26},
-                  ".github/scripts/sync-container-images.py": {290, 389},
+                  ".github/scripts/sync-container-images.py": {296, 395},
                   ".github/scripts/test_background_shell.py": {26},
                   "app/android/src/main/assets/aharou/lib/codekit/symbols.py": {205, 207, 209},
                   "app/android/src/main/assets/plugin-sdk/build_plugin.py": {57},
               },
               "PY036": {
-                  ".github/scripts/ci_test_groups.py": {105, 111, 136, 175, 242},
-                  ".github/scripts/sync-container-images.py": {206, 209},
+                  ".github/scripts/ci_test_groups.py": {105, 111, 138, 177, 244},
+                  ".github/scripts/sync-container-images.py": {207, 210},
                   ".github/scripts/push/push_paths.py": {60, 66, 78},
                   "app/android/src/main/assets/skills/security-audit/scripts/audit.py": {92, 99, 109},
               },
               "PY037": {
-                  ".github/scripts/build_language_extensions.py": {239},
+                  ".github/scripts/build_language_extensions.py": {242},
               },
           }
           for run in runs:

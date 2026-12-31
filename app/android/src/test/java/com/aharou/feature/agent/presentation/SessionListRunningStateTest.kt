@@ -3,6 +3,7 @@ package com.aharou.feature.agent.presentation
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -59,6 +60,32 @@ class SessionListRunningStateTest {
         ).assertExists()
         compose.onAllNodesWithText("beta").onLast().performClick()
         compose.runOnIdle { assertEquals("/projects/beta", movedTo.value) }
+    }
+
+    @Test fun activeAndPermissionSessionsShowTextStatusLabels() {
+        val running = ChatSession("running", "Running session", 1, 1, workspacePath = "w")
+        val waiting = ChatSession("waiting", "Waiting session", 2, 2, workspacePath = "w")
+        compose.setContent {
+            MaterialTheme {
+                SessionListScreen(
+                    sessions = listOf(running, waiting),
+                    currentSessionId = null,
+                    agentStates = emptyMap(),
+                    awaitingPermissionSessionIds = setOf(waiting.id),
+                    workspaceName = "",
+                    onSelect = {},
+                    onDelete = {},
+                    onNewSession = {},
+                    showNewSession = false,
+                    activeSessionIds = setOf(running.id)
+                )
+            }
+        }
+
+        compose.onNodeWithText(compose.activity.getString(com.aharou.R.string.chat_turn_running)).assertIsDisplayed()
+        compose.onNodeWithText(
+            compose.activity.getString(com.aharou.R.string.sidebar_session_waiting_permission_status)
+        ).assertIsDisplayed()
     }
 
     @Test fun staleStreamingDoesNotShowARunningDotAndJobCompletionRemovesIt() {

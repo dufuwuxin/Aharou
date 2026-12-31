@@ -976,7 +976,7 @@ exit "$PRECLI_EXIT"
         for rule_id, uri, line in (
             ("PY033", ".github/scripts/check_skills.py", 26),
             ("PY036", ".github/scripts/ci_test_groups.py", 105),
-            ("PY037", ".github/scripts/build_language_extensions.py", 239),
+            ("PY037", ".github/scripts/build_language_extensions.py", 242),
         ):
             permitted = json.loads(output)
             permitted["runs"][0]["results"] = [{
@@ -1001,7 +1001,8 @@ exit "$PRECLI_EXIT"
             ("PY033", ".github/scripts/unreviewed.py", 26, "note"),
             ("PY036", ".github/scripts/ci_test_groups.py", 106, "note"),
             ("PY036", ".github/scripts/unreviewed.py", 105, "note"),
-            ("PY037", ".github/scripts/build_language_extensions.py", 239, "warning"),
+            ("PY037", ".github/scripts/build_language_extensions.py", 239, "note"),
+            ("PY037", ".github/scripts/build_language_extensions.py", 242, "warning"),
         ):
             rejected_suppression = json.loads(output)
             rejected_suppression["runs"][0]["results"] = [{
@@ -1231,7 +1232,8 @@ exit "$PRECLI_EXIT"
             "check_builtin_container.py", "test_builtin_ubuntu.py", "test_container_image_sync.py", "test_cpp_toolchain.py",
             "check_architecture.py --check-ratchet", "test_security_audit.py",
             "test_builtin_team_evidence.py", "test_release_yaml.py", "test_plugin_sdk.py",
-            "test_plugin_preflight.py", "test_translation_quality.py --bridge-test",
+            "test_plugin_preflight.py", "test_taixu_official_plugins.py",
+            "test_translation_quality.py --bridge-test",
             "test_build_intent.py", "test_translation_app_download.py",
             "unit-test-results", "plugin-patrol-evidence",
         ):

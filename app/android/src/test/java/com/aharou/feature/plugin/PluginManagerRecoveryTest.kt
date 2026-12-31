@@ -375,6 +375,19 @@ class PluginManagerRecoveryTest {
         verify(exactly = 0) { processes.stale() }
     }
 
+    @Test fun missingPreviousManifestStillChecksForOrphanedRuntime() = runBlocking {
+        File(root, "manifest.json").delete()
+        records.remove("fixture")
+        every { processes.stale() } throws IllegalStateException("stale runtime ledger unavailable")
+
+        val result = manager.importAndInstallPackage(archive())
+
+        assertTrue(result.isFailure)
+        assertNull(manager.readManifest("fixture"))
+        assertNull(records.get("fixture"))
+        verify(exactly = 1) { processes.stale() }
+    }
+
     @Test fun cancelledImportAndInstallRestoresFilesAndRemovesItsStage() = runBlocking {
         coEvery { engine.runCommandSyncWithExit(any(), any(), any()) } throws CancellationException("cancel install")
         try {

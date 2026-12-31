@@ -28,9 +28,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aharou.R
 import com.aharou.core.theme.Spacing
 import com.aharou.core.theme.semanticColors
 import com.aharou.feature.agent.domain.model.ChatSession
@@ -115,6 +117,23 @@ fun ChatSessionRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (awaitingPermission) {
+                Text(
+                    text = stringResource(R.string.sidebar_session_waiting_permission_status),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.semanticColors.warning,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else if (isExecuting) {
+                Text(
+                    text = stringResource(R.string.chat_turn_running),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.semanticColors.success,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             forkOrigin?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.semanticColors.subtleText,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
