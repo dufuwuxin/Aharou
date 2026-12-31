@@ -403,7 +403,7 @@ class PluginManagerRecoveryTest {
         assertEquals("new payload", File(root, "payload/new-only").readText())
         assertFalse(File(root, "payload/old-only").exists())
         assertEquals("persistent data", File(root, "data/user.txt").readText())
-        verify(exactly = 0) { processes.stale() }
+        verify(exactly = 2) { processes.stale() }
         coVerify(exactly = 0) { engine.runCommandSync(any(), any(), any()) }
         assertNoTransactionFiles()
     }

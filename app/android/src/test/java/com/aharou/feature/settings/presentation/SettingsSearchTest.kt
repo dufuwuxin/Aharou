@@ -25,38 +25,46 @@ class SettingsSearchTest {
     @Test
     fun blankQueryKeepsTheRegularMenuInsteadOfReturningResults() {
         val destinations = settingsSearchDestinations()
-        assertEquals(emptyList<SettingsSection>(), filterSettingsDestinations("", destinations, title = { it.name }))
-        assertEquals(emptyList<SettingsSection>(), filterSettingsDestinations(" \t", destinations, title = { it.name }))
+        val title: (SettingsSection) -> String = { RuntimeEnvironment.getApplication().getString(it.titleRes) }
+        assertEquals(emptyList<SettingsSection>(), filterSettingsDestinations("", destinations, title = title))
+        assertEquals(emptyList<SettingsSection>(), filterSettingsDestinations(" \t", destinations, title = title))
     }
 
     @Test
     fun titlesAndAliasesMatchIgnoringCaseAndSurroundingWhitespace() {
-        val destinations = settingsSearchDestinations() + featureDestinations
-        val titles = mapOf(
-            SettingsSection.General to "General Settings",
-            SettingsSection.Theme to "Theme",
-            SettingsSection.DefaultModels to "Default Models",
-            SettingsSection.Providers to "Providers",
-        )
+        val resources = RuntimeEnvironment.getApplication().resources
+        val settingsScope = listOf(SettingsSection.General, SettingsSection.Theme)
+        val featureScope = listOf(SettingsSection.DefaultModels, SettingsSection.Providers)
+
+        fun search(query: String, scope: List<SettingsSection>): List<SettingsSection> {
+            val index = settingsSearchIndex(scope).associateBy { it.section }
+            return filterSettingsDestinations(
+                query,
+                scope,
+                title = { resources.getString(it.titleRes) },
+                aliases = { index.getValue(it).aliases },
+            )
+        }
+
         assertEquals(
             listOf(SettingsSection.General),
-            filterSettingsDestinations(" gENERal ", destinations, title = { titles[it].orEmpty() }),
+            search(" PrEfErEnCeS ", settingsScope),
         )
         assertEquals(
             listOf(SettingsSection.Theme),
-            filterSettingsDestinations(" theme ", destinations, title = { titles[it].orEmpty() }),
+            search(" ${resources.getString(SettingsSection.Theme.titleRes)} ", settingsScope),
         )
         assertEquals(
             listOf(SettingsSection.DefaultModels),
-            filterSettingsDestinations(" dEFAuLT mOd ", destinations, title = { titles[it].orEmpty() }),
+            search(" ${resources.getString(SettingsSection.DefaultModels.titleRes)} ", featureScope),
         )
         assertEquals(
             listOf(SettingsSection.Providers),
-            filterSettingsDestinations(" aPi ", destinations, title = { titles[it].orEmpty() }),
+            search(" aPi ", featureScope),
         )
         assertEquals(
             emptyList<SettingsSection>(),
-            filterSettingsDestinations("no match", destinations, title = { titles[it].orEmpty() }),
+            search("no match", settingsScope),
         )
     }
 
@@ -81,13 +89,24 @@ class SettingsSearchTest {
             settingsSearchDestinations(),
         )
         // AI 条目已并入侧栏「功能」页，设置页搜索不再索引它们；Terminal 仍属设置菜单，可搜到。
+        val resources = RuntimeEnvironment.getApplication().resources
+        val index = settingsSearchIndex().associateBy { it.section }
+        val title: (SettingsSection) -> String = { resources.getString(it.titleRes) }
+        val aliases: (SettingsSection) -> List<String> = { index.getValue(it).aliases }
         assertEquals(
             listOf(SettingsSection.Terminal),
-            filterSettingsDestinations("terminal", settingsSearchDestinations(), title = { it.name }),
+            filterSettingsDestinations("terminal", settingsSearchDestinations(), title = title, aliases = aliases),
+        )
+        assertEquals(
+            listOf(SettingsSection.Terminal),
+            filterSettingsDestinations(
+                resources.getString(SettingsSection.Terminal.titleRes),
+                settingsSearchDestinations(), title = title, aliases = aliases,
+            ),
         )
         assertEquals(
             emptyList<SettingsSection>(),
-            filterSettingsDestinations("providers", settingsSearchDestinations(), title = { it.name }),
+            filterSettingsDestinations("providers", settingsSearchDestinations(), title = title, aliases = aliases),
         )
     }
 
@@ -111,8 +130,12 @@ class SettingsSearchTest {
     fun openingRechecksCurrentScopeBeforeCallingExistingNavigation() {
         var history = listOf(SettingsSection.Menu)
         val open: (SettingsSection) -> Unit = { history = settingsNavigationPath(history, it) }
+        val resources = RuntimeEnvironment.getApplication().resources
+        val index = settingsSearchIndex().associateBy { it.section }
         val staleResult = filterSettingsDestinations(
-            "terminal", settingsSearchDestinations(), title = { it.name },
+            "terminal", settingsSearchDestinations(),
+            title = { resources.getString(it.titleRes) },
+            aliases = { index.getValue(it).aliases },
         ).single()
         for (target in listOf(
             SettingsSection.Providers, SettingsSection.ProviderEditor,
@@ -128,18 +151,23 @@ class SettingsSearchTest {
     @Test
     fun explicitFeatureIndexKeepsItsDestinationsAndAliasesWithoutSettingsLeaks() {
         val index = settingsSearchIndex(featureDestinations + SettingsSection.Providers)
+        val bySection = index.associateBy { it.section }
+        val resources = RuntimeEnvironment.getApplication().resources
+        val title: (SettingsSection) -> String = { resources.getString(it.titleRes) }
         assertEquals(featureDestinations, index.map { it.section })
         assertEquals(emptyList<SettingsSection>(),
-            filterSettingsDestinations("terminal", featureDestinations, title = { it.name }))
+            filterSettingsDestinations("terminal", featureDestinations, title = title,
+                aliases = { bySection.getValue(it).aliases }))
         for ((query, target) in listOf(
             "api" to SettingsSection.Providers,
             "成员与团队" to SettingsSection.SubAgents,
+            "角色流程" to SettingsSection.Teams,
             "团队" to SettingsSection.Teams,
             "工具与MCP" to SettingsSection.Tools,
         )) {
             assertEquals(listOf(target), filterSettingsDestinations(
-                query, featureDestinations, title = { it.name },
-                aliases = { section -> index.single { it.section == section }.aliases },
+                query, featureDestinations, title = title,
+                aliases = { section -> bySection.getValue(section).aliases },
             ))
         }
     }
@@ -148,8 +176,12 @@ class SettingsSearchTest {
     fun featureClicksRejectStaleSettingsResultsAndNonRootDestinations() {
         val opened = mutableListOf<SettingsSection>()
         val open: (SettingsSection) -> Unit = { opened.add(it) }
+        val resources = RuntimeEnvironment.getApplication().resources
+        val index = settingsSearchIndex().associateBy { it.section }
         val staleResult = filterSettingsDestinations(
-            "terminal", settingsSearchDestinations(), title = { it.name },
+            "terminal", settingsSearchDestinations(),
+            title = { resources.getString(it.titleRes) },
+            aliases = { index.getValue(it).aliases },
         ).single()
         for (target in listOf(
             staleResult, SettingsSection.SpecialPermissions, SettingsSection.Menu,

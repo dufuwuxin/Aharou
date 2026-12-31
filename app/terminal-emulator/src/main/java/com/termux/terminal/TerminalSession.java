@@ -225,8 +225,10 @@ public final class TerminalSession extends TerminalOutput {
                             mClient.logInfo(LOG_TAG, "PTY 输入流结束(EOF)，子进程已退出 pid=" + mShellPid);
                             return;
                         }
-                        if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
+                        boolean writeComplete = mProcessToTerminalIOQueue.write(buffer, 0, read);
+                        // A partial write can leave a queued prefix that still needs a main-thread drain.
                         mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
+                        if (!writeComplete) return;
                     }
                 } catch (Exception e) {
                     // Linux 上子进程退出时，读 PTY 主设备拿到的是 EIO 而不是 EOF，

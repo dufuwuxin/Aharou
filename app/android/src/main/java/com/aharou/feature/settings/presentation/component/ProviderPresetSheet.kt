@@ -144,7 +144,8 @@ internal fun ProviderPresetSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .testTag("provider_preset_list"),
                 contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.xs)
             ) {
                 // 自定义提供商：作为列表第一项，样式与内置提供商一致。

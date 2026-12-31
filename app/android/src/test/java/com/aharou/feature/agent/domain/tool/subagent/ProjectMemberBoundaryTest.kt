@@ -51,7 +51,7 @@ class ProjectMemberBoundaryTest {
     private val definitions = mockk<AgentDefinitionRepository>()
     private val registry = TeamRunRegistry()
     private val bus = SubAgentEventBus(MaxRunningSource { 1 }, CommunicationEnabledSource { true }, registry)
-    private val tool = TaskTool(sessions, mockk(), mockk(), bus, definitions, mockk(), mockk(), SubAgentWriteLease(),
+    private val tool = TaskTool(sessions, mockk(), bus, definitions, mockk(), mockk(), SubAgentWriteLease(),
         mockk(), registry)
     private val parent = ChatSessionEntity("root", "project", 1, 1, "workspace")
     private val child = parent.copy(id = "child", parentId = parent.id, subagentType = "coder")

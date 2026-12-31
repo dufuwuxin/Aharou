@@ -98,10 +98,16 @@ class SettingsNavigationTest(unittest.TestCase):
         self.assertEqual("", masked(dense).strip())
         self.assertIn("fun keep", masked(dense + "*/\nfun keep() {}"))
 
-    def test_provider_editor_falls_back_when_selected_model_is_removed(self):
+    def test_provider_editor_model_removal_saves_current_config(self):
         editor = source(SETTINGS / "ProviderEditorScreen.kt")
-        self.assertIn("selected.takeIf { it in models }", editor)
-        self.assertIn("selected.takeIf { it.isNotBlank() }?.let { models.firstOrNull() }.orEmpty()", editor)
+        on_remove = block(editor, "onRemove = ")
+        self.assertIn("models.remove(model)", on_remove)
+        self.assertIn("saveCurrent()", on_remove)
+        save_current = function(editor, "saveCurrent")
+        self.assertIn("val config = currentConfig()", save_current)
+        self.assertIn("onSave(config)", save_current)
+        regression = source(ROOT / "app/android/src/test/java/com/aharou/feature/settings/presentation/ProviderEditorNavigationTest.kt")
+        self.assertIn("fun removingSelectedModelFallsBackAndClearingModelsClearsSelection()", regression)
 
     def test_features_index_opens_ai_destinations_without_a_config_hop(self):
         sidebar = source(SRC / "core/ui/SidebarIndexes.kt")
@@ -117,7 +123,7 @@ class SettingsNavigationTest(unittest.TestCase):
         self.assertNotIn("verticalScroll(featuresScrollState)", features)
         search = source(SETTINGS / "SettingsSearch.kt")
         self.assertIn('SettingsSection.SubAgents -> listOf("subagents", "子代理", "成员与团队")', search)
-        self.assertIn('SettingsSection.Teams -> listOf("team", "团队")', search)
+        self.assertIn('SettingsSection.Teams -> listOf("team", "角色流程", "团队")', search)
         self.assertIn('SettingsSection.Tools -> listOf("tools", "工具与 mcp", "工具与MCP")', search)
         self.assertIn("verticalScroll(contentScrollState)", search)
         self.assertIn("SettingsRow(title = actionTitles.getValue(action), onClick = action.onClick)", search)
@@ -155,6 +161,7 @@ class SettingsNavigationTest(unittest.TestCase):
 
     def test_search_defaults_and_click_consumer_share_the_calling_page_scope(self):
         search = source(SETTINGS / "SettingsSearch.kt")
+        self.assertIn('SettingsSection.Terminal -> listOf("shell", "terminal")', search)
         signature = block(search, "fun SettingsQuickSearch", "(", ")")
         self.assertIn("destinations: List<SettingsSection> = settingsSearchDestinations()", signature)
         self.assertIn("contentScrollState: ScrollState? = null", signature)

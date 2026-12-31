@@ -1,9 +1,7 @@
 package com.aharou.feature.localmodel.domain
 
-import android.content.Context
 import com.aharou.core.net.AppProxy
 import com.aharou.core.util.FileLogger
-import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -40,9 +38,7 @@ private const val BYTE_MASK = 0xFF
  * - 回 200 说明这个源不支持 Range（或 URL 被重定向掉了），截断重写，避免半成品叠在旧数据后面；
  * - 回 416 说明服务端认为区间已满足，视为下完，交给上层按字节数核对。
  */
-class LocalModelDownloader @Inject constructor(
-    @param:ApplicationContext context: Context,
-) {
+class LocalModelDownloader @Inject constructor() {
     /**
      * 走 [AppProxy] 的代理认证器，与容器镜像、语音模型下载一致——用户配了代理就该用上，
      * 不然 ModelScope 在部分网络下连不上。

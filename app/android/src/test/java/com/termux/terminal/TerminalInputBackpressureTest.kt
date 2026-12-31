@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.lang.reflect.Proxy
 import java.util.concurrent.CountDownLatch
+import android.os.Looper
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -17,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -49,6 +51,46 @@ class TerminalInputBackpressureTest {
         override fun close() { closed.countDown(); release.countDown() }
     }
 
+    private class BurstInputBackend : SessionBackend {
+        val firstChunkReturned = CountDownLatch(1)
+        val secondReadStarted = CountDownLatch(1)
+        val releaseSecondChunk = CountDownLatch(1)
+        val secondChunkReturned = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+
+        override fun getInputStream() = object : InputStream() {
+            private var chunk = 0
+
+            override fun read(): Int = throw UnsupportedOperationException()
+
+            override fun read(bytes: ByteArray, offset: Int, count: Int): Int {
+                return when (chunk++) {
+                    0 -> {
+                        java.util.Arrays.fill(bytes, offset, offset + 4095, 'x'.code.toByte())
+                        firstChunkReturned.countDown()
+                        4095
+                    }
+                    1 -> {
+                        secondReadStarted.countDown()
+                        check(releaseSecondChunk.await(5, TimeUnit.SECONDS))
+                        java.util.Arrays.fill(bytes, offset, offset + count, 'x'.code.toByte())
+                        secondChunkReturned.countDown()
+                        count
+                    }
+                    else -> {
+                        closed.await(5, TimeUnit.SECONDS)
+                        -1
+                    }
+                }
+            }
+        }
+
+        override fun getOutputStream() = ByteArrayOutputStream()
+        override fun resize(columns: Int, rows: Int) {}
+        override fun waitForExit(): Int { closed.await(); return 0 }
+        override fun close() { closed.countDown(); releaseSecondChunk.countDown() }
+    }
+
     private fun client(rejected: AtomicInteger): TerminalSessionClient = Proxy.newProxyInstance(
         TerminalSessionClient::class.java.classLoader, arrayOf(TerminalSessionClient::class.java)
     ) { _, method, _ ->
@@ -73,6 +115,40 @@ class TerminalInputBackpressureTest {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
         while (!condition() && System.nanoTime() < deadline) Thread.sleep(1)
         assertTrue(condition())
+    }
+
+    @Test fun interruptedInputWriteStillDrainsQueuedPrefix() {
+        val backend = BurstInputBackend()
+        val session = TerminalSession(100, client(AtomicInteger()), backend)
+        try {
+            session.updateSize(80, 24)
+            assertTrue(backend.firstChunkReturned.await(1, TimeUnit.SECONDS))
+            assertTrue(backend.secondReadStarted.await(1, TimeUnit.SECONDS))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(session.mProcessToTerminalIOQueue.tryWrite(ByteArray(4095) { 7 }, 0, 4095))
+
+            backend.releaseSecondChunk.countDown()
+            assertTrue(backend.secondChunkReturned.await(1, TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            var reader: Thread? = null
+            while (System.nanoTime() < deadline) {
+                reader = Thread.getAllStackTraces().keys.firstOrNull {
+                    it.name == "TermSessionInputReader[remote]"
+                }
+                if (reader?.state == Thread.State.WAITING) break
+                Thread.sleep(1)
+            }
+            val inputReader = checkNotNull(reader)
+            assertEquals(Thread.State.WAITING, inputReader.state)
+            inputReader.interrupt()
+            inputReader.join(1_000)
+            assertFalse("input reader did not exit", inputReader.isAlive)
+
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, session.mProcessToTerminalIOQueue.read(ByteArray(1), false))
+        } finally {
+            session.cleanupResources(0)
+        }
     }
 
     @Test fun stalledWriterDoesNotBlockAndOverflowWritesNoPrefix() {

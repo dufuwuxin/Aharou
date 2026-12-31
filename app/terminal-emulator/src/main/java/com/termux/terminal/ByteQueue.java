@@ -23,7 +23,8 @@ final class ByteQueue {
                 try {
                     wait();
                 } catch (InterruptedException e) {
-                    // Ignore.
+                    Thread.currentThread().interrupt();
+                    return -1;
                 }
             } else {
                 return 0;
@@ -69,7 +70,8 @@ final class ByteQueue {
     /**
      * Attempt to write the specified portion of the provided buffer to the queue.
      * <p/>
-     * Returns whether the output was totally written, false if it was closed before.
+     * Returns whether the output was totally written, or false if the queue was closed or the writer interrupted.
+     * Bytes written before interruption remain queued.
      */
     public boolean write(byte[] buffer, int offset, int lengthToWrite) {
         if (lengthToWrite + offset > buffer.length) {
@@ -86,7 +88,8 @@ final class ByteQueue {
                     try {
                         wait();
                     } catch (InterruptedException e) {
-                        // Ignore.
+                        Thread.currentThread().interrupt();
+                        return false;
                     }
                 }
                 if (!mOpen) return false;

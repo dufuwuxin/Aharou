@@ -58,6 +58,8 @@ import com.aharou.feature.plugin.runtime.HostPluginLoader
 import com.aharou.feature.plugin.runtime.HostPluginRuntime
 import com.aharou.feature.agent.domain.container.ContainerInstaller
 import com.aharou.feature.agent.domain.container.LinuxContainerEngine
+import com.aharou.feature.agent.domain.container.RuntimeProcessRecord
+import com.aharou.feature.agent.domain.container.RuntimeProcessStore
 import com.aharou.plugin.api.AharouPlugin
 import com.aharou.plugin.api.PluginHost
 import kotlinx.serialization.encodeToString
@@ -467,12 +469,14 @@ class HostPluginBridgeTest {
                 val compiler = mockk<HostPluginCompiler>()
                 lateinit var hostBridge: HostPluginBridge
                 val runtime = HostPluginRuntime(loader, Lazy { hostBridge }, Lazy { tools })
+                val processes = mockk<RuntimeProcessStore>()
+                every { processes.stale() } returns emptyList()
                 val manager =
                     PluginManager(
                         mockk<LinuxContainerEngine>(),
                         installer,
                         records,
-                        mockk(),
+                        processes,
                         runtime,
                         compiler
                     )
@@ -529,12 +533,19 @@ class HostPluginBridgeTest {
                 runtime.load(manifest, root)
                 val old = tools.getTool(runtime.toolName("fixture", "self"))!!
                 try {
+                    if (action == "compile") {
+                        every { processes.stale() } returns listOf(
+                            RuntimeProcessRecord(42, 7L, "boot", 1L, "plugin:fixture"),
+                        )
+                        assertEquals("插件正在运行，请先停止后再更新", manager.compile("fixture").exceptionOrNull()?.message)
+                        every { processes.stale() } returns emptyList()
+                    }
                     val result = withTimeout(4000) { old.executeWithContext(emptyMap(), context) }
                     assertTrue("$action must finish the current tool", result is ToolResult.Success)
                     withTimeout(2000) { cleaned.await() }
                     assertEquals(action != "disable", runtime.isLoaded("fixture"))
                     assertEquals(action != "disable", records.get("fixture")!!.enabled)
-                    if (action == "compile") coVerify(exactly = 1) { compiler.compile(root, manifest) }
+                    if (action == "compile") coVerify(exactly = 2) { compiler.compile(root, manifest) }
                 } finally { runtime.unload("fixture") }
             }
         } finally { executor.shutdownNow(); unmockkObject(FileLogger) }

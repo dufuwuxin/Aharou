@@ -128,7 +128,9 @@ class ProviderVisibilityTest {
         compose.onNodeWithText(compose.activity.getString(R.string.settings_add_provider)).performClick()
         compose.onNodeWithTag("provider_preset_search").performTextInput("  OpenAI  ")
         compose.onNodeWithText(compose.activity.getString(R.string.provider_preset_empty)).assertDoesNotExist()
-        compose.onNode(hasText("OpenAI") and hasClickAction()).assertExists().performClick()
+        compose.onNodeWithTag("provider_preset_list").performScrollToKey("openai")
+        compose.onNode(hasText("OpenAI", substring = false) and hasClickAction())
+            .assertExists().performClick()
         compose.runOnIdle {
             assertEquals("OpenAI", added?.name)
             assertEquals(ProviderType.OPENAI.name, added?.type)

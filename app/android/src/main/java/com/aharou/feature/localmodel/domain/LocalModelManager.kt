@@ -40,7 +40,7 @@ class LocalModelManager @Inject constructor(
     /** 下载串行化：两处同时触发会互相覆盖同一个 `.part`。 */
     private val mutex = Mutex()
 
-    private val downloader = LocalModelDownloader(context)
+    private val downloader = LocalModelDownloader()
 
     /** 正在跑的下载协程；[cancel] 用它中断，平时为 null。 */
     @Volatile

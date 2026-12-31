@@ -1,7 +1,6 @@
 package com.aharou.feature.agent.domain.tool.subagent
 
 import com.aharou.core.util.FileLogger
-import com.aharou.feature.agent.data.local.dao.ChatSessionDao
 import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.model.AgentMode
 import com.aharou.feature.agent.domain.model.ReasoningEffort
@@ -44,7 +43,6 @@ import javax.inject.Inject
 @javax.inject.Singleton
 class TaskTool @Inject constructor(
     private val sessionUseCase: SessionUseCase,
-    chatSessionDao: ChatSessionDao,
     private val messagePersistenceUseCase: MessagePersistenceUseCase,
     private val eventBus: SubAgentEventBus,
     private val agentDefinitionRepository: AgentDefinitionRepository,

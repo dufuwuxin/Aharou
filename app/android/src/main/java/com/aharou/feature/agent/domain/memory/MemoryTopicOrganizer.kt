@@ -26,7 +26,6 @@ private const val TAG = "MemoryTopicOrganizer"
  */
 @Singleton
 class MemoryTopicOrganizer @Inject constructor(
-    memoryRepository: MemoryRepository,
     private val memoryCompactor: MemoryCompactor,
     private val promptFileResolver: PromptFileResolver,
     private val agentWorkflow: AgentWorkflow,

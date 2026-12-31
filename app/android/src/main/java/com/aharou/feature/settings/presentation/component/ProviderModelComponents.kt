@@ -4,6 +4,8 @@ import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -85,6 +87,7 @@ private const val TOKENS_PER_THOUSAND = 1_000
 private const val TOKENS_PER_MILLION = 1_000_000
 
 /** 模型能力标签。Image / Tools 各自独立，token 上下限合并进同一个胶囊。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelMetadataTags(
     metadata: ModelMetadata?,
@@ -97,10 +100,10 @@ private fun ModelMetadataTags(
         input?.let { "↑${formatTokenLimit(it)}" },
         output?.let { "↓${formatTokenLimit(it)}" }
     )
-    Row(
+    FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
     ) {
         if (metadata.supportsVision) {
             ModelTagPill(texts = listOf("Image"))
@@ -246,6 +249,8 @@ internal fun ProviderModelRow(
 ) {
     var showDetail by remember { mutableStateOf(false) }
     val sortDescription = stringResource(R.string.provider_sort_long_press)
+    // Provider IDs can contain unbroken segments wider than the space left by the test action.
+    val displayModel = alias ?: model
 
     val rowContent: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -258,18 +263,24 @@ internal fun ProviderModelRow(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // 设了自定义名就显示它；没设就用原始模型名。
                         Text(
-                            alias ?: model,
+                            displayModel,
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = ModelContentStart, end = ModelTestAreaWidth)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = ModelContentStart, end = ModelTestAreaWidth)
+                                .semantics { contentDescription = displayModel }
                         )
                         if (metadata.hasVisibleTags()) {
                             Spacer(Modifier.height(Spacing.xs))
                             ModelMetadataTags(
                                 metadata = metadata,
-                                modifier = Modifier.padding(start = ModelContentStart)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = ModelContentStart,
+                                        end = ModelTestAreaWidth
+                                    )
                             )
                         }
                     }
@@ -303,13 +314,14 @@ internal fun ProviderModelRow(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .width(ModelTestButtonWidth)
-                                .height(36.dp),
+                                .heightIn(min = 48.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             if (selectionMode) {
                                 Checkbox(
                                     checked = selected,
                                     onCheckedChange = { onToggleSelect() },
+                                    modifier = Modifier.size(48.dp),
                                     colors = CheckboxDefaults.colors(
                                         checkedColor = MaterialTheme.colorScheme.primary,
                                         uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -323,7 +335,7 @@ internal fun ProviderModelRow(
                                     contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = 0.dp),
                                     modifier = Modifier
                                         .width(ModelTestButtonWidth)
-                                        .height(32.dp)
+                                        .heightIn(min = 48.dp)
                                 ) {
                                     Text(
                                         text = stringResource(R.string.provider_test),
@@ -331,9 +343,12 @@ internal fun ProviderModelRow(
                                     )
                                 }
                             } else {
-                                Text(stringResource(R.string.provider_plugin_test_unavailable),
+                                Text(
+                                    text = stringResource(R.string.provider_plugin_test_unavailable),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }

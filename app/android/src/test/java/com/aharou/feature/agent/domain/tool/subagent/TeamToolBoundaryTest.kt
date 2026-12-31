@@ -34,7 +34,7 @@ import org.junit.Test
 class TeamToolBoundaryTest {
     private val sessions = mockk<SessionUseCase>(relaxed = true)
     private val teams = mockk<TeamTasks>()
-    private val tool = TaskTool(sessions, mockk(), mockk(), mockk(), mockk(), teams,
+    private val tool = TaskTool(sessions, mockk(), mockk(), mockk(), teams,
         mockk(), mockk(), mockk(), mockk())
     private val context = AgentContext(null, null, "", null, sessionId = "main")
 
@@ -146,7 +146,7 @@ class TeamToolBoundaryTest {
         val executor = mockk<TeamStageExecutor>()
         val teamTasks = TeamTasks(repository, definitions, MaxRunningSource { 2 }, executor, mockk())
         val publicTool =
-            TaskTool(sessions, mockk(), mockk(), mockk(), mockk(), teamTasks, mockk(), mockk(), mockk(), mockk())
+            TaskTool(sessions, mockk(), mockk(), mockk(), teamTasks, mockk(), mockk(), mockk(), mockk())
         coEvery { sessions.getSessionById("main") } returns mockk { every { parentId } returns null }
         val current = context.copy(currentUserText = "USER_SOURCE_MARKER\nLimit scope to the parser.")
         val copied = " USER_SOURCE_MARKER  Limit scope to the parser. "

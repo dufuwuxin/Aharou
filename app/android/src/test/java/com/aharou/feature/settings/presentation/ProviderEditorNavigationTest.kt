@@ -24,9 +24,11 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -38,6 +40,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
@@ -329,7 +333,11 @@ class ProviderEditorNavigationTest {
         compose.onNodeWithTag("provider_detail_tabs").assertDoesNotExist()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(models.last()))
         compose.onNodeWithText(models.last()).assertIsDisplayed()
-        val connection = compose.onNodeWithTag("provider_detail_section_connection").performScrollTo()
+        compose.onNodeWithTag("provider_editor_content").performScrollToNode(
+            hasTestTag("provider_detail_section_connection")
+        )
+        val connection = compose.onNodeWithTag("provider_detail_section_connection")
+        connection.assertIsDisplayed()
         if (connection.fetchSemanticsNode().config[SemanticsProperties.StateDescription] ==
             compose.activity.getString(R.string.provider_detail_state_collapsed)
         ) connection.performClick()
@@ -349,7 +357,11 @@ class ProviderEditorNavigationTest {
 
     @Test fun proxyFieldsAndConnectivityTestStayInsideConnectionSection() {
         open(fixture())
-        val connection = compose.onNodeWithTag("provider_detail_section_connection").performScrollTo()
+        compose.onNodeWithTag("provider_editor_content").performScrollToNode(
+            hasTestTag("provider_detail_section_connection")
+        )
+        val connection = compose.onNodeWithTag("provider_detail_section_connection")
+        connection.assertIsDisplayed()
         if (connection.fetchSemanticsNode().config[SemanticsProperties.StateDescription] ==
             compose.activity.getString(R.string.provider_detail_state_collapsed)
         ) connection.performClick()
@@ -425,6 +437,50 @@ class ProviderEditorNavigationTest {
             .assertTextContains(compose.activity.getString(R.string.provider_detail_proxy_custom), substring = true)
     }
 
+    private fun removeModel(model: String) {
+        compose.onNodeWithTag("provider_editor_content")
+            .performScrollToNode(hasText(model))
+        val modelRow = compose.onNode(hasClickAction() and hasText(model)).assertIsDisplayed()
+        val rowBounds = modelRow.fetchSemanticsNode().boundsInRoot
+        modelRow.performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        val deletes = compose.onAllNodesWithText(compose.activity.getString(R.string.common_delete))
+        val target = deletes.fetchSemanticsNodes().indices.first {
+            deletes[it].fetchSemanticsNode().boundsInRoot.center.y in rowBounds.top..rowBounds.bottom
+        }
+        deletes[target].performClick()
+        compose.waitForIdle()
+    }
+
+    @Test fun removingSelectedModelFallsBackAndClearingModelsClearsSelection() {
+        open(fixture().copy(
+            models = listOf("fixture-model", "fixture-second", "fixture-third"),
+            defaultModel = "fixture-second",
+            selectedModel = "fixture-third"
+        ))
+
+        removeModel("fixture-third")
+        compose.runOnIdle {
+            assertEquals(listOf("fixture-model", "fixture-second"), saves.last().models)
+            assertEquals("fixture-second", saves.last().defaultModel)
+            assertEquals("fixture-model", saves.last().selectedModel)
+        }
+
+        removeModel("fixture-model")
+        compose.runOnIdle {
+            assertEquals(listOf("fixture-second"), saves.last().models)
+            assertEquals("fixture-second", saves.last().defaultModel)
+            assertEquals("fixture-second", saves.last().selectedModel)
+        }
+
+        removeModel("fixture-second")
+        compose.runOnIdle {
+            assertEquals(emptyList<String>(), saves.last().models)
+            assertEquals("", saves.last().defaultModel)
+            assertEquals("", saves.last().selectedModel)
+        }
+    }
+
     @Test fun newProviderWithPresetModelsSavesFirstModelAsDefault() {
         val preset = ProviderPreset(
             id = "fixture-preset", name = "Fixture preset", type = ProviderType.OPENAI.name,
@@ -438,7 +494,35 @@ class ProviderEditorNavigationTest {
         }
     }
 
-    private fun openNew(preset: ProviderPreset) {
+    @Test fun newBlankProviderCanClearLastSavedModel() {
+        openNew(null)
+        compose.onNodeWithContentDescription(
+            compose.activity.getString(R.string.provider_add_model)
+        ).performClick()
+        compose.onNode(hasSetTextAction() and hasText(
+            compose.activity.getString(R.string.provider_model_name)
+        )).performScrollTo().performTextInput("blank-model")
+        compose.onNodeWithText(compose.activity.getString(R.string.common_add)).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("blank-model"), saves.single().models)
+
+        removeModel("blank-model")
+        compose.runOnIdle {
+            assertEquals(emptyList<String>(), saves.last().models)
+            assertEquals("", saves.last().defaultModel)
+            assertEquals("", saves.last().selectedModel)
+        }
+        val savesAfterDelete = saves.size
+        back()
+        compose.runOnIdle {
+            assertEquals(savesAfterDelete, saves.size)
+            assertEquals(emptyList<String>(), saves.last().models)
+            assertEquals("", saves.last().defaultModel)
+            assertEquals("", saves.last().selectedModel)
+        }
+    }
+
+    private fun openNew(preset: ProviderPreset?) {
         val visible = mutableStateOf(true)
         val settings = mockk<SettingsViewModel>(relaxed = true)
         every { settings.fetchState } returns MutableStateFlow(FetchState.Idle)

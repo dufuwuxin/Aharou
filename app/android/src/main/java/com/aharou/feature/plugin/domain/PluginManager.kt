@@ -330,7 +330,10 @@ class PluginManager @Inject constructor(
         mutations.withLock { installUnlocked(id) }
     }
 
-    private suspend fun installUnlocked(id: String): Result<Unit> = pluginResult {
+    private suspend fun installUnlocked(
+        id: String,
+        compiledManifest: PluginManifest? = null,
+    ): Result<Unit> = pluginResult {
         val root = hostDir(id)
         val stage = pending[id]
         val manifest = if (stage != null) {
@@ -344,7 +347,9 @@ class PluginManager @Inject constructor(
         check(previousManifest != null || previous == null) {
             "插件安装记录存在但清单缺失，请先停止并修复插件状态"
         }
-        check(!hasActiveRuntime(id, previousManifest)) {
+        val replaceLoadedHost = compiledManifest?.hostRuntime != null &&
+            compiledManifest == manifest && compiledManifest == previousManifest
+        check(!hasActiveRuntime(id, previousManifest, ignoreLoadedHostRuntime = replaceLoadedHost)) {
             "插件正在运行，请先停止后再更新"
         }
         if (manifest.hostRuntime == null || manifest.installSteps.isNotEmpty() ||
@@ -591,14 +596,18 @@ class PluginManager @Inject constructor(
         }
     }
 
-    private suspend fun hasActiveRuntime(id: String, manifest: PluginManifest?): Boolean {
+    private suspend fun hasActiveRuntime(
+        id: String,
+        manifest: PluginManifest?,
+        ignoreLoadedHostRuntime: Boolean = false,
+    ): Boolean {
         val tracked = running[id]
         if (tracked != null) {
             if (tracked.process.isAlive) return true
             tracked.clearLedger()
             running.remove(id, tracked)
         }
-        if (hostRuntime?.isLoaded(id) == true) return true
+        if (!ignoreLoadedHostRuntime && hostRuntime?.isLoaded(id) == true) return true
         if (manifest?.isPty == true &&
             interactiveTabs[id]?.let { terminal?.tab(it)?.runState } is RunState.Running) return true
         if (manifest?.isService == true && isPortReady(manifest)) return true
@@ -651,8 +660,9 @@ class PluginManager @Inject constructor(
                 val manifest = readManifest(id) ?: error("Plugin is not installed")
                 val stage = requireNotNull(hostCompiler).compile(hostDir(id), manifest)
                 pending.put(id, stage)?.let { cleanup(it) }
-                try { installUnlocked(id).getOrThrow() }
-                finally { pending.remove(id, stage); cleanup(stage) }
+                try {
+                    installUnlocked(id, compiledManifest = manifest).getOrThrow()
+                } finally { pending.remove(id, stage); cleanup(stage) }
             }
         }
     }

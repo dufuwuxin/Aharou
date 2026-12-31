@@ -1,9 +1,7 @@
 package com.aharou.feature.agent.domain.container
 
-import android.content.Context
 import com.aharou.core.security.KeystoreCipher
 import com.aharou.core.util.FileLogger
-import dagger.hilt.android.qualifiers.ApplicationContext
 import net.schmizz.sshj.SSHClient
 import java.io.File
 import javax.inject.Inject
@@ -15,9 +13,7 @@ import javax.inject.Singleton
  * 明文只存在于内存中，容器内进程即便读到私钥文件也只是密文。旧版明文文件在首次读取时惰性加密回写。
  */
 @Singleton
-class SshPrivateKeyStore @Inject constructor(
-    @param:ApplicationContext context: Context
-) {
+class SshPrivateKeyStore @Inject constructor() {
     private companion object {
         const val TAG = "SshPrivateKeyStore"
     }
