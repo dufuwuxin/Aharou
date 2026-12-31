@@ -446,7 +446,7 @@ class RemoteTerminalSessionManager @Inject constructor(
             _tabs.value.firstOrNull { it.session === changedSession }?.view?.onScreenUpdated()
         }
 
-        override fun onTitleChanged(changedSession: TerminalSession) {}
+        override fun onTitleChanged(changedSession: TerminalSession) = Unit
         override fun onSessionFinished(finishedSession: TerminalSession) {
             _tabs.value.firstOrNull { it.session === finishedSession }?.let { target ->
                 // sshj shell 无退出状态，真实退出码来自命令回显标记；标记尚未刷进缓冲时短暂轮询再收尾。
@@ -474,9 +474,9 @@ class RemoteTerminalSessionManager @Inject constructor(
             }
         }
 
-        override fun onBell(session: TerminalSession) {}
-        override fun onColorsChanged(session: TerminalSession) {}
-        override fun onTerminalCursorStateChange(state: Boolean) {}
+        override fun onBell(session: TerminalSession) = Unit
+        override fun onColorsChanged(session: TerminalSession) = Unit
+        override fun onTerminalCursorStateChange(state: Boolean) = Unit
         override fun getTerminalCursorStyle(): Int? = null
         override fun logError(tag: String?, message: String?) { FileLogger.e(tag ?: TAG, message ?: "") }
         override fun logWarn(tag: String?, message: String?) { FileLogger.w(tag ?: TAG, message ?: "") }

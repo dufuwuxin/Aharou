@@ -8,11 +8,14 @@ import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 
 public class OscTest {
 
     private TerminalEmulator emulator;
     private int colorsChanged;
+    private NumberFormatException colorCallbackFailure;
 
     @Before
     public void setUp() {
@@ -22,7 +25,10 @@ public class OscTest {
             @Override public void onCopyTextToClipboard(String text) {}
             @Override public void onPasteTextFromClipboard() {}
             @Override public void onBell() {}
-            @Override public void onColorsChanged() { colorsChanged++; }
+            @Override public void onColorsChanged() {
+                if (colorCallbackFailure != null) throw colorCallbackFailure;
+                colorsChanged++;
+            }
         }, 80, 24, null, null);
         colorsChanged = 0;
     }
@@ -50,6 +56,20 @@ public class OscTest {
         assertArrayEquals(expected, emulator.mColors.mCurrentColors);
         assertEquals(2, colorsChanged);
         assertEquals("ok", emulator.getScreen().getTranscriptText());
+    }
+
+    @Test
+    public void colorCallbackNumberFormatExceptionIsNotSwallowed() {
+        colorCallbackFailure = new NumberFormatException("fixture");
+        assertSame(colorCallbackFailure,
+            assertThrows(NumberFormatException.class, () -> append("\033]10;#abcdef\007")));
+    }
+
+    @Test
+    public void resetColorCallbackNumberFormatExceptionIsNotSwallowed() {
+        colorCallbackFailure = new NumberFormatException("fixture");
+        assertSame(colorCallbackFailure,
+            assertThrows(NumberFormatException.class, () -> append("\033]104;0\007")));
     }
 
     @Test

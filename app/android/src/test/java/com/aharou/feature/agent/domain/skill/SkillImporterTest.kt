@@ -73,7 +73,7 @@ class SkillImporterTest {
                     if (path.endsWith("run.py")) throw SecurityException("WRITE_LEASE_DENIED")
                     provider.writeBytes(path, bytes, overwrite)
                 }
-                override fun delete(path: String) { }
+                override fun delete(path: String) = Unit
             }
             val bytes = zipOf("demo/SKILL.md" to "---\nname: demo\n---\nbody", "demo/run.py" to "pass")
             try {

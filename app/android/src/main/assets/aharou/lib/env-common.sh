@@ -769,9 +769,24 @@ http_code() {
         return 0
     fi
     if command -v curl >/dev/null 2>&1; then
-        curl -q -s -o /dev/null --max-time 8 -w '%{http_code}' "$1" 2>/dev/null || echo "000"
+        curl_code=$(curl -q -s -o /dev/null --max-time 8 -w '%{http_code}' "$1" 2>/dev/null) || curl_code=000
+        printf '%s' "$curl_code"
     elif command -v wget >/dev/null 2>&1; then
-        wget -q -T 8 --max-redirect=0 -O /dev/null "$1" 2>/dev/null && echo "200" || echo "000"
+        # GNU wget 对禁止跟随的重定向和 HTTP 错误均返回 8，不能仅凭退出码判定。
+        wget_rc=0
+        wget_headers=$(wget -q -S -T 8 --max-redirect=0 -O /dev/null "$1" 2>&1) || wget_rc=$?
+        wget_code=000
+        while read -r wget_proto wget_status _; do
+            case "$wget_proto" in
+                HTTP/1.[01]|HTTP/2|HTTP/2.0) wget_code=$wget_status ;;
+            esac
+        done <<EOF
+$wget_headers
+EOF
+        case "$wget_rc:$wget_code" in
+            0:2[0-9][0-9]|8:[345][0-9][0-9]) echo "$wget_code" ;;
+            *) echo "000" ;;
+        esac
     else
         echo "000"
     fi
@@ -781,30 +796,36 @@ http_code() {
 #    apk 要求 http 直连 2xx（3xx 会跳 https，minirootfs 无 CA 证书不可用）；
 #    apt 接受 2xx/3xx（apt 可跟随 https 重定向）；dnf/pacman 有响应即可用 ──
 probe_mirror() {
-    m="$1"
+    code=$(
+        for probe_host in $(mirror_candidates); do
+            [ "$probe_host" = "$1" ] || continue
+            case "$PMGR" in
+                apk) probe_url="http://$probe_host/alpine/v3.24/main/x86_64/APKINDEX.tar.gz" ;;
+                apt)
+                    . /etc/os-release 2>/dev/null
+                    if [ "$ID" = "ubuntu" ]; then
+                        probe_url="http://$probe_host/ubuntu/dists/jammy/Release"
+                    else
+                        probe_url="http://$probe_host/debian/dists/stable/Release"
+                    fi
+                    ;;
+                xbps) probe_url="https://$probe_host/voidlinux/live/current/sha256sum.txt" ;;
+                dnf|yum|pacman) probe_url="https://$probe_host/archlinux/core/os/x86_64/core.db" ;;
+                *) exit 1 ;;
+            esac
+            http_code "$probe_url"
+            break
+        done
+    ) || return 1
+    case "$code" in
+        [234][0-9][0-9]) ;;
+        *) return 1 ;;
+    esac
     case "$PMGR" in
-        apk)
-            code=$(http_code "http://$m/alpine/v3.24/main/x86_64/APKINDEX.tar.gz")
-            case "$code" in 2[0-9][0-9]) return 0 ;; *) return 1 ;; esac
-            ;;
-        apt)
-            . /etc/os-release 2>/dev/null
-            if [ "$ID" = "ubuntu" ]; then
-                url="http://$m/ubuntu/dists/jammy/Release"
-            else
-                url="http://$m/debian/dists/stable/Release"
-            fi
-            code=$(http_code "$url")
-            case "$code" in 2[0-9][0-9]|3[0-9][0-9]) return 0 ;; *) return 1 ;; esac
-            ;;
-        xbps)
-            code=$(http_code "https://$m/voidlinux/live/current/sha256sum.txt")
-            case "$code" in 2[0-9][0-9]) return 0 ;; *) return 1 ;; esac
-            ;;
-        dnf|yum|pacman)
-            code=$(http_code "https://$m/archlinux/core/os/x86_64/core.db")
-            case "$code" in 2[0-9][0-9]|3[0-9][0-9]|4[0-9][0-9]) return 0 ;; *) return 1 ;; esac
-            ;;
+        apk|xbps) [ "$code" -lt 300 ] ;;
+        apt) [ "$code" -lt 400 ] ;;
+        dnf|yum|pacman) return 0 ;;
+        *) return 1 ;;
     esac
 }
 

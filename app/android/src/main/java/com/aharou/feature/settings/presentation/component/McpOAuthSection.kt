@@ -248,31 +248,27 @@ class McpOAuthController @Inject constructor(
         job?.cancel()
         job = scope.launch {
             try {
-                try {
-                    oauthClient.revoke(entry.server.name, entry.scope)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // 保留原有撤销后的本地清理语义；远端撤销失败不阻止本地重置。
-                }
-                try {
-                    mcpManager.reloadServer(entry.server.name)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // 保留原有重载失败容忍语义。
-                }
-                _state.value = flow.copy(
-                    phase = McpOAuthPhase.FORM,
-                    message = null,
-                    error = null,
-                    errorDetail = null,
-                    authUrl = null,
-                    authState = null
-                )
+                oauthClient.revoke(entry.server.name, entry.scope)
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: Exception) {
+                // 保留原有撤销后的本地清理语义；远端撤销失败不阻止本地重置。
             }
+            try {
+                mcpManager.reloadServer(entry.server.name)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 保留原有重载失败容忍语义。
+            }
+            _state.value = flow.copy(
+                phase = McpOAuthPhase.FORM,
+                message = null,
+                error = null,
+                errorDetail = null,
+                authUrl = null,
+                authState = null
+            )
         }
     }
 

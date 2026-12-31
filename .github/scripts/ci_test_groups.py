@@ -132,7 +132,9 @@ def _ensure_directory(root: Path, relative: Path) -> None:
             try:
                 os.mkdir(part, 0o700, dir_fd=descriptor)
             except FileExistsError:
-                pass
+                existing = os.stat(part, dir_fd=descriptor, follow_symlinks=False)
+                if not stat.S_ISDIR(existing.st_mode):
+                    raise
             child = os.open(part, flags, dir_fd=descriptor)  # suppress: PY036 # O_CREAT is absent; mode is ignored.
             os.close(descriptor)
             descriptor = child

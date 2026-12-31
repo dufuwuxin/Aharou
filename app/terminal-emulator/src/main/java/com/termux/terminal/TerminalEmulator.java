@@ -1952,27 +1952,23 @@ public final class TerminalEmulator {
                 for (int charIndex = 0; ; charIndex++) {
                     boolean endOfInput = charIndex == textParameter.length();
                     if (endOfInput || textParameter.charAt(charIndex) == ';') {
-                        try {
-                            String colorSpec = textParameter.substring(lastSemiIndex, charIndex);
-                            if ("?".equals(colorSpec)) {
-                                // Report current color in the same format xterm and gnome-terminal does.
-                                int rgb = mColors.mCurrentColors[specialIndex];
-                                int r = (65535 * ((rgb & 0x00FF0000) >> 16)) / 255;
-                                int g = (65535 * ((rgb & 0x0000FF00) >> 8)) / 255;
-                                int b = (65535 * ((rgb & 0x000000FF))) / 255;
-                                mSession.write("\033]" + value + ";rgb:" + String.format(Locale.US, "%04x", r) + "/" + String.format(Locale.US, "%04x", g) + "/"
-                                    + String.format(Locale.US, "%04x", b) + bellOrStringTerminator);
-                            } else {
-                                mColors.tryParseColor(specialIndex, colorSpec);
-                                mSession.onColorsChanged();
-                            }
-                            specialIndex++;
-                            if (endOfInput || (specialIndex > TextStyle.COLOR_INDEX_CURSOR) || ++charIndex >= textParameter.length())
-                                break;
-                            lastSemiIndex = charIndex;
-                        } catch (NumberFormatException e) {
-                            // Ignore.
+                        String colorSpec = textParameter.substring(lastSemiIndex, charIndex);
+                        if ("?".equals(colorSpec)) {
+                            // Report current color in the same format xterm and gnome-terminal does.
+                            int rgb = mColors.mCurrentColors[specialIndex];
+                            int r = (65535 * ((rgb & 0x00FF0000) >> 16)) / 255;
+                            int g = (65535 * ((rgb & 0x0000FF00) >> 8)) / 255;
+                            int b = (65535 * ((rgb & 0x000000FF))) / 255;
+                            mSession.write("\033]" + value + ";rgb:" + String.format(Locale.US, "%04x", r) + "/" + String.format(Locale.US, "%04x", g) + "/"
+                                + String.format(Locale.US, "%04x", b) + bellOrStringTerminator);
+                        } else {
+                            mColors.tryParseColor(specialIndex, colorSpec);
+                            mSession.onColorsChanged();
                         }
+                        specialIndex++;
+                        if (endOfInput || (specialIndex > TextStyle.COLOR_INDEX_CURSOR) || ++charIndex >= textParameter.length())
+                            break;
+                        lastSemiIndex = charIndex;
                     }
                 }
                 break;
@@ -1998,14 +1994,15 @@ public final class TerminalEmulator {
                     for (int charIndex = 0; ; charIndex++) {
                         boolean endOfInput = charIndex == textParameter.length();
                         if (endOfInput || textParameter.charAt(charIndex) == ';') {
+                            int colorToReset;
                             try {
-                                int colorToReset = Integer.parseInt(textParameter.substring(lastIndex, charIndex));
-                                if (colorToReset >= 0 && colorToReset <= 255) {
-                                    mColors.reset(colorToReset);
-                                    mSession.onColorsChanged();
-                                }
-                            } catch (NumberFormatException e) {
-                                // Ignore.
+                                colorToReset = Integer.parseInt(textParameter.substring(lastIndex, charIndex));
+                            } catch (NumberFormatException ignored) {
+                                colorToReset = -1;
+                            }
+                            if (colorToReset >= 0 && colorToReset <= 255) {
+                                mColors.reset(colorToReset);
+                                mSession.onColorsChanged();
                             }
                             if (endOfInput) break;
                             lastIndex = charIndex + 1;

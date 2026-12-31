@@ -1421,11 +1421,34 @@ exit "$PRECLI_EXIT"
             outside.mkdir()
             parent_link = root / "ciGroups"
             parent_link.symlink_to(outside, target_is_directory=True)
-            with self.assertRaises(OSError):
+            with self.assertRaises(FileExistsError):
                 groups._ensure_directory(root, Path("ciGroups/agent"))
             self.assertFalse((outside / "agent").exists())
             groups._ensure_directory(root, Path("new/agent"))
             self.assertTrue((root / "new/agent").is_dir())
+
+    def test_ensure_directory_accepts_concurrent_directory_creation(self):
+        with tempfile.TemporaryDirectory(prefix="ci-report-mkdir-race-") as folder:
+            root = Path(folder)
+            original_mkdir = os.mkdir
+
+            def create_then_raise(path, mode=0o777, *, dir_fd=None):
+                if path == "raced" and dir_fd is not None:
+                    original_mkdir(path, mode, dir_fd=dir_fd)
+                    raise FileExistsError(path)
+                return original_mkdir(path, mode, dir_fd=dir_fd)
+
+            with patch.object(groups.os, "mkdir", side_effect=create_then_raise):
+                groups._ensure_directory(root, Path("raced/child"))
+            self.assertTrue((root / "raced/child").is_dir())
+
+    def test_ensure_directory_rejects_existing_non_directory(self):
+        with tempfile.TemporaryDirectory(prefix="ci-report-mkdir-file-") as folder:
+            root = Path(folder)
+            (root / "reports").touch()
+            with self.assertRaises(FileExistsError):
+                groups._ensure_directory(root, Path("reports/child"))
+            self.assertFalse((root / "reports/child").exists())
 
     def test_open_directory_rejects_absolute_relative_path(self):
         with tempfile.TemporaryDirectory(prefix="ci-report-absolute-open-") as folder:

@@ -91,7 +91,7 @@ class AppTerminalSessionClient(
 
     override fun onBell(session: TerminalSession) { /* 忽略响铃 */ }
     override fun onColorsChanged(session: TerminalSession) { viewProvider()?.onScreenUpdated() }
-    override fun onTerminalCursorStateChange(state: Boolean) {}
+    override fun onTerminalCursorStateChange(state: Boolean) = Unit
     override fun getTerminalCursorStyle(): Int? = cursorStyle
 
     override fun logError(tag: String?, message: String?) { FileLogger.e(tag ?: TAG, message ?: "") }
@@ -161,7 +161,7 @@ class AppTerminalViewClient(
     override fun shouldEnforceCharBasedInput(): Boolean = false
     override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
     override fun isTerminalViewSelected(): Boolean = true
-    override fun copyModeChanged(copyMode: Boolean) {}
+    override fun copyModeChanged(copyMode: Boolean) = Unit
 
     override fun onKeyDown(keyCode: Int, e: KeyEvent?, session: TerminalSession?): Boolean = false
     override fun onKeyUp(keyCode: Int, e: KeyEvent?): Boolean = false
@@ -178,7 +178,7 @@ class AppTerminalViewClient(
         return false
     }
 
-    override fun onEmulatorSet() {}
+    override fun onEmulatorSet() = Unit
 
     override fun logError(tag: String?, message: String?) { FileLogger.e(tag ?: TAG, message ?: "") }
     override fun logWarn(tag: String?, message: String?) { FileLogger.w(tag ?: TAG, message ?: "") }

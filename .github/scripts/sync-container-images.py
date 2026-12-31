@@ -32,6 +32,7 @@ EOL 标注：版本之外还同步每个分支的支持周期（endoflife.date �
 """
 
 import argparse
+import contextlib
 import copy
 import hashlib
 import http.client
@@ -232,30 +233,35 @@ def download(url: str, dest: str) -> bool:
         directory_fd = temp_fd = None
         temp_name = None
         try:
-            directory_fd, temp_name, destination_name, temp_fd = _open_temp_output(dest)
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=600) as resp:
-                with os.fdopen(temp_fd, "wb") as output:
-                    temp_fd = None
-                    shutil.copyfileobj(resp, output)
-            os.replace(
-                temp_name,
-                destination_name,
-                src_dir_fd=directory_fd,
-                dst_dir_fd=directory_fd,
-            )
-            temp_name = None
-            return True
-        except Exception as e:  # noqa: BLE001
-            print(f"    下载失败（第 {attempt + 1} 次）：{e}")
-        finally:
-            if temp_fd is not None:
-                os.close(temp_fd)
-            if temp_name is not None and directory_fd is not None:
+            try:
+                directory_fd, temp_name, destination_name, temp_fd = _open_temp_output(dest)
+                req = urllib.request.Request(url, headers={"User-Agent": UA})
+                with urllib.request.urlopen(req, timeout=600) as resp:
+                    with os.fdopen(temp_fd, "wb") as output:
+                        temp_fd = None
+                        shutil.copyfileobj(resp, output)
+                os.replace(
+                    temp_name,
+                    destination_name,
+                    src_dir_fd=directory_fd,
+                    dst_dir_fd=directory_fd,
+                )
+                temp_name = None
+                return True
+            finally:
                 try:
-                    os.unlink(temp_name, dir_fd=directory_fd)
-                except OSError:
-                    pass
+                    if temp_fd is not None:
+                        os.close(temp_fd)
+                finally:
+                    if temp_name is not None and directory_fd is not None:
+                        with contextlib.suppress(FileNotFoundError):
+                            os.unlink(temp_name, dir_fd=directory_fd)
+        except Exception as e:  # noqa: BLE001
+            cleanup_detail = f"（此前操作也失败：{e.__context__}）" if e.__context__ is not None else ""
+            print(f"    下载失败（第 {attempt + 1} 次）：{e}{cleanup_detail}")
+            if attempt == 2:
+                return False
+        finally:
             if directory_fd is not None:
                 os.close(directory_fd)
         time.sleep(2 * (attempt + 1))
@@ -1040,16 +1046,22 @@ def slim_rootfs(src_tar: str, dest_tar: str, distro: str = "") -> None:
         os.replace(output_temp, output_name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
         output_temp = None
     finally:
-        if output_fd is not None:
-            os.close(output_fd)
-        if output_temp is not None and directory_fd is not None:
+        try:
+            if output_fd is not None:
+                os.close(output_fd)
+            if output_temp is not None and directory_fd is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(output_temp, dir_fd=directory_fd)
+        except OSError as cleanup_error:
+            if cleanup_error.__context__ is None:
+                raise
+            raise cleanup_error.__context__ from cleanup_error
+        finally:
             try:
-                os.unlink(output_temp, dir_fd=directory_fd)
-            except OSError:
-                pass
-        if directory_fd is not None:
-            os.close(directory_fd)
-        shutil.rmtree(work, ignore_errors=True)
+                if directory_fd is not None:
+                    os.close(directory_fd)
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
 
 
 def apply_changes(changes: list) -> tuple:

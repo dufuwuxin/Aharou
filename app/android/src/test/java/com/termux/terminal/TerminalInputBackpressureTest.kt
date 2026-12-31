@@ -46,7 +46,7 @@ class TerminalInputBackpressureTest {
                 synchronized(output) { output.write(bytes, offset, count) }
             }
         }
-        override fun resize(columns: Int, rows: Int) {}
+        override fun resize(columns: Int, rows: Int) = Unit
         override fun waitForExit(): Int { closed.await(); return 0 }
         override fun close() { closed.countDown(); release.countDown() }
     }
@@ -86,7 +86,7 @@ class TerminalInputBackpressureTest {
         }
 
         override fun getOutputStream() = ByteArrayOutputStream()
-        override fun resize(columns: Int, rows: Int) {}
+        override fun resize(columns: Int, rows: Int) = Unit
         override fun waitForExit(): Int { closed.await(); return 0 }
         override fun close() { closed.countDown(); releaseSecondChunk.countDown() }
     }

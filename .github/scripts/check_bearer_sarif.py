@@ -6,6 +6,7 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+from unittest import TestCase
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORT = Path("bearer.sarif")
@@ -127,6 +128,7 @@ def load_approved() -> set[tuple[str, str, int, str, str]]:
 
 
 def self_test() -> None:
+    check = TestCase()
     result = {
         "ruleId": "python_lang_path_traversal",
         "locations": [{"physicalLocation": {"artifactLocation": {"uri": "test.py"}, "region": {"startLine": 7}}}],
@@ -140,12 +142,11 @@ def self_test() -> None:
         raise AssertionError("an exact reviewed finding must pass")
     shifted = json.loads(json.dumps(report))
     shifted["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]["startLine"] = 99
-    try:
+    with check.assertRaisesRegex(
+        ValueError,
+        r"^Bearer baseline mismatch: unreviewed: python_lang_path_traversal test\.py:99 \| missing reviewed findings: 1$",
+    ):
         validate_report(shifted, {sample_key})
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("a changed primary line must fail the exact baseline")
     for field, value in (("path", "other.py"), ("fingerprint", "changed"), ("message", "new message")):
         changed = json.loads(json.dumps(report))
         if field == "path":
@@ -154,58 +155,50 @@ def self_test() -> None:
             changed["runs"][0]["results"][0]["partialFingerprints"]["primaryLocationLineHash"] = value
         else:
             changed["runs"][0]["results"][0]["message"]["text"] = value
-        try:
+        expected_path = value if field == "path" else "test.py"
+        expected_error = (
+            "Bearer baseline mismatch: unreviewed: python_lang_path_traversal "
+            f"{expected_path}:7 | missing reviewed findings: 1"
+        )
+        with check.assertRaises(ValueError) as raised:
             validate_report(changed, {sample_key})
-        except ValueError:
-            pass
-        else:
-            raise AssertionError(f"changed {field} must fail closed")
+        check.assertEqual(str(raised.exception), expected_error)
     for field in ("invocations", "toolExecutionNotifications"):
         invalid = json.loads(json.dumps(report))
         invalid["runs"][0][field] = [None]
-        try:
+        expected_error = (
+            "Bearer invocations must contain objects"
+            if field == "invocations"
+            else "Bearer execution notifications must contain objects"
+        )
+        with check.assertRaisesRegex(ValueError, f"^{expected_error}$"):
             validate_report(invalid, {sample_key})
-        except ValueError:
-            pass
-        else:
-            raise AssertionError(f"malformed {field} must fail closed")
     for status in (False, "false"):
         invalid = json.loads(json.dumps(report))
         invalid["runs"][0]["invocations"] = [{"executionSuccessful": status}]
-        try:
+        expected_error = (
+            "Bearer reports unsuccessful execution"
+            if status is False
+            else "Bearer invocation executionSuccessful must be boolean"
+        )
+        with check.assertRaisesRegex(ValueError, f"^{expected_error}$"):
             validate_report(invalid, {sample_key})
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("unsuccessful or malformed invocation status must fail closed")
     invalid = json.loads(json.dumps(report))
     invalid["runs"][0]["toolExecutionNotifications"] = [{"level": "error"}]
-    try:
+    with check.assertRaisesRegex(ValueError, "^Bearer reports an execution error$"):
         validate_report(invalid, {sample_key})
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("a SARIF execution error must fail closed")
     for level in (None, 17, "not-a-sarif-level"):
         invalid = json.loads(json.dumps(report))
         invalid["runs"][0]["toolExecutionNotifications"] = [{"level": level}]
-        try:
+        with check.assertRaisesRegex(ValueError, "^Bearer notification has an invalid SARIF level$"):
             validate_report(invalid, {sample_key})
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("malformed SARIF notification level must fail closed")
     warning = json.loads(json.dumps(report))
     warning["runs"][0]["toolExecutionNotifications"] = [{"level": "warning"}]
     if validate_report(warning, {sample_key}) != (1, 0):
         raise AssertionError("a valid non-error notification must not reject findings")
     malformed = {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "Bearer"}}, "results": []}]}
-    try:
+    with check.assertRaisesRegex(ValueError, "^Bearer baseline mismatch: missing reviewed findings: 1$"):
         validate_report(malformed, {sample_key})
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("a missing reviewed finding must fail closed")
     if validate_report(malformed, set()) != (0, 0):
         raise AssertionError("a valid empty report with an empty baseline must pass")
     print("Bearer SARIF gate self-test: exact key passes; changed line, path, fingerprint, message, and malformed reports fail.")

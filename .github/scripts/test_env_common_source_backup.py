@@ -136,18 +136,167 @@ printf 'base_slash:%s\n' "$?"
             curl.write_text(
                 '#!/bin/sh\n'
                 '[ -f "$HOME/.curlrc" ] && [ "$1" = -q ] && [ "$2" = -s ] || exit 97\n'
-                'printf "200"\n'
+                'printf "%s" "$STATUS"\n'
+                '[ "$STATUS" != 000 ] || exit 7\n'
             )
             curl.chmod(0o755)
-            result = subprocess.run(
-                [shell, "-c", '. "$1"; http_code "$2"',
-                 "probe", str(SOURCE), "https://github.com/"],
-                text=True, capture_output=True, cwd=root, timeout=5,
-                env={"PATH": str(bin_dir), "HOME": str(home),
-                     "AICODE_LIB_DIR": str(root / "no-lib")},
+            for status in ("200", "000"):
+                with self.subTest(status=status):
+                    result = subprocess.run(
+                        [shell, "-c", '. "$1"; http_code "$2"',
+                         "probe", str(SOURCE), "https://github.com/"],
+                        text=True, capture_output=True, cwd=root, timeout=5,
+                        env={"PATH": str(bin_dir), "HOME": str(home), "STATUS": status,
+                             "AICODE_LIB_DIR": str(root / "no-lib")},
+                    )
+                    self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                    self.assertEqual(status, result.stdout)
+
+    def test_wget_probe_returns_response_status(self):
+        shell = shutil.which("sh")
+        self.assertIsNotNone(shell)
+        with tempfile.TemporaryDirectory(prefix="wget-status-") as temp:
+            root = Path(temp)
+            wget = root / "wget"
+            wget.write_text(
+                '#!/bin/sh\n'
+                'case " $* " in *" --max-redirect=0 "*) ;; *) exit 97 ;; esac\n'
+                'if [ "$STATUS" = 000 ]; then exit 4; fi\n'
+                'printf "  HTTP/1.1 %s Test\\n  X-Status: HTTP/1.1 200 Fake\\n" "$STATUS" >&2\n'
+                'case "$STATUS" in 2??) exit 0 ;; *) exit 8 ;; esac\n'
             )
-            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-            self.assertEqual("200", result.stdout)
+            wget.chmod(0o755)
+            for status in ("204", "302", "404", "500", "000"):
+                with self.subTest(status=status):
+                    result = subprocess.run(
+                        [shell, "-c", '. "$1"; http_code "$2"',
+                         "probe", str(SOURCE), "https://mirrors.huaweicloud.com/"],
+                        text=True, capture_output=True, cwd=root, timeout=5,
+                        env={"PATH": temp, "HOME": temp, "STATUS": status,
+                             "AICODE_LIB_DIR": str(root / "no-lib")},
+                    )
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(status, result.stdout.strip())
+
+    def test_probe_mirror_restricts_hosts_to_package_manager_list(self):
+        shell = shutil.which("sh")
+        self.assertIsNotNone(shell)
+        script = r'''
+. "$1" || exit 96
+PMGR=$2
+if probe_mirror "$3"; then
+    printf 'probe=0\n'
+else
+    printf 'probe=1\n'
+fi
+'''
+        cases = (
+            ("apk", "mirrors.huaweicloud.com", "http://mirrors.huaweicloud.com/alpine/v3.24/main/x86_64/APKINDEX.tar.gz"),
+            ("apk", "mirrors.bfsu.edu.cn", None),
+            ("apk", "github.com", None),
+            ("apk", "v6.gh-proxy.org", None),
+            ("apk", "release-assets.githubusercontent.com", None),
+            ("apk", "example.test", None),
+            ("apk", "mirrors.huaweicloud.com/path", None),
+            ("apk", "mirrors.huaweicloud.com?x=1", None),
+            ("apk", "mirrors.huaweicloud.com#asset", None),
+            ("xbps", "mirrors.bfsu.edu.cn", "https://mirrors.bfsu.edu.cn/voidlinux/live/current/sha256sum.txt"),
+            ("xbps", "mirrors.huaweicloud.com", None),
+            ("xbps", "github.com", None),
+            ("xbps", "v6.gh-proxy.org", None),
+            ("xbps", "release-assets.githubusercontent.com", None),
+            ("xbps", "example.test", None),
+            ("xbps", "mirrors.bfsu.edu.cn/path", None),
+            ("xbps", "mirrors.bfsu.edu.cn?x=1", None),
+            ("xbps", "mirrors.bfsu.edu.cn#asset", None),
+            ("apt:ubuntu", "mirrors.huaweicloud.com", "http://mirrors.huaweicloud.com/ubuntu/dists/jammy/Release"),
+            ("apt:debian", "mirrors.huaweicloud.com", "http://mirrors.huaweicloud.com/debian/dists/stable/Release"),
+            *((manager, "mirrors.huaweicloud.com", "https://mirrors.huaweicloud.com/archlinux/core/os/x86_64/core.db")
+              for manager in ("dnf", "yum", "pacman")),
+        )
+        with tempfile.TemporaryDirectory(prefix="probe-mirror-") as temp:
+            root = Path(temp)
+            apt_source = root / "env-common.sh"
+            apt_source.write_text(SOURCE.read_text().replace(". /etc/os-release", ". ./os-release"))
+            for client in ("curl", "wget"):
+                bin_dir = root / client
+                bin_dir.mkdir()
+                fake = bin_dir / client
+                if client == "curl":
+                    fake.write_text(
+                        '#!/bin/sh\n'
+                        '[ "$#" -eq 9 ] && [ "$1" = -q ] && [ "$2" = -s ] && '
+                        '[ "$3" = -o ] && [ "$4" = /dev/null ] && '
+                        '[ "$5" = --max-time ] && [ "$6" = 8 ] && '
+                        '[ "$7" = -w ] && [ "$8" = "%{http_code}" ] || exit 97\n'
+                        'printf "%s\\n" "$9" >> "$CALL_LOG" || exit\n'
+                        'printf 200\n'
+                    )
+                else:
+                    fake.write_text(
+                        '#!/bin/sh\n'
+                        '[ "$#" -eq 8 ] && [ "$1" = -q ] && [ "$2" = -S ] && '
+                        '[ "$3" = -T ] && [ "$4" = 8 ] && [ "$5" = --max-redirect=0 ] && '
+                        '[ "$6" = -O ] && [ "$7" = /dev/null ] || exit 97\n'
+                        'printf "%s\\n" "$8" >> "$CALL_LOG" || exit\n'
+                        'printf "  HTTP/1.1 200 OK\\n" >&2\n'
+                    )
+                fake.chmod(0o755)
+                for index, (pmgr, host, expected_url) in enumerate(cases):
+                    with self.subTest(client=client, pmgr=pmgr, host=host):
+                        call_log = root / f"{client}-{index}.calls"
+                        manager, _, distro = pmgr.partition(":")
+                        if distro:
+                            (root / "os-release").write_text(f"ID={distro}\n")
+                        source = apt_source if distro else SOURCE
+                        result = subprocess.run(
+                            [shell, "-c", script, "probe-check", str(source), manager, host],
+                            text=True, capture_output=True, cwd=root, timeout=5,
+                            env={"PATH": str(bin_dir), "HOME": str(root / "home"),
+                                 "CALL_LOG": str(call_log),
+                                 "AICODE_LIB_DIR": str(root / "no-lib")},
+                        )
+                        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                        self.assertEqual("probe=0\n" if expected_url else "probe=1\n", result.stdout)
+                        calls = call_log.read_text().splitlines() if call_log.exists() else []
+                        self.assertEqual([expected_url] if expected_url else [], calls)
+
+    def test_probe_status_and_offline_fallback(self):
+        shell = shutil.which("sh")
+        awk = shutil.which("awk")
+        self.assertIsNotNone(shell)
+        self.assertIsNotNone(awk)
+        script = r'''
+. "$1" || exit 10
+PMGR=apk
+MIRRORS="mirrors.huaweicloud.com mirrors.tuna.tsinghua.edu.cn"
+if command -v curl >/dev/null || command -v wget >/dev/null; then exit 13; fi
+probe_mirror mirrors.huaweicloud.com && exit 11
+pick_mirror || exit 12
+printf 'offline: %s\n' "$MIRROR"
+http_code() { printf '%s' "$status"; }
+for PMGR in apk xbps apt dnf yum pacman; do
+    printf '%s:' "$PMGR"
+    for status in 199 200 299 300 399 400 499 500 junk:200 200:junk 200000; do
+        if probe_mirror mirrors.tuna.tsinghua.edu.cn; then printf ' %s' "$status"; fi
+    done
+    printf '\n'
+done
+'''
+        with tempfile.TemporaryDirectory(prefix="probe-status-") as temp:
+            root = Path(temp)
+            (root / "awk").symlink_to(awk)
+            result = subprocess.run(
+                [shell, "-c", script, "probe", str(SOURCE)], cwd=root, timeout=5,
+                text=True, capture_output=True,
+                env={"PATH": temp, "HOME": temp, "AICODE_LIB_DIR": str(root / "no-lib")},
+            )
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual([
+                "offline: mirrors.huaweicloud.com", "apk: 200 299", "xbps: 200 299",
+                "apt: 200 299 300 399", "dnf: 200 299 300 399 400 499",
+                "yum: 200 299 300 399 400 499", "pacman: 200 299 300 399 400 499",
+            ], result.stdout.splitlines())
 
     def _run_https_download(self, mode, location="", home_suffix="", home_name="home", run_launcher=False, fail_tar=False, symlink_bin=False, missing_binary=False):
         shell = shutil.which("sh")

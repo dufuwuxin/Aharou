@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import importlib.util
 import io
@@ -278,6 +279,66 @@ class SecurityAuditTest(unittest.TestCase):
             code, result = self.cli("inventory", path)
         self.assertEqual(code, 2)
         self.assertEqual(result["error"], "sample_changed_during_read")
+
+    def test_non_directory_component_keeps_native_enotdir(self):
+        non_directory = self.sample(b"not a directory", "not-directory")
+        with self.assertRaises(NotADirectoryError) as raised:
+            with AUDIT.sample_file(str(self.root), str(non_directory / "sample.bin"),
+                                   AUDIT.MAX_SAMPLE):
+                self.fail("non-directory component was accepted")
+        self.assertEqual(raised.exception.errno, errno.ENOTDIR)
+
+    def test_lstat_permission_error_propagates_without_reading_external_sample(self):
+        parent = self.root / "nested"
+        parent.mkdir()
+        sample = parent / "sample.bin"
+        sample.write_bytes(b"authorized")
+        moved_parent = self.root / "nested-moved"
+        outside_temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_temporary.cleanup)
+        outside = Path(outside_temporary.name)
+        sentinel = outside / "sample.bin"
+        sentinel_bytes = b"external-sentinel-must-not-be-read"
+        sentinel.write_bytes(sentinel_bytes)
+        sentinel_stat = sentinel.stat()
+        original_open = AUDIT.os.open
+        original_stat = AUDIT.os.stat
+        original_digest = AUDIT.digest
+        external_reads = []
+        swapped = False
+
+        def swap_parent_before_open(path, flags, *args, **kwargs):
+            nonlocal swapped
+            path_string = os.fspath(path)
+            if not swapped and path_string == "nested" and kwargs.get("dir_fd") is not None:
+                parent.rename(moved_parent)
+                parent.symlink_to(outside, target_is_directory=True)
+                swapped = True
+                raise NotADirectoryError(errno.ENOTDIR, "Not a directory", path_string)
+            return original_open(path, flags, *args, **kwargs)
+
+        def deny_symlink_check(path, *args, **kwargs):
+            if kwargs.get("dir_fd") is not None and kwargs.get("follow_symlinks") is False:
+                raise PermissionError(errno.EACCES, "Permission denied", os.fspath(path))
+            return original_stat(path, *args, **kwargs)
+
+        def record_external_digest(stream, maximum):
+            info = os.fstat(stream.fileno())
+            if (info.st_dev, info.st_ino) == (sentinel_stat.st_dev, sentinel_stat.st_ino):
+                external_reads.append(True)
+            return original_digest(stream, maximum)
+
+        with (
+            patch.object(AUDIT.os, "open", side_effect=swap_parent_before_open),
+            patch.object(AUDIT.os, "stat", side_effect=deny_symlink_check),
+            patch.object(AUDIT, "digest", side_effect=record_external_digest),
+        ):
+            with self.assertRaises(PermissionError) as raised:
+                AUDIT.inventory(str(self.root), str(sample))
+
+        self.assertTrue(swapped)
+        self.assertEqual(raised.exception.errno, errno.EACCES)
+        self.assertEqual(external_reads, [], "external sentinel was read")
 
     def test_all_rule_groups_are_hints_without_raw_values(self):
         text = '''db.execute("SELECT " + user)

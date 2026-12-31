@@ -115,8 +115,9 @@ def sample_file(root: str, sample: str, maximum: int) -> Iterator[tuple[BinaryIO
                     if stat.S_ISLNK(os.stat(component, dir_fd=directory_fd,
                                             follow_symlinks=False).st_mode):
                         raise AuditError("symlink_not_allowed") from None
-                except OSError:
-                    pass
+                except OSError as stat_error:
+                    if stat_error.errno != errno.ENOENT:
+                        raise
             raise
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode):

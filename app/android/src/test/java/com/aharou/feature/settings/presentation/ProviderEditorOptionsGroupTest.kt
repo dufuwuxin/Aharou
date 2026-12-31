@@ -184,6 +184,35 @@ class ProviderEditorOptionsGroupTest {
         compose.runOnIdle { assertEquals(true, tested) }
     }
 
+    private fun assertModelNameWraps(modelLayout: TextLayoutResult) {
+        assertTrue(
+            "Long model name did not wrap: textLength=${modelLayout.layoutInput.text.text.length}, " +
+                "lineCount=${modelLayout.lineCount}, lineBreak=${modelLayout.layoutInput.style.lineBreak}, " +
+                "hyphens=${modelLayout.layoutInput.style.hyphens}, " +
+                "softWrap=${modelLayout.layoutInput.softWrap}, maxLines=${modelLayout.layoutInput.maxLines}, " +
+                "maxWidth=${modelLayout.layoutInput.constraints.maxWidth}, " +
+                "maxHeight=${modelLayout.layoutInput.constraints.maxHeight}, " +
+                "lineWidth=${modelLayout.multiParagraph.getLineWidth(0)}, " +
+                "intrinsicWidth=${modelLayout.multiParagraph.maxIntrinsicWidth}, " +
+                "size=${modelLayout.size}, " +
+                "fontSize=${modelLayout.layoutInput.style.fontSize}, " +
+                "density=${modelLayout.layoutInput.density.density}, " +
+                "fontScale=${modelLayout.layoutInput.density.fontScale}, " +
+                "didOverflowWidth=${modelLayout.didOverflowWidth}, " +
+                "didOverflowHeight=${modelLayout.didOverflowHeight}",
+            modelLayout.lineCount > 1
+        )
+        val availableWidth = modelLayout.layoutInput.constraints.maxWidth
+        for (line in 0 until modelLayout.lineCount) {
+            val lineWidth = modelLayout.multiParagraph.getLineWidth(line)
+            assertTrue(
+                "Long model name line $line exceeds available width: width=$lineWidth, available=$availableWidth",
+                lineWidth <= availableWidth
+            )
+        }
+        assertTrue("Long model name clips horizontally", !modelLayout.didOverflowWidth)
+    }
+
     // The legacy line breaker reports one line regardless of the text width.
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun modelNameWrapsAndCapabilityTagsStayClearOfTestButton() {
@@ -217,32 +246,7 @@ class ProviderEditorOptionsGroupTest {
         val modelLayout = modelNode.textLayoutResult()
         assertEquals("Model layout text changed", model, modelLayout.layoutInput.text.text)
         compose.onNodeWithText(model, useUnmergedTree = true).assertExists()
-        assertTrue(
-            "Long model name did not wrap: textLength=${modelLayout.layoutInput.text.text.length}, " +
-                "lineCount=${modelLayout.lineCount}, lineBreak=${modelLayout.layoutInput.style.lineBreak}, " +
-                "hyphens=${modelLayout.layoutInput.style.hyphens}, " +
-                "softWrap=${modelLayout.layoutInput.softWrap}, maxLines=${modelLayout.layoutInput.maxLines}, " +
-                "maxWidth=${modelLayout.layoutInput.constraints.maxWidth}, " +
-                "maxHeight=${modelLayout.layoutInput.constraints.maxHeight}, " +
-                "lineWidth=${modelLayout.multiParagraph.getLineWidth(0)}, " +
-                "intrinsicWidth=${modelLayout.multiParagraph.maxIntrinsicWidth}, " +
-                "size=${modelLayout.size}, " +
-                "fontSize=${modelLayout.layoutInput.style.fontSize}, " +
-                "density=${modelLayout.layoutInput.density.density}, " +
-                "fontScale=${modelLayout.layoutInput.density.fontScale}, " +
-                "didOverflowWidth=${modelLayout.didOverflowWidth}, " +
-                "didOverflowHeight=${modelLayout.didOverflowHeight}",
-            modelLayout.lineCount > 1
-        )
-        val availableWidth = modelLayout.layoutInput.constraints.maxWidth
-        for (line in 0 until modelLayout.lineCount) {
-            val lineWidth = modelLayout.multiParagraph.getLineWidth(line)
-            assertTrue(
-                "Long model name line $line exceeds available width: width=$lineWidth, available=$availableWidth",
-                lineWidth <= availableWidth
-            )
-        }
-        assertTrue("Long model name clips horizontally", !modelLayout.didOverflowWidth)
+        assertModelNameWraps(modelLayout)
 
         val button = compose.onNodeWithText(compose.activity.getString(com.aharou.R.string.provider_test))
             .assert(hasClickAction())

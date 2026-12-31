@@ -4,6 +4,7 @@
 import ast
 import contextlib
 import copy
+import errno
 import hashlib
 import importlib.util
 import io
@@ -141,6 +142,136 @@ class ContainerImageSyncTest(unittest.TestCase):
                 self.assertEqual(victim.read_bytes(), b"old")
                 self.assertEqual(destination.read_bytes(), self.payload)
                 self.assertFalse(destination.is_symlink())
+
+    def test_download_retries_and_reports_cleanup_failure_context(self):
+        with tempfile.TemporaryDirectory(prefix="download-retry-") as temp:
+            destination = Path(temp) / "asset.tar.gz"
+            response = contextlib.nullcontext(io.BytesIO(self.payload))
+            original_unlink = SYNC.os.unlink
+            original_close = SYNC.os.close
+            original_open_temp = SYNC._open_temp_output
+            directory_fds = []
+            closed_fds = []
+            unlink_calls = []
+
+            def open_temp(dest):
+                result = original_open_temp(dest)
+                directory_fds.append(result[0])
+                return result
+
+            def unlink(name, *args, **kwargs):
+                unlink_calls.append((name, kwargs.get("dir_fd")))
+                if len(unlink_calls) == 1:
+                    raise OSError(errno.EIO, "fixture cleanup failure")
+                return original_unlink(name, *args, **kwargs)
+
+            def close(fd):
+                closed_fds.append(fd)
+                return original_close(fd)
+
+            output = io.StringIO()
+            with (
+                    patch.object(SYNC.urllib.request, "urlopen", side_effect=[
+                        OSError(errno.ETIMEDOUT, "fixture transport failure"), response,
+                    ]) as request,
+                    patch.object(SYNC.os, "unlink", side_effect=unlink),
+                    patch.object(SYNC.os, "close", side_effect=close),
+                    patch.object(SYNC, "_open_temp_output", side_effect=open_temp),
+                    patch.object(SYNC.time, "sleep") as sleep,
+                    contextlib.redirect_stdout(output),
+            ):
+                self.assertTrue(SYNC.download("https://fixture.invalid/asset.tar.gz", str(destination)))
+
+            self.assertEqual(request.call_count, 2)
+            sleep.assert_called_once_with(2)
+            self.assertIn("fixture cleanup failure", output.getvalue())
+            self.assertIn("fixture transport failure", output.getvalue())
+            self.assertNotIn(str(destination), output.getvalue())
+            self.assertEqual(destination.read_bytes(), self.payload)
+            self.assertEqual(len(directory_fds), 2)
+            self.assertTrue(all(fd in closed_fds for fd in directory_fds))
+            self.assertEqual(unlink_calls[0][1], directory_fds[0])
+
+    def test_download_exhaustion_skips_final_sleep(self):
+        with tempfile.TemporaryDirectory(prefix="download-exhausted-") as temp:
+            destination = Path(temp) / "asset.tar.gz"
+            original_unlink = SYNC.os.unlink
+            unlink_calls = []
+            output = io.StringIO()
+
+            def unlink(name, *args, **kwargs):
+                unlink_calls.append(name)
+                if len(unlink_calls) == 3:
+                    raise OSError(errno.EIO, "fixture final cleanup failure")
+                return original_unlink(name, *args, **kwargs)
+
+            with (
+                    patch.object(
+                        SYNC.urllib.request, "urlopen",
+                        side_effect=OSError(errno.EIO, "fixture transport failure"),
+                    ) as request,
+                    patch.object(SYNC.os, "unlink", side_effect=unlink),
+                    patch.object(SYNC.time, "sleep") as sleep,
+                    contextlib.redirect_stdout(output),
+            ):
+                self.assertFalse(SYNC.download("https://fixture.invalid/asset.tar.gz", str(destination)))
+
+            self.assertEqual(request.call_count, 3)
+            self.assertEqual(len(unlink_calls), 3)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [2, 4])
+            self.assertIn("fixture final cleanup failure", output.getvalue())
+            self.assertIn("fixture transport failure", output.getvalue())
+            self.assertFalse(destination.exists())
+
+
+    def test_slim_rootfs_chains_cleanup_error_without_replacing_error(self):
+        with tempfile.TemporaryDirectory(prefix="slim-rootfs-cleanup-") as temp:
+            root = Path(temp)
+            source = root / "rootfs.tar.gz"
+            with tarfile.open(source, "w:gz") as archive:
+                member = tarfile.TarInfo("etc/os-release")
+                member.size = len(self.payload)
+                archive.addfile(member, io.BytesIO(self.payload))
+
+            destination = root / "slim.tar.gz"
+            replace_error = OSError(errno.ENOSPC, "fixture publish failure")
+            cleanup_error = OSError(errno.EIO, "fixture cleanup failure")
+            original_unlink = SYNC.os.unlink
+            original_close = SYNC.os.close
+            original_open_temp = SYNC._open_temp_output
+            directory_fds = []
+            closed_fds = []
+            unlink_calls = []
+
+            def open_temp(dest):
+                result = original_open_temp(dest)
+                directory_fds.append(result[0])
+                return result
+
+            def unlink(name, *args, **kwargs):
+                unlink_calls.append((name, kwargs.get("dir_fd")))
+                if len(unlink_calls) == 1:
+                    raise cleanup_error
+                return original_unlink(name, *args, **kwargs)
+
+            def close(fd):
+                closed_fds.append(fd)
+                return original_close(fd)
+
+            with (
+                    patch.object(SYNC.os, "replace", side_effect=replace_error),
+                    patch.object(SYNC.os, "unlink", side_effect=unlink),
+                    patch.object(SYNC.os, "close", side_effect=close),
+                    patch.object(SYNC, "_open_temp_output", side_effect=open_temp),
+            ):
+                with self.assertRaises(OSError) as raised:
+                    SYNC.slim_rootfs(str(source), str(destination))
+
+            self.assertIs(raised.exception, replace_error)
+            self.assertIs(raised.exception.__cause__, cleanup_error)
+            self.assertEqual(len(directory_fds), 1)
+            self.assertIn(directory_fds[0], closed_fds)
+            self.assertEqual(unlink_calls[0][1], directory_fds[0])
 
     def test_temp_output_rejects_symlink_parent(self):
         with tempfile.TemporaryDirectory(prefix="temp-output-parent-") as temp:
