@@ -311,7 +311,9 @@ class ProviderEditorOptionsGroupTest {
             }
         }
 
-        val checkbox = compose.onNode(isToggleable(), useUnmergedTree = true).assertIsDisplayed().assert(hasClickAction())
+        val checkbox = compose.onNode(isToggleable(), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(hasClickAction())
         val bounds = checkbox.fetchSemanticsNode().boundsInRoot
         val minimumSize = with(compose.density) { 48.dp.toPx() }
         assertTrue("Selection checkbox is shorter than 48dp: ${bounds.height}px", bounds.height >= minimumSize)
