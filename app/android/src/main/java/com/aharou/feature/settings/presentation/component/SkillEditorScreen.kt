@@ -59,13 +59,15 @@ internal fun SkillEditorScreen(
     onSave: (SkillForm, SkillScope) -> Unit,
     onSaved: (String) -> Unit,
     onNavigateBack: () -> Unit,
-    defaultScope: SkillScope = SkillScope.GLOBAL
+    defaultScope: SkillScope = SkillScope.GLOBAL,
+    availableTools: List<String> = emptyList()
 ) {
     var name by rememberSaveable { mutableStateOf(initial?.name ?: "") }
     var description by rememberSaveable { mutableStateOf(initial?.description ?: "") }
     var instructions by rememberSaveable { mutableStateOf(initial?.instructions ?: "") }
     var tags by rememberSaveable { mutableStateOf(initial?.tags.orEmpty().joinToString("\n")) }
-    var requiredTools by rememberSaveable { mutableStateOf(initial?.requiredTools.orEmpty().joinToString("\n")) }
+    var requiredTools by rememberSaveable { mutableStateOf(initial?.requiredTools.orEmpty()) }
+    var choosingTools by remember { mutableStateOf(false) }
     var resourceEdits by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
     var resourcePath by rememberSaveable { mutableStateOf("") }
     var resourceText by rememberSaveable { mutableStateOf("") }
@@ -102,6 +104,14 @@ internal fun SkillEditorScreen(
         if (saveState.state is SkillSaveState.Saved) onSaved(name.trim())
     }
     BackHandler { onNavigateBack() }
+    if (choosingTools) ToolPickerSheet(
+        title = stringResource(R.string.skills_required_tools),
+        hint = stringResource(R.string.skills_tool_binding_hint),
+        allTools = availableTools.distinct().sorted(),
+        selected = requiredTools,
+        onConfirm = { requiredTools = it; choosingTools = false },
+        onDismiss = { choosingTools = false }
+    )
 
     Scaffold(
         containerColor = settingsPageBackground(),
@@ -137,7 +147,7 @@ internal fun SkillEditorScreen(
                                         name = name.trim(),
                                         description = description.trim(),
                                         instructions = instructions.trim(),
-                                        requiredTools = SkillParser.parseKeywordInput(requiredTools),
+                                        requiredTools = requiredTools,
                                         resourceEdits = resourceEdits,
                                         keywordEnabled = keywordEnabled,
                                         keywords = keywords,
@@ -247,8 +257,14 @@ internal fun SkillEditorScreen(
             if (resourcesExpanded) {
                 SettingsGroup {
                     Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        AppTextField(value = requiredTools, onValueChange = { requiredTools = it }, enabled = !saving,
-                            label = stringResource(R.string.skills_required_tools), singleLine = false)
+                        TextButton(onClick = { choosingTools = true }, enabled = !saving,
+                            modifier = Modifier.testTag("skill_pick_tools")) {
+                            Text(stringResource(R.string.skills_required_tools))
+                        }
+                        if (requiredTools.isNotEmpty()) Text(requiredTools.joinToString("、"))
+                        if (requiredTools.any { it !in availableTools }) {
+                            Text(stringResource(R.string.skills_tool_missing), color = MaterialTheme.colorScheme.error)
+                        }
                         Text(stringResource(R.string.skills_resources_hint), style = MaterialTheme.typography.bodySmall)
                         (initial?.resourcePaths.orEmpty() + resourceEdits.keys).distinct().forEach { path ->
                             val text = resourceEdits[path] ?: initial?.resourceTexts?.get(path)

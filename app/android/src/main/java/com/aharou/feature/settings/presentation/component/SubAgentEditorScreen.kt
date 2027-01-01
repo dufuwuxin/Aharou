@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
@@ -106,6 +107,8 @@ internal fun SubAgentEditorScreen(
     var injectTokens by rememberSaveable {
         mutableStateOf((initial?.inject ?: AgentDefinition.DEFAULT_INJECT).map { it.token })
     }
+    var privateTools by rememberSaveable { mutableStateOf(initial?.privateTools.orEmpty()) }
+    var showPrivateSheet by remember { mutableStateOf(false) }
     var allowTools by rememberSaveable { mutableStateOf(initial?.allowedTools ?: emptyList()) }
     var denyTools by rememberSaveable { mutableStateOf(initial?.disallowedTools ?: emptyList()) }
     var allowedAgentsRaw by rememberSaveable { mutableStateOf(initial?.allowedAgents?.joinToString("\n") ?: "") }
@@ -169,6 +172,7 @@ internal fun SubAgentEditorScreen(
                                     model = model.ifBlank { null },
                                     reasoningEffort = effort.ifBlank { null },
                                     mode = mode.takeIf { it.isNotBlank() }?.let { AgentMode.fromNameOrNull(it) },
+                                    privateTools = privateTools,
                                     allowedTools = allowTools,
                                     disallowedTools = denyTools,
                                     allowedAgents = allowedAgents,
@@ -318,6 +322,13 @@ internal fun SubAgentEditorScreen(
 
             SettingsGroupHeader(text = stringResource(R.string.subagent_tools))
             SettingsGroup {
+                SettingsRow(
+                    title = stringResource(R.string.subagent_editor_private_tools),
+                    subtitle = stringResource(R.string.subagent_editor_private_tools_hint),
+                    onClick = { showPrivateSheet = true },
+                    trailing = { ValueText(stringResource(R.string.subagent_editor_selected_count, privateTools.size)) }
+                )
+                SettingsDivider()
                 SettingsRow(
                     title = stringResource(R.string.subagent_editor_tools_allow),
                     subtitle = stringResource(R.string.subagent_editor_tools_allow_hint),
@@ -570,6 +581,17 @@ internal fun SubAgentEditorScreen(
         }
     }
 
+    if (showPrivateSheet) {
+        ToolPickerSheet(
+            title = stringResource(R.string.subagent_editor_private_tools),
+            hint = stringResource(R.string.subagent_editor_private_tools_hint),
+            allTools = (availableTools + privateTools).distinct().sorted(),
+            selected = privateTools,
+            onConfirm = { privateTools = it; showPrivateSheet = false },
+            onDismiss = { showPrivateSheet = false }
+        )
+    }
+
     if (showAllowSheet) {
         ToolPickerSheet(
             title = stringResource(R.string.subagent_editor_tools_allow),
@@ -605,7 +627,7 @@ internal fun SubAgentEditorScreen(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ToolPickerSheet(
+internal fun ToolPickerSheet(
     title: String,
     hint: String,
     allTools: List<String>,
@@ -650,7 +672,8 @@ private fun ToolPickerSheet(
                 TextButton(onClick = { picked = emptySet() }) {
                     Text(stringResource(R.string.subagent_editor_clear))
                 }
-                TextButton(onClick = { onConfirm(picked.toList().sorted()) }) {
+                TextButton(onClick = { onConfirm(picked.toList().sorted()) },
+                    modifier = Modifier.testTag("tool_picker_confirm")) {
                     Text(stringResource(R.string.common_save))
                 }
             }
@@ -667,6 +690,7 @@ private fun ToolPickerSheet(
                     .nestedScroll(rememberSheetFlingFix(sheetState))
             ) {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    if (visible.isEmpty()) Text(stringResource(R.string.tool_picker_empty))
                     SettingsGroup {
                         visible.forEachIndexed { index, tool ->
                             if (index > 0) SettingsDivider()

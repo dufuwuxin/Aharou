@@ -77,7 +77,7 @@ internal fun ProvidersSection(
     currentProviderId: String,
     testing: Set<Pair<String, String>>,
     testResults: Map<Pair<String, String>, ModelTestResult>,
-    onEnabledChange: (String, Boolean) -> Unit,
+    onEnabledChange: suspend (String, Boolean) -> Unit,
     onTest: (AIProviderConfig, String) -> Unit,
     onAdd: (ProviderPreset) -> Unit = {},
 ) {
@@ -89,6 +89,7 @@ internal fun ProvidersSection(
     var showAddPicker by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var visibilityFailed by remember { mutableStateOf(false) }
+    var toggleFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val connections = providers.groupBy { providerLibraryBrand(it, presets) }
     val catalog = presets.groupBy(::providerPresetBrand)
@@ -169,6 +170,10 @@ internal fun ProvidersSection(
                 ).testTag("providers_library_search")
             )
         }
+        if (toggleFailed) Text(
+            stringResource(R.string.provider_toggle_failed), color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = Spacing.lg)
+        )
         if (visibilityFailed) Text(
             stringResource(R.string.permission_save_failed),
             color = MaterialTheme.colorScheme.error,
@@ -234,7 +239,18 @@ internal fun ProvidersSection(
                                     isCurrent = provider.id == currentProviderId,
                                     onEdit = { onEdit(provider) },
                                     onDelete = { onDelete(provider) },
-                                    onEnabledChange = { onEnabledChange(provider.id, it) },
+                                    onEnabledChange = { enabled ->
+                                        scope.launch {
+                                            try {
+                                                onEnabledChange(provider.id, enabled)
+                                                toggleFailed = false
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                toggleFailed = true
+                                            }
+                                        }
+                                    },
                                     dragModifier = Modifier.longPressDraggableHandle(),
                                 )
                                 ProviderConnectionTestRow(

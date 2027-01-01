@@ -23,10 +23,13 @@ class ConfigToolControlFields @Inject constructor(
     private val tools: ToolRegistry
 ) {
     private var sessionWorkspace: String? = null
+    private var roleAccess: com.aharou.feature.agent.domain.subagent.RoleToolAccess? = null
     fun forWorkspace(
-        root: String
+        root: String,
+        roleAccess: com.aharou.feature.agent.domain.subagent.RoleToolAccess? = null
     ): ConfigToolControlFields = ConfigToolControlFields(store, tools).also {
         it.sessionWorkspace = root
+        it.roleAccess = roleAccess
     }
     private fun checkWorkspace() {
         sessionWorkspace?.let { if (!store.matchesCurrentProject(it)) throw ConfigError
@@ -43,7 +46,8 @@ class ConfigToolControlFields @Inject constructor(
         override fun childIds(): List<String> {
             checkWorkspace()
             val customNames = store.snapshotCustomTools().map { it.name }.toSet()
-            return tools.getToolNames().filterNot { it in customNames }.sorted()
+            return tools.getToolNames().filterNot { it in customNames }
+                .filter { roleAccess?.canUseTool(it) != false }.sorted()
         }
         override fun fields(forId: String): List<ConfigField> {
             if (forId !in childIds()) return emptyList()

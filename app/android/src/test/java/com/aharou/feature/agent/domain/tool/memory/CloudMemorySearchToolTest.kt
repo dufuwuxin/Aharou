@@ -24,6 +24,7 @@ import com.aharou.feature.agent.domain.prompt.InjectedContextStore
 import com.aharou.feature.agent.domain.prompt.RequestPrompt
 import com.aharou.feature.agent.domain.provider.PluginAIProvider
 import com.aharou.feature.agent.domain.provider.PluginModelCapabilities
+import com.aharou.feature.agent.domain.provider.ProviderFailoverCoordinator
 import com.aharou.feature.agent.domain.provider.ProviderRequestLimiter
 import com.aharou.feature.agent.domain.tool.ToolCall
 import com.aharou.feature.agent.domain.tool.ToolPermissionManager
@@ -34,19 +35,19 @@ import com.aharou.feature.agent.domain.tool.custom.ToolSettingsStore
 import com.aharou.feature.agent.domain.workflow.AgentEvent
 import com.aharou.feature.agent.domain.workflow.CompactionResult
 import com.aharou.feature.agent.domain.workflow.StatefulAgentWorkflow
+import com.aharou.feature.agent.domain.workflow.WorkflowProviderFactory
 import com.aharou.feature.credentials.data.repository.FileCredentialRepository
+import com.aharou.feature.settings.data.remote.ModelMetadataService
 import com.aharou.feature.settings.data.repository.ContextPreferences
+import com.aharou.feature.settings.data.repository.GeneralSettingsRepository
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelMetadata
 import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.settings.presentation.MemorySyncViewModel
 import dagger.Lazy
 import io.mockk.Called
-import io.mockk.any
 import io.mockk.coEvery
-import io.mockk.firstArg
 import io.mockk.every
-import io.mockk.isNull
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.async
@@ -251,16 +252,34 @@ class CloudMemorySearchToolTest {
             flowOf("""{"type":"final","response":$response}""")
         }.apply { providerId = providerRef; model = config.defaultModel }
         val prompt = RequestPrompt("fixture")
+        val metadata = mockk<ModelMetadataService> {
+            coEvery { resolve(any(), any(), any()) } returns ModelMetadata(config.defaultModel,
+                contextTokens = 100_000, supportsTools = true)
+        }
+        val settings = mockk<GeneralSettingsRepository>(relaxed = true) {
+            coEvery { contextPreferences() } returns ContextPreferences()
+        }
+        val failover = mockk<ProviderFailoverCoordinator>(relaxed = true) {
+            coEvery { overrideConfig(any(), any()) } returns null
+            every { bindOrigin(any(), any()) } returns provider
+        }
         return StatefulAgentWorkflow(
             toolRegistry = registry,
             aiProviderRepository = mockk { coEvery { getProviderById(config.id) } returns config },
-            pluginProviderFactory = mockk {
-                coEvery { create(any(), any()) } returns provider
-            },
-            openAIApi = mockk(),
-            anthropicApi = mockk(),
-            geminiApi = mockk(),
-            localLlmEngine = mockk(),
+            providerFactory = WorkflowProviderFactory(
+                pluginProviderFactory = mockk {
+                    coEvery { create(any(), any()) } returns provider
+                },
+                openAIApi = mockk(),
+                anthropicApi = mockk(),
+                geminiApi = mockk(),
+                localLlmEngine = mockk(),
+                keyRotator = mockk { every { activeKey(any(), any()) } returns null },
+                modelMetadataService = metadata,
+                generalSettingsRepository = settings,
+                providerRequestLimiter = ProviderRequestLimiter(),
+                failoverCoordinator = failover,
+            ),
             promptProvider = mockk(relaxed = true) {
                 every { buildNativeRequest(any()) } returns prompt
                 coEvery { buildRequest(any(), any(), any()) } returns prompt
@@ -277,30 +296,20 @@ class CloudMemorySearchToolTest {
             },
             planApprovalManager = mockk(),
             toolOutputStore = mockk { every { process(any(), any(), any()) } answers { arg<ToolResult>(2) } },
-            modelMetadataService = mockk {
-                coEvery { resolve(any(), any(), any()) } returns ModelMetadata(config.defaultModel,
-                    contextTokens = 100_000, supportsTools = true)
-            },
+            modelMetadataService = metadata,
             compactionModelSettingsRepository = mockk(relaxed = true),
             titleModelSettingsRepository = mockk(),
             defaultModelSettingsRepository = mockk(relaxed = true) {
                 coEvery { resolveRouting(isNull(), any()) } returns config
                 coEvery { routeForSession(any()) } returns null
             },
-            generalSettingsRepository = mockk(relaxed = true) {
-                coEvery { contextPreferences() } returns ContextPreferences()
-            },
+            generalSettingsRepository = settings,
             sessionUseCase = mockk { coEvery { getSessionById(any()) } returns null },
             messagePersistenceUseCase = mockk(relaxed = true),
             checkpointManager = mockk(),
             llmCallRecordDao = mockk(relaxed = true),
-            keyRotator = mockk { every { activeKey(any(), any()) } returns null },
             generatedImagePersister = mockk(),
-            failoverCoordinator = mockk(relaxed = true) {
-                coEvery { overrideConfig(any(), any()) } returns null
-                every { bindOrigin(any(), any()) } returns provider
-            },
-            providerRequestLimiter = ProviderRequestLimiter(),
+            failoverCoordinator = failover,
             workspaceModelChain = mockk {
                 coEvery { begin(any(), any(), any()) } returns null
                 every { routeSelection(any()) } returns null

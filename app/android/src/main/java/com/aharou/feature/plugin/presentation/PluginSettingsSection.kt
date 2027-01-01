@@ -85,7 +85,7 @@ internal fun PluginSettingsSection(
     val dshViewModel: DshMarketViewModel = hiltViewModel()
     val dshState by dshViewModel.state.collectAsStateWithLifecycle()
     val revericViewModel: RevericMarketViewModel = hiltViewModel()
-    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var selectedTab by rememberSaveable { mutableStateOf(OFFICIAL_TAB) }
     var choosingImport by rememberSaveable { mutableStateOf(false) }
     val legacyBusy = busyId != null || marketBusyId != null || choosingImport
     val anyBusy = legacyBusy || operitState.busy || dshState.busy

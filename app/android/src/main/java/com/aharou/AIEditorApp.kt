@@ -242,10 +242,6 @@ class AIEditorApp : Application(), Configuration.Provider {
     @Inject
     lateinit var configTranslationFields: com.aharou.feature.settings.data.ConfigTranslationFields
 
-    /** 桌面伙伴「小染」字段注册。 */
-    @Inject
-    lateinit var configPetFields: com.aharou.feature.pet.data.ConfigPetFields
-
     /** 记忆同步字段注册（仓库地址 / 分支 / 上次结果与时间）。 */
     @Inject
     lateinit var configMemorySyncFields: com.aharou.feature.agent.data.ConfigMemorySyncFields
@@ -408,7 +404,6 @@ class AIEditorApp : Application(), Configuration.Provider {
         configSubAgentFields.registerInto(configRegistry)
         configExperimentFields.registerInto(configRegistry)
         configTranslationFields.registerInto(configRegistry)
-        configPetFields.registerInto(configRegistry)
         configCredentialFields.registerInto(configRegistry)
         configBackupFields.registerInto(configRegistry)
         appScope.launch { hostPluginManager.restoreEnabled() }

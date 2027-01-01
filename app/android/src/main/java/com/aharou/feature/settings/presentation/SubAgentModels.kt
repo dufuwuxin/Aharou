@@ -23,7 +23,8 @@ data class SubAgentUiEntry(
     val prompt: String,
     val filePath: String?,
     val tags: List<String> = emptyList(),
-    val allowedAgents: List<String> = emptyList()
+    val allowedAgents: List<String> = emptyList(),
+    val privateTools: List<String> = emptyList()
 )
 
 data class SkillBindingSaveState(

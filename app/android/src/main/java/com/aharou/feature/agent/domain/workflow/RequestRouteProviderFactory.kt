@@ -20,16 +20,23 @@ internal suspend fun routeRequestsPerRecipient(
 ): AIProvider {
     if (routeSelectionOverride == null && !defaults.isRouteSelection(session)) return provider
     return RequestRoutingAIProvider(provider) {
+        val expectedGroup = routeSelectionOverride?.let { selection ->
+            ModelRouteGroup.idFromSelection(selection)?.let { defaults.getRouteGroup(it) }
+        }
         val selected = resolveProvider()
         RequestRoute(selected) { winner ->
-            defaults.commitRoute(
-                session?.let {
-                    sessionUseCase.getSessionById(it.id)
-                },
-                winner.providerId,
-                winner.model,
-                routeSelectionOverride
-            )
+            if (routeSelectionOverride == null || expectedGroup != null) {
+                defaults.commitRoute(
+                    session?.let {
+                        sessionUseCase.getSessionById(it.id)
+                    },
+                    winner.providerId,
+                    winner.model,
+                    routeSelectionOverride,
+                    bindSessionRoute = routeSelectionOverride == null,
+                    expectedGroup = expectedGroup,
+                )
+            }
         }
     }
 }
@@ -47,9 +54,11 @@ internal suspend fun routeConfiguredProvider(
 ): AIProvider {
     val selection = selectionOverride ?: session?.providerId?.takeIf(String::isNotBlank) ?:
         defaults.getDefaultProviderId()
-    val routeId = sessionId?.let {
-        defaults.routeForSession(it)
-    } ?: ModelRouteGroup.idFromSelection(selection) ?: return primary
+    val routeId = if (selectionOverride != null) {
+        ModelRouteGroup.idFromSelection(selectionOverride)
+    } else {
+        sessionId?.let { defaults.routeForSession(it) } ?: ModelRouteGroup.idFromSelection(selection)
+    } ?: return primary
     val group = defaults.getRouteGroup(routeId) ?: return primary
     val candidates = group.models.mapNotNull { member ->
         val config = providers.getProviderById(member.providerId) ?: return@mapNotNull null

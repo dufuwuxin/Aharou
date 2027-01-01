@@ -120,7 +120,18 @@ class DefaultModelSettingsRepository @Inject constructor(
             ?: getDefaultProviderId()
         val id = ModelRouteGroup.idFromSelection(selection) ?: return null
         val group = getRouteGroup(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
-        val selected = allocation.reserveRequest(group, providers::getProviderById)
+        val winner = if (group.strategy == ModelRouteStrategy.ORDERED && selectionOverride != null && session != null) {
+            routeGroupRepository.successfulRecipientAllocation(session.id, id)
+                ?.takeIf { member ->
+                    group.models.any { it.providerId == member.providerId && it.model == member.model }
+                }
+                ?.let { member ->
+                    providers.getProviderById(member.providerId)?.takeIf {
+                        it.isEnabled && it.hasUsableApiKey && member.model in it.models
+                    }?.copy(selectedModel = member.model)
+                }
+        } else null
+        val selected = winner ?: allocation.reserveRequest(group, providers::getProviderById)
         if (group.strategy == ModelRouteStrategy.DRAIN && session != null) {
             routeGroupRepository.bindRecipientAllocation(
                 session.id, id, group.models.first {
@@ -169,6 +180,8 @@ class DefaultModelSettingsRepository @Inject constructor(
         providerId: String? = null,
         model: String? = null,
         selectionOverride: String? = null,
+        bindSessionRoute: Boolean = true,
+        expectedGroup: ModelRouteGroup? = null,
     ): Boolean {
         val selection = selectionOverride
             ?: routeGroupRepository.routeForSession(session?.id.orEmpty())?.let { "route:$it" }
@@ -176,6 +189,7 @@ class DefaultModelSettingsRepository @Inject constructor(
             ?: getDefaultProviderId()
         val id = ModelRouteGroup.idFromSelection(selection) ?: return false
         val group = getRouteGroup(id) ?: return false
+        if (expectedGroup != null && group != expectedGroup) return false
         val sessionId = session?.id ?: return false
         val selectedProvider = providerId ?: session.providerId.orEmpty()
         val selectedModel = model ?: session.model.orEmpty()
@@ -183,11 +197,14 @@ class DefaultModelSettingsRepository @Inject constructor(
         val weight = group.models.firstOrNull {
             it.providerId == selectedProvider && it.model == selectedModel
         }?.weight ?: 1
-        routeGroupRepository.commitRecipientRoute(
-            recipientId = sessionId,
-            groupId = id,
-            member = ModelRouteMember(selectedProvider, selectedModel, weight),
-        )
+        val member = ModelRouteMember(selectedProvider, selectedModel, weight)
+        if (bindSessionRoute) {
+            routeGroupRepository.commitRecipientRoute(sessionId, id, member)
+        } else if (group.strategy == ModelRouteStrategy.ORDERED) {
+            if (!routeGroupRepository.commitRecipientWinner(sessionId, id, member, expectedGroup)) return false
+        } else {
+            routeGroupRepository.bindRecipientAllocation(sessionId, id, member)
+        }
         if (session.parentId == null || !routeGroupRepository.isAllocatedMember(session.id)) {
             allocation.commitRequest(group, selectedProvider, selectedModel)
         }

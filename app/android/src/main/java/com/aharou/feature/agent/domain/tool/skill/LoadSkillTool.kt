@@ -6,7 +6,9 @@ import com.aharou.feature.agent.domain.tool.AgentTool
 import com.aharou.feature.agent.domain.tool.ParameterType
 import com.aharou.feature.agent.domain.tool.ToolParameter
 import com.aharou.feature.agent.domain.tool.ToolCapability
+import com.aharou.feature.agent.domain.tool.ToolRegistry
 import com.aharou.feature.agent.domain.tool.ToolResult
+import dagger.Lazy
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -22,7 +24,8 @@ import javax.inject.Inject
  */
 class LoadSkillTool @Inject constructor(
     private val skillRepository: SkillRepository,
-    private val resourceDeployer: com.aharou.feature.agent.domain.skill.BuiltinSkillResourceDeployer
+    private val resourceDeployer: com.aharou.feature.agent.domain.skill.BuiltinSkillResourceDeployer,
+    private val registry: Lazy<ToolRegistry>
 ) : AgentTool() {
     private companion object {
         const val TAG = "LoadSkillTool"
@@ -90,7 +93,15 @@ class LoadSkillTool @Inject constructor(
         }
 
         val entry = skillRepository.listAllSkills().firstOrNull { it.skill.name == skillName }
-        if (entry?.scope == com.aharou.feature.agent.domain.skill.SkillScope.BUILTIN) {
+            ?: return ToolResult.Error("技能已变更，请重新加载。", "SKILL_NOT_FOUND")
+        val required = entry.skill.requiredTools.distinct()
+        if (required.isNotEmpty()) {
+            val visible = context?.let { registry.get().getDeferredTools(it).map { tool -> tool.name }.toSet() }
+            if (visible == null || !visible.containsAll(required)) {
+                return ToolResult.Error("当前会话缺少技能所需工具，请核对工具开关与角色绑定。", "SKILL_TOOLS_UNAVAILABLE")
+            }
+        }
+        if (entry.scope == com.aharou.feature.agent.domain.skill.SkillScope.BUILTIN) {
             try { resourceDeployer.ensure(skillName, context?.projectRoot) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) {
@@ -101,6 +112,7 @@ class LoadSkillTool @Inject constructor(
             }
         }
 
+        if (context != null && required.isNotEmpty()) registry.get().activate(required, context)
         FileLogger.d(TAG, "load_skill 加载成功: $skillName (${instructions.length} 字符)")
         return ToolResult.Success(JsonPrimitive(instructions))
     }

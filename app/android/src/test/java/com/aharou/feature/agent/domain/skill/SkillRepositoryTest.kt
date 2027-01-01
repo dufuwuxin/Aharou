@@ -251,6 +251,27 @@ class SkillRepositoryTest {
     }
 
     @Test
+    fun skillOnlyActivatesCompleteBindingsFromThisTurn() = kotlinx.coroutines.runBlocking {
+        val registered = com.aharou.feature.agent.domain.tool.ToolRegistry()
+        val loader = com.aharou.feature.agent.domain.tool.skill.LoadSkillTool(repository, mockk(relaxed = true),
+            dagger.Lazy { registered })
+        val context = com.aharou.feature.agent.domain.model.AgentContext(null, null, "/work", null, sessionId = "a")
+        val tools = listOf("readFile", "search").map { id ->
+            mockk<com.aharou.feature.agent.domain.tool.AgentTool> { every { name } returns id }
+        }
+        val args = mapOf("skill_name" to kotlinx.serialization.json.JsonPrimitive("research"))
+        every { globalSource.listSkills() } returns listOf(skill("research").copy(requiredTools = tools.map { it.name }))
+        registered.bindDiscoveryTools(tools.take(1), context)
+        val denied = loader.executeWithContext(args, context) as com.aharou.feature.agent.domain.tool.ToolResult.Error
+        assertEquals("SKILL_TOOLS_UNAVAILABLE", denied.code)
+        assertFalse(registered.isActivated("readFile", context))
+        registered.bindDiscoveryTools(tools, context)
+        assertTrue(loader.executeWithContext(args, context) is com.aharou.feature.agent.domain.tool.ToolResult.Success)
+        assertEquals(tools, registered.requestTools(tools, context))
+        assertTrue(registered.requestTools(tools, context.copy(sessionId = "b")).isEmpty())
+    }
+
+    @Test
     fun loadSkillTool_enforcesOwnershipAndIgnoresHistoryAndToolBodies() = kotlinx.coroutines.runBlocking {
         val owner = com.aharou.feature.agent.domain.subagent.AgentDefinition(
             "owner", "", skills = listOf("private"), inject = emptySet(), prompt = "role")
@@ -259,7 +280,8 @@ class SkillRepositoryTest {
         every { agents.listAll() } returns listOf(entry)
         every { globalSource.listSkills() } returns listOf(skill("private"),
             skill("conditional").copy(keywordEnabled = true, keywords = listOf("Kotlin")))
-        val tool = com.aharou.feature.agent.domain.tool.skill.LoadSkillTool(repository, mockk(relaxed = true))
+        val tool = com.aharou.feature.agent.domain.tool.skill.LoadSkillTool(repository,
+            mockk(relaxed = true), dagger.Lazy { com.aharou.feature.agent.domain.tool.ToolRegistry() })
         val args = mapOf("skill_name" to kotlinx.serialization.json.JsonPrimitive("private"))
         val main = com.aharou.feature.agent.domain.model.AgentContext(null, null, "/project", null)
         assertEquals(

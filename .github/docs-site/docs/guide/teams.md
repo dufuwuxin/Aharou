@@ -89,6 +89,10 @@ Conditional stages run through the existing team executor and retain its routing
 
 Keep the stage's communication guide alongside its communication policy and message limit. Changing the policy does not replace the guide, and permission to communicate does not expand tool or file-write authority.
 
+## Parent and child messages
+
+`messageParent(message=...)` sends an asynchronous message from a child to its stored parent. Supplying `toSessionId` targets only an active direct child of the current session; the tool checks the stored parent relationship and does not enumerate team members. Parent-child messages use the existing busy/idle notification path and the tool's 4,000-character limit. They are application events, not user input or authorization. A message cannot restart an ended child. Sibling messages still use `task(action="tell")` and retain their configured communication policy, run scope and per-run limits.
+
 ## Member graph and role selection — candidate interaction
 
 The following UI changes are part of the current unreleased candidate. Implementation and device interaction checks are still pending; do not assume that an installed release already provides them.

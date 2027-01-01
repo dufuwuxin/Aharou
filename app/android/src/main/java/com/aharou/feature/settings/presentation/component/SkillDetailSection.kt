@@ -68,6 +68,7 @@ internal fun SkillDetailSection(
     var editingBuiltin by remember(entry.name) { mutableStateOf(false) }
     if (editingBuiltin && builtinEditing) {
         SkillEditorScreen(initial = entry, saveState = editorState,
+            availableTools = remember { viewModel.availableToolNames() },
             onSave = { form, _ -> viewModel.saveSkill(form.copy(name = entry.name), SkillScope.BUILTIN, entry.name) },
             onSaved = { editingBuiltin = false; viewModel.clearSkillSaveState() },
             onNavigateBack = { editingBuiltin = false; viewModel.clearSkillSaveState() })

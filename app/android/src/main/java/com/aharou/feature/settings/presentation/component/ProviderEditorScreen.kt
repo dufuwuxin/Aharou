@@ -54,7 +54,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
-import com.aharou.core.ui.AppSwitch
 import com.aharou.core.ui.BatchDeleteConfirmDialog
 import com.aharou.core.ui.SelectionAction
 import com.aharou.core.ui.SelectionActionBar
@@ -97,7 +96,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -149,7 +151,7 @@ fun ProviderEditorScreen(
     viewModel: SettingsViewModel,
     initialProvider: AIProviderConfig?,
     onNavigateBack: () -> Unit,
-    onSave: (AIProviderConfig) -> Unit,
+    onSave: suspend (AIProviderConfig) -> Unit,
     /**
      * 从预设库新建时预填的名称/类型/Base URL/模型列表；
      * 仅当 [initialProvider] 为 null（新建场景）时生效。
@@ -159,7 +161,7 @@ fun ProviderEditorScreen(
     onboardingStep: OnboardingStep? = null,
     onOnboardingModelAdded: (() -> Unit)? = null,
     onOnboardingDismissFetchDialog: (() -> Unit)? = null,
-    onSaveWithEnabledIntent: ((AIProviderConfig, Boolean?) -> Unit)? = null,
+    onSaveWithEnabledIntent: (suspend (AIProviderConfig, Boolean?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val pluginViewModel: com.aharou.feature.plugin.presentation.PluginViewModel =
@@ -380,16 +382,51 @@ fun ProviderEditorScreen(
             models.isNotEmpty()
     // 与上次提交内容完全相同则跳过保存（改了又改回原值、或原样返回都不应触发 DB 写入）；编辑场景以进入时配置为基线，新建场景为 null 保证首次填写必存。
     var lastSubmittedConfig by remember { mutableStateOf(if (initialProvider != null) currentConfig() else null) }
-    fun saveCurrent() {
-        if (lastSubmittedConfig == null && !hasSubstantiveInput()) return
-        val config = currentConfig()
-        if (config == lastSubmittedConfig && languageValue == lastSubmittedLanguage && !enabledChanged) return
-        languageSettings.set(providerId, com.aharou.core.translation.ProviderLanguagePolicy.fromWire(languageValue))
-        lastSubmittedLanguage = languageValue
-        if (onSaveWithEnabledIntent != null) onSaveWithEnabledIntent(config, isEnabled.takeIf { enabledChanged }) else onSave(config)
-        enabledChanged = false
-        lastSubmittedConfig = config
+    val writes = remember { Mutex() }
+    var leaving by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var retryExit by remember { mutableStateOf(false) }
+    fun saveCurrent(exit: Boolean = false) {
+        if (leaving) return
+        leaving = exit
+        scope.launch {
+            try {
+                writes.withLock {
+                    val config = currentConfig()
+                    val language = languageValue
+                    val enabled = isEnabled.takeIf { enabledChanged }
+                    val shouldSave = lastSubmittedConfig != null || hasSubstantiveInput()
+                    if (shouldSave && (config != lastSubmittedConfig || language != lastSubmittedLanguage || enabled != null)) {
+                        if (onSaveWithEnabledIntent != null) onSaveWithEnabledIntent(config, enabled) else onSave(config)
+                        languageSettings.set(providerId, com.aharou.core.translation.ProviderLanguagePolicy.fromWire(language))
+                        lastSubmittedLanguage = language
+                        lastSubmittedConfig = config
+                        if (isEnabled == enabled) enabledChanged = false
+                    }
+                    saveFailed = false
+                    if (exit && (!shouldSave || (config == currentConfig() && language == languageValue && !enabledChanged))) {
+                        modelsOrderDirty = false
+                        onNavigateBack()
+                    } else if (exit) leaving = false
+                }
+            } catch (cancelled: CancellationException) {
+                if (exit) leaving = false
+                throw cancelled
+            } catch (_: Exception) {
+                if (exit) leaving = false
+                retryExit = exit
+                saveFailed = true
+            }
+        }
     }
+    if (saveFailed) AlertDialog(
+        onDismissRequest = { saveFailed = false },
+        text = { Text(stringResource(R.string.provider_write_failed)) },
+        confirmButton = { TextButton(onClick = { saveFailed = false; saveCurrent(retryExit) }) {
+            Text(stringResource(R.string.common_retry))
+        } },
+        dismissButton = { TextButton(onClick = { saveFailed = false }) { Text(stringResource(R.string.common_cancel)) } }
+    )
     fun applyIcon(newIcon: String) {
         customIcon = newIcon
         saveCurrent()
@@ -438,7 +475,7 @@ fun ProviderEditorScreen(
     } else if (modelSelection.selectionMode) {
         BackHandler { modelSelection.exit() }
     } else {
-        BackHandler { modelsOrderDirty = false; saveCurrent(); onNavigateBack() }
+        BackHandler { saveCurrent(exit = true) }
     }
     Scaffold(
         containerColor = settingsPageBackground(),
@@ -452,7 +489,7 @@ fun ProviderEditorScreen(
                 navigationIcon = {
                     IconButton(onClick = {
                         if (modelSelection.selectionMode) modelSelection.exit() else {
-                            modelsOrderDirty = false; saveCurrent(); onNavigateBack()
+                            saveCurrent(exit = true)
                         }
                     }) { Icon(FeatherIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back)) }
                 },
@@ -1100,50 +1137,3 @@ fun ProviderEditorScreen(
         )
     }
 }
-
-/** 分组内开关行：标题 + 可选副标题 + 右侧 Switch。 */
-@Composable
-private fun ProviderSwitchRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    subtitle: String? = null
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.lg, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        AppSwitch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-/** 提供商类型选择底部弹窗，样式与主题选择弹窗一致。 */
-
-@Composable
-internal fun keyRotationStrategyLabel(strategy: KeyRotationStrategy): String = stringResource(
-    when (strategy) {
-        KeyRotationStrategy.SEQUENTIAL -> R.string.provider_multi_key_strategy_sequential
-        KeyRotationStrategy.ROUND_ROBIN -> R.string.provider_multi_key_strategy_round_robin
-    }
-)
-
-/**
- * 多 Key 管理子页：Key 列表增删 + 取用策略 + 切换状态码 + 冷却时长。
- * 与代理页同一模式——就地渲染的内嵌页，改动写回编辑器状态，随提供商一起保存。
- */

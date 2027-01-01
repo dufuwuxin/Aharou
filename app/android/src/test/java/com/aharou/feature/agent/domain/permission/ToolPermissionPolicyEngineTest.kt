@@ -3,6 +3,7 @@ package com.aharou.feature.agent.domain.permission
 import com.aharou.feature.agent.domain.model.AgentMode
 import com.aharou.feature.agent.domain.tool.AgentTool
 import com.aharou.feature.agent.domain.tool.ToolCapability
+import com.aharou.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aharou.feature.agent.domain.tool.memory.CloudMemorySearchTool
 import com.aharou.feature.settings.data.repository.ToolSafetySettingsRepository
 import io.mockk.coEvery
@@ -149,7 +150,9 @@ class ToolPermissionPolicyEngineTest {
     @Test
     fun planMode_deniesWorkspaceWriteTool() = runTest {
         val e = engine()
-        val r = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.PLAN,
+        val write = tool(ToolCapability.WRITE_WORKSPACE)
+        every { write.effectivePermissionPolicy(AgentMode.PLAN) } returns ToolPermissionPolicy.ASK
+        val r = e.evaluate(write, "writeFile", emptyMap(), AgentMode.PLAN,
             TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.DENY, r.verdict)
         assertNotNull(r.denyReason)
@@ -195,6 +198,34 @@ class ToolPermissionPolicyEngineTest {
         val r = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.AUTO,
             TEST_WORKSPACE)
         assertEquals(ToolPermissionPolicyEngine.Verdict.ALLOW, r.verdict)
+    }
+
+    @Test
+    fun buildAutoAndAllModesKeepExplicitAskPolicy() = runTest {
+        for (mode in listOf(AgentMode.BUILD, AgentMode.AUTO, AgentMode.ALL)) {
+            val ask = tool(ToolCapability.WRITE_WORKSPACE)
+            every { ask.effectivePermissionPolicy(mode) } returns ToolPermissionPolicy.ASK
+            val result = engine(
+                PermissionRule("writeFile", PermissionRule.WHOLE_TOOL, PermissionDecision.ALLOW)
+            ).evaluate(ask, "writeFile", emptyMap(), mode, TEST_WORKSPACE)
+
+            assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, result.verdict)
+            assertTrue(result.mandatoryApproval)
+            assertTrue(result.rememberablePatterns.isEmpty())
+        }
+    }
+
+    @Test
+    fun planModeKeepsExplicitAskAgainstWholeToolAllowForReadOnlyTools() = runTest {
+        val ask = tool(ToolCapability.READ_WORKSPACE)
+        every { ask.effectivePermissionPolicy(AgentMode.PLAN) } returns ToolPermissionPolicy.ASK
+        val result = engine(
+            PermissionRule("readFile", PermissionRule.WHOLE_TOOL, PermissionDecision.ALLOW)
+        ).evaluate(ask, "readFile", emptyMap(), AgentMode.PLAN, TEST_WORKSPACE)
+
+        assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, result.verdict)
+        assertTrue(result.mandatoryApproval)
+        assertTrue(result.rememberablePatterns.isEmpty())
     }
 
     @Test

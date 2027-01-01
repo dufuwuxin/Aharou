@@ -93,10 +93,38 @@ class SettingsNavigationTest(unittest.TestCase):
         cls.tools = source(SETTINGS / "ToolManagementSection.kt")
         cls.installer = source(LSP / "LanguageServerInstaller.kt")
         cls.catalog = source(LSP / "LspServerCatalog.kt")
+    def test_only_mounted_settings_pages_subscribe_to_page_state(self):
+        pages = source(SETTINGS / "SettingsPages.kt")
+        details = block(self.screen[self.screen.rindex("when (current)"):], "when (current)")
+        for section, state in (
+            ("General", "startupSessionMode"), ("DefaultModels", "visionModel"),
+            ("Theme", "backgroundImagePath"), ("BackgroundRun", "keepaliveEnabled"),
+            ("Proxy", "proxyConfig"), ("Log", "logViewerState"), ("TokenStats", "tokenStats"),
+        ):
+            with self.subTest(section=section):
+                self.assertIn(f"SettingsSection.{section} -> {section}Page(viewModel)", details)
+                binding = f"viewModel.{state}.collectAsStateWithLifecycle()"
+                self.assertNotIn(binding, self.screen)
+                self.assertIn(binding, function(pages, f"{section}Page"))
+
     def test_dense_unclosed_comments_do_not_cross_code(self):
         dense = "/*a\n" * 4000
         self.assertEqual("", masked(dense).strip())
         self.assertIn("fun keep", masked(dense + "*/\nfun keep() {}"))
+
+    def test_provider_editor_exits_only_after_confirmed_write(self):
+        editor = source(SETTINGS / "ProviderEditorScreen.kt")
+        save = function(editor, "saveCurrent")
+        self.assertLess(save.index("onSave(config)"), save.index("lastSubmittedConfig = config"))
+        self.assertLess(save.index("lastSubmittedConfig = config"), save.index("onNavigateBack()"))
+        self.assertIn("catch (cancelled: CancellationException)", save)
+        self.assertIn("throw cancelled", save)
+        self.assertIn("catch (_: Exception)", save)
+        self.assertIn("saveFailed = true", save)
+        self.assertNotIn("saveCurrent(); onNavigateBack()", editor)
+        for path, method in (("SettingsViewModel.kt", "saveProvider"),
+                             ("SettingsViewModel.kt", "setProviderEnabled")):
+            self.assertIn(f"suspend fun {method}(", source(SETTINGS.parent / path))
 
     def test_provider_editor_model_removal_saves_current_config(self):
         editor = source(SETTINGS / "ProviderEditorScreen.kt")

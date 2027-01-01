@@ -191,8 +191,6 @@ fun SettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val providers by viewModel.providers.collectAsStateWithLifecycle()
-    val logLevel by viewModel.logLevel.collectAsStateWithLifecycle()
-    val logViewerState by viewModel.logViewerState.collectAsStateWithLifecycle()
     val mcpEntries by viewModel.mcpEntries.collectAsStateWithLifecycle()
     val mcpStatuses by viewModel.mcpStatuses.collectAsStateWithLifecycle()
     val mcpReloading by viewModel.mcpReloading.collectAsStateWithLifecycle()
@@ -208,39 +206,12 @@ fun SettingsScreen(
     val projectRules by viewModel.projectRules.collectAsStateWithLifecycle()
     val currentProjectName by viewModel.currentProjectName.collectAsStateWithLifecycle()
     val disableSafetyInterception by viewModel.disableSafetyInterception.collectAsStateWithLifecycle()
-    val keepaliveEnabled by viewModel.keepaliveEnabled.collectAsStateWithLifecycle()
-    val screenOnEnabled by viewModel.screenOnEnabled.collectAsStateWithLifecycle()
-    val agentSoundEnabled by viewModel.agentSoundEnabled.collectAsStateWithLifecycle()
-    val autoRemoveStaleModels by viewModel.autoRemoveStaleModels.collectAsStateWithLifecycle()
-    val startupSessionMode by viewModel.startupSessionMode.collectAsStateWithLifecycle()
-    val firstByteTimeoutSec by viewModel.firstByteTimeoutSec.collectAsStateWithLifecycle()
-    val streamIdleTimeoutSec by viewModel.streamIdleTimeoutSec.collectAsStateWithLifecycle()
-    val maxNetworkRetries by viewModel.maxNetworkRetries.collectAsStateWithLifecycle()
-    val enterToSend by viewModel.enterToSend.collectAsStateWithLifecycle()
-    val sendFileMaxSizeMb by viewModel.sendFileMaxSizeMb.collectAsStateWithLifecycle()
-    val deleteExternalWorkspaceSessions by viewModel.deleteExternalWorkspaceSessions.collectAsStateWithLifecycle()
-    val backgroundImagePath by viewModel.backgroundImagePath.collectAsStateWithLifecycle()
-    val backgroundAlpha by viewModel.backgroundAlpha.collectAsStateWithLifecycle()
     val languageTag by viewModel.languageTag.collectAsStateWithLifecycle()
-    val visionProviderId by viewModel.visionProviderId.collectAsStateWithLifecycle()
-    val visionModel by viewModel.visionModel.collectAsStateWithLifecycle()
-    val compactionProviderId by viewModel.compactionProviderId.collectAsStateWithLifecycle()
-    val compactionModel by viewModel.compactionModel.collectAsStateWithLifecycle()
-    val titleProviderId by viewModel.titleProviderId.collectAsStateWithLifecycle()
-    val titleModel by viewModel.titleModel.collectAsStateWithLifecycle()
-    val imageGenProviderId by viewModel.imageGenProviderId.collectAsStateWithLifecycle()
-    val imageGenModel by viewModel.imageGenModel.collectAsStateWithLifecycle()
-    val memoryProviderId by viewModel.memoryProviderId.collectAsStateWithLifecycle()
-    val memoryModel by viewModel.memoryModel.collectAsStateWithLifecycle()
-    val ocrForTextOnlyModels by viewModel.ocrForTextOnlyModels.collectAsStateWithLifecycle()
-    val tessdataStatus by viewModel.tessdataStatus.collectAsStateWithLifecycle()
-    val tessdataState by viewModel.tessdataState.collectAsStateWithLifecycle()
     val modelMetadata by viewModel.modelMetadata.collectAsStateWithLifecycle()
     val containerProfiles by viewModel.profiles.collectAsStateWithLifecycle()
     val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
     val defaultContainerId by viewModel.defaultContainerId.collectAsStateWithLifecycle()
     val containerOsMap by viewModel.containerOsMap.collectAsStateWithLifecycle()
-    val tokenStats by viewModel.tokenStats.collectAsStateWithLifecycle()
     val containerAnnouncementText by viewModel.containerAnnouncementText.collectAsStateWithLifecycle()
     val containerAnnouncementOutdated by viewModel.containerAnnouncementOutdated.collectAsStateWithLifecycle()
     val imageCatalog by viewModel.imageCatalog.collectAsStateWithLifecycle()
@@ -251,8 +222,6 @@ fun SettingsScreen(
     val downloadedImages by viewModel.downloadedImages.collectAsStateWithLifecycle()
     val sourceUnavailableIds by viewModel.sourceUnavailableIds.collectAsStateWithLifecycle()
     val terminalSettings by viewModel.terminalSettings.collectAsStateWithLifecycle()
-    val proxyConfig by viewModel.proxyConfig.collectAsStateWithLifecycle()
-    val proxyTestState by viewModel.proxyTestState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var sectionHistory by rememberSaveable(standaloneSection) {
@@ -569,6 +538,7 @@ fun SettingsScreen(
                 initial = editingSkill,
                 saveState = skillSaveState,
                 defaultScope = skillImportScope,
+                availableTools = remember { viewModel.availableToolNames() },
                 onSave = { form, scope -> viewModel.saveSkill(form, scope, editingSkill?.name) },
                 onSaved = { savedName ->
                     viewModel.clearSkillSaveState()
@@ -819,13 +789,7 @@ fun SettingsScreen(
                 SettingsSection.Vault -> SecretSettingsSection()
                 SettingsSection.Accessibility -> AccessibilitySection()
                 SettingsSection.Memory -> ContextLibrarySection()
-                SettingsSection.Theme -> ThemeSettingsSection(
-                    backgroundImagePath = backgroundImagePath,
-                    backgroundAlpha = backgroundAlpha,
-                    onPickBackgroundImage = { viewModel.setBackgroundImage(it) },
-                    onBackgroundAlphaChange = { viewModel.setBackgroundAlpha(it) },
-                    onRemoveBackgroundImage = { viewModel.clearBackgroundImage() }
-                )
+                SettingsSection.Theme -> ThemePage(viewModel)
                 SettingsSection.Terminal -> TerminalSettingsContent(
                     settings = terminalSettings,
                     onSelectTheme = { viewModel.setTerminalTheme(it) },
@@ -833,24 +797,7 @@ fun SettingsScreen(
                     onChangeCursorStyle = { viewModel.setTerminalCursorStyle(it) },
                     onChangeFontPath = { viewModel.setTerminalFontPath(it) }
                 )
-                SettingsSection.General -> GeneralSettingsSection(
-                    autoRemoveStaleModels = autoRemoveStaleModels,
-                    onToggleAutoRemoveStaleModels = { viewModel.setAutoRemoveStaleModels(it) },
-                    startupSessionMode = startupSessionMode,
-                    onSelectStartupSessionMode = { viewModel.setStartupSessionMode(it) },
-                    firstByteTimeoutSec = firstByteTimeoutSec,
-                    onSetFirstByteTimeoutSec = { viewModel.setFirstByteTimeoutSec(it) },
-                    streamIdleTimeoutSec = streamIdleTimeoutSec,
-                    onSetStreamIdleTimeoutSec = { viewModel.setStreamIdleTimeoutSec(it) },
-                    maxNetworkRetries = maxNetworkRetries,
-                    onSetMaxNetworkRetries = { viewModel.setMaxNetworkRetries(it) },
-                    enterToSend = enterToSend,
-                    onToggleEnterToSend = { viewModel.setEnterToSend(it) },
-                    sendFileMaxSizeMb = sendFileMaxSizeMb,
-                    onSetSendFileMaxSizeMb = { viewModel.setSendFileMaxSizeMb(it) },
-                    deleteExternalWorkspaceSessions = deleteExternalWorkspaceSessions,
-                    onToggleDeleteExternalWorkspaceSessions = { viewModel.setDeleteExternalWorkspaceSessions(it) },
-                )
+                SettingsSection.General -> GeneralPage(viewModel)
                 SettingsSection.Providers -> ProvidersSection(
                     providers = providers,
                     onEdit = { editingProviderId = it.id; section = SettingsSection.ProviderEditor },
@@ -864,36 +811,7 @@ fun SettingsScreen(
                     onEnabledChange = viewModel::setProviderEnabled,
                     onTest = viewModel::testModel,
                 )
-                SettingsSection.DefaultModels -> DefaultModelsSection(
-                    providers = providers,
-                    visionProviderId = visionProviderId,
-                    visionModel = visionModel,
-                    compactionProviderId = compactionProviderId,
-                    compactionModel = compactionModel,
-                    titleProviderId = titleProviderId,
-                    titleModel = titleModel,
-                    imageGenProviderId = imageGenProviderId,
-                    imageGenModel = imageGenModel,
-                    ocrForTextOnlyModels = ocrForTextOnlyModels,
-                    onToggleOcrForTextOnlyModels = { viewModel.toggleOcrForTextOnlyModels() },
-                    tessdataStatus = tessdataStatus,
-                    tessdataState = tessdataState,
-                    onDownloadTessdata = { viewModel.downloadTessdata() },
-                    modelMetadata = modelMetadata,
-                    onLoadMetadata = { viewModel.loadAllModelMetadata() },
-                    onSelectVisionModel = { pid, m -> viewModel.setVisionModel(pid, m) },
-                    onClearVisionModel = { viewModel.clearVisionModel() },
-                    onSelectCompactionModel = { pid, m -> viewModel.setCompactionModel(pid, m) },
-                    onClearCompactionModel = { viewModel.clearCompactionModel() },
-                    onSelectTitleModel = { pid, m -> viewModel.setTitleModel(pid, m) },
-                    onClearTitleModel = { viewModel.clearTitleModel() },
-                    onSelectImageGenModel = { pid, m -> viewModel.setImageGenModel(pid, m) },
-                    onClearImageGenModel = { viewModel.clearImageGenModel() },
-                    memoryProviderId = memoryProviderId,
-                    memoryModel = memoryModel,
-                    onSelectMemoryModel = { pid, m -> viewModel.setMemoryModel(pid, m) },
-                    onClearMemoryModel = { viewModel.clearMemoryModel() },
-                )
+                SettingsSection.DefaultModels -> DefaultModelsPage(viewModel)
                 SettingsSection.Connectors -> ConnectorsSection(languageTag = languageTag)
                 SettingsSection.Plugins -> PluginSettingsSection()
                 SettingsSection.Skills -> SkillsSection(
@@ -1078,26 +996,8 @@ fun SettingsScreen(
                     onImport = { entryId, fileUri -> viewModel.importDownloadedImage(entryId, fileUri) },
                     onDelete = { entryId -> viewModel.deleteDownloadedImage(entryId) }
                 )
-                SettingsSection.Proxy -> ProxySection(
-                    config = proxyConfig,
-                    testState = proxyTestState,
-                    onTestProxy = viewModel::testProxy,
-                    onSetEnabled = viewModel::setProxyEnabled,
-                    onSetType = viewModel::setProxyType,
-                    onSetHost = viewModel::setProxyHost,
-                    onSetPort = viewModel::setProxyPort,
-                    onSetUsername = viewModel::setProxyUsername,
-                    onSetPassword = viewModel::setProxyPassword,
-                    onSetNoProxy = viewModel::setProxyNoProxy
-                )
-                SettingsSection.Log -> LogSection(
-                    current = logLevel,
-                    onSelect = { viewModel.setLogLevel(it) },
-                    state = logViewerState,
-                    onSelectFile = { viewModel.selectLogFile(it) },
-                    onClearFilter = { viewModel.refreshLogs(filterServerName = null) },
-                    onRefresh = { viewModel.refreshLogs(silent = true) }
-                )
+                SettingsSection.Proxy -> ProxyPage(viewModel)
+                SettingsSection.Log -> LogPage(viewModel)
                 SettingsSection.AppPermissions -> {
                     val shizukuViewModel: ShizukuViewModel =
                         androidx.hilt.navigation.compose.hiltViewModel()
@@ -1111,29 +1011,13 @@ fun SettingsScreen(
                         onRefreshHostShell = { shizukuViewModel.refresh() }
                     )
                 }
-                SettingsSection.BackgroundRun -> BackgroundRunSection(
-                    keepaliveEnabled = keepaliveEnabled,
-                    onToggleKeepalive = { viewModel.setKeepaliveEnabled(it) },
-                    screenOnEnabled = screenOnEnabled,
-                    onToggleScreenOn = { viewModel.setScreenOnEnabled(it) },
-                    agentSoundEnabled = agentSoundEnabled,
-                    onToggleAgentSound = { viewModel.setAgentSoundEnabled(it) }
-                )
+                SettingsSection.BackgroundRun -> BackgroundRunPage(viewModel)
                 SettingsSection.Backup -> {
                     val backupViewModel: com.aharou.feature.backup.presentation.BackupViewModel =
                         androidx.hilt.navigation.compose.hiltViewModel()
                     BackupSection(viewModel = backupViewModel)
                 }
-                SettingsSection.TokenStats -> TokenStatsSection(
-                    state = tokenStats,
-                    onSelectPeriod = { viewModel.setTokenStatsPeriod(it) },
-                    onSelectPage = { viewModel.setTokenStatsPage(it) },
-                    onSelectProviderPage = { viewModel.setProviderStatsPage(it) },
-                    onSelectModelPage = { viewModel.setModelStatsPage(it) },
-                    onSelectFilterProvider = { viewModel.setFilterProviderId(it) },
-                    onSelectFilterModel = { viewModel.setFilterModel(it) },
-                    onClearFilters = { viewModel.clearTokenStatsFilters() }
-                )
+                SettingsSection.TokenStats -> TokenStatsPage(viewModel)
                 SettingsSection.Storage -> storageViewModel?.let { StorageSectionHost(viewModel = it) }
                 SettingsSection.ProviderEditor -> {} // 已在上方 early return 处理
                 SettingsSection.SkillEditor -> {} // 已在上方 early return 处理

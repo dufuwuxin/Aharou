@@ -33,9 +33,15 @@ class ConfigSkillFields @Inject constructor(
     private val skillTypes: SkillTypeRepository = skillRepository.skillTypes,
 ) {
 
+    private var roleAccess: com.aharou.feature.agent.domain.subagent.RoleToolAccess? = null
     private var sessionWorkspace: String? = null
-    fun forWorkspace(root: String): ConfigSkillFields = ConfigSkillFields(skillRepository, skillConfig, skillTypes)
-        .also { it.sessionWorkspace = root }
+    fun forWorkspace(
+        root: String,
+        roleAccess: com.aharou.feature.agent.domain.subagent.RoleToolAccess? = null
+    ): ConfigSkillFields = ConfigSkillFields(skillRepository, skillConfig, skillTypes).also {
+        it.sessionWorkspace = root
+        it.roleAccess = roleAccess
+    }
     private fun checkWorkspace() {
         sessionWorkspace?.let { if (it != skillTypes.workspaceKey().orEmpty()) throw ConfigError
             .InvalidValue("Workspace changed; reopen this session's project") }
@@ -58,10 +64,12 @@ class ConfigSkillFields @Inject constructor(
             .filter { it.scope != SkillScope.BUILTIN ||
                 com.aharou.core.config.BuiltinSkillEditCapability.enabled.value }
             .map { it.skill.name }
+            .filter { roleAccess?.canReadSkill(it) != false }
     }
 
-    private fun skill(name: String) = skillRepository.listAllSkills().firstOrNull { it.skill.name == name }
-        ?: throw ConfigError.InvalidValue("Unknown skill")
+    private fun skill(name: String) = skillRepository.listAllSkills().firstOrNull {
+        it.skill.name == name && roleAccess?.canReadSkill(it.skill.name) != false
+    } ?: throw ConfigError.InvalidValue("Unknown skill")
 
     private fun metadataFields(id: String, base: String): List<ConfigField> {
         fun update(transform: (SkillForm) -> SkillForm) {

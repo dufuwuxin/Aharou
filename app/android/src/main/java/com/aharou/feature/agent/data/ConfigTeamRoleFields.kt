@@ -42,6 +42,13 @@ class ConfigTeamRoleFields @Inject constructor(
     fun forWorkspace(workspace: String): ConfigTeamRoleFields =
         ConfigTeamRoleFields(roles.forWorkspace(workspace), fileAccess.forWorkspace(workspace).checked())
 
+    fun toolAccess(roleName: String?, member: Boolean) =
+        com.aharou.feature.agent.domain.subagent.RoleToolAccess(
+            roles.listInScope(AgentDefinitionScope.PROJECT) + roles.listInScope(AgentDefinitionScope.GLOBAL),
+            roleName,
+            member,
+        )
+
     fun creationTemplate(): JsonObject = form(AgentDefinition(name = "", description = "", prompt = ""))
 
     /** Safe CRUD index: exposes names and ids, never existing role prompts/configuration. */
@@ -118,6 +125,7 @@ class ConfigTeamRoleFields @Inject constructor(
                 "allowedTools"
             ),
             disallowedTools = strings("disallowedTools"), skills = strings("skills"),
+            privateTools = existingRole?.privateTools.orEmpty(),
             allowedAgents = if ("allowedAgents" in obj) allowedAgents() else existingRole?.allowedAgents.orEmpty(),
             inject = strings("inject").map { InjectPart.fromToken(it) ?: error("Unknown injection") }.toSet(),
             tags = strings("tags"), keywordInjections = obj.getValue("keywordInjections").jsonArray.map { item ->

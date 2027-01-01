@@ -1475,7 +1475,9 @@ fun AIChatPanel(
                     onToggleMode = { viewModel.setSessionMode(it) },
                     reasoningEffort = reasoningEffort,
                     onReasoningEffortChange = { viewModel.setSessionReasoningEffort(it) },
-                    onSelectServiceTier = { saveOpenAIServiceTier(activeProvider, it, settingsViewModel) },
+                    onSelectServiceTier = { tier ->
+                        scope.launch { saveOpenAIServiceTier(activeProvider, tier, settingsViewModel, context) }
+                    },
                     pendingAttachments = pendingAttachments,
                     onRemoveAttachment = ::removePendingAttachment,
                     onReadAttachment = { path -> viewModel.readAttachmentText(path) },

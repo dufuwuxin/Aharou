@@ -43,6 +43,7 @@ import com.aharou.feature.settings.presentation.component.SettingsScreen
 import com.aharou.feature.settings.presentation.component.SettingsSection
 import com.aharou.feature.terminal.data.repository.TerminalSettings
 import dagger.hilt.android.EntryPointAccessors
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -96,7 +97,7 @@ class ProviderEditorRecoveryTest {
     @Test fun savedSettingsEditorRetainsModelsAndFallbackChainWhenRenamedAfterRestore() {
         val initial = fixture()
         val settings = settingsModel(initial)
-        every { settings.saveProvider(any(), null) } answers {
+        coEvery { settings.saveProvider(any(), null) } coAnswers {
             stored = firstArg()
             attempts += stored
             Unit
@@ -129,6 +130,35 @@ class ProviderEditorRecoveryTest {
         }
     }
 
+    @Test fun failedWriteKeepsDraftAndRetriesExactlyOnceOnBack() {
+        val initial = fixture()
+        val settings = settingsModel(initial)
+        val first = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { settings.saveProvider(any(), null) } coAnswers {
+            attempts += firstArg<AIProviderConfig>()
+            if (attempts.size == 1) first.await()
+        }
+        val owner = pluginOwner()
+        compose.setContent {
+            Services(owner) {
+                SettingsScreen(settings, onNavigateBack = { exits++ }, standaloneSection = SettingsSection.Providers)
+            }
+        }
+        compose.onNodeWithTag("providers_library_search").performTextInput(initial.baseUrl)
+        compose.onNodeWithTag("providers_library_list").performScrollToNode(hasText(initial.name))
+        compose.onNodeWithText(initial.name).performClick()
+        compose.onNode(hasSetTextAction() and hasText(initial.name)).performScrollTo().performTextReplacement("Draft")
+        back()
+        compose.onNode(hasSetTextAction() and hasText("Draft")).assertExists()
+        compose.runOnIdle { first.completeExceptionally(java.io.IOException("offline")) }
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_write_failed)).assertExists()
+        compose.onNodeWithText(compose.activity.getString(R.string.common_retry)).performClick()
+        compose.onNodeWithTag("providers_library_list").assertExists()
+        compose.runOnIdle {
+            assertEquals(listOf(initial.copy(name = "Draft"), initial.copy(name = "Draft")), attempts)
+        }
+    }
+
     private fun back() = compose.onNodeWithContentDescription(
         compose.activity.getString(R.string.common_back)
     ).performClick()
@@ -158,11 +188,11 @@ class ProviderEditorRecoveryTest {
         val latestProviders = MutableStateFlow(listOf(initial))
         every { settings.providers } returns latestProviders
         val overrides = mutableListOf<Boolean?>()
-        every { settings.saveProvider(any(), null) } answers {
+        coEvery { settings.saveProvider(any(), null) } coAnswers {
             overrides += null
             stored = firstArg<AIProviderConfig>().copy(isEnabled = stored.isEnabled)
         }
-        every { settings.saveProvider(any(), true) } answers {
+        coEvery { settings.saveProvider(any(), true) } coAnswers {
             overrides += true
             stored = firstArg<AIProviderConfig>().copy(isEnabled = true)
         }

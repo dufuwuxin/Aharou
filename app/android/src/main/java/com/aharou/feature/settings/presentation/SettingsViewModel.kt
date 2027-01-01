@@ -101,6 +101,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
@@ -871,7 +873,7 @@ class SettingsViewModel @Inject constructor(
                         mode = entry.definition.mode,
                         allowedTools = entry.definition.allowedTools,
                         disallowedTools = entry.definition.disallowedTools,
-                        allowedAgents = entry.definition.allowedAgents,
+                        allowedAgents = entry.definition.allowedAgents, privateTools = entry.definition.privateTools,
                         skills = entry.definition.skills,
                         keywordInjections = entry.definition.keywordInjections,
                         inject = entry.definition.inject,
@@ -1465,27 +1467,29 @@ class SettingsViewModel @Inject constructor(
     /** 清空全部调用记录（Token 统计页右上角重置）；Room Flow 自动把各聚合刷新为空。 */
     fun resetTokenStats() = tokenStatsController.reset()
 
-    fun setProviderEnabled(id: String, isEnabled: Boolean) {
-        viewModelScope.launch {
-            repository.setProviderEnabled(id, isEnabled)
-        }
+    suspend fun setProviderEnabled(id: String, isEnabled: Boolean) {
+        repository.setProviderEnabled(id, isEnabled)
     }
 
-    fun saveProvider(provider: AIProviderConfig) = saveProvider(provider, null)
+    suspend fun saveProvider(provider: AIProviderConfig) = saveProvider(provider, null)
 
-    fun saveProvider(provider: AIProviderConfig, enabledOverride: Boolean?) {
+    private val providerSaves = Mutex()
+    private val pendingModelRemovals = mutableMapOf<String, Set<String>>()
+
+    suspend fun saveProvider(provider: AIProviderConfig, enabledOverride: Boolean?) = providerSaves.withLock {
         modelTests.clear(provider.id)
-        viewModelScope.launch {
-            val removedModels = (repository.getProviderById(provider.id)?.models ?: emptyList())
-                .toSet() - provider.models.toSet()
-            try {
-                repository.saveProvider(provider, enabledOverride)
-            } finally {
-                modelTests.clear(provider.id)
-            }
+        try {
+            // A retry after a committed write cannot recover the removed names from the database.
+            val previous = repository.getProviderById(provider.id)?.models.orEmpty()
+            val removedModels = (pendingModelRemovals[provider.id].orEmpty() + previous) - provider.models.toSet()
+            if (removedModels.isNotEmpty()) pendingModelRemovals[provider.id] = removedModels
+            repository.saveProvider(provider, enabledOverride)
             if (removedModels.isNotEmpty()) cleanupRemovedModels(provider, removedModels)
+            pendingModelRemovals.remove(provider.id)
             // 保存后重置该提供商在内存中的面板状态，以便主页即时以最新脚本与配置重新加载
             _providerDashboards.update { it - provider.id }
+        } finally {
+            modelTests.clear(provider.id)
         }
     }
 
@@ -1523,6 +1527,11 @@ class SettingsViewModel @Inject constructor(
             titleModelSettingsRepository.getTitleModel() in removed
         ) {
             titleModelSettingsRepository.clear()
+        }
+        if (memoryModelSettingsRepository.getMemoryProviderId() == provider.id &&
+            memoryModelSettingsRepository.getMemoryModel() in removed
+        ) {
+            memoryModelSettingsRepository.clear()
         }
     }
 

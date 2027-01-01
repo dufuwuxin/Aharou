@@ -2,6 +2,9 @@ package com.aharou.feature.settings.presentation.component
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import com.aharou.feature.settings.domain.model.KeyRotationStrategy
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
@@ -203,3 +206,50 @@ internal fun ProviderTextFieldRow(
             .padding(horizontal = Spacing.lg, vertical = Spacing.xs)
     )
 }
+
+/** 分组内开关行：标题 + 可选副标题 + 右侧 Switch。 */
+@Composable
+internal fun ProviderSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        AppSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/** 提供商类型选择底部弹窗，样式与主题选择弹窗一致。 */
+
+@Composable
+internal fun keyRotationStrategyLabel(strategy: KeyRotationStrategy): String = stringResource(
+    when (strategy) {
+        KeyRotationStrategy.SEQUENTIAL -> R.string.provider_multi_key_strategy_sequential
+        KeyRotationStrategy.ROUND_ROBIN -> R.string.provider_multi_key_strategy_round_robin
+    }
+)
+
+/**
+ * 多 Key 管理子页：Key 列表增删 + 取用策略 + 切换状态码 + 冷却时长。
+ * 与代理页同一模式——就地渲染的内嵌页，改动写回编辑器状态，随提供商一起保存。
+ */

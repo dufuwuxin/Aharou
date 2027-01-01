@@ -116,17 +116,21 @@ class ModelRouteGroupRepositoryTest {
         val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(route))))
         val repository = ModelRouteGroupRepository(store)
         repository.allocateRecipient("session", route, route.models)
+        repository.commitRecipientWinner("session", route.id, route.models.first())
         repository.bindSessionRoute("session", route.id)
         repository.bindSessionRoute("other-session", route.id)
         assertTrue(store.current.value.asMap().keys.any { it.name.startsWith("recipient_route_") })
 
         repository.clearSessionRouteAllocations("session")
         assertNull(repository.recipientAllocation("session", route.id))
+        assertNull(repository.successfulRecipientAllocation("session", route.id))
         assertEquals(route.id, repository.routeForSession("other-session"))
 
         repository.allocateRecipient("other-session", route, route.models)
+        repository.commitRecipientWinner("other-session", route.id, route.models.last())
         assertTrue(repository.delete(route.id))
         assertNull(repository.routeForSession("other-session"))
+        assertNull(repository.successfulRecipientAllocation("other-session", route.id))
         assertFalse(store.current.value.asMap().keys.any { it.name.startsWith("recipient_route_") })
     }
 
@@ -162,6 +166,9 @@ class ModelRouteGroupRepositoryTest {
         val repository = ModelRouteGroupRepository(store)
         val first = repository.allocateRecipient("one", route, route.models)
         val second = repository.allocateRecipient("two", route, route.models)
+        repository.commitRecipientWinner("two", route.id, second)
+        repository.clearRecipientAllocation("two", route.id)
+        assertNull(repository.successfulRecipientAllocation("two", route.id))
         repository.clearSessionRouteAllocations("two")
         assertEquals(second, ModelRouteGroupRepository(store).allocateRecipient("three", route, route.models))
         assertEquals(first, repository.recipientAllocation("one", route.id))
@@ -269,6 +276,24 @@ class ModelRouteGroupRepositoryTest {
         ).awaitAll()
         assertEquals(created.toSet(), first.snapshot().toSet())
         assertEquals(2, store.commits)
+    }
+
+    @Test fun updatingRouteGroupClearsWinnerWithoutChangingRecipientAllocation() = runTest {
+        val winner = ModelRouteMember("other", "other-model")
+        val route = existing.copy(models = models + winner, strategy = ModelRouteStrategy.ORDERED)
+        val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(route))))
+        val repository = ModelRouteGroupRepository(store)
+        repository.bindRecipientAllocation("session", route.id, models.single())
+        assertEquals(true, repository.commitRecipientWinner("session", route.id, winner, expectedGroup = route))
+        assertEquals(winner, repository.recipientAllocation("session", route.id))
+        assertEquals(winner, repository.successfulRecipientAllocation("session", route.id))
+
+        val reordered = route.copy(models = route.models.reversed())
+        repository.update(reordered.id, reordered.name, reordered.models, reordered.strategy)
+        assertEquals(false, repository.commitRecipientWinner("session", route.id, winner, expectedGroup = route))
+
+        assertNull(repository.successfulRecipientAllocation("session", route.id))
+        assertEquals(winner, repository.recipientAllocation("session", route.id))
     }
 
     @Test fun missingIdsLeaveValidConfigurationUnchanged() = runTest {

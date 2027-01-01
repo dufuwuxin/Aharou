@@ -7,6 +7,7 @@ import com.aharou.feature.agent.domain.receipt.ToolCallReceiptRepository
 import com.aharou.feature.agent.domain.tool.AgentTool
 import com.aharou.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aharou.feature.agent.domain.tool.ToolPermissionManager
+import com.aharou.feature.agent.domain.tool.ToolParameter
 import com.aharou.feature.workspace.domain.FileAccessProvider
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -28,12 +29,12 @@ class PermissionGateTest {
     private val tool = object : AgentTool() {
         override val name = "test_tool"
         override val description = "Test tool"
-        override val parameters = emptyMap()
+        override val parameters: Map<String, ToolParameter> = emptyMap()
     }
     private val askTool = object : AgentTool() {
         override val name = "ask_tool"
         override val description = "Ask-policy tool"
-        override val parameters = emptyMap()
+        override val parameters: Map<String, ToolParameter> = emptyMap()
         override val permissionPolicy = ToolPermissionPolicy.ASK
     }
     private val context = AgentContext(null, null, "/workspace", null, sessionId = "session")

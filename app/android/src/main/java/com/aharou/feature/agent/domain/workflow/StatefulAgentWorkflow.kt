@@ -8,11 +8,9 @@ import com.aharou.feature.agent.domain.privacy.maskedOutboundRequest
 import com.aharou.feature.agent.domain.privacy.outboundMaskerOrNull
 import com.aharou.feature.agent.domain.privacy.restoreIfNeeded
 import com.aharou.feature.agent.domain.privacy.restoredFromOutbound
+import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import com.aharou.feature.agent.data.local.dao.LlmCallRecordDao
 import com.aharou.feature.agent.data.local.entity.LlmCallRecordEntity
-import com.aharou.feature.agent.data.remote.anthropic.AnthropicApi
-import com.aharou.feature.agent.data.remote.gemini.GeminiApi
-import com.aharou.feature.agent.data.remote.openai.OpenAIApi
 import com.aharou.feature.agent.domain.memory.MemoryCompactor
 import com.aharou.feature.agent.domain.memory.MemoryCurator
 import com.aharou.feature.agent.domain.memory.MemoryScope
@@ -25,7 +23,6 @@ import com.aharou.feature.agent.domain.notification.AgentEventInjector
 import com.aharou.feature.agent.domain.notification.AgentNotificationCenter
 import com.aharou.feature.agent.domain.notification.AgentNotificationKind
 import com.aharou.feature.agent.domain.ocr.TesseractOcrEngine
-import com.aharou.feature.agent.domain.subagent.AgentDefinition
 import com.aharou.feature.agent.domain.session.SessionUseCase
 import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aharou.feature.agent.domain.checkpoint.CheckpointManager
@@ -37,10 +34,7 @@ import com.aharou.feature.agent.domain.provider.AIProvider
 import com.aharou.feature.agent.domain.provider.AIResponse
 import com.aharou.feature.agent.domain.provider.AIStreamChunk
 import com.aharou.feature.agent.domain.provider.ProviderFailoverCoordinator
-import com.aharou.feature.agent.domain.provider.ProviderRequestLimiter
 import com.aharou.feature.agent.domain.provider.RequestRoutingAIProvider
-import com.aharou.feature.localmodel.runtime.LocalLlmEngine
-import com.aharou.feature.localmodel.runtime.LocalProvider
 import com.aharou.feature.agent.domain.tool.AgentTool
 import com.aharou.feature.agent.domain.tool.PendingPermissionBatch
 import com.aharou.feature.agent.domain.tool.StreamingAgentTool
@@ -62,28 +56,16 @@ import com.aharou.feature.settings.data.remote.ModelMetadataService
 import com.aharou.feature.settings.data.repository.CompactionModelSettingsRepository
 import com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository
 import com.aharou.feature.settings.data.repository.GeneralSettingsRepository
-import com.aharou.feature.settings.data.repository.ProviderKeyRotator
 import com.aharou.feature.settings.data.repository.TitleModelSettingsRepository
 import com.aharou.feature.settings.domain.model.AIProviderConfig
-import com.aharou.feature.agent.domain.provider.AnthropicAdapter
-import com.aharou.feature.agent.domain.provider.fixedTemperature
-import com.aharou.feature.agent.domain.provider.GeminiAdapter
-import com.aharou.feature.agent.domain.provider.AllKeysFailedException
-import com.aharou.feature.agent.domain.provider.enrichWithHttpErrorBody
-import com.aharou.feature.agent.domain.provider.KeySwitchOutcome
 import com.aharou.feature.agent.domain.middleware.RequestMiddleware
-import com.aharou.feature.agent.domain.middleware.applyProviderMiddleware
 import com.aharou.feature.agent.domain.middleware.projectMiddlewareHistory
 import com.aharou.feature.agent.domain.middleware.projectMiddlewareSystemPrompt
-import com.aharou.feature.agent.domain.middleware.applyProviderParamOverrides
 import com.aharou.feature.agent.domain.provider.isKeySwitchFailure
 import com.aharou.feature.agent.domain.provider.isQuotaExhausted
-import com.aharou.feature.agent.domain.provider.OpenAIAdapter
-import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.settings.domain.model.ModelContextPolicy
 import com.aharou.feature.agent.domain.provider.StreamApiException
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
-import com.aharou.feature.agent.domain.workflow.PluginProviderFactory
 import com.aharou.feature.agent.domain.provider.PluginAIProvider
 import com.aharou.feature.workspace.domain.FileAccessProvider
 import kotlinx.coroutines.CancellationException
@@ -115,9 +97,8 @@ private const val DELTA_THROTTLE_MS = 60L
  */
 class StatefulAgentWorkflow @Inject constructor(
     private val toolRegistry: ToolRegistry, private val aiProviderRepository: AIProviderRepository,
-    private val pluginProviderFactory: PluginProviderFactory,
-    private val openAIApi: OpenAIApi, private val anthropicApi: AnthropicApi, private val geminiApi: GeminiApi,
-    private val localLlmEngine: LocalLlmEngine, private val promptProvider: SystemPromptProvider,
+    private val providerFactory: WorkflowProviderFactory,
+    private val promptProvider: SystemPromptProvider,
     private val permissionManager: ToolPermissionManager,
     private val policyEngine: ToolPermissionPolicyEngine, private val contextCompactor: ContextCompactor,
     private val planApprovalManager: PlanApprovalManager, private val toolOutputStore: ToolOutputStore,
@@ -128,10 +109,9 @@ class StatefulAgentWorkflow @Inject constructor(
     private val generalSettingsRepository: GeneralSettingsRepository,
     private val sessionUseCase: SessionUseCase, private val messagePersistenceUseCase: MessagePersistenceUseCase,
     private val checkpointManager: CheckpointManager,
-    private val llmCallRecordDao: LlmCallRecordDao, private val keyRotator: ProviderKeyRotator,
+    private val llmCallRecordDao: LlmCallRecordDao,
     private val generatedImagePersister: GeneratedImagePersister,
     private val failoverCoordinator: ProviderFailoverCoordinator,
-    private val providerRequestLimiter: ProviderRequestLimiter,
     private val workspaceModelChain: WorkspaceModelChain, private val routeNetworkState: RouteNetworkState,
     private val agentNotificationCenter: AgentNotificationCenter, private val eventInjector: AgentEventInjector,
     private val memoryCurator: MemoryCurator, private val fileAccess: FileAccessProvider,
@@ -141,7 +121,6 @@ class StatefulAgentWorkflow @Inject constructor(
     private val reminderEngine: com.aharou.feature.agent.domain.reminder.ReminderEngine,
     private val memoryCompactor: Lazy<MemoryCompactor>,
     private val toolInjectionGate: ToolInjectionGate, // Lazy breaks compactor cycle
-    private val languageRoutingFactory: com.aharou.core.translation.LanguageRoutingProvider.Factory? = null
 ) : AgentWorkflow {
     private val requestPrefixTracker = RequestPrefixTracker()
     /** 卡死提示文案：从 prompts 文件读一次并缓存，用户可编辑该文件定制。 */
@@ -246,17 +225,36 @@ class StatefulAgentWorkflow @Inject constructor(
             val previousResults: Map<String, ToolBatchResult> = emptyMap()
         ) : AgentSideEffect
     }
+    private suspend fun wrapRequestRouting(
+        provider: AIProvider,
+        sessionId: String?,
+        session: ChatSessionEntity?,
+        routeSelection: String?,
+    ): AIProvider = routeRequestsPerRecipient(
+        provider, session, defaultModelSettingsRepository, sessionUseCase, routeSelectionOverride = routeSelection,
+    ) {
+        if (routeSelection == null) getEffectiveProvider(sessionId, reserveRoute = true) else {
+            val selected = requireNotNull(defaultModelSettingsRepository.reserveRouting(
+                session, aiProviderRepository, routeSelection))
+            routeConfiguredProvider(
+                selected, sessionId, session, providerFactory.create(selected, sessionId),
+                defaultModelSettingsRepository, aiProviderRepository, routeNetworkState,
+                createProvider = { providerFactory.create(it, sessionId) }, selectionOverride = routeSelection,
+            )
+        }
+    }
+
     private suspend fun getEffectiveProvider(sessionId: String?, reserveRoute: Boolean = false): AIProvider {
         val config = resolveProviderConfig(sessionId, reserveRoute)
             ?: error("尚未配置 AI 供应商，请到设置中添加并选择一个")
         if (!config.hasUsableApiKey) error("「${config.name}」未填写 API Key")
         if (config.effectiveModel.isBlank()) error("「${config.name}」未选择模型")
-        val provider = createStandaloneProvider(config, sessionId)
+        val provider = providerFactory.create(config, sessionId)
         val session = sessionId?.let { sessionUseCase.getSessionById(it) }
         return routeConfiguredProvider(
             config, sessionId, session, provider,
             defaultModelSettingsRepository, aiProviderRepository, routeNetworkState,
-            createProvider = { createStandaloneProvider(it, sessionId) })
+            createProvider = { providerFactory.create(it, sessionId) })
     }
 
     override fun resetModelOverride(sessionId: String) = failoverCoordinator.deactivate(sessionId)
@@ -300,25 +298,23 @@ class StatefulAgentWorkflow @Inject constructor(
             ?: error("尚未配置 AI 供应商，请到设置中添加并选择一个")
         if (!config.hasUsableApiKey) error("「${config.name}」未填写 API Key")
         if (config.effectiveModel.isBlank()) error("「${config.name}」未选择模型")
-        val provider = createStandaloneProvider(config, sessionId)
+        val provider = providerFactory.create(config, sessionId)
         val history = messagePersistenceUseCase.buildHistory(sessionId, "__manual_compress__")
         if (history.size <= 2) return false
         val session = sessionUseCase.getSessionById(sessionId)
         val domain = session?.toDomain()
-        val definition = session?.takeIf { it.parentId != null }?.subagentType
-            ?.let { promptProvider.findAgentDefinitionIncludingDisabled(it) }
+        val access = withContext(Dispatchers.IO) {
+            promptProvider.toolAccess(session?.workspacePath.orEmpty(), session?.subagentType, session?.parentId != null)
+        }
+        val definition = access.definition
         val context = AgentContext(null, null, session?.workspacePath.orEmpty(), null,
             history = history, sessionId = sessionId, mode = domain?.mode ?: AgentMode.BUILD,
             modeBeforePlan = domain?.modeBeforePlan, reasoningEffort = domain?.reasoningEffort?.apiValue,
             lastInputTokens = session?.lastInputTokens ?: 0, agentDefinition = definition)
         val toolSnapshot = toolInjectionGate.snapshotForProject(context.projectRoot)
         val allTools = toolRegistry.getAvailableTools(toolSnapshot)
-        val tools = toolInjectionGate.visible(when {
-            definition != null -> definition.filterToolNames(allTools.map { it.name }).toSet()
-                .let { allowed -> allTools.filter { it.name in allowed } }
-            session?.parentId != null -> allTools // 子代理可再派子代理，递归由 MAX_SUBAGENT_DEPTH 兜底
-            else -> allTools.filterNot { it.name == AgentDefinition.PARENT_MESSAGE_TOOL }
-        }, null, toolSnapshot)
+        val allowed = access.filterNames(allTools.map { it.name }).toSet()
+        val tools = toolInjectionGate.visible(allTools.filter { it.name in allowed }, null, toolSnapshot)
         val bootstrapTask = toolRegistry.bindTurnDiscoveryTools(tools, context)
         val compactionProvider = resolveCompactionFallbackProvider(sessionId) ?: provider
         return contextCompactor.compactIfNeeded(history, compactionTransport(compactionProvider),
@@ -326,83 +322,6 @@ class StatefulAgentWorkflow @Inject constructor(
             systemPrompt = projectSystemPrompt(provider.providerId, withContext(Dispatchers.IO) { promptProvider.build(
                 context, consumeInbox = false) }), tools = requestTools(tools,
                     context, bootstrapTask), onEvent = onEvent).compacted
-    }
-
-    /** 根据 [config] 为旁路请求创建独立 provider，并应用提供商级缓存设置。 */
-    private suspend fun createStandaloneProvider(config: AIProviderConfig, sessionId: String?): AIProvider {
-        val pluginProviderRef = config.pluginProviderRef
-        val provider: AIProvider = if (pluginProviderRef != null) {
-            pluginProviderFactory.create(pluginProviderRef, sessionId)
-        } else when (config.type) {
-            // 端侧模型：不起 HTTP，直接驱动本机 GGUF；工具调用不支持，由 LocalProvider 自己忽略。
-            ProviderType.LOCAL -> LocalProvider(localLlmEngine)
-            ProviderType.ANTHROPIC -> AnthropicAdapter(anthropicApi).also {
-                it.cacheBreakpointsEnabled = config.anthropicCacheBreakpoints
-            }
-            ProviderType.GEMINI -> GeminiAdapter(geminiApi)
-            else -> OpenAIAdapter(openAIApi).also {
-                it.chatCacheKeyEnabled = config.openaiChatCacheKey
-            }
-        }
-        // 多 Key 由轮换器决定本次用哪个（会话粘住）；无 Key 供应商（免鉴权，如本地网关）置空照发。
-        val activeKeys = config.effectiveApiKeys
-        provider.apiKey = keyRotator.activeKey(config, sessionId)
-            ?: if (activeKeys.isEmpty()) "" else error("「${config.name}」的 Key 均在冷却中，请稍后重试")
-        // 只有真正的多 Key 才需要自动切换：单 Key 冷却后没有可切换目标，只会把用户锁死一段时间。
-        val keySwitcher: (suspend (Throwable, String, Set<String>) -> KeySwitchOutcome?)? =
-            if (activeKeys.size > 1) {
-                { error, failedKey, triedKeys ->
-                    if (!error.isKeySwitchFailure(config.effectiveKeySwitchStatusCodes)) {
-                        null
-                    } else {
-                        val switched = keyRotator.reportFailure(
-                            config.id, sessionId, failedKey, triedKeys,
-                            // 额度耗尽用长冷却：这类 Key 不会几分钟就恢复，否则会被周期性反复重试。
-                            quotaExhausted = error.isQuotaExhausted()
-                        )
-                        if (switched == null) {
-                            // 原始异常此处确定被丢弃，读走 errorBody 无副作用；enrich 后 message 才带上游响应体 detail
-                            val e = error.enrichWithHttpErrorBody()
-                            throw AllKeysFailedException("「${config.name}」的 ${activeKeys.size} 个 Key 均失败：" +
-                                    "${e.message ?: e.javaClass.simpleName}", e)
-                        }
-                        KeySwitchOutcome(switched.newKey, switched.newIndex, switched.total)
-                    }
-                }
-            } else {
-                null
-            }
-        provider.keySwitcher = keySwitcher
-        provider.baseUrl = config.baseUrl
-        // 声明式中间件：模型映射只改真正发出去的模型名，UI/会话仍显示用户选的原名
-        provider.model = applyProviderMiddleware(
-            config.requestMiddleware, config.id, config.type.name, config.effectiveModel, ""
-        ).actualModel
-        provider.useFullUrl = config.useFullUrl
-        provider.useResponseApi = config.useResponseApi
-        provider.providerId = config.id
-        provider.logSessionId = sessionId
-        provider.customHeaders = config.customHeaders
-        val metadata = modelMetadataService.resolve(config.id, config.type, config.effectiveModel)
-        // 模型元数据的输出上限（models.dev limit.output）：不传时 Anthropic 会把输出卡在 adapter 兜底值上。
-        provider.maxOutputTokens =
-            (provider as? PluginAIProvider)?.capabilities?.maxOutputTokens ?: metadata.outputTokens
-        // 元数据说不接受自定义温度就不发该字段（kimi-k3、gpt-5 系带了直接 400）；允许的只发官方固定值。
-        val pluginSupportsTemperature = (provider as? PluginAIProvider)?.capabilities?.supportsCustomTemperature == true
-        val supportsTemperature = pluginSupportsTemperature || metadata.supportsCustomTemperature
-        provider.temperature = if (supportsTemperature) metadata.temperature?.toFloat() ?:
-            fixedTemperature(config.effectiveModel) else null
-        provider.topP = metadata.topP?.toFloat()?.takeIf { metadata.supportsCustomTopP &&
-            config.type != ProviderType.LOCAL }
-        applyProviderParamOverrides(config.requestMiddleware, config.id, config.type.name, provider.model, provider)
-        provider.firstByteTimeoutMs = generalSettingsRepository.firstByteTimeoutMs()
-        provider.streamIdleTimeoutMs = generalSettingsRepository.streamIdleTimeoutMs()
-        provider.maxNetworkRetries = generalSettingsRepository.maxNetworkRetries()
-        val transport = com.aharou.feature.settings.data.account.WebsiteTextProvider.wrap(provider)
-        val routed =
-            if (provider is PluginAIProvider) provider else languageRoutingFactory?.wrap(transport) ?: transport
-        val limited = providerRequestLimiter.wrap(config.id, config.maxConcurrentRequests, routed)
-        return failoverCoordinator.bindOrigin(limited, config)
     }
 
     private suspend fun middlewareConfig(providerId: String) =
@@ -474,22 +393,14 @@ class StatefulAgentWorkflow @Inject constructor(
         val workspaceRoute = workspaceModelChain.routeSelection(currentContext.sessionId); val session =
             currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }
         val resolvedProvider = chainConfig?.let {
-            routeConfiguredProvider(it, currentContext.sessionId, session,
-                createStandaloneProvider(it, currentContext.sessionId), defaultModelSettingsRepository,
-                aiProviderRepository, routeNetworkState,
-                createProvider = { createStandaloneProvider(it, currentContext.sessionId) }, selectionOverride = workspaceRoute)
-        } ?: getEffectiveProvider(currentContext.sessionId)
-        val aiProvider = routeRequestsPerRecipient(resolvedProvider, session, defaultModelSettingsRepository,
-            sessionUseCase, routeSelectionOverride = workspaceRoute) {
-            if (workspaceRoute == null) getEffectiveProvider(currentContext.sessionId, reserveRoute = true) else {
-                val selected = requireNotNull(defaultModelSettingsRepository.reserveRouting(
-                    session, aiProviderRepository, workspaceRoute))
-                routeConfiguredProvider(selected, currentContext.sessionId, session,
-                    createStandaloneProvider(selected, currentContext.sessionId), defaultModelSettingsRepository,
+            if (workspaceRoute == null) providerFactory.create(it, currentContext.sessionId) else
+                routeConfiguredProvider(it, currentContext.sessionId, session,
+                    providerFactory.create(it, currentContext.sessionId), defaultModelSettingsRepository,
                     aiProviderRepository, routeNetworkState,
-                    createProvider = { createStandaloneProvider(it, currentContext.sessionId) }, selectionOverride = workspaceRoute)
-            }
-        }
+                    createProvider = { providerFactory.create(it, currentContext.sessionId) }, selectionOverride = workspaceRoute)
+        } ?: getEffectiveProvider(currentContext.sessionId)
+        var aiProvider = if (chainConfig != null && workspaceRoute == null) resolvedProvider else
+            wrapRequestRouting(resolvedProvider, currentContext.sessionId, session, workspaceRoute)
         val metadata = modelMetadataService.configureChatModel(
             aiProvider, aiProviderRepository.getProviderById(aiProvider.providerId)?.type
         )
@@ -551,11 +462,11 @@ class StatefulAgentWorkflow @Inject constructor(
                             val session = currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }
                             state = defaultModelSettingsRepository.withRequestLock(session) {
                                 executeLlmEffect(state, currentContext, currentTools, bootstrapTask, systemPrompt,
-                                    aiProvider, llmBudget, actionQueue, emit, telemetry)
+                                    aiProvider, llmBudget, actionQueue, emit, telemetry) { aiProvider = it }
                             }
                         } else state = executeLlmEffect(state, currentContext,
                             currentTools, bootstrapTask, systemPrompt,
-                            aiProvider, llmBudget, actionQueue, emit, telemetry)
+                            aiProvider, llmBudget, actionQueue, emit, telemetry) { aiProvider = it }
                     }
                     is AgentSideEffect.RequestPermissionBatch -> {
                         permissionModeSnapshot = handlePermissionBatchEffect(toolCalls = effect.toolCalls,
@@ -623,14 +534,13 @@ class StatefulAgentWorkflow @Inject constructor(
         currentContext: AgentContext, currentTools: List<AgentTool>, bootstrapTask: Boolean,
         systemPrompt: com.aharou.feature.agent.domain.prompt.RequestPrompt,
         aiProvider: AIProvider, budget: LlmCallBudgetState, actionQueue: ArrayDeque<AgentAction>,
-        emit: suspend (AgentEvent) -> Unit, telemetry: AgentTurnTelemetry
+        emit: suspend (AgentEvent) -> Unit, telemetry: AgentTurnTelemetry,
+        onProviderChanged: (AIProvider) -> Unit,
     ): AgentSessionState {
         (aiProvider as? RequestRoutingAIProvider)?.prepareRequest()
         var state = initialState.copy(messages =
             initialState.messages + drainInsertedUserMessages(currentContext.sessionId))
-        val providerInUse = if (aiProvider is RequestRoutingAIProvider) aiProvider
-            else workspaceModelChain.current(currentContext.sessionId)?.let { createStandaloneProvider(it,
-                currentContext.sessionId) } ?: aiProvider
+        val providerInUse = aiProvider
         budget.selectProvider("${providerInUse.providerId.length}:${providerInUse.providerId}:${providerInUse.model}")
         val callMetadata = modelMetadataService.configureChatModel(
             providerInUse, aiProviderRepository.getProviderById(providerInUse.providerId)?.type
@@ -909,21 +819,38 @@ class StatefulAgentWorkflow @Inject constructor(
             flushMaskTail(); throw e
         } catch (e: Exception) {
             flushMaskTail()
+            val workspaceChainActive = workspaceModelChain.configured(currentContext.sessionId)
             if (finalResponse == null && !captureSnapshot().hasSnapshotData() &&
-                (workspaceModelChain.configured(currentContext.sessionId) ||
-                    e.isKeySwitchFailure() || e.isQuotaExhausted())) {
-                defaultModelSettingsRepository.advanceRoute(
-                    currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }, aiProviderRepository)
-                val target = if (workspaceModelChain.configured(currentContext.sessionId))
-                    workspaceModelChain.next(currentContext.sessionId)
+                (workspaceChainActive || e.isKeySwitchFailure() || e.isQuotaExhausted())) {
+                if (!workspaceChainActive) {
+                    defaultModelSettingsRepository.advanceRoute(
+                        currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }, aiProviderRepository)
+                }
+                val target = if (workspaceChainActive) workspaceModelChain.next(currentContext.sessionId)
                     else failoverCoordinator.nextForProvider(currentContext.sessionId, providerInUse)
                 if (target != null) {
                     callError = e.message ?: e.javaClass.simpleName
                     telemetry.llmStreamFailed(callId, callError ?: "unknown", 0)
                     budget.baselineUsage = 0; budget.baselineEstimate = 0
-                    val fb = createStandaloneProvider(target, currentContext.sessionId)
+                    val fallbackSessionId = currentContext.sessionId
+                    val fallbackSession = fallbackSessionId?.let { sessionUseCase.getSessionById(it) }
+                    val routeSelection = workspaceModelChain.routeSelection(fallbackSessionId)
+                    val fallbackBase = if (workspaceChainActive && routeSelection == null) {
+                        providerFactory.create(target, fallbackSessionId)
+                    } else {
+                        routeConfiguredProvider(
+                            target, fallbackSessionId, fallbackSession,
+                            providerFactory.create(target, fallbackSessionId),
+                            defaultModelSettingsRepository, aiProviderRepository, routeNetworkState,
+                            createProvider = { providerFactory.create(it, fallbackSessionId) },
+                            selectionOverride = routeSelection,
+                        )
+                    }
+                    val fb = if (workspaceChainActive && routeSelection == null) fallbackBase else
+                        wrapRequestRouting(fallbackBase, fallbackSessionId, fallbackSession, routeSelection)
+                    onProviderChanged(fb)
                     return executeLlmEffect(state, currentContext, currentTools, bootstrapTask, systemPrompt, fb,
-                        budget, actionQueue, emit, telemetry)
+                        budget, actionQueue, emit, telemetry, onProviderChanged)
                 }
             }
             if (finalResponse == null && !budget.overflowRecoveryAttempted &&
@@ -1384,7 +1311,7 @@ class StatefulAgentWorkflow @Inject constructor(
         if (model.isEmpty()) return null
         val config = aiProviderRepository.getProviderById(providerId) ?: return null
         if (!config.isEnabled || !config.hasUsableApiKey) return null
-        return createStandaloneProvider(config.copy(selectedModel = model), sessionId)
+        return providerFactory.create(config.copy(selectedModel = model), sessionId)
     }
 
     /**
@@ -1398,7 +1325,7 @@ class StatefulAgentWorkflow @Inject constructor(
         if (model.isEmpty()) return null
         val config = aiProviderRepository.getProviderById(providerId) ?: return null
         if (!config.isEnabled || !config.hasUsableApiKey) return null
-        return createStandaloneProvider(config.copy(selectedModel = model), sessionId)
+        return providerFactory.create(config.copy(selectedModel = model), sessionId)
     }
 
     /**

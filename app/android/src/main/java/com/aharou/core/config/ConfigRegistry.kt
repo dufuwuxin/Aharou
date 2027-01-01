@@ -36,20 +36,19 @@ class ConfigRegistry private constructor() {
      */
     fun resolveField(path: String): ConfigField? {
         fields[path]?.let { return it }
-        // Collection child lookup. Collection base paths are not always a
-        // single segment (`remote.connections`, `modelgroup.groups`), so
-        // match the longest registered base that prefixes `path` instead
-        // of assuming the first dot-delimited segment is the base. The id
-        // is the segment right after the base; the leaf may itself contain
-        // dots (e.g. `models.<uuid>.modality.video`).
+        // Collection bases and child IDs may contain dots, so match the
+        // longest registered base and then resolve the exact field path.
         val base = collections.keys
             .filter { path.startsWith("$it.") }
             .maxByOrNull { it.length }
             ?: return null
         val rest = path.substring(base.length + 1)
-        val id = rest.substringBefore('.')
-        if (id.isEmpty()) return null
-        return collections.getValue(base).fields(forId = id).firstOrNull { it.path == path }
+        val collection = collections.getValue(base)
+        return collection.childIds()
+            .asSequence()
+            .filter { rest.startsWith("$it.") }
+            .flatMap { collection.fields(forId = it).asSequence() }
+            .singleOrNull { it.path == path }
     }
 
     fun collection(basePath: String): ConfigCollection? = collections[basePath]
@@ -67,11 +66,9 @@ class ConfigRegistry private constructor() {
             .maxByOrNull { it.length }
             ?: return null
         val rest = path.substring(base.length + 1)
-        // 多一段就是叶子（`<base>.<id>.<sub>`），交给 resolveField。
-        if (rest.isEmpty() || rest.contains('.')) return null
-        val coll = collections.getValue(base)
-        if (rest !in coll.childIds()) return null
-        return coll to rest
+        val collection = collections.getValue(base)
+        val id = collection.childIds().singleOrNull { it == rest } ?: return null
+        return collection to id
     }
 
     /** All registered top-level field paths (excluding hidden), sorted. */

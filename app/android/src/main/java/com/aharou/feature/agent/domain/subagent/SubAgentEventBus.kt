@@ -193,6 +193,24 @@ class SubAgentEventBus @Inject constructor(
      */
     fun terminalEvent(subSessionId: String): SubAgentEvent? = terminalCache[subSessionId]
 
+    /** 只向消息事件发射结果；生命周期事件仍走 [emit]，避免工具把队列失败误报为已发送。 */
+    fun tryEmitMessage(event: SubAgentEvent): Boolean {
+        if (event.type != SubAgentEventType.MESSAGE_FROM_PARENT &&
+            event.type != SubAgentEventType.MESSAGE_FROM_SUB
+        ) return false
+        return _events.tryEmit(event)
+    }
+
+    /** 本进程是否登记过该父子关系；终态子会话仍保留关系供已发消息完成验证。 */
+    fun isDirectChild(parentSessionId: String, subSessionId: String): Boolean = synchronized(activeLock) {
+        parentOfSub[subSessionId] == parentSessionId
+    }
+
+    /** 仅允许仍活跃的直接子会话接收父级消息，防止异步竞争唤醒终态成员。 */
+    fun isActiveDirectChild(parentSessionId: String, subSessionId: String): Boolean = synchronized(activeLock) {
+        parentOfSub[subSessionId] == parentSessionId && subSessionId in _activeSubSessionIds.value
+    }
+
     companion object {
         /** 同时运行的子代理上限的默认值。实际值由 [SubAgentSettings] 给，工具层只读实例值。 */
         const val DEFAULT_MAX_RUNNING = 5

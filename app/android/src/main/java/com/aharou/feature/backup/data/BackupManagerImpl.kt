@@ -10,11 +10,9 @@ import com.aharou.feature.agent.data.local.dao.ChatSessionDao
 import com.aharou.feature.agent.data.local.dao.TodoItemDao
 import com.aharou.feature.agent.data.local.database.AgentDatabase
 import com.aharou.feature.agent.data.local.entity.AgentMessageEntity
-import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import com.aharou.feature.agent.data.local.entity.TodoItemEntity
 import com.aharou.feature.agent.domain.mcp.McpConfigRepository
 import com.aharou.feature.agent.domain.mcp.McpManager
-import com.aharou.feature.agent.domain.model.AgentMode
 import com.aharou.feature.agent.domain.permission.PermissionRulesRepository
 import com.aharou.feature.agent.domain.session.MessageArchiveStore
 import com.aharou.feature.backup.domain.AgentMessageDto
@@ -939,24 +937,6 @@ class BackupManagerImpl @Inject constructor(
         autoConnect)
     private fun RemoteMountDto.toEntity() = RemoteMountEntity(id, connectionId, remotePath, localMountPath, isActive,
         autoConnect)
-
-    private fun ChatSessionEntity.toDto() = ChatSessionDto(
-        id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
-            mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD).name,
-        modeBeforePlan = AgentMode.fromStored(modeBeforePlan)?.name, reasoningEffort = reasoningEffort,
-        providerId = providerId, model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
-        forkParentSessionId = forkParentSessionId, forkAnchorMessageId = forkAnchorMessageId
-    )
-    private fun ChatSessionDto.toEntity() = ChatSessionEntity(
-        id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
-        // Backup data cannot replace an explicit ALL selection in the session UI.
-        mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD)
-            .let { if (it == AgentMode.ALL) AgentMode.AUTO else it }.name,
-        modeBeforePlan = AgentMode.fromStored(modeBeforePlan)
-            ?.let { if (it == AgentMode.ALL) AgentMode.AUTO else it }?.name, reasoningEffort = reasoningEffort,
-        providerId = providerId, model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
-        forkParentSessionId = forkParentSessionId, forkAnchorMessageId = forkAnchorMessageId
-    )
 
     private fun AgentMessageEntity.toDto() = AgentMessageDto(
         id, sessionId, role, content, timestamp, toolCallsJson, toolCallId, toolName, toolArgs,

@@ -11,6 +11,9 @@ import com.aharou.feature.agent.domain.mcp.McpTool
 import com.aharou.feature.agent.domain.mcp.McpToolDescriptor
 import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aharou.feature.agent.domain.session.SessionUseCase
+import com.aharou.feature.agent.domain.subagent.AgentDefinition
+import com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository
+import com.aharou.feature.agent.domain.subagent.RoleToolAccess
 import com.aharou.feature.agent.domain.subagent.SubAgentWriteLease
 import com.aharou.feature.agent.domain.task.ProjectTaskExecutionCoordinator
 import com.aharou.feature.agent.domain.tool.ToolRegistry
@@ -68,6 +71,20 @@ class AgentTurnRunnerConcurrencyTest {
         assertTrue(fixture.observedTools.any { it === sessionWorkspaceTool })
         assertFalse(fixture.observedTools.any { it === activeWorkspaceTool })
         coVerify(exactly = 1) { fixture.mcpManager.toolsForWorkspace("/workspace/a") }
+    }
+
+    @Test fun mainSessionNeverReceivesAnotherRolesPrivateTool() = runBlocking {
+        val fixture = Fixture()
+        val role = AgentDefinition("review", "", privateTools = listOf("privateRead"), prompt = "read")
+        every { fixture.roles.toolAccess("/workspace/a", null, false) } returns
+            RoleToolAccess(listOf(role), null, false)
+        val privateRead = mockk<AgentTool> { every { name } returns "privateRead" }
+        val publicRead = mockk<AgentTool> { every { name } returns "readFile" }
+        every { fixture.registry.getAvailableTools(any()) } returns listOf(privateRead, publicRead)
+        coEvery { fixture.mcpManager.toolsForWorkspace(any()) } returns emptyList()
+        fixture.turn("a") { emit(AgentEvent.Completed) }
+        fixture.runner.run(fixture.request("a").copy(projectRoot = "/workspace/a")).collect()
+        assertEquals(listOf(publicRead), fixture.observedTools)
     }
 
     @Test fun missingSessionStopsBeforeWorkspaceOrModelExecution() = runBlocking {
@@ -462,6 +479,7 @@ class AgentTurnRunnerConcurrencyTest {
         val coordinator = ProjectTaskExecutionCoordinator()
         val tasks = mockk<ProjectTaskRepository>(relaxed = true)
         val workflow = mockk<AgentWorkflow>()
+        val roles = mockk<AgentDefinitionRepository>()
         val registry = mockk<ToolRegistry>(relaxed = true)
         val mcpManager = mockk<McpManager>(relaxed = true)
         val gate = mockk<ToolInjectionGate>(relaxed = true)
@@ -528,9 +546,12 @@ class AgentTurnRunnerConcurrencyTest {
                 }
             }
             every { gate.visible(any(), any(), any()) } answers { firstArg() }
+            every { roles.toolAccess(any(), any(), any()) } answers {
+                RoleToolAccess(emptyList(), secondArg(), thirdArg())
+            }
             runner = AgentTurnRunner(workflow, registry, mcpManager, mockk(relaxed = true), mockk(relaxed = true),
                 mockk(relaxed = true), sessions, coordinator, tasks, persistence,
-                mockk<CheckpointManager>(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+                mockk<CheckpointManager>(relaxed = true), roles, mockk(relaxed = true),
                 leases, workspaces, questions, gate, androidContext)
         }
 

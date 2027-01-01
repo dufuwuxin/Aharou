@@ -4,10 +4,16 @@ import android.app.Application
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,7 +21,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import com.aharou.R
 import com.aharou.core.util.FileLogger
@@ -33,6 +45,7 @@ import com.aharou.feature.plugin.domain.model.InstalledPlugin
 import com.aharou.feature.plugin.domain.model.PluginManifest
 import com.aharou.feature.plugin.domain.model.PluginStatus
 import com.aharou.feature.plugin.domain.model.ProcessPluginSpec
+import com.aharou.feature.settings.presentation.ExtensionsViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -62,6 +75,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 
 @RunWith(RobolectricTestRunner::class)
@@ -207,6 +221,81 @@ class PluginOfficialMarketPanelTest {
                 assertTrue("$id must disclose $disclosure", disclosure in text)
             }
         }
+    }
+
+    @Test
+    fun settingsSectionShowsOfficialMarketByDefaultAndRestoresManualTabSelection() {
+        // Preloaded mocks keep the real section off Hilt and remote markets in this activity.
+        val sectionOwner = object : ViewModelStoreOwner {
+            override val viewModelStore = compose.activity.viewModelStore
+        }
+        val factory = viewModelFactory {
+            initializer {
+                mockk<PluginViewModel>(relaxUnitFun = true) {
+                    every { plugins } returns MutableStateFlow(emptyList())
+                    every { hostView } returns MutableStateFlow(null)
+                    every { hostPanelOpen } returns MutableStateFlow(false)
+                    every { compileOutput } returns MutableStateFlow("")
+                    every { busyId } returns MutableStateFlow(null)
+                    every { event } returns MutableStateFlow(null)
+                }
+            }
+            initializer {
+                mockk<ExtensionsViewModel>(relaxUnitFun = true) {
+                    every { busyId } returns MutableStateFlow(null)
+                    every { event } returns MutableStateFlow(null)
+                }
+            }
+            initializer {
+                mockk<OperitMarketViewModel>(relaxUnitFun = true) {
+                    every { state } returns MutableStateFlow(OperitMarketState())
+                }
+            }
+            initializer {
+                mockk<DshMarketViewModel>(relaxUnitFun = true) {
+                    every { state } returns MutableStateFlow(DshMarketState())
+                }
+            }
+            initializer {
+                mockk<PluginPromptViewModel>(relaxUnitFun = true) {
+                    every { draft } returns MutableStateFlow(null)
+                }
+            }
+            initializer { mockk<NpmMarketViewModel>(relaxUnitFun = true) }
+            initializer { mockk<RevericMarketViewModel>(relaxUnitFun = true) }
+        }
+        compose.runOnUiThread {
+            val provider = ViewModelProvider.create(sectionOwner, factory)
+            provider[PluginViewModel::class]
+            provider[ExtensionsViewModel::class]
+            provider[OperitMarketViewModel::class]
+            provider[DshMarketViewModel::class]
+            provider[PluginPromptViewModel::class]
+            provider[NpmMarketViewModel::class]
+            provider[RevericMarketViewModel::class]
+        }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides sectionOwner) {
+                    PluginSettingsSection()
+                }
+            }
+        }
+
+        val search = compose.onNodeWithTag("plugin_official_search")
+        compose.onNodeWithText(compose.activity.getString(R.string.plugin_official_tab))
+            .assertIsSelected().assertIsDisplayed()
+        search.assertIsDisplayed()
+
+        val installedTab = compose.onNode(
+            hasText(compose.activity.getString(R.string.plugin_tab_installed)) and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab),
+        )
+        installedTab.performScrollTo().performClick().assertIsSelected()
+        restoration.emulateSavedInstanceStateRestore()
+        installedTab.assertIsSelected()
+        search.assertDoesNotExist()
     }
 
     @Test

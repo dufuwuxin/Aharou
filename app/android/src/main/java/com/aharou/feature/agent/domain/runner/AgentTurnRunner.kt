@@ -14,7 +14,6 @@ import com.aharou.feature.agent.domain.model.ReasoningEffort
 import com.aharou.feature.agent.domain.model.WorkspaceRef
 import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aharou.feature.agent.domain.session.SessionUseCase
-import com.aharou.feature.agent.domain.subagent.AgentDefinition
 import com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository
 import com.aharou.feature.agent.domain.subagent.SubAgentEvent
 import com.aharou.feature.agent.domain.subagent.SubAgentEventBus
@@ -302,14 +301,6 @@ class AgentTurnRunner @Inject constructor(
         }
         val sessionDomain = sessionEntity.toDomain()
         val mode = sessionDomain.mode
-        // 子会话的 subagentType 存的是自定义 agent 名；能查到定义时提示词与工具集都按它组装。
-        // 子会话的 subagentType 存的是自定义 agent 名；能查到定义时提示词与工具集都按它组装。
-        // 定义来自目录扫描（远程模式经 SFTP），故切到 IO，避免阻塞主线程。
-        val agentDefinition = withContext(Dispatchers.IO) {
-            sessionEntity.takeIf { it.parentId != null }
-                ?.subagentType
-                ?.let { agentDefinitionRepository.findIncludingDisabled(it) }
-        }
         val isSub = sessionEntity.parentId != null
 
         // 工作区：名称 + 路径一起给模型——`~/workspace` 是每个工作区都有的别名，光看它认不出是哪个仓库。
@@ -319,6 +310,12 @@ class AgentTurnRunner @Inject constructor(
         val effectiveProjectRoot = turn.projectRoot.takeIf { it.isNotBlank() }
             ?: sessionDomain.workspacePath.takeIf { it.isNotBlank() }
             ?: workspaceRepository.current.value?.path.orEmpty()
+        // 子会话的 subagentType 存的是自定义 agent 名；能查到定义时提示词与工具集都按它组装。
+        // 定义来自目录扫描（远程模式经 SFTP），故切到 IO，避免阻塞主线程。
+        val access = withContext(Dispatchers.IO) {
+            agentDefinitionRepository.toolAccess(effectiveProjectRoot, sessionEntity.subagentType, isSub)
+        }
+        val agentDefinition = access.definition
         val workspace = effectiveProjectRoot.takeIf { it.isNotBlank() }?.let(::workspaceRef)
         val previousWorkspace = workspace?.let { lastWorkspaceBySession.put(sessionId, it) }
         val switchedFrom =
@@ -363,15 +360,8 @@ class AgentTurnRunner @Inject constructor(
         val toolSnapshot = toolInjectionGate.snapshotForProject(effectiveProjectRoot)
         val allTools = toolRegistry.getAvailableTools(toolSnapshot)
             .filterNot { it.name.startsWith("mcp__") } + mcpManager.toolsForWorkspace(effectiveProjectRoot)
-        val permittedTools = when {
-            agentDefinition != null -> {
-                val allowed = agentDefinition.filterToolNames(allTools.map { it.name }).toSet()
-                allTools.filter { it.name in allowed }
-            }
-            isSub -> allTools // 子代理可再派子代理，递归由 MAX_SUBAGENT_DEPTH 兜底
-            else -> allTools.filterNot { it.name == AgentDefinition.PARENT_MESSAGE_TOOL }
-        }
-
+        val allowed = access.filterNames(allTools.map { it.name }).toSet()
+        val permittedTools = allTools.filter { it.name in allowed }
         val tools = toolInjectionGate.visible(permittedTools, agentContext.currentUserText, toolSnapshot)
 
         val pendingTools = mutableMapOf<String, PendingTool>()

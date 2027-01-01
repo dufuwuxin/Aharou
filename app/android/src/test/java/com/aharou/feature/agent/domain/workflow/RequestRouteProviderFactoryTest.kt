@@ -85,6 +85,112 @@ class RequestRouteProviderFactoryTest {
         assertEquals("m2", routed.model)
     }
 
+    @Test fun ordinaryOrderedRouteStartsFromFirstMemberAfterFallback() = runTest {
+        val fixture = Fixture(ModelRouteStrategy.ORDERED)
+        val routed = fixture.providerFor("ordered", explicit = true)
+        fixture.failNextPrimary = true
+
+        assertEquals("p2/m2", fixture.request(routed))
+        assertEquals(ModelRouteMember("p2", "m2"), fixture.groups.recipientAllocation("ordered", fixture.group.id))
+        assertEquals("p1/m1", fixture.request(routed))
+        assertEquals(listOf("p1", "p2", "p1"), fixture.requested.map { it.providerId })
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun workspaceRouteWinnerDoesNotReplaceSessionRouteBinding() = runTest {
+        val oldGroup = ModelRouteGroup("old", "Old route", listOf(ModelRouteMember("old-provider", "old-model")))
+        val workspaceGroup = ModelRouteGroup(
+            "workspace", "Workspace route", listOf(ModelRouteMember("p1", "m1"), ModelRouteMember("p2", "m2")),
+            strategy = ModelRouteStrategy.ORDERED, retryOtherOnFailure = true,
+        )
+        val groups = ModelRouteGroupRepository(MemoryStore(preferencesOf(
+            stringPreferencesKey("groups_json") to ModelRouteGroupCodec.encode(listOf(oldGroup, workspaceGroup)),
+        )))
+        groups.commitRecipientRoute("session", oldGroup.id, ModelRouteMember("old-provider", "old-model"))
+        groups.allocateRecipient(
+            "session", workspaceGroup, workspaceGroup.models, preferred = ModelRouteMember("p2", "m2"),
+        )
+        val defaults = DefaultModelSettingsRepository(
+            RuntimeEnvironment.getApplication(), groups, RouteGroupAllocation(null),
+        )
+        val sessions = mockk<SessionUseCase>()
+        val session = ChatSessionEntity("session", "Session", 0, 0)
+        coEvery { sessions.getSessionById("session") } returns session
+        val providers = mockk<AIProviderRepository>()
+        val configs = listOf("p1" to "m1", "p2" to "m2").map { (id, model) ->
+            AIProviderConfig(id, id, ProviderType.OPENAI, "fixture", baseUrl = "https://example.invalid",
+                defaultModel = model, models = listOf(model))
+        }
+        val disabled = mutableSetOf<String>()
+        coEvery { providers.getProviderById(any()) } answers {
+            configs.firstOrNull { it.id == firstArg<String>() }?.let { it.copy(isEnabled = it.id !in disabled) }
+        }
+        val networkState = mockk<RouteNetworkState>()
+        coEvery { networkState.isWifiConnected() } returns false
+        val requested = mutableListOf<String>()
+        var failFirstPrimary = true
+        var reorderOnNextRequest = false
+        val reorderedGroup = workspaceGroup.copy(models = workspaceGroup.models.reversed())
+        val backends = configs.associate { config ->
+            val backend = mockk<AIProvider>(relaxed = true)
+            every { backend.providerId } returns config.id
+            every { backend.model } returns config.effectiveModel
+            every { backend.completeStream(any(), any(), any(), any()) } returns flow {
+                requested += "${config.id}/${config.effectiveModel}"
+                if (config.id == "p1" && failFirstPrimary) {
+                    failFirstPrimary = false
+                    throw IOException("primary unavailable")
+                }
+                if (reorderOnNextRequest) {
+                    reorderOnNextRequest = false
+                    groups.update(
+                        reorderedGroup.id, reorderedGroup.name, reorderedGroup.models, reorderedGroup.strategy,
+                        reorderedGroup.retryOtherOnFailure, reorderedGroup.raceAllModels, reorderedGroup.raceWifiOnly,
+                    )
+                }
+                emit(AIStreamChunk.Final(AIResponse("${config.id}/${config.effectiveModel}")))
+            }
+            config.id to backend
+        }
+        val routed = routeRequestsPerRecipient(
+            backends.getValue("p1"), session, defaults, sessions, routeSelectionOverride = workspaceGroup.selectionId,
+        ) {
+            val selected = requireNotNull(defaults.reserveRouting(session, providers, workspaceGroup.selectionId))
+            routeConfiguredProvider(
+                selected = selected, sessionId = session.id, session = session,
+                primary = backends.getValue(selected.id), defaults = defaults, providers = providers,
+                networkState = networkState, createProvider = { backends.getValue(it.id) },
+                selectionOverride = workspaceGroup.selectionId,
+            )
+        }
+
+        assertEquals(ModelRouteMember("p2", "m2"), groups.recipientAllocation("session", workspaceGroup.id))
+        repeat(2) {
+            val result = routed.completeStream("", emptyList(), emptyList(), null).toList()
+                .filterIsInstance<AIStreamChunk.Final>().single().response.content
+            assertEquals("p2/m2", result)
+        }
+        assertEquals(oldGroup.id, groups.routeForSession("session"))
+        assertEquals(ModelRouteMember("p2", "m2"), groups.recipientAllocation("session", workspaceGroup.id))
+        assertEquals(ModelRouteMember("p2", "m2"), groups.successfulRecipientAllocation("session", workspaceGroup.id))
+
+        disabled += "p2"
+        val result = routed.completeStream("", emptyList(), emptyList(), null).toList()
+            .filterIsInstance<AIStreamChunk.Final>().single().response.content
+        assertEquals("p1/m1", result)
+        assertEquals(listOf("p1/m1", "p2/m2", "p2/m2", "p1/m1"), requested)
+        assertEquals(ModelRouteMember("p1", "m1"), groups.recipientAllocation("session", workspaceGroup.id))
+        assertEquals(oldGroup.id, groups.routeForSession("session"))
+
+        reorderOnNextRequest = true
+        val staleResponse = routed.completeStream("", emptyList(), emptyList(), null).toList()
+            .filterIsInstance<AIStreamChunk.Final>().single().response.content
+        assertEquals("p1/m1", staleResponse)
+        assertEquals(null, groups.successfulRecipientAllocation("session", workspaceGroup.id))
+        assertEquals(ModelRouteMember("p1", "m1"), groups.recipientAllocation("session", workspaceGroup.id))
+        assertEquals(oldGroup.id, groups.routeForSession("session"))
+    }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun reservationsShareAcrossRecipientsWithoutHoldingTheNetworkLock() = runTest {
         val expectedResults = mapOf("p1" to "p1/m1", "p2" to "p2/m2")

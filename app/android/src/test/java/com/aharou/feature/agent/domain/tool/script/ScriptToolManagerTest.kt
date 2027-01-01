@@ -97,6 +97,22 @@ class ScriptToolManagerTest {
         assertEquals(legacy.command, legacyTool.buildPermissionRequest("legacy", legacyArgs, "preview").summary)
     }
 
+    @Test fun scopedScriptConfigCannotListReadOrRemoveAnotherRolesTool() {
+        val manager = newManager(ToolRegistry())
+        val script = ScriptToolDefinition("private", "Private", "printf safe")
+        manager.add(script)
+        val owner = com.aharou.feature.agent.domain.subagent.AgentDefinition(
+            "owner", "", privateTools = listOf(script.toolName), prompt = "run")
+        val scoped = ConfigRegistry.isolated()
+        ConfigScriptToolFields(manager).registerInto(scoped,
+            com.aharou.feature.agent.domain.subagent.RoleToolAccess(listOf(owner), null, false))
+        val scripts = requireNotNull(scoped.collection("script_tools"))
+        assertTrue(scripts.childIds().isEmpty())
+        assertTrue(scripts.fields(script.name).isEmpty())
+        assertTrue(runCatching { scripts.remove(script.name) }.isFailure)
+        assertEquals(script, manager.definitions.value.single())
+    }
+
     @Test fun templateModeAndParameterSchemaPersistThroughConfigAndReload() {
         val manager = newManager(ToolRegistry())
         manager.add(ScriptToolDefinition("templated", "Run template", "printf %s {{text}}"))

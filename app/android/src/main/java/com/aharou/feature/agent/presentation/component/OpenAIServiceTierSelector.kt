@@ -1,5 +1,7 @@
 package com.aharou.feature.agent.presentation.component
 
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -17,9 +19,17 @@ import com.aharou.feature.settings.presentation.SettingsViewModel
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ProviderType
 
-internal fun saveOpenAIServiceTier(provider: AIProviderConfig?, tier: String?, settings: SettingsViewModel?) {
+internal suspend fun saveOpenAIServiceTier(
+    provider: AIProviderConfig?, tier: String?, settings: SettingsViewModel?, context: Context
+) {
     val selected = provider?.takeIf { it.type == ProviderType.OPENAI } ?: return
-    settings?.saveProvider(selected.copy(customHeaders = OpenAIServiceTier.select(selected.customHeaders, tier)))
+    try {
+        settings?.saveProvider(selected.copy(customHeaders = OpenAIServiceTier.select(selected.customHeaders, tier)))
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        Toast.makeText(context, R.string.provider_service_tier_failed, Toast.LENGTH_SHORT).show()
+    }
 }
 
 @Composable

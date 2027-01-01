@@ -59,6 +59,20 @@ class FlatSettingsNoVoiceTest(unittest.TestCase):
         for declaration in ("private fun shareFile(", "private fun SkillImportResultDialog(", "private fun SkillImportError.messageRes("):
             self.assertIn(declaration, text)
 
+    def test_no_pet_activation_or_registration(self):
+        manifest = ET.parse(ROOT / "app/android/src/main/AndroidManifest.xml")
+        names = {element.get("{http://schemas.android.com/apk/res/android}name", "")
+                 for element in manifest.iter()}
+        self.assertFalse(any(".pet." in name for name in names))
+        for file, symbols in {
+            "MainActivity.kt": ("PetOverlayService",),
+            "AIEditorApp.kt": ("ConfigPetFields", "configPetFields"),
+            "di/AgentModule.kt": ("PetAvatarTool", '"petAvatar"'),
+        }.items():
+            text = (SRC / file).read_text()
+            for symbol in symbols:
+                self.assertNotIn(symbol, text, file)
+
     def test_no_pet_call_state_or_widget_voice_binding(self):
         pet = (SRC / "feature/pet/PetOverlay.kt").read_text()
         for symbol in ("setCallState", "inCall", "pet_menu_call", "ic_pet_mic"):

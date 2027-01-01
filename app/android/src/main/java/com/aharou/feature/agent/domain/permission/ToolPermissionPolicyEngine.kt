@@ -2,6 +2,7 @@ package com.aharou.feature.agent.domain.permission
 
 import com.aharou.feature.agent.domain.tool.AgentTool
 import com.aharou.feature.agent.domain.tool.ToolCapability
+import com.aharou.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aharou.feature.settings.data.repository.ToolSafetySettingsRepository
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -365,6 +366,13 @@ class ToolPermissionPolicyEngine @Inject constructor(
                     rememberDisabledReason = "该工具会修改 Agent 配置、容器环境或调用外部动态工具，为降低误授权风险，仅支持单次放行",
                     mandatoryApproval = true
                 ),
+                sessionId, toolName, risk
+            )
+        }
+        // 工具显式 ASK 不被运行模式或已记忆 ALLOW 覆盖，逐次要求用户确认。
+        if (tool?.effectivePermissionPolicy(mode) == ToolPermissionPolicy.ASK) {
+            return audit(
+                EvalResult(Verdict.ASK, emptyList(), mandatoryApproval = true),
                 sessionId, toolName, risk
             )
         }

@@ -14,17 +14,13 @@ import com.aharou.feature.agent.data.local.dao.TodoItemDao
 import com.aharou.feature.agent.data.local.dao.ToolCallReceiptDao
 import com.aharou.feature.agent.data.local.session.MessageUseCaseTranscriptSource
 import com.aharou.feature.agent.data.local.session.RoomSessionTreeSource
-import com.aharou.feature.agent.domain.receipt.ToolCallReceiptRepository
 import com.aharou.feature.settings.data.local.dao.AIProviderDao
-import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import com.aharou.feature.agent.data.local.database.AgentDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.aharou.feature.agent.data.remote.anthropic.AnthropicApi
 import com.aharou.feature.agent.data.remote.gemini.GeminiApi
 import com.aharou.feature.agent.data.remote.openai.OpenAIApi
 import com.aharou.feature.agent.domain.container.CommandEngine
-import com.aharou.feature.agent.domain.memory.MemoryCompactor
-import com.aharou.feature.agent.domain.memory.MemoryCurator
 import com.aharou.feature.agent.domain.container.DelegatingCommandEngine
 import com.aharou.feature.agent.domain.container.RemoteSshConnection
 import com.aharou.feature.agent.domain.container.SharedPrefsSshHostKeyStore
@@ -35,7 +31,6 @@ import com.aharou.feature.settings.data.repository.ExecutionModeHolder
 import com.aharou.feature.agent.domain.tool.file.ReadFileTool
 import com.aharou.feature.agent.domain.tool.file.ElfAnalysisTool
 import com.aharou.feature.agent.domain.tool.file.FileAnalysisTool
-import com.aharou.feature.agent.domain.tool.pet.PetAvatarTool
 import com.aharou.feature.agent.domain.tool.file.SendFileTool
 import com.aharou.feature.agent.domain.tool.file.GenerateImageTool
 import com.aharou.feature.agent.domain.tool.file.ViewImageTool
@@ -62,22 +57,16 @@ import com.aharou.feature.agent.domain.tool.subagent.ObserveTool
 import com.aharou.feature.agent.domain.subagent.SessionTranscriptSource
 import com.aharou.feature.agent.domain.subagent.SessionTreeSource
 import com.aharou.feature.agent.domain.personal.PersonalContextTool
-import com.aharou.feature.agent.domain.prompt.SystemPromptProvider
 import com.aharou.feature.agent.domain.workflow.AgentWorkflow
-import com.aharou.feature.agent.domain.tool.ToolPermissionManager
-import com.aharou.feature.agent.domain.permission.ToolPermissionPolicyEngine
 import com.aharou.feature.agent.domain.tool.ToolCallGuard
 import com.aharou.feature.agent.domain.tool.custom.AharouToolStorageLocator
 import com.aharou.feature.agent.domain.tool.custom.CustomToolRuntime
 import com.aharou.feature.agent.domain.tool.custom.CustomToolSource
-import com.aharou.feature.agent.domain.tool.custom.ToolInjectionGate
 import com.aharou.feature.agent.domain.tool.custom.ToolStorageLocator
 import com.aharou.feature.agent.domain.tool.ToolRegistry
 import com.aharou.feature.agent.domain.tool.javascript.JavascriptTool
 import com.aharou.feature.agent.domain.tool.memory.CloudMemorySearchTool
 import com.aharou.feature.agent.domain.tool.ToolSearchTool
-import com.aharou.feature.agent.domain.tool.ToolOutputStore
-import com.aharou.feature.settings.data.remote.ModelMetadataService
 import com.aharou.feature.terminal.domain.DelegatingTerminalSessionProvider
 import com.aharou.feature.terminal.domain.RemoteTerminalSessionManager
 import com.aharou.feature.terminal.domain.TerminalSessionManager
@@ -109,40 +98,24 @@ import javax.inject.Singleton
 
 import com.aharou.core.db.MigrationLoader
 import com.aharou.core.util.FileLogger
-import com.aharou.feature.agent.domain.checkpoint.CheckpointManager
 import com.aharou.feature.agent.domain.notification.AgentEventInjector
-import com.aharou.feature.agent.domain.notification.AgentNotificationCenter
 import com.aharou.feature.agent.domain.notification.DefaultAgentEventInjector
 import com.aharou.feature.agent.domain.session.MessagePersistenceUseCase
-import com.aharou.feature.agent.domain.session.SessionUseCase
 import com.aharou.feature.agent.domain.tool.config.ConfigTool
 import com.aharou.feature.agent.domain.tool.a11y.A11yTool
 import com.aharou.feature.agent.domain.tool.app.OpenAppTool
 import com.aharou.feature.agent.domain.tool.vdisplay.VdTool
 import com.aharou.feature.agent.domain.tool.mcp.ManageMcpTool
 import com.aharou.feature.agent.domain.tool.memory.MemoryTool
-import com.aharou.feature.agent.domain.tool.mode.PlanApprovalManager
 import com.aharou.feature.agent.domain.tool.mode.PlanModeTool
 import com.aharou.feature.agent.domain.tool.search.WebFetchTool
 import com.aharou.feature.agent.domain.tool.search.WebSearchTool
 import com.aharou.feature.agent.domain.tool.session.SessionTool
 import com.aharou.feature.agent.domain.tool.session.ProjectTaskTool
 import com.aharou.feature.browser.BrowserTool
-import com.aharou.feature.agent.domain.workflow.ContextCompactor
-import com.aharou.feature.agent.domain.workflow.GeneratedImagePersister
-import com.aharou.feature.agent.domain.ocr.TesseractOcrEngine
-import com.aharou.feature.agent.domain.provider.ProviderFailoverCoordinator
-import com.aharou.feature.agent.domain.provider.ProviderRequestLimiter
 import com.aharou.feature.agent.domain.workflow.StatefulAgentWorkflow
-import com.aharou.feature.localmodel.runtime.LocalLlmEngine
-import com.aharou.feature.settings.data.repository.CompactionModelSettingsRepository
-import com.aharou.feature.settings.data.repository.DefaultModelSettingsRepository
-import com.aharou.feature.settings.data.repository.GeneralSettingsRepository
-import com.aharou.feature.settings.data.repository.ProviderKeyRotator
-import com.aharou.feature.settings.data.repository.TitleModelSettingsRepository
 import com.aharou.feature.workspace.data.local.dao.RemoteConnectionDao
 import com.aharou.feature.workspace.data.repository.WorkspaceRepository
-import com.aharou.feature.vault.VaultRepository
 
 private const val CONNECT_SECONDS = 120L
 private const val WRITE_SECONDS = 120L
@@ -498,7 +471,6 @@ object AgentModule {
         projectTaskTool: ProjectTaskTool,
         deviceTool: DeviceTool,
         personalContextTool: PersonalContextTool,
-        petAvatarTool: PetAvatarTool,
         diagnosticsTool: DiagnosticsTool,
         codeStructureTool: CodeStructureTool,
         gitBlameTool: GitBlameTool,
@@ -549,7 +521,6 @@ object AgentModule {
             register("project_tasks", projectTaskTool)
             register("device", deviceTool)
             register("personal_context", personalContextTool)
-            register("petAvatar", petAvatarTool)
             register("diagnostics", diagnosticsTool)
             register("code_structure", codeStructureTool)
             register("git_blame", gitBlameTool)
@@ -575,87 +546,5 @@ object AgentModule {
 
     @Provides
     @Singleton
-    fun provideAgentWorkflow(
-        toolRegistry: ToolRegistry,
-        aiProviderRepository: AIProviderRepository,
-        pluginProviderFactory: com.aharou.feature.agent.domain.workflow.PluginProviderFactory,
-        openAIApi: OpenAIApi,
-        anthropicApi: AnthropicApi,
-        geminiApi: GeminiApi,
-        localLlmEngine: LocalLlmEngine,
-        promptProvider: SystemPromptProvider,
-        permissionManager: ToolPermissionManager,
-        policyEngine: ToolPermissionPolicyEngine,
-        contextCompactor: ContextCompactor,
-        planApprovalManager: PlanApprovalManager,
-        toolOutputStore: ToolOutputStore,
-        modelMetadataService: ModelMetadataService,
-        compactionModelSettingsRepository: CompactionModelSettingsRepository,
-        titleModelSettingsRepository: TitleModelSettingsRepository,
-        defaultModelSettingsRepository: DefaultModelSettingsRepository,
-        generalSettingsRepository: GeneralSettingsRepository,
-        sessionUseCase: SessionUseCase,
-        messagePersistenceUseCase: MessagePersistenceUseCase,
-        checkpointManager: CheckpointManager,
-        llmCallRecordDao: LlmCallRecordDao,
-        keyRotator: ProviderKeyRotator,
-        generatedImagePersister: GeneratedImagePersister,
-        failoverCoordinator: ProviderFailoverCoordinator,
-        providerRequestLimiter: ProviderRequestLimiter,
-        workspaceModelChain: com.aharou.feature.agent.domain.workflow.WorkspaceModelChain,
-        routeNetworkState: com.aharou.feature.agent.domain.workflow.RouteNetworkState,
-        agentNotificationCenter: AgentNotificationCenter,
-        eventInjector: AgentEventInjector,
-        memoryCurator: MemoryCurator,
-        memoryCompactor: Lazy<MemoryCompactor>,
-        toolInjectionGate: ToolInjectionGate,
-        fileAccess: FileAccessProvider,
-        receiptRepository: ToolCallReceiptRepository,
-        ocrEngine: TesseractOcrEngine,
-        injectedContexts: com.aharou.feature.agent.domain.prompt.InjectedContextStore,
-        vault: VaultRepository,
-        reminderEngine: com.aharou.feature.agent.domain.reminder.ReminderEngine,
-        languageRoutingFactory: com.aharou.core.translation.LanguageRoutingProvider.Factory
-    ): AgentWorkflow {
-        return StatefulAgentWorkflow(
-            toolRegistry,
-            aiProviderRepository,
-            pluginProviderFactory,
-            openAIApi,
-            anthropicApi,
-            geminiApi,
-            localLlmEngine,
-            promptProvider,
-            permissionManager,
-            policyEngine,
-            contextCompactor,
-            planApprovalManager,
-            toolOutputStore,
-            modelMetadataService,
-            compactionModelSettingsRepository,
-            titleModelSettingsRepository,
-            defaultModelSettingsRepository,
-            generalSettingsRepository,
-            sessionUseCase,
-            messagePersistenceUseCase,
-            checkpointManager,
-            llmCallRecordDao,
-            keyRotator,
-            generatedImagePersister,
-            failoverCoordinator,
-            providerRequestLimiter,
-            workspaceModelChain,
-            routeNetworkState,
-            agentNotificationCenter,
-            eventInjector,
-            memoryCurator,
-            fileAccess,
-            receiptRepository,
-            ocrEngine,
-            injectedContexts,
-            vault,
-            reminderEngine,
-            memoryCompactor, toolInjectionGate, languageRoutingFactory
-        )
-    }
+    fun provideAgentWorkflow(workflow: StatefulAgentWorkflow): AgentWorkflow = workflow
 }

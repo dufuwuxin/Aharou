@@ -55,6 +55,7 @@ class ConfigTool @Inject constructor(
     private val pluginFields: dagger.Lazy<com.aharou.feature.plugin.data.ConfigPluginFields>? = null,
     private val writeLease: com.aharou.feature.agent.domain.subagent.SubAgentWriteLease =
         com.aharou.feature.agent.domain.subagent.SubAgentWriteLease(),
+    private val scriptFields: dagger.Lazy<com.aharou.feature.agent.data.ConfigScriptToolFields>? = null,
 ) : AgentTool() {
 
     private companion object {
@@ -134,6 +135,27 @@ class ConfigTool @Inject constructor(
         val action = (args["action"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
             ?: return ToolResult.Error("缺少 action（list / get / set）", "MISSING_ACTION")
         val path = (args["path"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        if (!mainAgent && (path == "mcp.servers" || path.startsWith("mcp.servers."))) {
+            return ToolResult.Error("MCP server settings are unavailable to non-main agents", "MCP_CONFIG_RESTRICTED")
+        }
+        if (!mainAgent && isScriptToolPath(path) && (action == "add" || action == "remove")) {
+            return ToolResult.Error("仅主代理可修改全局脚本工具集合", "SCRIPT_TOOL_ADMIN_DENIED")
+        }
+        val hasRoleScope = !workspace.isNullOrBlank() && !agentContext?.sessionId.isNullOrBlank() && roleFields != null
+        val roleScopedPath = isRoleScopedPath(path)
+        if (roleScopedPath && !hasRoleScope) {
+            return ToolResult.Error("角色资源需要有效的会话与工作区作用域", "ROLE_SCOPE_REQUIRED")
+        }
+        if ((isScriptToolPath(path) && scriptFields == null) ||
+            (path.startsWith("skill.") && skillFields == null) ||
+            ((path == "tool.overrides" || path.startsWith("tool.overrides.")) && toolFields == null)) {
+            return ToolResult.Error("角色资源配置无法建立会话作用域", "ROLE_SCOPE_REQUIRED")
+        }
+        val roleAccess = if (hasRoleScope) requireNotNull(roleFields)
+            .forWorkspace(requireNotNull(workspace)).toolAccess(
+                agentContext?.agentDefinition?.name,
+                agentContext?.agentDefinition != null,
+            ) else null
         if (path.startsWith(com.aharou.core.config.TeamEditCapability.PREFIX)) {
             return teamCapabilityRequest(
                 context,
@@ -206,10 +228,14 @@ class ConfigTool @Inject constructor(
                             }
                         }.registerInto(registry)
                     }
+                isScriptToolPath(path) && workspace != null && scriptFields != null ->
+                    ConfigRegistry.isolated().also { scriptFields.get().registerInto(it, requireNotNull(roleAccess)) }
                 path.startsWith("skill.") && workspace != null && skillFields != null -> ConfigRegistry.isolated()
-                    .also { skillFields.get().forWorkspace(workspace).registerInto(it) }
-                path.startsWith("tool.overrides.") && workspace != null && toolFields !=
-                    null -> ConfigRegistry.isolated().also { toolFields.get().forWorkspace(workspace).registerInto(it) }
+                    .also { skillFields.get().forWorkspace(workspace, roleAccess).registerInto(it) }
+                (path == "tool.overrides" || path.startsWith("tool.overrides.")) && workspace != null && toolFields !=
+                    null -> ConfigRegistry.isolated().also {
+                        toolFields.get().forWorkspace(workspace, roleAccess).registerInto(it)
+                    }
                 path.startsWith("plugins.") && workspace != null && pluginFields != null -> ConfigRegistry.isolated()
                     .also { pluginFields.get().forWorkspace(workspace).registerInto(it) }
                 else -> null
@@ -218,7 +244,7 @@ class ConfigTool @Inject constructor(
                 ConfigRegistry.isolated().also { teamFields.forWorkspace(requireNotNull(workspace)).registerInto(it) }
                 else ConfigRegistry.get()
             when (action) {
-                "list" -> listFields(registry, mainAgent)
+                "list" -> listFields(registry, mainAgent, roleAccess)
                 "get", "schema" -> getField(registry, path)
                 "reveal" -> revealField(registry, path)
                 "set" -> {
@@ -279,18 +305,32 @@ class ConfigTool @Inject constructor(
         return ToolResult.Success(buildJsonObject { put("result", "$header\n\n${read.text}") })
     }
 
-    private fun listFields(registry: ConfigRegistry, mainAgent: Boolean = false): ToolResult {
+    internal fun listFields(
+        registry: ConfigRegistry,
+        mainAgent: Boolean = false,
+        roleAccess: com.aharou.feature.agent.domain.subagent.RoleToolAccess? = null,
+    ): ToolResult {
         val sb = StringBuilder("可用配置字段：\n")
         for (topic in registry.topics()) {
+            if (!mainAgent && topic == "mcp.servers") continue
             if (topic in setOf("teams", "team.stages", "workflows")) continue
-            val fields = registry.fields(topic).filter {
+            val collection = registry.collection(topic)
+            val collectionFields = collection?.let { children ->
+                children.childIds().flatMap { childId ->
+                    if (roleAssetChildVisible(topic, childId, roleAccess)) children.fields(childId) else emptyList()
+                }
+            }.orEmpty()
+            val listedFields = if (collection == null) registry.fields(topic) else emptyList()
+            val fields = (listedFields + collectionFields).distinctBy { it.path }.filter {
                 it.access != ConfigAccess.HIDDEN &&
+                    (collection != null || roleAssetFieldVisible(it.path)) &&
+                    (mainAgent || (it.path != "mcp.servers" && !it.path.startsWith("mcp.servers."))) &&
                     !(it.path == "skill.builtin_edit_enabled" &&
                         !com.aharou.core.config.BuiltinSkillEditCapability.enabled.value)
             }
             if (fields.isEmpty()) {
                 // 空集合仍要列出来，否则使用者会以为这类配置不存在。
-                if (registry.collection(topic) != null) {
+                if (collection != null) {
                     sb.append("· ").append(topic).append("（空，暂无子项，可用 add 新增）\n")
                 }
                 continue
@@ -304,6 +344,28 @@ class ConfigTool @Inject constructor(
         }
         return ToolResult.Success(buildJsonObject { put("result", sb.toString().trim()) })
     }
+
+    private fun isScriptToolPath(path: String): Boolean =
+        path == "script_tools" || path.startsWith("script_tools.")
+
+    private fun isRoleScopedPath(path: String): Boolean =
+        isScriptToolPath(path) || path.startsWith("skill.") || path == "tool.overrides" ||
+            path.startsWith("tool.overrides.")
+
+    private fun roleAssetChildVisible(
+        topic: String,
+        childId: String,
+        access: com.aharou.feature.agent.domain.subagent.RoleToolAccess?,
+    ): Boolean = when (topic) {
+        "skill.skills" -> access?.canReadSkill(childId) == true
+        "tool.overrides" -> access?.canUseTool(childId) == true
+        "script_tools" -> access?.let { scriptFields?.get()?.canRead(childId, it) == true } == true
+        else -> true
+    }
+
+    private fun roleAssetFieldVisible(path: String): Boolean =
+        !path.startsWith("skill.skills.") && !path.startsWith("tool.overrides.") &&
+            !path.startsWith("script_tools.")
 
     /** 供工具输出用的显式类型名，弥补 JSON 字面量看不出类型的短板。 */
     private fun ConfigSchema.typeName(): String = when (this) {

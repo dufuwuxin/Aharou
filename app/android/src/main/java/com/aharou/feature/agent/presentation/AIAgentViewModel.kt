@@ -370,25 +370,6 @@ class AIAgentViewModel @Inject constructor(
         com.aharou.feature.agent.domain.runtime.AgentRuntimeStatus.setActive(active)
     }
 
-    /**
-     * 失败文案：服务端给了类型码（如拒答/上下文超限）时用本地化说明，
-     * 并附上服务端的具体理由（如果有）；无类型码时直接展示原错误文本。
-     */
-    private fun describeFailure(event: AgentEvent.Failed): String {
-        val localized = when (event.reasonCode) {
-            // Gemini 的 finishReason 全大写，这几种与 Anthropic 的 refusal 同义（内容策略拦截）。
-            "refusal", "SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST",
-                "SPII" -> context.getString(R.string.agent_stop_refusal)
-            "model_context_window_exceeded" -> context.getString(R.string.agent_stop_context_exceeded)
-            "input_budget_exceeded" -> context.getString(R.string.agent_input_budget_exceeded)
-            com.aharou.feature.agent.domain.workflow.LLM_CALL_BUDGET_EXCEEDED_CODE ->
-                context.getString(R.string.agent_stop_call_budget)
-            "empty_response" -> context.getString(R.string.agent_stop_empty_response)
-            else -> null
-        } ?: return event.error
-        return if (event.error.isBlank()) localized else "$localized\n${event.error}"
-    }
-
     private val _messageLimit = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val defaultLimit = DEFAULT_MESSAGE_LIMIT
     // 已真正加载过的分页上限（key = 会话 id）；写入发生在 Default 调度器（见 messagesState），故用并发映射。
@@ -1654,29 +1635,36 @@ class AIAgentViewModel @Inject constructor(
     }
 
     /**
-     * 主会话发给运行中/已完成子代理的消息：收件人忙碌时入队搭车，空闲时触发新一轮。
-     * 与 [notifyParentSubAgentFinished] 同分发逻辑，方向相反。
+     * 父会话发给仍运行的直接子代理：收件人忙碌时入队搭车，空闲时触发后续轮次。
+     * 分发前再次核对父子关系与活跃状态，避免消息竞态唤醒已结束成员。
      */
     private suspend fun deliverMessageToSubAgent(event: SubAgentEvent) {
-        val senderTitle = sessionUseCase.getSessionById(event.parentSessionId)?.title ?: "主会话"
+        val parent = sessionUseCase.getSessionById(event.parentSessionId) ?: return
+        val child = sessionUseCase.getSessionById(event.subSessionId) ?: return
+        if (child.parentId != parent.id || !subAgentEventBus.isActiveDirectChild(parent.id, child.id)) return
         deliverAgentMessage(
-            recipientSessionId = event.subSessionId,
-            senderSessionId = event.parentSessionId,
-            senderTitle = senderTitle,
+            recipientSessionId = child.id,
+            senderSessionId = parent.id,
+            senderTitle = parent.title,
             message = event.detail,
             fromParent = true
         )
     }
 
-    /** 子代理发给主会话的消息：同上，收件人为主会话。 */
+    /** 子代理发给父会话或同批队友的消息：先核实持久化关系，再走原通知分发。 */
     private suspend fun deliverMessageToParent(event: SubAgentEvent) {
         val recipient = sessionUseCase.getSessionById(event.parentSessionId) ?: return
-        if (recipient.parentId == null) return
-        val senderTitle = sessionUseCase.getSessionById(event.subSessionId)?.title ?: "子代理"
+        val sender = sessionUseCase.getSessionById(event.subSessionId) ?: return
+        val recipientActive = recipient.parentId?.let { subAgentEventBus.isActiveDirectChild(it, recipient.id) } ?: true
+        val related = recipientActive && when {
+            event.fromSibling -> sender.parentId != null && sender.parentId == recipient.parentId
+            else -> sender.parentId == recipient.id && subAgentEventBus.isDirectChild(recipient.id, sender.id)
+        }
+        if (!related) return
         deliverAgentMessage(
-            recipientSessionId = event.parentSessionId,
-            senderSessionId = event.subSessionId,
-            senderTitle = senderTitle,
+            recipientSessionId = recipient.id,
+            senderSessionId = sender.id,
+            senderTitle = sender.title,
             message = event.detail,
             fromParent = false, fromSibling = event.fromSibling
         )
@@ -1740,14 +1728,20 @@ class AIAgentViewModel @Inject constructor(
         detail: String?
     ) {
         val recipient = sessionUseCase.getSessionById(parentSessionId) ?: return
-        if (recipient.parentId == null) return
+        if (recipient.parentId?.let { !subAgentEventBus.isActiveDirectChild(it, recipient.id) } == true) return
+        val child = sessionUseCase.getSessionById(subSessionId)
+        if (child != null) {
+            if (child.parentId != parentSessionId) return
+        } else if (!subAgentEventBus.isDirectChild(parentSessionId, subSessionId)) {
+            return
+        }
         val item = PendingNotification(
             kind = AgentNotificationKind.SUBAGENT,
             sourceId = subSessionId,
             title = title,
             outcome = outcome, detail = detail
         )
-        deliverSystemEvent(parentSessionId, item)
+        deliverSystemEvent(recipient.id, item)
     }
 
     /**
@@ -1816,9 +1810,12 @@ class AIAgentViewModel @Inject constructor(
         if (sessionId in stoppingSessions || sessionJobs[sessionId]?.isCompleted == false) return
         val items = agentNotificationCenter.peek(sessionId)
         if (items.isEmpty()) return
-        // 已落库的插话不重复送；peek 已按 acceptsSiblingNotification 清掉不可达队友消息，这里一并拦下其余 fromSibling，
-        // 使队友消息只搭车当前轮、绝不经空闲消费路径起新轮；发送/查询期间结束的竞态也不唤醒。父子通知不受影响。
-        val fresh = agentNotificationCenter.freshForNewRound(items)
+        // 已落库的插话不重复送；peek 已按 acceptsSiblingNotification 清掉不可达队友消息，
+        // 这里一并拦下其余 fromSibling。父级消息也只允许投给仍活跃的直接子会话；
+        // 发送后成员结束的竞态不得通过空闲消费路径重唤醒它。
+        val fresh = agentNotificationCenter.freshForNewRound(items).filter { item ->
+            !item.fromParent || subAgentEventBus.isActiveDirectChild(item.sourceId, sessionId)
+        }
         if (fresh.isEmpty()) return agentNotificationCenter.ack(sessionId, items.map { it.seq })
         FileLogger.d(TAG, "flushPendingNotifications: sid=$sessionId items=${fresh.size} " +
             "state=${_agentStates.value[sessionId]}")
@@ -2264,7 +2261,7 @@ class AIAgentViewModel @Inject constructor(
                             com.aharou.feature.agent.domain.task.ProjectTaskExecutionOutcome.FAILED)
                         failed = true
                         setCompacting(sessionId, false)
-                        val failureMessage = describeFailure(event)
+                        val failureMessage = event.describeFailure(context)
                         setAgentState(sessionId, AgentUIState.Error(failureMessage))
                         // 落库：重开 App / 切会话后错误横幅与一键重试仍在。
                         persistFailureMessage(sessionId, failureMessage)

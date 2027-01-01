@@ -31,6 +31,15 @@ class AgentDefinitionRepository @Inject constructor(
         )
     }
 
+    fun toolAccess(workspace: String, roleName: String?, member: Boolean): RoleToolAccess {
+        val access = fileAccess.forWorkspace(workspace).checked()
+        val project = if (workspace.isBlank()) emptyList() else {
+            AgentDefinitionDirectoryScanner.scanForAccess(access, projectSource.agentsRoot)
+        }
+        val global = AgentDefinitionDirectoryScanner.scanForAccess(access, globalSource.agentsRoot)
+        return RoleToolAccess(project + global, roleName, member)
+    }
+
     /** Retain shadowed global definitions for explicit scope-qualified edits. */
     fun listInScope(scope: AgentDefinitionScope): List<AgentDefinition> =
         if (scope == AgentDefinitionScope.GLOBAL) globalSource.listDefinitions() else projectSource.listDefinitions()
@@ -123,6 +132,7 @@ class AgentDefinitionRepository @Inject constructor(
             allowedTools = form.allowedTools,
             disallowedTools = form.disallowedTools,
             allowedAgents = form.allowedAgents,
+            privateTools = form.privateTools,
             skills = form.skills,
             keywordInjections = form.keywordInjections,
             inject = form.inject,
@@ -167,6 +177,7 @@ class AgentDefinitionRepository @Inject constructor(
             model = role.model, reasoningEffort = role.reasoningEffort, mode = role.mode,
             allowedTools = role.allowedTools, disallowedTools = role.disallowedTools,
             allowedAgents = role.allowedAgents,
+            privateTools = role.privateTools,
             skills = role.skills, inject = role.inject, keywordInjections = role.keywordInjections,
             prompt = role.prompt, tags = tags
         ), current.scope, originalName = role.name, requireExisting = true)
@@ -195,6 +206,7 @@ class AgentDefinitionRepository @Inject constructor(
                 allowedTools = definition.allowedTools,
                 disallowedTools = definition.disallowedTools,
                 allowedAgents = definition.allowedAgents,
+                privateTools = definition.privateTools,
                 skills = skills,
                 inject = definition.inject,
                 keywordInjections = definition.keywordInjections,

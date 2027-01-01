@@ -228,6 +228,18 @@ class SkillAddSheetTest {
         }
     }
 
+    @Test fun skillToolsAreSelectedFromTheCatalog() {
+        openEditor()
+        fillRequired()
+        compose.onNodeWithTag("skill_add_resources_toggle").performScrollTo().performClick()
+        compose.onNodeWithTag("skill_pick_tools").performScrollTo().performClick()
+        compose.onNodeWithText("readFile").performClick()
+        compose.onNodeWithText("search").performClick()
+        compose.onNodeWithTag("tool_picker_confirm").performClick()
+        save().performClick()
+        compose.runOnIdle { assertEquals(listOf("readFile", "search"), saves.single().first.requiredTools) }
+    }
+
     @Test fun pendingResourceMustBeStagedBeforeSaveAndIsPassedUnchanged() {
         openEditor()
         fillRequired()
@@ -272,7 +284,9 @@ class SkillAddSheetTest {
     ) {
         state.value = saveState
         compose.setContent {
-            MaterialTheme { SkillEditorScreen(initial, state.value, onSave, {}, {}, defaultScope) }
+            MaterialTheme {
+                SkillEditorScreen(initial, state.value, onSave, {}, {}, defaultScope, listOf("readFile", "search"))
+            }
         }
     }
 

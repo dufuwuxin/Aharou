@@ -30,6 +30,29 @@ class AgentDefinitionParserTest {
         File(tempFolder.root, name).apply { writeText(content) }
 
     @Test
+    fun utf8BomPreservesOwnershipInEditorAndExecution() {
+        val file = write("file.md", "\uFEFF---\r\nname: owner\r\nprivateTools: [readFile]\r\n---\r\nRead")
+        val parsed = requireNotNull(parseFile(file))
+        assertEquals("owner", parsed.name)
+        assertEquals(listOf("readFile"), parsed.privateTools)
+        val roles = AgentDefinitionDirectoryScanner.scanForAccess(provider, tempFolder.root.absolutePath)
+        assertEquals(listOf(parsed), roles)
+        assertEquals(emptyList<String>(), RoleToolAccess(roles, null, false).filterNames(listOf("readFile")))
+    }
+
+    @Test
+    fun damagedOwnershipMustNotReclassifyPrivateToolsAsPublic() {
+        val role = tempFolder.newFile("owner.md")
+        for (prefix in listOf("", "\uFEFF")) for (raw in listOf("[readFile", "[null]")) {
+            role.writeText("$prefix---\nname: owner\nprivateTools: $raw\n---\nRead")
+            val failure = runCatching {
+                AgentDefinitionDirectoryScanner.scanForAccess(provider, tempFolder.root.absolutePath)
+            }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException)
+        }
+    }
+
+    @Test
     fun parse_legacyAllowModeWritesBackAsAuto() {
         val role = requireNotNull(parseFile(write("legacy.md", "---\nmode: allow\n---\nWork")))
         assertEquals(AgentMode.AUTO, role.mode)
@@ -196,6 +219,7 @@ class AgentDefinitionParserTest {
             disallowedTools = listOf("Bash"),
             inject = setOf(InjectPart.SKILLS, InjectPart.MEMORY),
             prompt = "你是调研专家。\n\n结论要带 文件:行号 引用。",
+            privateTools = listOf("script_build", "yes"),
             allowedAgents = listOf("Code Reviewer", "yes", "审阅 #1")
         )
 
@@ -211,6 +235,7 @@ class AgentDefinitionParserTest {
         assertEquals(listOf("Bash"), def.disallowedTools)
         assertEquals(setOf(InjectPart.SKILLS, InjectPart.MEMORY), def.inject)
         assertEquals("你是调研专家。\n\n结论要带 文件:行号 引用。", def.prompt)
+        assertEquals(listOf("script_build", "yes"), def.privateTools)
         assertEquals(listOf("Code Reviewer", "yes", "审阅 #1"), def.allowedAgents)
     }
 

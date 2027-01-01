@@ -23,7 +23,15 @@ private const val DEFAULT_OUTPUT_LIMIT = 8192
 
 @Singleton
 class ConfigScriptToolFields @Inject constructor(private val manager: ScriptToolManager) {
-    fun registerInto(registry: ConfigRegistry) { registry.register(Scripts()) }
+    fun registerInto(registry: ConfigRegistry) = registerInto(registry, null)
+
+    fun registerInto(
+        registry: ConfigRegistry,
+        roleAccess: com.aharou.feature.agent.domain.subagent.RoleToolAccess?
+    ) { registry.register(Scripts(roleAccess)) }
+
+    fun canRead(name: String, roleAccess: com.aharou.feature.agent.domain.subagent.RoleToolAccess): Boolean =
+        manager.definitions.value.firstOrNull { it.name == name }?.let { roleAccess.canUseTool(it.toolName) } == true
 
     private fun parseType(value: String): ScriptToolType = when (value) {
         "tool" -> ScriptToolType.TOOL
@@ -42,14 +50,20 @@ class ConfigScriptToolFields @Inject constructor(private val manager: ScriptTool
         throw ConfigError.InvalidValue(e.message ?: "Invalid script")
     }
 
-    private inner class Scripts : ConfigCollection {
+    private inner class Scripts(
+        private val roleAccess: com.aharou.feature.agent.domain.subagent.RoleToolAccess?
+    ) : ConfigCollection {
         override val basePath = "script_tools"
         override val displayName = "Script tools"
         override val description = "Container shell commands with optional typed argument templates"
         override val risk = ConfigRisk.SENSITIVE
-        override fun childIds() = manager.definitions.value.map { it.name }
+        private fun visible(name: String) = roleAccess == null || canRead(name, roleAccess)
+
+        override fun childIds() = manager.definitions.value.filter { roleAccess?.canUseTool(it.toolName) != false }
+            .map { it.name }
+
         override fun fields(forId: String): List<ConfigField> {
-            if (manager.definitions.value.none { it.name == forId }) return emptyList()
+            if (!visible(forId) || manager.definitions.value.none { it.name == forId }) return emptyList()
             fun text(
                 segment: String,
                 read: (ScriptToolDefinition) -> String,
@@ -197,6 +211,9 @@ class ConfigScriptToolFields @Inject constructor(private val manager: ScriptTool
             }
         }
 
-        override fun remove(id: String) { checked { manager.remove(id) } }
+        override fun remove(id: String) {
+            if (!visible(id)) throw ConfigError.InvalidValue("Script not found")
+            checked { manager.remove(id) }
+        }
     }
 }

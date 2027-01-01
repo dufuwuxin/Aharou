@@ -174,6 +174,46 @@ class ProviderVisibilityTest {
         }
     }
 
+    @Test fun failedProviderToggleShowsErrorAndKeepsSavedSwitchState() {
+        val provider = AIProviderConfig(
+            id = "fixture-failed-toggle",
+            name = "OpenAI fixture",
+            type = ProviderType.OPENAI,
+            apiKey = "",
+            defaultModel = "fixture-model",
+            selectedModel = "fixture-model",
+            baseUrl = "https://example.invalid",
+            models = listOf("fixture-model"),
+        )
+        var attempts = 0
+        compose.setContent { AIEditorTheme {
+            ProvidersSection(
+                providers = listOf(provider),
+                onEdit = {},
+                onDelete = {},
+                onReorder = { _, _ -> },
+                currentProviderId = provider.id,
+                testing = emptySet(),
+                testResults = emptyMap(),
+                onEnabledChange = { id, isEnabled ->
+                    assertEquals(provider.id, id)
+                    assertEquals(false, isEnabled)
+                    attempts++
+                    throw java.io.IOException("offline")
+                },
+                onTest = { _, _ -> },
+            )
+        } }
+
+        compose.onNodeWithTag("providers_library_search").performTextInput("fixture-model")
+        val toggle = compose.onNodeWithTag("provider_enabled_${provider.id}")
+        toggle.assertIsOn().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(compose.activity.getString(R.string.provider_toggle_failed)).assertExists()
+        toggle.assertIsOn()
+        compose.runOnIdle { assertEquals(1, attempts) }
+    }
+
     @Test fun currentProviderSwitchAndTestShowFakeFailureDetails() {
         val provider = AIProviderConfig(
             id = "fixture-current",

@@ -376,6 +376,8 @@
     <string name="provider_test_resp_headers">响应头</string>
     <string name="provider_test_resp_body">响应体</string>
     <string name="provider_test_error_detail">错误堆栈</string>
+    <string name="provider_write_failed">未能确认保存。草稿仍在当前页，可重试或取消后继续编辑。</string>
+    <string name="provider_toggle_failed">未能更新供应商开关，请重试。</string>
     <string name="provider_dashboard_test_failed">执行失败</string>
     <string name="provider_dashboard_no_scripts">~/.aharou/scripts 目录下暂无脚本</string>
     <string name="share_script_imported">已导入面板脚本：%1$s（可在供应商设置 → 面板脚本 中选择）</string>
@@ -1780,8 +1782,10 @@
     <string name="subagent_editor_model_group">模型</string>
     <string name="subagent_editor_effort">思考强度</string>
     <string name="subagent_editor_mode">默认模式</string>
+    <string name="subagent_editor_private_tools">角色专属工具</string>
+    <string name="subagent_editor_private_tools_hint">仅绑定的角色可用，可多角色共享。白名单、黑名单和审批仍生效。</string>
     <string name="subagent_editor_tools_allow">工具白名单</string>
-    <string name="subagent_editor_tools_allow_hint">不选则开放全部工具（不含 task）</string>
+    <string name="subagent_editor_tools_allow_hint">不选则不额外限制本角色可用的工具</string>
     <string name="subagent_editor_tools_deny">工具黑名单</string>
     <string name="subagent_editor_tools_deny_hint">优先于白名单生效</string>
     <string name="subagent_editor_allowed_agents">可委派角色</string>
@@ -3747,6 +3751,7 @@
     <string name="project_session_index_loading">正在区分聊天与任务执行记录…</string>
     <string name="project_session_index_failed">任务索引暂不可用，聊天记录未删除。请稍后重试。</string>
     <string name="provider_service_tier_title">速度档位</string>
+    <string name="provider_service_tier_failed">未能确认速度档位已保存，请重试。</string>
     <string name="provider_service_tier_default">默认（不指定档位）</string>
     <string name="provider_service_tier_fast">Fast（快速）</string>
     <string name="provider_service_tier_ultrafast">Ultrafast（超快速 · Responses）</string>
@@ -4534,7 +4539,10 @@
     <string name="observe_file_change_record">%1$s · %2$s · 回执 %3$s</string>
 
     <string name="skills_resources_title">工具与资源文件</string>
-    <string name="skills_required_tools">所需工具（每行一个工具名）</string>
+    <string name="skills_required_tools">选择所需工具</string>
+    <string name="tool_picker_empty">当前列表没有匹配的工具。</string>
+    <string name="skills_tool_binding_hint">从工具目录多选。加载技能时核对本轮可用范围，不授予执行权限。</string>
+    <string name="skills_tool_missing">有绑定不在当前目录中。保留原引用，或清空后重新选择。</string>
     <string name="skills_resources_hint">工具绑定不自动授予权限。资源保留在技能目录；点选文本文件编辑，或输入相对路径新增。添加到待保存后再保存技能；未编辑文件和二进制资源保持原样。</string>
     <string name="skills_resource_path">资源相对路径，例如 scripts/run.py</string>
     <string name="skills_resource_text">文本资源内容</string>

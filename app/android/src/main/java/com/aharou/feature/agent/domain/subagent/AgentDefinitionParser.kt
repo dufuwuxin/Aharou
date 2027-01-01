@@ -26,7 +26,7 @@ object AgentDefinitionParser {
 
     /** Parse a packaged or retained role definition without requiring a writable workspace copy. */
     fun parseText(text: String, filePath: String): AgentDefinition? {
-        val (frontmatter, body) = Frontmatter.splitAndParse(text, TAG, "解析子代理定义 YAML 失败")
+        val (frontmatter, body) = Frontmatter.splitAndParse(text.removePrefix("\uFEFF"), TAG, "解析子代理定义 YAML 失败")
         val prompt = body.trim()
         if (prompt.isEmpty()) return null
 
@@ -57,7 +57,8 @@ object AgentDefinitionParser {
             mode = parseMode(frontmatter["mode"]),
             allowedTools = stringList(frontmatter["tools"]),
             disallowedTools = stringList(frontmatter["disallowedTools"]),
-            allowedAgents = parseAllowedAgents(frontmatter["allowedAgents"]) ?: return null,
+            allowedAgents = parseNames(frontmatter["allowedAgents"]) ?: return null,
+            privateTools = parseNames(frontmatter["privateTools"]) ?: return null,
             skills = stringList(frontmatter["skills"]),
             inject = parseInject(frontmatter["inject"]),
             keywordInjections = parseKeywordInjections(frontmatter["keywordInjection"]),
@@ -67,7 +68,7 @@ object AgentDefinitionParser {
         )
     }
 
-    private fun parseAllowedAgents(raw: Any?): List<String>? = when (raw) {
+    private fun parseNames(raw: Any?): List<String>? = when (raw) {
         null -> emptyList()
         is List<*> -> if (raw.any { it !is String || it.isBlank() }) null
             else raw.filterIsInstance<String>().map { it.trim() }.distinct()
@@ -145,7 +146,8 @@ object AgentDefinitionParser {
         inject: Set<InjectPart>,
         prompt: String,
         tags: List<String> = emptyList(),
-        allowedAgents: List<String> = emptyList()
+        allowedAgents: List<String> = emptyList(),
+        privateTools: List<String> = emptyList()
     ): String = buildString {
         require(AgentDefinition.validTags(tags)) {
             "Invalid role tags (maximum 24 tags, 64 characters each; no commas or control characters)"
@@ -161,6 +163,9 @@ object AgentDefinitionParser {
         if (disallowedTools.isNotEmpty()) appendLine("disallowedTools: [${disallowedTools.joinToString(", ")}] ")
         if (allowedAgents
             .isNotEmpty()) appendLine("allowedAgents: [${allowedAgents.joinToString(", ") { Frontmatter.quote(it) }}]")
+        if (privateTools.isNotEmpty()) {
+            appendLine("privateTools: [${privateTools.joinToString(", ") { Frontmatter.quote(it) }}]")
+        }
         if (skills.isNotEmpty()) appendLine("skills: [${skills.joinToString(", ") { Frontmatter.quote(it) }}]")
         if (tags.isNotEmpty())
             appendLine("tags: [${AgentDefinition.normalizeTags(tags).joinToString(", ") { Frontmatter.quote(it) }}]")

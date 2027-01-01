@@ -66,7 +66,8 @@ data class AgentDefinition(
     val filePath: String? = null,
     val tags: List<String> = emptyList(),
     /** 空列表不限制委派；非空时按实际选中的角色名称精确匹配。 */
-    val allowedAgents: List<String> = emptyList()
+    val allowedAgents: List<String> = emptyList(),
+    val privateTools: List<String> = emptyList()
 ) {
     fun allowsAgent(name: String?): Boolean = allowedAgents.isEmpty() || (name != null && name in allowedAgents)
 
@@ -154,7 +155,7 @@ data class AgentDefinition(
          */
         const val NESTED_TOOL = "task"
 
-        /** 仅子代理可用的工具（子→主发消息）；主会话工具集剔除它。 */
+        /** 子会话默认发给父会话；主会话只能定向发给自己的活跃子会话。 */
         const val PARENT_MESSAGE_TOOL = "messageParent"
     }
 }
@@ -180,7 +181,8 @@ data class AgentDefinitionForm(
     val keywordInjections: List<KeywordInjection> = emptyList(),
     val prompt: String = "",
     val tags: List<String> = emptyList(),
-    val allowedAgents: List<String> = emptyList()
+    val allowedAgents: List<String> = emptyList(),
+    val privateTools: List<String> = emptyList()
 )
 
 /** 保存子代理定义失败的原因。 */

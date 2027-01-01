@@ -11,7 +11,6 @@ import com.aharou.feature.agent.domain.inbox.SharedInbox
 import com.aharou.feature.agent.domain.model.AgentContext
 import com.aharou.feature.agent.domain.rule.RuleRepository
 import com.aharou.feature.agent.domain.skill.SkillRepository
-import com.aharou.feature.agent.domain.subagent.AgentDefinition
 import com.aharou.feature.agent.domain.subagent.AgentDefinitionRepository
 import com.aharou.feature.agent.domain.subagent.AgentTeamRepository
 import com.aharou.feature.agent.domain.subagent.InjectPart
@@ -72,8 +71,8 @@ class SystemPromptProvider @Inject constructor(
 
     interface PromptSource { fun build(ctx: AgentContext): String? }
 
-    fun findAgentDefinitionIncludingDisabled(name: String): AgentDefinition? =
-        agentDefinitionRepository.findIncludingDisabled(name)
+    fun toolAccess(workspace: String, name: String?, member: Boolean) =
+        agentDefinitionRepository.toolAccess(workspace, name, member)
 
     private fun isMemberSession(ctx: AgentContext): Boolean {
         if (ctx.agentDefinition != null) return true
