@@ -58,7 +58,7 @@ object EgressPolicy {
 
     /**
      * 该调用是否为「出站」。判定渠道：
-     * - 明确的外发工具（webfetch/websearch/generateImage）——固定走网络；
+     * - 明确的外发工具（webfetch/websearch/generateImage/memory_cloud_search）——固定走网络；
      * - 带 [com.aharou.feature.agent.domain.tool.ToolCapability.NETWORK_WRITE] 或
      *   [com.aharou.feature.agent.domain.tool.ToolCapability.EXTERNAL_TOOL] 能力的工具；
      * - shell 类工具：命令中出现网络程序名，或命令里含 URL / 主机样式的目标。
@@ -87,7 +87,9 @@ object EgressPolicy {
      * 出站目标主机：能解析出主机返回主机名，否则返回 null（=目标未知，污点下同样升 ASK）。
      * shell 命令的目标不可静态确定，返回 null。
      */
-    fun egressTarget(args: Map<String, kotlinx.serialization.json.JsonElement>): String? {
+    fun egressTarget(toolName: String, args: Map<String, kotlinx.serialization.json.JsonElement>): String? {
+        // 云记忆搜索的 POST 地址来自设置，不由调用参数里的 URL 决定。
+        if (toolName == CLOUD_MEMORY_SEARCH_TOOL) return null
         val url = (args["url"] as? kotlinx.serialization.json.JsonPrimitive)?.content
         if (url != null) return GrantKey.hostOf(url)
         return null
@@ -104,8 +106,10 @@ object EgressPolicy {
     private const val TERMINAL_TOOL = "terminal"
     private val SHELL_TOOLS = setOf("Bash", "Shizuku")
 
+    private const val CLOUD_MEMORY_SEARCH_TOOL = "memory_cloud_search"
+
     /** 固定走网络的外发工具（含读为主的抓取/检索，只要有把当前会话内容带出去的可能即纳入）。 */
-    private val EGRESS_TOOLS = setOf("webfetch", "websearch", "generateImage")
+    private val EGRESS_TOOLS = setOf("webfetch", "websearch", "generateImage", CLOUD_MEMORY_SEARCH_TOOL)
 
     /** 会发起网络请求的常见程序名（shell 静态判定用）。 */
     private val NETWORK_PROGRAMS = listOf(

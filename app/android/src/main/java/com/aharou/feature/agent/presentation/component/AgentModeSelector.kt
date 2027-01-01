@@ -27,11 +27,13 @@ import com.aharou.feature.agent.domain.model.AgentMode
 internal fun AgentModeSelector(mode: AgentMode, onSelect: (AgentMode) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val container = when (mode) {
+        AgentMode.ALL -> MaterialTheme.colorScheme.errorContainer
         AgentMode.PLAN -> MaterialTheme.colorScheme.primaryContainer
         AgentMode.AUTO -> MaterialTheme.semanticColors.warningContainer
         AgentMode.BUILD -> MaterialTheme.semanticColors.success
     }
     val content = when (mode) {
+        AgentMode.ALL -> MaterialTheme.colorScheme.onErrorContainer
         AgentMode.PLAN -> MaterialTheme.colorScheme.onPrimaryContainer
         AgentMode.AUTO -> MaterialTheme.semanticColors.onWarningContainer
         AgentMode.BUILD -> MaterialTheme.semanticColors.onSuccess
@@ -46,7 +48,7 @@ internal fun AgentModeSelector(mode: AgentMode, onSelect: (AgentMode) -> Unit) {
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, color = content))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            listOf(AgentMode.AUTO, AgentMode.PLAN, AgentMode.BUILD).forEach { option ->
+            listOf(AgentMode.ALL, AgentMode.AUTO, AgentMode.BUILD, AgentMode.PLAN).forEach { option ->
                 DropdownMenuItem(
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -63,6 +65,7 @@ internal fun AgentModeSelector(mode: AgentMode, onSelect: (AgentMode) -> Unit) {
 }
 
 private fun modeDescription(mode: AgentMode): Int = when (mode) {
+    AgentMode.ALL -> R.string.chat_mode_all_description
     AgentMode.AUTO -> R.string.chat_mode_auto_description
     AgentMode.PLAN -> R.string.chat_mode_plan_description
     AgentMode.BUILD -> R.string.chat_mode_build_description

@@ -62,10 +62,9 @@ class ExecuteCommandTool @Inject constructor(
 
         /**
          * 编译命令识别：命令里出现 gradlew 就得先拿到门阀令牌，否则会被脚本自己拒掉。
-         * 注意它只决定「要不要写令牌」，不决定「要不要弹窗」——弹窗由 permissions.json
-         * 里的 gate 规则决定（默认规则就是 Bash(gradlew)）。
+         * 注意它只决定「要不要写令牌」，不决定「要不要弹窗」——系统 GATE 规则强制逐次确认。
          */
-        val BUILD_COMMAND_REGEX = Regex("""(^|[/\s])gradlew(\.bat)?(\s|$)""")
+        val BUILD_COMMAND_REGEX = Regex("""(?<![\w.-])gradlew(?:\.bat)?(?![\w.-])""")
 
         /** 写入门阀令牌的授权话术。门阀会检查 quote 里有没有编译意图，这句必须带「编译」。 */
         const val BUILD_TOKEN_QUOTE = "用户在编译确认弹窗中放行编译"

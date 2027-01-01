@@ -562,9 +562,8 @@ fun SettingsScreen(
                     section = SettingsSection.Providers
                     providerPresetPrefill = null
                 },
-                onSave = { provider ->
-                    viewModel.saveProvider(provider)
-                }
+                onSave = viewModel::saveProvider,
+                onSaveWithEnabledIntent = viewModel::saveProvider,
             ) }
             current == SettingsSection.SkillEditor -> SkillEditorScreen(
                 initial = editingSkill,
@@ -854,16 +853,16 @@ fun SettingsScreen(
                 )
                 SettingsSection.Providers -> ProvidersSection(
                     providers = providers,
-                    onEdit = {
-                        editingProviderId = it.id
-                        section = SettingsSection.ProviderEditor
-                    },
+                    onEdit = { editingProviderId = it.id; section = SettingsSection.ProviderEditor },
                     onDelete = { viewModel.deleteProvider(it.id) },
                     onAdd = { preset -> editingProviderId = null; providerPresetPrefill = preset;
                         section = SettingsSection.ProviderEditor },
-                    onReorder = { fromIndex, toIndex ->
-                        viewModel.reorderProviders(fromIndex, toIndex)
-                    }
+                    onReorder = viewModel::reorderProviders,
+                    currentProviderId = viewModel.defaultModelProviderId.collectAsStateWithLifecycle().value,
+                    testing = viewModel.testing.collectAsStateWithLifecycle().value,
+                    testResults = viewModel.testResults.collectAsStateWithLifecycle().value,
+                    onEnabledChange = viewModel::setProviderEnabled,
+                    onTest = viewModel::testModel,
                 )
                 SettingsSection.DefaultModels -> DefaultModelsSection(
                     providers = providers,

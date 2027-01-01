@@ -70,8 +70,14 @@ class ScriptToolsViewModel @Inject constructor(private val manager: ScriptToolMa
     }
 
     fun save(oldName: String?, name: String, description: String, command: String, enabled: Boolean,
-        type: ScriptToolType, timeoutSeconds: Int, outputLimit: Int, onSuccess: () -> Unit) = change({
-        val definition = ScriptToolDefinition(name, description, command, enabled, type, timeoutSeconds, outputLimit)
+        type: ScriptToolType, timeoutSeconds: Int, outputLimit: Int, templateMode: Boolean,
+        onSuccess: () -> Unit) = change({
+        val existing = oldName?.let { old -> manager.definitions.value.firstOrNull { it.name == old } }
+        val parameters = if (templateMode) {
+            ScriptToolDefinition.reconcileTemplateParameters(existing, command)
+        } else emptyList()
+        val definition = ScriptToolDefinition(name, description, command, enabled, type, timeoutSeconds, outputLimit,
+            templateMode, parameters)
         if (oldName == null) manager.add(definition) else manager.update(oldName, definition)
     }, onSuccess)
 
@@ -99,6 +105,7 @@ internal fun ScriptToolsSection(
     var command by rememberSaveable { mutableStateOf("") }
     var enabled by rememberSaveable { mutableStateOf(true) }
     var liveContext by rememberSaveable { mutableStateOf(false) }
+    var templateMode by rememberSaveable { mutableStateOf(false) }
     var timeout by rememberSaveable { mutableStateOf("10") }
     var outputLimit by rememberSaveable { mutableStateOf("8192") }
 
@@ -109,6 +116,7 @@ internal fun ScriptToolsSection(
         command = ""
         enabled = true
         liveContext = false
+        templateMode = false
         timeout = "10"
         outputLimit = "8192"
         showEditor = true
@@ -148,7 +156,18 @@ internal fun ScriptToolsSection(
                     }, label = stringResource(R.string.script_tools_description), enabled = !busy)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.script_tools_live_context))
-                        AppSwitch(checked = liveContext, onCheckedChange = { liveContext = it }, enabled = !busy)
+                        AppSwitch(checked = liveContext, onCheckedChange = {
+                            liveContext = it
+                            if (it) templateMode = false
+                        }, enabled = !busy)
+                    }
+                    if (!liveContext) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.script_tools_template_mode))
+                            AppSwitch(checked = templateMode, onCheckedChange = { templateMode = it }, enabled = !busy)
+                        }
+                        Text(stringResource(R.string.script_tools_template_help),
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     Text(stringResource(if (liveContext) R.string.script_tools_live_context_help else R.string
                         .script_tools_function_help), style = MaterialTheme.typography.bodySmall)
@@ -193,7 +212,8 @@ internal fun ScriptToolsSection(
                                 enabled,
                                 if (liveContext) ScriptToolType.LIVE_CONTEXT else ScriptToolType.TOOL,
                                 timeout.toIntOrNull() ?: 0,
-                                outputLimit.toIntOrNull() ?: 0
+                                outputLimit.toIntOrNull() ?: 0,
+                                templateMode
                             ) {
                                 showEditor = false
                             }
@@ -231,6 +251,7 @@ internal fun ScriptToolsSection(
                                 command = definition.command
                                 enabled = definition.enabled
                                 liveContext = definition.type == ScriptToolType.LIVE_CONTEXT
+                                templateMode = definition.templateMode
                                 timeout = definition.timeoutSeconds.toString()
                                 outputLimit = definition.outputLimit.toString()
                                 showEditor = true

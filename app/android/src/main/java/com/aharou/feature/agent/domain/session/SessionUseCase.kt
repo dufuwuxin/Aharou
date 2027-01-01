@@ -86,7 +86,7 @@ class SessionUseCase @Inject constructor(
         providerId: String? = null,
         model: String? = null,
         reasoningEffort: String = ReasoningEffort.DEFAULT.name,
-        // Aharou: 新会话默认 AUTO（自动化、免逐项确认）；用户仍可在会话内手动切 BUILD/PLAN。
+        // 新会话默认 AUTO；用户可手动切换 ALL、BUILD 或 PLAN。
         mode: String = AgentMode.AUTO.name
     ): ChatSessionEntity {
         val now = System.currentTimeMillis()
@@ -278,17 +278,17 @@ class SessionUseCase @Inject constructor(
         return chatSessionDao.getById(id)
     }
 
-    suspend fun updateMode(sessionId: String, mode: String) {
-        val s = chatSessionDao.getById(sessionId) ?: return
-        val newMode = AgentMode.fromNameOrNull(mode) ?: return
-        val currentMode = AgentMode.fromStored(s.mode)
-        // 用户手动进入 PLAN 时同样记下进入前的模式，退出 PLAN 时恢复（与 AI 自切保持同一套语义）。
-        val modeBeforePlan = when {
-            newMode == AgentMode.PLAN && currentMode != AgentMode.PLAN -> currentMode?.name
-            newMode == AgentMode.PLAN -> AgentMode.fromStored(s.modeBeforePlan)?.name
-            else -> null
-        }
-        chatSessionDao.upsert(s.copy(mode = newMode.name, modeBeforePlan = modeBeforePlan))
+    suspend fun updateMode(sessionId: String, mode: String): Boolean {
+        val newMode = AgentMode.fromNameOrNull(mode) ?: return false
+        return chatSessionDao.updateMode(sessionId, newMode.name) > 0
+    }
+
+    suspend fun restoreModeFromPlan(sessionId: String, expectedModeBeforePlan: AgentMode?): Boolean {
+        val session = chatSessionDao.getById(sessionId) ?: return false
+        if (AgentMode.fromStored(session.mode) != AgentMode.PLAN ||
+            AgentMode.fromStored(session.modeBeforePlan) != expectedModeBeforePlan
+        ) return false
+        return chatSessionDao.restoreModeFromPlan(sessionId, session.modeBeforePlan) > 0
     }
 
     suspend fun updateProviderModel(sessionId: String, providerId: String?, model: String?) {

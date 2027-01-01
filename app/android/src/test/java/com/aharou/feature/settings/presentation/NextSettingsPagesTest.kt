@@ -1,10 +1,12 @@
 package com.aharou.feature.settings.presentation
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.aharou.R
 import com.aharou.core.theme.AIEditorTheme
@@ -143,6 +146,69 @@ class NextSettingsPagesTest {
         assertEquals(listOf(first, second), saved)
     }
 
+    @Test fun routeReadErrorKeepsListAndDraftButBlocksWritesUntilRecovery() {
+        val group = ModelRouteGroup("g", "Saved route", listOf(ModelRouteMember("p", "first")))
+        val groups = MutableStateFlow(listOf(group))
+        val readError = MutableStateFlow(false)
+        val model = mockk<ModelRouteGroupViewModel>()
+        every { model.groups } returns groups
+        every { model.readError } returns readError
+        every { model.selectedGroupId } returns MutableStateFlow("")
+        val draft = "Unsaved route"
+        coEvery { model.update(group.id, draft, group.models, group.strategy) } coAnswers {
+            group.copy(name = draft).also { groups.value = listOf(it) }
+        }
+        compose.setContent { AIEditorTheme { ModelRouteGroupsSection(listOf(provider), {}, model) } }
+
+        val row = compose.onNodeWithText(group.name)
+        val create = compose.onNodeWithTag("route_group_create")
+        val select = compose.onNodeWithTag("route_group_select_g")
+        val delete = compose.onNodeWithTag("route_group_delete_g")
+        val confirm = compose.onNodeWithTag("route_group_delete_confirm")
+        val error = compose.onNodeWithText(compose.activity.getString(R.string.route_group_read_failed))
+        delete.performClick()
+        confirm.assertIsEnabled()
+        compose.runOnIdle { readError.value = true }
+        confirm.assertIsNotEnabled()
+        compose.runOnIdle { readError.value = false }
+        confirm.assertIsEnabled()
+        compose.runOnIdle { readError.value = true }
+        compose.onNodeWithText(compose.activity.getString(R.string.common_cancel)).performClick()
+
+        error.assertIsDisplayed()
+        row.assertIsDisplayed().assertHasNoClickAction()
+        val member = compose.activity.getString(R.string.route_group_member, 1, provider.name, "first")
+        compose.onNodeWithText(member, substring = true).assertIsDisplayed()
+        create.assertIsNotEnabled()
+        select.assertIsNotEnabled()
+        delete.assertIsNotEnabled()
+        compose.onNodeWithText(compose.activity.getString(R.string.common_back)).assertIsEnabled()
+
+        compose.runOnIdle { readError.value = false }
+        error.assertDoesNotExist()
+        create.assertIsEnabled()
+        select.assertIsEnabled()
+        delete.assertIsEnabled()
+        row.performClick()
+
+        val name = compose.onNodeWithTag("route_group_name")
+        val save = compose.onNodeWithTag("route_group_save")
+        name.performTextReplacement(draft)
+        save.assertIsEnabled()
+        compose.runOnIdle { readError.value = true }
+        error.assertIsDisplayed()
+        save.assertIsNotEnabled()
+        name.assertTextContains(draft)
+        compose.onNodeWithText(compose.activity.getString(R.string.common_cancel)).assertIsEnabled()
+
+        compose.runOnIdle { readError.value = false }
+        error.assertDoesNotExist()
+        name.assertTextContains(draft)
+        save.assertIsEnabled().performClick()
+        compose.onNodeWithText(draft).assertIsDisplayed()
+        coVerify(exactly = 1) { model.update(group.id, draft, group.models, group.strategy) }
+    }
+
     @Test fun pendingEditorIsMountedAfterTheManagementTabWasSelected() {
         val state = androidx.compose.runtime.mutableStateOf(ToolsUiState(loading = false))
         val tools = mockk<ToolsViewModel>(relaxed = true)
@@ -162,7 +228,18 @@ class NextSettingsPagesTest {
         ProviderLibraryPreferences.setHidden(emptySet())
         var added = ""
         compose.setContent { AIEditorTheme {
-            ProvidersSection(listOf(provider), {}, {}, { _, _ -> }, { added = it.name })
+            ProvidersSection(
+                providers = listOf(provider),
+                onEdit = {},
+                onDelete = {},
+                onReorder = { _, _ -> },
+                currentProviderId = "",
+                testing = emptySet(),
+                testResults = emptyMap(),
+                onEnabledChange = { _, _ -> },
+                onTest = { _, _ -> },
+                onAdd = { added = it.name },
+            )
         } }
         compose.onNodeWithTag("providers_show_hidden").performClick()
         compose.onNodeWithTag("providers_library_list").performScrollToKey("brand:openai")

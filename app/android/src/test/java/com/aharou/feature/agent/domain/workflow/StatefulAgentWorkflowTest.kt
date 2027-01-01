@@ -1,5 +1,6 @@
 package com.aharou.feature.agent.domain.workflow
 
+import android.content.Context
 import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.data.local.dao.LlmCallRecordDao
 import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
@@ -9,6 +10,9 @@ import dagger.Lazy
 import com.aharou.feature.agent.domain.model.AgentImage
 import com.aharou.feature.agent.domain.model.AgentMessage
 import com.aharou.feature.agent.domain.model.AgentMode
+import com.aharou.feature.agent.domain.permission.PermissionDecision
+import com.aharou.feature.agent.domain.permission.PermissionRule
+import com.aharou.feature.agent.domain.permission.PermissionRulesRepository
 import com.aharou.feature.agent.domain.permission.ToolPermissionPolicyEngine
 import com.aharou.feature.agent.domain.prompt.SystemPromptProvider
 import com.aharou.feature.agent.domain.receipt.ToolCallReceiptRepository
@@ -26,6 +30,11 @@ import com.aharou.feature.agent.domain.task.ProjectTaskExecutionCoordinator
 import com.aharou.feature.agent.domain.subagent.AgentDefinition
 import com.aharou.feature.localmodel.runtime.LocalLlmEngine
 import com.aharou.feature.agent.domain.tool.AgentTool
+import com.aharou.feature.agent.domain.tool.container.ExecuteCommandTool
+import com.aharou.feature.agent.domain.tool.custom.CustomToolParameter
+import com.aharou.feature.agent.domain.tool.custom.CustomToolParameterType
+import com.aharou.feature.agent.domain.tool.script.ScriptToolDefinition
+import com.aharou.feature.agent.domain.tool.script.ScriptToolManager
 import com.aharou.feature.agent.domain.tool.mode.PlanApprovalManager
 import com.aharou.feature.agent.domain.tool.mode.PlanApprovalChoice
 import com.aharou.feature.agent.domain.tool.ToolCall
@@ -73,17 +82,23 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class StatefulAgentWorkflowTest {
+    @get:Rule val temp = TemporaryFolder()
     private val registry = com.aharou.feature.agent.domain.tool.ToolRegistry()
     private val providers = mockk<AIProviderRepository>()
     private val prompts = mockk<SystemPromptProvider>()
@@ -105,6 +120,7 @@ class StatefulAgentWorkflowTest {
     // 回退协调器：用例不覆盖跨供应商回退，relaxed 下 isActive=false、activate 返回 null
     private val failoverCoordinator = mockk<ProviderFailoverCoordinator>(relaxed = true)
     private val notifications = mockk<AgentNotificationCenter>()
+    private val permissionManager = mockk<com.aharou.feature.agent.domain.tool.ToolPermissionManager>()
     private val chainSettings = mockk<com.aharou.feature.settings.data.repository.WorkspaceModelChainRepository> {
         every { revision(any()) } returns 0L
     }
@@ -128,7 +144,7 @@ class StatefulAgentWorkflowTest {
         signature = "signature", thinkingBlocksJson = "[blocks]", inputTokens = 100, outputTokens = 20,
         cachedInputTokens = 40, images = listOf(image))
     private val eventInjector = mockk<com.aharou.feature.agent.domain.notification.AgentEventInjector>()
-    private val approvals = mockk<PlanApprovalManager>()
+    private val approvals = spyk(PlanApprovalManager())
     private val generalSettings = mockk<com.aharou.feature.settings.data.repository.GeneralSettingsRepository>(
         relaxed = true
     ).also { repository ->
@@ -149,7 +165,7 @@ class StatefulAgentWorkflowTest {
         anthropicApi = mockk(),
         geminiApi = mockk(),
         promptProvider = prompts,
-        permissionManager = mockk(),
+        permissionManager = permissionManager,
         policyEngine = policyEngine,
         contextCompactor = compactor,
         planApprovalManager = approvals,
@@ -215,8 +231,10 @@ class StatefulAgentWorkflowTest {
     @Test
     fun modeRulesUseTheirOwnBoundAssetForAllSwitchPaths() {
         val bodies = mapOf(
+            "agent/all-mode.md" to "<!-- comment -->ALL_BOUND_BODY",
             "agent/auto-mode.md" to "<!-- comment -->AUTO_BOUND_BODY",
             "agent/plan-mode.md" to "<!-- comment -->PLAN_BOUND_BODY",
+            "agent/mode-switch-all.md" to "ALL_SWITCH_BODY",
             "agent/mode-switch-auto.md" to "AUTO_SWITCH_BODY",
             "agent/mode-switch-plan.md" to "PLAN_SWITCH_BODY"
         )
@@ -226,6 +244,7 @@ class StatefulAgentWorkflowTest {
             val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(methodName,
                 AgentMode::class.java).apply { isAccessible = true }
             for ((mode, expected, other) in listOf(
+                Triple(AgentMode.ALL, "ALL", "AUTO"),
                 Triple(AgentMode.AUTO, "AUTO", "PLAN"),
                 Triple(AgentMode.PLAN, "PLAN", "AUTO")
             )) {
@@ -240,7 +259,7 @@ class StatefulAgentWorkflowTest {
         for (methodName in methods) {
             val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(methodName,
                 AgentMode::class.java).apply { isAccessible = true }
-            for (mode in listOf(AgentMode.AUTO, AgentMode.PLAN)) {
+            for (mode in listOf(AgentMode.ALL, AgentMode.AUTO, AgentMode.PLAN)) {
                 val notice = method.invoke(workflow, mode)
                 if (methodName == "buildModeReminder") assertNull(notice) else assertEquals("", notice)
             }
@@ -715,27 +734,35 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun modeReminderIsAutomaticOnFirstRequestAndEachModeChangeOnly() {
+        every { prompts.resolvePrompt("agent/all-mode.md") } returns "ALL_BOUND_BODY"
         every { prompts.resolvePrompt("agent/auto-mode.md") } returns "AUTO_BOUND_BODY"
         every { prompts.resolvePrompt("agent/plan-mode.md") } returns "PLAN_BOUND_BODY"
         val method = StatefulAgentWorkflow::class.java.getDeclaredMethod(
             "takeModeReminderIfChanged", String::class.java, AgentMode::class.java
         ).apply { isAccessible = true }
+        assertTrue((method.invoke(workflow, "bound-session", AgentMode.ALL) as String).contains("ALL_BOUND_BODY"))
+        assertNull(method.invoke(workflow, "bound-session", AgentMode.ALL))
         assertTrue((method.invoke(workflow, "bound-session", AgentMode.AUTO) as String).contains("AUTO_BOUND_BODY"))
         assertNull(method.invoke(workflow, "bound-session", AgentMode.AUTO))
         assertTrue((method.invoke(workflow, "bound-session", AgentMode.PLAN) as String).contains("PLAN_BOUND_BODY"))
         assertNull(method.invoke(workflow, "bound-session", AgentMode.PLAN))
-        assertTrue((method.invoke(workflow, "bound-session", AgentMode.AUTO) as String).contains("AUTO_BOUND_BODY"))
+        assertTrue((method.invoke(workflow, "bound-session", AgentMode.ALL) as String).contains("ALL_BOUND_BODY"))
     }
 
     @Test
     fun realRequestIncludesOnlyEnabledBoundModeBody() = runTest {
         for ((mode, body) in listOf(
+            AgentMode.ALL to "ALL_BOUND_BODY",
             AgentMode.AUTO to "AUTO_BOUND_BODY",
             AgentMode.PLAN to "PLAN_BOUND_BODY",
             AgentMode.BUILD to "",
-            AgentMode.AUTO to ""
+            AgentMode.AUTO to "",
+            AgentMode.ALL to ""
         )) {
             prepare(flow { emit(AIStreamChunk.Final(AIResponse("done"))) })
+            every {
+                prompts.resolvePrompt("agent/all-mode.md")
+            } returns if (mode == AgentMode.ALL) body else "ALL_BOUND_BODY"
             every {
                 prompts.resolvePrompt("agent/auto-mode.md")
             } returns if (mode == AgentMode.AUTO) body else "AUTO_BOUND_BODY"
@@ -756,6 +783,7 @@ class StatefulAgentWorkflowTest {
             assertTrue(events.none { it is AgentEvent.Failed })
             assertEquals(mode, builtContext.captured.mode)
             val content = requests.single().filterIsInstance<AgentMessage.UserMessage>().last().content
+            assertEquals(body == "ALL_BOUND_BODY", content.contains("ALL_BOUND_BODY"))
             assertEquals(body == "AUTO_BOUND_BODY", content.contains("AUTO_BOUND_BODY"))
             assertEquals(body == "PLAN_BOUND_BODY", content.contains("PLAN_BOUND_BODY"))
         }
@@ -774,6 +802,8 @@ class StatefulAgentWorkflowTest {
             }
         }
         val turn = runToolBatchTurn(tool, listOf(ToolCall("mode-change", tool.name, emptyMap())), configure = {
+            coEvery { sessions.getSessionById("session") } returns ChatSessionEntity(
+                "session", "Session", 0, 0, workspacePath = "/workspace", mode = "AUTO")
             every { prompts.resolvePrompt("agent/mode-switch-auto.md") } returns "AUTO_BOUND_BODY"
             every { eventInjector.inject(any(), any()) } answers { firstArg() }
             every { notifications.peek(any()) } answers {
@@ -794,7 +824,39 @@ class StatefulAgentWorkflowTest {
     }
 
     @Test
-    fun approvedPlanExitRestoresAutoBodyThroughRealToolBatch() = runTest {
+    fun approvedPlanExitRestoresAllBodyThroughRealToolBatch() = runTest {
+        val tool = object : AgentTool() {
+            override val name = "planMode"
+            override val description = "isolated plan fixture"
+            override val parameters: Map<String, ToolParameter> = emptyMap()
+            override suspend fun executeWithContext(
+                args: Map<String, JsonElement>,
+                context: AgentContext
+            ): ToolResult = ToolResult.Success(JsonPrimitive("ok"))
+        }
+        val callOrder = mutableListOf<String>()
+        val turn = runToolBatchTurn(tool, listOf(ToolCall("exit-plan", tool.name,
+            mapOf("action" to JsonPrimitive("exit")))),
+            runContext = context.copy(mode = AgentMode.PLAN, modeBeforePlan = AgentMode.ALL), configure = {
+                every { prompts.resolvePrompt("agent/mode-switch-all.md") } returns "ALL_BOUND_BODY"
+                coEvery { approvals.awaitApproval(any(), any()) } coAnswers {
+                    callOrder.add("approval")
+                    PlanApprovalChoice.APPROVE
+                }
+                coEvery { sessions.restoreModeFromPlan("session", AgentMode.ALL) } coAnswers {
+                    callOrder.add("save")
+                    true
+                }
+            })
+        assertTrue(turn.finished.single().result.contains("ALL_BOUND_BODY"))
+        assertFalse(turn.finished.single().isError)
+        assertEquals(listOf("approval", "save"), callOrder)
+        assertTrue(turn.events.any { it is AgentEvent.ModeChanged })
+        coVerify(exactly = 1) { sessions.restoreModeFromPlan("session", AgentMode.ALL) }
+    }
+
+    @Test
+    fun refusedPlanExitDoesNotPersistEmitOrInjectSuccessBody() = runTest {
         val tool = object : AgentTool() {
             override val name = "planMode"
             override val description = "isolated plan fixture"
@@ -806,12 +868,201 @@ class StatefulAgentWorkflowTest {
         }
         val turn = runToolBatchTurn(tool, listOf(ToolCall("exit-plan", tool.name,
             mapOf("action" to JsonPrimitive("exit")))),
-            runContext = context.copy(mode = AgentMode.PLAN, modeBeforePlan = AgentMode.AUTO), configure = {
-                every { prompts.resolvePrompt("agent/mode-switch-auto.md") } returns "AUTO_BOUND_BODY"
-                coEvery { approvals.awaitApproval(any(), any()) } returns PlanApprovalChoice.APPROVE
+            runContext = context.copy(mode = AgentMode.PLAN, modeBeforePlan = AgentMode.ALL), configure = {
+                every { prompts.resolvePrompt("agent/mode-switch-all.md") } returns "ALL_BOUND_BODY"
+                coEvery { approvals.awaitApproval(any(), any()) } returns PlanApprovalChoice.REFINE
+                coEvery { sessions.getSessionById("session") } returns ChatSessionEntity(
+                    "session", "Session", 0, 0, workspacePath = "/workspace", mode = "PLAN", modeBeforePlan = "ALL")
             })
-        assertTrue(turn.finished.single().result.contains("AUTO_BOUND_BODY"))
-        assertFalse(turn.finished.single().isError)
+        val result = turn.finished.single()
+        assertTrue(result.isError)
+        assertEquals(
+            "MODE_SWITCH_REJECTED",
+            Json.parseToJsonElement(result.result).jsonObject["code"]?.jsonPrimitive?.content,
+        )
+        assertFalse(result.result.contains("ALL_BOUND_BODY"))
+        assertFalse(turn.secondRoundMessages.filterIsInstance<AgentMessage.ToolResultMessage>().single().result
+            .contains("ALL_BOUND_BODY"))
+        assertTrue(turn.events.none { it is AgentEvent.ModeChanged })
+        coVerify(exactly = 1) { approvals.awaitApproval(any(), "session") }
+        coVerify(exactly = 0) { sessions.updateMode("session", AgentMode.ALL.name) }
+    }
+
+    @Test
+    fun approvedPlanExitWithFailedPersistenceDoesNotEmitOrInjectSuccessBody() = runTest {
+        val tool = object : AgentTool() {
+            override val name = "planMode"
+            override val description = "isolated plan fixture"
+            override val parameters: Map<String, ToolParameter> = emptyMap()
+            override suspend fun executeWithContext(
+                args: Map<String, JsonElement>,
+                context: AgentContext
+            ): ToolResult = ToolResult.Success(JsonPrimitive("ok"))
+        }
+        val turn = runToolBatchTurn(tool, listOf(ToolCall("exit-plan", tool.name,
+            mapOf("action" to JsonPrimitive("exit")))),
+            runContext = context.copy(mode = AgentMode.PLAN, modeBeforePlan = AgentMode.ALL), configure = {
+                every { prompts.resolvePrompt("agent/mode-switch-all.md") } returns "ALL_BOUND_BODY"
+                coEvery { approvals.awaitApproval(any(), any()) } returns PlanApprovalChoice.APPROVE
+                coEvery { sessions.restoreModeFromPlan("session", AgentMode.ALL) } returns false
+                coEvery { sessions.getSessionById("session") } returns ChatSessionEntity(
+                    "session", "Session", 0, 0, workspacePath = "/workspace", mode = "PLAN", modeBeforePlan = "ALL")
+            })
+        val result = turn.finished.single()
+        assertTrue(result.isError)
+        assertEquals(
+            "MODE_PERSIST_FAILED",
+            Json.parseToJsonElement(result.result).jsonObject["code"]?.jsonPrimitive?.content,
+        )
+        assertFalse(result.result.contains("ALL_BOUND_BODY"))
+        assertFalse(turn.secondRoundMessages.filterIsInstance<AgentMessage.ToolResultMessage>().single().result
+            .contains("ALL_BOUND_BODY"))
+        assertTrue(turn.events.none { it is AgentEvent.ModeChanged })
+        coVerify(exactly = 1) { approvals.awaitApproval(any(), "session") }
+        coVerify(exactly = 1) { sessions.restoreModeFromPlan("session", AgentMode.ALL) }
+    }
+
+    @Test
+    fun manualModeSelectionDuringPlanApprovalWinsInStorageAndRuntime() = runTest {
+        var storedMode = AgentMode.PLAN
+        var modeSelected = false
+        val observedModes = mutableListOf<AgentMode>()
+        val planTool = object : AgentTool() {
+            override val name = "planMode"
+            override val description = "isolated plan fixture"
+            override val parameters: Map<String, ToolParameter> = emptyMap()
+            override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult =
+                ToolResult.Success(JsonPrimitive("ok"))
+        }
+        val probeTool = object : AgentTool() {
+            override val name = "mode-probe"
+            override val description = "records active mode"
+            override val parameters: Map<String, ToolParameter> = emptyMap()
+            override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
+                observedModes.add(context.mode)
+                return ToolResult.Success(JsonPrimitive("ok"))
+            }
+        }
+        val turn = runToolBatchTurn(
+            planTool,
+            listOf(ToolCall("exit-plan", planTool.name, mapOf("action" to JsonPrimitive("exit")))),
+            runContext = context.copy(mode = AgentMode.PLAN, modeBeforePlan = AgentMode.BUILD),
+            additionalTools = listOf(probeTool),
+            followUpCalls = listOf(ToolCall("probe", probeTool.name, emptyMap())),
+            configure = {
+                coEvery { approvals.awaitApproval(any(), "session") } coAnswers {
+                    approvals.withManualModeWrite("session") {
+                        storedMode = AgentMode.ALL
+                        modeSelected = true
+                    }
+                    PlanApprovalChoice.APPROVE
+                }
+                coEvery { sessions.restoreModeFromPlan("session", AgentMode.BUILD) } returns false
+                coEvery { sessions.getSessionById("session") } coAnswers {
+                    ChatSessionEntity("session", "Session", 0, 0, workspacePath = "/workspace",
+                        mode = storedMode.name)
+                }
+                every { prompts.resolvePrompt("agent/mode-switch-all.md") } returns "ALL_BOUND_BODY"
+                every { eventInjector.inject(any(), any()) } answers { firstArg() }
+                every { notifications.peek("session") } answers {
+                    if (modeSelected) listOf(com.aharou.feature.agent.domain.notification.PendingNotification(
+                        kind = com.aharou.feature.agent.domain.notification.AgentNotificationKind.MODE_CHANGE,
+                        sourceId = "user", title = "ALL",
+                        outcome = com.aharou.feature.agent.domain.notification.NotificationOutcome.COMPLETED,
+                        newMode = AgentMode.ALL, seq = 1)) else emptyList()
+                }
+                every { notifications.ack("session", any()) } answers { modeSelected = false }
+            }
+        )
+
+        assertEquals(AgentMode.ALL, storedMode)
+        assertEquals(listOf(AgentMode.ALL), observedModes)
+        assertTrue(turn.finished.first().isError)
+        coVerify(exactly = 0) { sessions.restoreModeFromPlan("session", AgentMode.BUILD) }
+    }
+
+    @Test
+    fun latePermissionApprovalAfterModeChangeDoesNotExecuteTool() = runTest {
+        val permissionPrompted = CompletableDeferred<Unit>()
+        val resolvePermission = CompletableDeferred<Map<String, com.aharou.feature.agent.domain.permission.PermissionChoice>>()
+        var storedMode = AgentMode.BUILD
+        var executions = 0
+        val call = ToolCall("late-write", "late-write", emptyMap())
+        val tool = object : AgentTool() {
+            override val name = "late-write"
+            override val description = "permission race fixture"
+            override val parameters: Map<String, com.aharou.feature.agent.domain.tool.ToolParameter> = emptyMap()
+            override suspend fun executeWithContext(
+                args: Map<String, JsonElement>, context: AgentContext
+            ): ToolResult {
+                executions++
+                return ToolResult.Success(JsonPrimitive("written"))
+            }
+        }
+        var turn: ToolBatchTurn? = null
+        val collector = launch {
+            turn = runToolBatchTurn(tool, listOf(call), configure = {
+                coEvery { policyEngine.evaluate(any(), any(), any(), any(), any(), any()) } returns
+                    ToolPermissionPolicyEngine.EvalResult(
+                        ToolPermissionPolicyEngine.Verdict.ASK, emptyList(), mandatoryApproval = true
+                    )
+                coEvery { permissionManager.awaitBatchApproval(any()) } coAnswers {
+                    permissionPrompted.complete(Unit)
+                    resolvePermission.await()
+                }
+                every { policyEngine.auditResolution(any(), any(), any(), any(), any(), any(), any(), any(),
+                    any(), any()) } returns Unit
+                coEvery { sessions.getSessionById("session") } coAnswers {
+                    ChatSessionEntity("session", "Session", 0, 0, workspacePath = "/workspace", mode = storedMode.name)
+                }
+            })
+        }
+        runCurrent()
+        assertTrue(permissionPrompted.isCompleted)
+
+        approvals.withManualModeWrite("session") { storedMode = AgentMode.PLAN }
+        resolvePermission.complete(mapOf(call.id to
+            com.aharou.feature.agent.domain.permission.PermissionChoice.ONCE))
+        collector.join()
+
+        val result = requireNotNull(turn).finished.single()
+        assertEquals(0, executions)
+        assertTrue(result.isError)
+        assertTrue(result.result.contains("MODE_SWITCH_STALE"))
+    }
+
+    @Test
+    fun enteringPlanKeepsPersistedModeBeforePlanInRuntimeContext() = runTest {
+        val observed = mutableListOf<Pair<AgentMode, AgentMode?>>()
+        val planTool = object : AgentTool() {
+            override val name = "planMode"
+            override val description = "isolated plan fixture"
+            override val parameters: Map<String, ToolParameter> = emptyMap()
+            override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult =
+                ToolResult.Success(JsonPrimitive("ok"))
+        }
+        val probeTool = object : AgentTool() {
+            override val name = "mode-probe"
+            override val description = "records active mode"
+            override val parameters: Map<String, ToolParameter> = emptyMap()
+            override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
+                observed.add(context.mode to context.modeBeforePlan)
+                return ToolResult.Success(JsonPrimitive("ok"))
+            }
+        }
+        runToolBatchTurn(
+            planTool,
+            listOf(ToolCall("enter-plan", planTool.name, mapOf("action" to JsonPrimitive("enter")))),
+            runContext = context.copy(mode = AgentMode.BUILD),
+            additionalTools = listOf(probeTool),
+            followUpCalls = listOf(ToolCall("probe", probeTool.name, emptyMap())),
+            configure = {
+                coEvery { sessions.getSessionById("session") } returns ChatSessionEntity(
+                    "session", "Session", 0, 0, workspacePath = "/workspace", mode = "PLAN", modeBeforePlan = "ALL")
+            }
+        )
+
+        assertEquals(listOf(AgentMode.PLAN to AgentMode.ALL), observed)
     }
 
     @Test
@@ -832,6 +1083,7 @@ class StatefulAgentWorkflowTest {
             listOf(ToolCall("exit-plan", tool.name, mapOf("action" to JsonPrimitive("exit")))),
             runContext = context.copy(mode = AgentMode.PLAN, modeBeforePlan = AgentMode.AUTO), configure = {
                 coEvery { approvals.awaitApproval(any(), any()) } returns PlanApprovalChoice.APPROVE
+                coEvery { sessions.restoreModeFromPlan("session", AgentMode.AUTO) } returns true
                 coEvery {
                     compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
                 } coAnswers {
@@ -846,6 +1098,7 @@ class StatefulAgentWorkflowTest {
         assertEquals(1, planningAttempts)
         assertEquals(0, executionAttempts)
         coVerify(exactly = 1) { approvals.awaitApproval(any(), "session") }
+        coVerify(exactly = 1) { sessions.restoreModeFromPlan("session", AgentMode.AUTO) }
         assertTrue(turn.secondRoundMessages.filterIsInstance<AgentMessage.ToolResultMessage>().isNotEmpty())
     }
 
@@ -1445,6 +1698,37 @@ class StatefulAgentWorkflowTest {
         assertTrue(toolMessages[1].result.contains("DUPLICATE_TOOL_CALL"))
     }
 
+    @Test
+    fun scriptTemplateDeniedByPolicyDoesNotReachExecutor() = runTest {
+        val executor = mockk<ExecuteCommandTool> { every { parameters } returns emptyMap() }
+        val appContext = mockk<Context> { every { filesDir } returns temp.root }
+        val definition = ScriptToolDefinition(
+            "templated", "Run template", "printf %s {{text}}\ncat /workspace/example", templateMode = true,
+            parameters = listOf(CustomToolParameter("text", CustomToolParameterType.STRING, "Text", required = true)),
+        )
+        ScriptToolManager(appContext, executor, registry).add(definition)
+        val tool = requireNotNull(registry.getTool(definition.toolName))
+        val rules = mockk<PermissionRulesRepository>()
+        coEvery { rules.loadEffectiveFor(any()) } returns listOf(
+            PermissionRule("Bash", "cat /workspace/example", PermissionDecision.DENY),
+        )
+        val policy = ToolPermissionPolicyEngine(rules, mockk(relaxed = true))
+        val args = mapOf("tool_title" to JsonPrimitive("Run script"), "text" to JsonPrimitive("safe value"))
+        val turn = runToolBatchTurn(tool, listOf(ToolCall("denied", tool.name, args))) {
+            coEvery { policyEngine.evaluate(any(), any(), any(), any(), any(), any()) } coAnswers {
+                policy.evaluate(firstArg(), secondArg(), thirdArg(), arg(3), arg(4), arg(5))
+            }
+        }
+        val result = turn.finished.single()
+        assertEquals("denied", result.id)
+        assertTrue(result.isError)
+        assertEquals(
+            "SYSTEM_DENIED",
+            Json.parseToJsonElement(result.result).jsonObject["code"]?.jsonPrimitive?.content,
+        )
+        coVerify(exactly = 0) { executor.executeWithContext(any(), any()) }
+    }
+
     /** 参数不同就是两个不同调用，去重不能把它们合并。 */
     @Test
     fun sameBatchWithDifferentArgumentsExecutesEveryCall() = runTest {
@@ -1666,7 +1950,7 @@ class StatefulAgentWorkflowTest {
 
     /**
      * 跑一轮「LLM 返回一批工具调用 → 执行 → 再问一次 LLM」的真实循环。
-     * 首轮响应带 [calls]，次轮收尾成普通文本；返回的工具完成事件与第二轮请求消息可供断言。
+     * 首轮响应带 [calls]，次轮收尾成普通文本；返回的事件列表、工具完成事件与第二轮请求消息可供断言。
      */
     @Test fun transientResumeFlagReachesActualProviderMessages() = runTest {
         val tool = object : AgentTool() {
@@ -1689,6 +1973,7 @@ class StatefulAgentWorkflowTest {
         calls: List<ToolCall>,
         runContext: AgentContext = context,
         additionalTools: List<AgentTool> = emptyList(),
+        followUpCalls: List<ToolCall> = emptyList(),
         configure: () -> Unit = {
         }
     ): ToolBatchTurn {
@@ -1696,6 +1981,9 @@ class StatefulAgentWorkflowTest {
         val schemas = mutableListOf<List<AgentTool>>()
         var round = 0
         prepare(flow {})
+        coEvery { sessions.getSessionById("session") } returns ChatSessionEntity("session", "Session", 0, 0,
+            workspacePath = "/workspace", providerId = "provider", model = "model",
+            mode = runContext.mode.name, modeBeforePlan = runContext.modeBeforePlan?.name)
         // 策略放行 + 工具默认 AUTO_APPROVE：本批直接进入并行执行，不经过弹窗。
         coEvery { policyEngine.evaluate(any(), any(), any(), any(), any(), any()) } returns
             ToolPermissionPolicyEngine.EvalResult(ToolPermissionPolicyEngine.Verdict.ALLOW, emptyList())
@@ -1706,14 +1994,20 @@ class StatefulAgentWorkflowTest {
         every { provider.completeStream(any(), any(), any(), any()) } answers {
             sentMessages.add(arg<List<AgentMessage>>(1))
             schemas.add(arg<List<AgentTool>>(2))
-            val response = if (round++ == 0) AIResponse("", calls) else AIResponse("done")
+            val response = when (round++) {
+                0 -> AIResponse("", calls)
+                1 -> if (followUpCalls.isEmpty()) AIResponse("done") else AIResponse("", followUpCalls)
+                else -> AIResponse("done")
+            }
             flow { emit(AIStreamChunk.Final(response)) }
         }
         configure()
         val finished = mutableListOf<AgentEvent.ToolCallFinished>()
+        val events = mutableListOf<AgentEvent>()
         val offered = listOf(tool) + additionalTools
         val allowed = runContext.agentDefinition?.filterToolNames(offered.map { it.name }) ?: offered.map { it.name }
         workflow.executeEvents("request", runContext, offered.filter { it.name in allowed }).collect { event ->
+            events.add(event)
             when (event) {
                 is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
                 is AgentEvent.ToolCallFinished -> {
@@ -1723,8 +2017,9 @@ class StatefulAgentWorkflowTest {
                 else -> Unit
             }
         }
-        assertEquals("用例应恰好跑两轮 LLM 调用", 2, sentMessages.size)
-        return ToolBatchTurn(finished, sentMessages[1], schemas)
+        val expectedCalls = if (followUpCalls.isEmpty()) 2 else 3
+        assertEquals("用例应恰好跑 $expectedCalls 轮 LLM 调用", expectedCalls, sentMessages.size)
+        return ToolBatchTurn(finished, sentMessages[1], schemas, events)
     }
 
     private suspend fun withWorkflowTestDispatchers(dispatcher: CoroutineDispatcher, block: suspend () -> Unit) {
@@ -1810,7 +2105,8 @@ class StatefulAgentWorkflowTest {
     private class ToolBatchTurn(
         val finished: List<AgentEvent.ToolCallFinished>,
         /** 第二轮请求发给模型的完整消息列表：用来核对 tool 结果条数与顺序。 */
-        val secondRoundMessages: List<AgentMessage>, val schemas: List<List<AgentTool>>
+        val secondRoundMessages: List<AgentMessage>, val schemas: List<List<AgentTool>>,
+        val events: List<AgentEvent>
     )
 
     /**

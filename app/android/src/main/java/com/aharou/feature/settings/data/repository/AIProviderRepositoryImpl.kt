@@ -79,13 +79,16 @@ class AIProviderRepositoryImpl @Inject constructor(
      * 保存提供商。排序值以数据库当前值为准（重排可能异步持久化，UI 传入的
      * sortOrder 可能陈旧，直接使用会撤销刚完成的排序）；新提供商取最大排序 +1。
      */
-    override suspend fun saveProvider(provider: AIProviderConfig): Unit = withContext(Dispatchers.IO) {
+    override suspend fun saveProvider(provider: AIProviderConfig) = saveProvider(provider, null)
+
+    override suspend fun saveProvider(provider: AIProviderConfig, enabledOverride: Boolean?): Unit = withContext(Dispatchers.IO) {
         providerWrites.withLock {
             val saved = agentDatabase.withTransaction {
                 val current = aiProviderDao.getProviderById(provider.id)
                 val sortOrder = current?.sortOrder ?: (aiProviderDao.getMaxSortOrder() + 1)
+                val isEnabled = enabledOverride ?: current?.isEnabled ?: provider.isEnabled
                 FileLogger.i(TAG, "保存提供商 id=${provider.id} name=${provider.name} sortOrder=$sortOrder")
-                accounts.normalizeConfig(provider.copy(sortOrder = sortOrder).sanitized()).also {
+                accounts.normalizeConfig(provider.copy(sortOrder = sortOrder, isEnabled = isEnabled).sanitized()).also {
                     aiProviderDao.insertProvider(it.toEntity())
                 }
             }

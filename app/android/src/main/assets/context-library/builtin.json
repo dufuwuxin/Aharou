@@ -110,6 +110,15 @@
       "folder": "辅助请求", "requestKey": "agent/plan-mode.md"
     },
     {
+      "id": "all-mode",
+      "title": "全部批准模式提醒",
+      "description": "说明用户手动选择的全部批准范围，不替代系统授权校验。",
+      "content": "当前为 ALL（全部批准）模式：这是用户手动选择的会话模式。可忽略当前项目的工具 DENY；仍遵守全局 DENY、GATE、工具敏感调用确认、私密数据外发确认、系统硬拒绝、原生授权、角色工具范围与构建许可。不得自行切换到更宽松模式。",
+      "category": "RULE",
+      "loading": "SEARCH",
+      "folder": "辅助请求", "requestKey": "agent/all-mode.md"
+    },
+    {
       "id": "auto-request",
       "title": "自动模式提醒",
       "description": "描述自动执行状态，不替代真实权限校验。",
@@ -144,6 +153,15 @@
       "category": "RULE",
       "loading": "SEARCH",
       "folder": "辅助请求", "requestKey": "agent/mode-switch-auto.md"
+    },
+    {
+      "id": "switch-all",
+      "title": "进入全部批准模式通知",
+      "description": "模式变化后的即时通知。",
+      "content": "模式已切换为 ALL（全部批准）；仅忽略当前项目的工具 DENY，仍遵守 GATE、外发确认、全局拒绝与系统授权边界。",
+      "category": "RULE",
+      "loading": "SEARCH",
+      "folder": "辅助请求", "requestKey": "agent/mode-switch-all.md"
     },
     {
       "id": "memory-distill",

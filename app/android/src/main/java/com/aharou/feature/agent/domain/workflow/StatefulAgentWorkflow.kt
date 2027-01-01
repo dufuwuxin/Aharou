@@ -170,8 +170,6 @@ class StatefulAgentWorkflow @Inject constructor(
         const val TITLE_MAX_CHARS = 50
         const val COMMIT_GENERATOR_FILE = "agent/commit-generator.md"
         /** 模式提醒提示词：复用 prompts 目录文件（用户可自定义覆盖），切换时随消息注入而非进 system。 */
-        const val MODE_REMINDER_PLAN_FILE = "agent/plan-mode.md"
-        const val MODE_REMINDER_AUTO_FILE = "agent/auto-mode.md"
         /** 卡死提示：连续重复同一动作时注入给模型（用户可编辑该文件定制文案）。 */
         const val STUCK_NUDGE_FILE = "agent/stuck-nudge.md"
         val LEADING_COMMENT = Regex("(?s)^\\s*<!--.*?-->\\s*")
@@ -219,6 +217,8 @@ class StatefulAgentWorkflow @Inject constructor(
         data class ToolBatchFinished(val results: List<ToolBatchResult>) : AgentAction
         data class ToolBatchRejected(val results: List<ToolBatchResult>, val finish: Boolean) : AgentAction
     }
+
+    private data class PermissionModeSnapshot(val mode: AgentMode, val generation: Long)
 
     private data class ToolRunResult(
         val raw: String, val isError: Boolean,
@@ -454,6 +454,7 @@ class StatefulAgentWorkflow @Inject constructor(
         // 模型只要发出一个不在清单里的调用就能绕过（2026-10-05 实测：子代理真的派出了子代理）。
         val toolsByName = tools.associateBy { it.name }
         val actionQueue = ArrayDeque<AgentAction>()
+        var permissionModeSnapshot: PermissionModeSnapshot? = null
         // 模式提醒仅在模式变化时随最新用户消息注入一次（不进 system，避免切换时 system 前缀变化打断缓存）。
         val modeReminder = takeModeReminderIfChanged(currentContext.sessionId, currentContext.mode)
         actionQueue.addLast(AgentAction.InitRequest(initialRequestMessages(userRequest, currentContext, modeReminder)))
@@ -557,9 +558,9 @@ class StatefulAgentWorkflow @Inject constructor(
                             aiProvider, llmBudget, actionQueue, emit, telemetry)
                     }
                     is AgentSideEffect.RequestPermissionBatch -> {
-                        handlePermissionBatchEffect(toolCalls = effect.toolCalls, currentContext = currentContext,
-                            toolsByName = toolsByName, actionQueue = actionQueue, emit = emit
-                        )
+                        permissionModeSnapshot = handlePermissionBatchEffect(toolCalls = effect.toolCalls,
+                            currentContext = currentContext, toolsByName = toolsByName,
+                            actionQueue = actionQueue, emit = emit)
                     }
                     is AgentSideEffect.RejectToolBatch -> {
                         val results = effect.toolCalls.map { call ->
@@ -571,9 +572,12 @@ class StatefulAgentWorkflow @Inject constructor(
                         actionQueue.addLast(AgentAction.ToolBatchRejected(results, effect.finish))
                     }
                     is AgentSideEffect.ExecuteToolBatch -> {
+                        val snapshot = permissionModeSnapshot
+                        permissionModeSnapshot = null
                         currentContext = executeToolBatchEffect(
                             toolCalls = effect.toolCalls, initialContext = currentContext,
-                            toolsByName = toolsByName, actionQueue = actionQueue, emit = emit, telemetry = telemetry
+                            toolsByName = toolsByName, actionQueue = actionQueue, emit = emit,
+                            telemetry = telemetry, permissionSnapshot = snapshot
                         )
                     }
                 }
@@ -1009,7 +1013,9 @@ class StatefulAgentWorkflow @Inject constructor(
     private suspend fun handlePermissionBatchEffect(
         toolCalls: List<ToolCall>, currentContext: AgentContext, toolsByName: Map<String, AgentTool>,
         actionQueue: ArrayDeque<AgentAction>, emit: suspend (AgentEvent) -> Unit
-    ) {
+    ): PermissionModeSnapshot? {
+        val permissionSnapshot = PermissionModeSnapshot(currentContext.mode,
+            planApprovalManager.generation(currentContext.sessionId))
         val gate = PermissionGate(policyEngine, permissionManager, fileAccess, receiptRepository)
         val approved = mutableListOf<ToolCall>()
         val rejectedResults = mutableMapOf<String, ToolBatchResult>()
@@ -1058,10 +1064,20 @@ class StatefulAgentWorkflow @Inject constructor(
         if (userRejected) {
             // 用户拒绝本批：整批取消，已先行被策略拒绝的项其真实原因随 rejectedResults 保留。
             actionQueue.addLast(AgentAction.PermissionBatchEvaluated(emptyList(), rejectedResults, userRejected = true))
-            return
+            return null
         }
         approved.forEach { emit(AgentEvent.ToolCallStarted(it.id, it.name, argsPreviews.getValue(it.id))) }
         actionQueue.addLast(AgentAction.PermissionBatchEvaluated(approved, rejectedResults))
+        return permissionSnapshot.takeIf { approved.isNotEmpty() }
+    }
+
+    private suspend fun permissionSnapshotIsStale(
+        context: AgentContext, snapshot: PermissionModeSnapshot
+    ): Boolean {
+        if (planApprovalManager.generation(context.sessionId) != snapshot.generation) return true
+        val sessionId = context.sessionId ?: return false
+        val session = sessionUseCase.getSessionById(sessionId) ?: return true
+        return AgentMode.fromStored(session.mode) != snapshot.mode
     }
 
     /**
@@ -1072,22 +1088,11 @@ class StatefulAgentWorkflow @Inject constructor(
      */
     private suspend fun executeToolBatchEffect(
         toolCalls: List<ToolCall>, initialContext: AgentContext, toolsByName: Map<String, AgentTool>,
-        actionQueue: ArrayDeque<AgentAction>, emit: suspend (AgentEvent) -> Unit, telemetry: AgentTurnTelemetry
+        actionQueue: ArrayDeque<AgentAction>, emit: suspend (AgentEvent) -> Unit, telemetry: AgentTurnTelemetry,
+        permissionSnapshot: PermissionModeSnapshot?
     ): AgentContext {
         val batchId = telemetry.toolBatchStart(toolCalls)
         var currentContext = initialContext
-        // 并行执行本批已批准的工具。先统一记录 checkpoint（editFile/writeFile 修改前快照），
-        // 再并行执行；mode 切换检查在结果收集后于主协程串行处理（planApproval 单例）。
-        toolCalls.forEach { toolCall ->
-            if (toolCall.name == "editFile" || toolCall.name == "writeFile") {
-                (toolCall.arguments["path"] as? JsonPrimitive)?.contentOrNull?.let { path ->
-                    currentContext.sessionId?.let { sid ->
-                        checkpointManager.beforeFileModified(sid, path)
-                    }
-                }
-            }
-        }
-
         // 批内去重：同一次响应里的同名同参调用只执行第一次，重复项不执行、只补一条说明；
         // 仍按原顺序返回（tool 消息条数须与 assistant(toolCalls) 对齐，否则 API 报 400）。
         val seenSignatures = HashSet<String>()
@@ -1097,10 +1102,15 @@ class StatefulAgentWorkflow @Inject constructor(
         }
 
         val pathLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>() // 同批内写同一文件的调用按 path 取锁串行化，避免并行互相干扰
-        val runResults = if (toolCalls.isEmpty()) {
-            emptyList()
-        } else {
-            coroutineScope {
+        suspend fun runApprovedTools(): List<ToolRunResult> {
+            toolCalls.forEach { toolCall ->
+                if (toolCall.name == "editFile" || toolCall.name == "writeFile") {
+                    (toolCall.arguments["path"] as? JsonPrimitive)?.contentOrNull?.let { path ->
+                        currentContext.sessionId?.let { sid -> checkpointManager.beforeFileModified(sid, path) }
+                    }
+                }
+            }
+            return if (toolCalls.isEmpty()) emptyList() else coroutineScope {
                 toolCalls.mapIndexed { index, toolCall ->
                     val isDuplicate = duplicateCall[index]
                     async {
@@ -1124,6 +1134,15 @@ class StatefulAgentWorkflow @Inject constructor(
                 }.awaitAll()
             }
         }
+        fun stalePermissionResults() = toolCalls.map { toolCall ->
+            ToolRunResult(toolError(toolCall, "会话模式已变化，旧权限批次失效；工具未执行。", "MODE_SWITCH_STALE"), true)
+        }
+        val runResults = permissionSnapshot?.takeIf { initialContext.sessionId != null }?.let { snapshot ->
+            val sessionId = requireNotNull(initialContext.sessionId)
+            planApprovalManager.withCurrentGeneration(sessionId, snapshot.generation) {
+                if (permissionSnapshotIsStale(initialContext, snapshot)) stalePermissionResults() else runApprovedTools()
+            } ?: stalePermissionResults()
+        } ?: runApprovedTools()
 
         // 串行处理 mode 切换并组装批量结果。
         val batchResults = mutableListOf<ToolBatchResult>()
@@ -1138,31 +1157,66 @@ class StatefulAgentWorkflow @Inject constructor(
                     currentContext.sessionId?.let { sid -> checkpointManager.afterFileModified(sid, path) }
                 }
             }
-            val (newCtx, updated) = checkAndUpdateMode(toolCall, isError, currentContext)
+            val (computedContext, updated) = checkAndUpdateMode(toolCall, isError, currentContext)
+            var newCtx = computedContext
+            if (updated && toolCall.name == "planMode" && currentContext.mode != AgentMode.PLAN &&
+                newCtx.mode == AgentMode.PLAN
+            ) {
+                val session = currentContext.sessionId?.let { sessionUseCase.getSessionById(it) }
+                val storedMode = session?.let { AgentMode.fromStored(it.mode) ?: AgentMode.BUILD }
+                if (session == null || storedMode != AgentMode.PLAN) {
+                    if (session != null) currentContext = currentContext.copy(mode = storedMode!!, modeBeforePlan = null)
+                    rawResult = toolError(toolCall, "会话模式已由用户更新；PLAN 进入请求已失效。", "MODE_SWITCH_STALE")
+                    isError = true
+                } else {
+                    newCtx = newCtx.copy(modeBeforePlan = AgentMode.fromStored(session.modeBeforePlan))
+                }
+            }
             if (updated) {
                 val reason = (toolCall.arguments["reason"] as? JsonPrimitive)?.content?.trim()
                     ?: toolCall.arguments["reason"]?.toString()?.replace("\"", "")?.trim()
                     ?: ""
-                emit(AgentEvent.ModeChanged(newCtx.mode, reason))
 
-                // 退出 PLAN 时挂起 workflow，等待用户在计划审查面板批准后才继续
+                // PLAN 退出先等用户审查；条件写入只提交仍有效的 PLAN 审批。
                 if (currentContext.mode == AgentMode.PLAN && newCtx.mode != AgentMode.PLAN) {
-                    val choice = planApprovalManager.awaitApproval(reason, currentContext.sessionId)
-                    if (choice == PlanApprovalChoice.APPROVE) {
-                        currentContext = newCtx
-                        // system 与 mode 已解耦（SystemPromptProvider 不再注入模式提示词），
-                        // 切换不重建 systemPrompt，避免 system 前缀变化打断缓存；模式状态通过工具结果与下轮消息提醒告知。
-                        rawResult += buildModeSwitchNotice(newCtx.mode)
-                    } else {
-                        // 用户选择继续反馈，回滚到 PLAN 模式，修正工具结果让 AI 知道切换被取消并等待用户反馈
-                        currentContext = currentContext.copy(mode = AgentMode.PLAN)
-                        rawResult = toolError(toolCall,
-                            "用户希望补充说明或调整方案，当前保持在 PLAN 模式。请等待用户输入具体的补充或修改意见，不要自行臆测修改，待用户明确反馈后再继续。",
+                    val expectedModeBeforePlan = currentContext.modeBeforePlan
+                    val sessionId = currentContext.sessionId
+                    val approvalGeneration = permissionSnapshot?.generation ?: planApprovalManager.generation(sessionId)
+                    val choice = planApprovalManager.awaitApproval(reason, sessionId)
+                    val saved = choice == PlanApprovalChoice.APPROVE && sessionId?.let { sid ->
+                        planApprovalManager.commitIfCurrent(sid, approvalGeneration) {
+                            sessionUseCase.restoreModeFromPlan(sid, expectedModeBeforePlan)
+                        }
+                    } == true
+                    if (!saved) {
+                        val session = sessionId?.let { sessionUseCase.getSessionById(it) }
+                        val storedMode = session?.let { AgentMode.fromStored(it.mode) ?: AgentMode.BUILD }
+                        if (session != null) {
+                            currentContext = currentContext.copy(
+                                mode = storedMode!!,
+                                modeBeforePlan = if (storedMode == AgentMode.PLAN) {
+                                    AgentMode.fromStored(session.modeBeforePlan)
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+                        val modeChanged = storedMode != null && storedMode != AgentMode.PLAN
+                        rawResult = when {
+                            modeChanged -> toolError(toolCall,
+                                "会话模式已由用户更改；旧 PLAN 审批已失效。", "MODE_SWITCH_STALE")
+                            choice == PlanApprovalChoice.APPROVE -> toolError(toolCall,
+                                "会话不存在或模式无法保存；当前仍保持 PLAN。", "MODE_PERSIST_FAILED")
+                            else -> toolError(toolCall,
+                                "用户要求补充或调整方案；保持 PLAN，等待用户明确意见，不要自行臆测修改。",
                                 "MODE_SWITCH_REJECTED")
+                        }
                         isError = true
                     }
-                } else {
+                }
+                if (!isError) {
                     currentContext = newCtx
+                    emit(AgentEvent.ModeChanged(newCtx.mode, reason))
                     rawResult += buildModeSwitchNotice(newCtx.mode)
                 }
             }
@@ -1186,18 +1240,24 @@ class StatefulAgentWorkflow @Inject constructor(
         }
         if (notifications.isNotEmpty()) {
             val modeChange = notifications.lastOrNull { it.kind == AgentNotificationKind.MODE_CHANGE }
-            val newMode = modeChange?.newMode
+            val notifiedMode = modeChange?.newMode
+            val session = if (notifiedMode == null) null else {
+                notifySessionId?.let { sessionUseCase.getSessionById(it) }
+            }
+            val newMode = session?.let { AgentMode.fromStored(it.mode) } ?: notifiedMode
             if (newMode != null) {
-                // 用户在工作期间切换模式：本轮后续批次的权限判定立即改用新模式。
-                // 与 SessionUseCase.updateMode 保持同一套语义：进入 PLAN 记下进入前的模式，其余情况清空。
+                // 通知可能晚于新的 PLAN 写入到达；以数据库当前模式为准。
                 val prevMode = currentContext.mode
-                currentContext = if (newMode == AgentMode.PLAN) {
-                    currentContext.copy(mode = AgentMode.PLAN,
-                        modeBeforePlan = if (prevMode != AgentMode.PLAN) prevMode else currentContext.modeBeforePlan
-                    )
-                } else {
-                    currentContext.copy(mode = newMode, modeBeforePlan = null)
-                }
+                currentContext = currentContext.copy(
+                    mode = newMode,
+                    modeBeforePlan = if (session != null) {
+                        if (newMode == AgentMode.PLAN) AgentMode.fromStored(session.modeBeforePlan) else null
+                    } else if (newMode == AgentMode.PLAN) {
+                        if (prevMode != AgentMode.PLAN) prevMode else currentContext.modeBeforePlan
+                    } else {
+                        null
+                    }
+                )
             }
             val last = batchResults.last()
             var injected = eventInjector.inject(last.result, notifications)
@@ -1491,12 +1551,15 @@ class StatefulAgentWorkflow @Inject constructor(
             val action = (toolCall.arguments["action"] as? JsonPrimitive)?.content?.trim()?.lowercase()
                 ?: toolCall.arguments["action"]?.toString()?.replace("\"", "")?.trim()?.lowercase()
             when (action) {
-                // 进入 PLAN 时记住当前模式；退出时恢复到它（AUTO→PLAN 的规划往返结束后回到 AUTO 而非 BUILD）。
+                // 进入 PLAN 时保存当前模式；退出时仅提出恢复目标，批准后才持久化。
                 "enter" -> if (currentContext.mode != AgentMode.PLAN) {
                     return currentContext.copy(mode = AgentMode.PLAN, modeBeforePlan = currentContext.mode) to true
                 }
                 "exit" -> if (currentContext.mode == AgentMode.PLAN) {
-                    return currentContext.copy(mode = currentContext.modeBeforePlan ?: AgentMode.BUILD) to true
+                    return currentContext.copy(
+                        mode = currentContext.modeBeforePlan ?: AgentMode.BUILD,
+                        modeBeforePlan = null
+                    ) to true
                 }
             }
         }
@@ -1508,11 +1571,9 @@ class StatefulAgentWorkflow @Inject constructor(
      * 模式提示词不进 system——一旦切换就要重建 system、打断前缀缓存；
      * 改为消息级提醒：每次用户请求拼在最新用户消息末尾，位置在消息流尾部，前缀保持稳定。
      */
-    private fun buildModeReminder(mode: AgentMode): String? = when (mode) {
-        AgentMode.PLAN -> promptProvider.resolvePrompt(MODE_REMINDER_PLAN_FILE)
-        AgentMode.AUTO -> promptProvider.resolvePrompt(MODE_REMINDER_AUTO_FILE)
-        AgentMode.BUILD -> null
-    }?.trim()?.takeIf { it.isNotBlank() }
+    private fun buildModeReminder(mode: AgentMode): String? = mode.takeUnless { it == AgentMode.BUILD }
+        ?.let { promptProvider.resolvePrompt("agent/${it.name.lowercase(java.util.Locale.ROOT)}-mode.md") }
+        ?.trim()?.takeIf { it.isNotBlank() }
 
     /**
      * 把待送通知注入工具结果：优先作为 transport JSON 顶层的 `notifications` 字段，结果仍是合法 JSON，

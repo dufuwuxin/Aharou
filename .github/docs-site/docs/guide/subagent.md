@@ -178,7 +178,7 @@ inject: [skills, memory]
 | `provider` | 否 | AI 供应商名称，省略时继承父会话配置 |
 | `model` | 否 | 模型名称，省略时继承父会话配置 |
 | `reasoningEffort` | 否 | 思考强度：`none` / `low` / `medium` / `high` / `xhigh` / `max`；整项留空表示不指定（跟随服务商默认） |
-| `mode` | 否 | 默认运行模式：`build` / `plan` / `auto`，省略时继承父会话当前模式 |
+| `mode` | 否 | 默认运行模式：`build` / `plan` / `auto` / `all`，省略时继承父会话当前模式。子代理模式只能更严格，不能放宽父会话权限；父会话为 AUTO 时，`mode: all` 仍按 AUTO 运行。 |
 | `tools` | 否 | 工具白名单。**省略时代表开放全部可用工具** |
 | `disallowedTools` | 否 | 工具黑名单，优先级高于白名单，支持 `mcp__*` 前缀通配 |
 | `allowedAgents` | 否 | 可委派的角色名称列表（如 `["Code Reviewer", "Mobile App Builder"]`）。按实际选中的角色名称精确匹配，区分大小写。省略或 `[]` 保持旧版行为，不限制委派目标。 |

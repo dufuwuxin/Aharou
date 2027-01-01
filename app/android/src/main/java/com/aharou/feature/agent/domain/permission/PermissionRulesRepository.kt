@@ -52,7 +52,7 @@ import javax.inject.Singleton
  * 判定口径是「参数里包含该模式」（对 shell 命令即命令文本包含），不是前缀匹配。
  *
  * 安全要点：全局规则存在 app 私有目录，AI 无法篡改；项目级规则存在工作区内，
- * 可被 AI 修改，但作为项目级声明式配置这是有意为之（可 git 追踪/回滚）。
+ * 可由项目配置修改。`Bash(gradlew)` 系统门闸始终追加到有效规则，项目规则不能删掉或覆盖。
  *
  * 并发模式参考 [McpConfigRepository]：Mutex 保护文件 IO + MutableStateFlow 缓存。
  */
@@ -71,10 +71,9 @@ class PermissionRulesRepository @Inject constructor(
         const val AHAROU_DIR_NAME = ".aharou"
 
         /**
-         * 尚未写过 permissions.json 时生效的默认门阀：编译必须逐次确认。
-         * 一旦用户建了该文件，规则就完全以文件为准（包括把门阀删光）。
+         * 系统构建门闸：所有 gradlew 调用都要逐次确认，不能被权限文件移除或覆盖。
          */
-        val DEFAULT_RULES = listOf(
+        val SYSTEM_RULES = listOf(
             PermissionRule("Bash", "gradlew", PermissionDecision.GATE)
         )
         val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
@@ -162,7 +161,7 @@ class PermissionRulesRepository @Inject constructor(
 
     private suspend fun loadFromFile(file: File): List<PermissionRule> =
         withContext(Dispatchers.IO) {
-            if (!file.isFile) return@withContext DEFAULT_RULES
+            if (!file.isFile) return@withContext emptyList()
             runCatching {
                 JSON.decodeFromString<PermissionFile>(file.readText()).toRuleList()
                     // 过滤已过期规则（如 24 小时档）：过期即视为不存在，评估与 UI 都不再看到它。
@@ -234,12 +233,20 @@ class PermissionRulesRepository @Inject constructor(
      * 必须传「发起这次工具调用的会话所绑定的工作区」——界面当前选中的工作区在多会话并行、
      * 或权限弹窗挂起期间被切换时都可能与会话工作区不一致，用错会把授权写到别的工作区。
      */
-    suspend fun loadEffectiveFor(workspacePath: String): List<PermissionRule> {
+    suspend fun loadEffectiveFor(workspacePath: String): List<PermissionRule> =
+        loadEffectiveFor(workspacePath, ignoreProjectDenies = false)
+
+    /**
+     * `ignoreProjectDenies` 仅供用户手动选择的 ALL 会话使用。全局 DENY 与项目 GATE 始终保留。
+     * 系统构建门闸也始终保留。
+     */
+    suspend fun loadEffectiveFor(workspacePath: String, ignoreProjectDenies: Boolean): List<PermissionRule> {
         ensureGlobalLoaded()
         val global = globalState.value ?: emptyList()
         ensureProjectLoaded(workspacePath)
         val project = getProjectState(workspacePath).value ?: emptyList()
-        return project + global
+        return ((if (ignoreProjectDenies) project.filterNot { it.decision == PermissionDecision.DENY } else project) +
+            global + SYSTEM_RULES).distinct()
     }
 
     /**

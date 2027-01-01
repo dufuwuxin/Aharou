@@ -17,9 +17,34 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class ExecuteCommandToolTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test fun buildTokenTracksQuotedAndWrappedGradleCommands() = runTest {
+        val engine = mockk<CommandEngine>()
+        val tool = ExecuteCommandTool(engine, mockk(), mockk(), mockk(relaxed = true))
+        val builds = listOf("./gradlew assemble", "\"/work tree/gradlew\" assemble", "sh 'gradlew' test")
+        val nonBuilds = listOf("mygradlew assemble", "gradleww assemble")
+
+        (builds + nonBuilds).forEach { command ->
+            val workdir = temp.newFolder()
+            var tokenPresentDuringRun = false
+            coEvery { engine.runCommandSyncWithExit(command, workdir.absolutePath, any()) } coAnswers {
+                tokenPresentDuringRun = File(workdir, ".aharou/build-allowed").isFile
+                CommandResult("", 0, false, emptyMap())
+            }
+            tool.executeForeground(mapOf("command" to JsonPrimitive(command)),
+                AgentContext(null, null, workdir.absolutePath, null))
+            assertEquals(command, builds.contains(command), tokenPresentDuringRun)
+            assertFalse(File(workdir, ".aharou/build-allowed").exists())
+        }
+    }
+
     @Test fun structuredForegroundPreservesEngineStatusAndOrdinaryToolCompatibility() = runTest {
         val engine = mockk<CommandEngine>()
         val settings = mockk<com.aharou.feature.settings.data.repository.ContainerSettingsRepository>()

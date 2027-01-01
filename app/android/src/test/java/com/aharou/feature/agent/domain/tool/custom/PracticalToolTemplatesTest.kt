@@ -72,8 +72,8 @@ class PracticalToolTemplatesTest {
             assertTrue(command is CustomCommandRender.Success)
             val rendered = (command as CustomCommandRender.Success).command
             if (CustomCommandTemplate.placeholders(draft.command).isNotEmpty()) {
-                assertTrue(rendered.startsWith("sh -c "))
-                assertTrue(rendered.contains(" custom-tool "))
+                assertTrue(rendered.contains(" sh -c "))
+                assertTrue(rendered.contains(" custom-tool"))
                 assertFalse(rendered.contains("custom-tool $payload"))
                 assertTrue(rendered.contains("'\"'\"'"))
             } else {

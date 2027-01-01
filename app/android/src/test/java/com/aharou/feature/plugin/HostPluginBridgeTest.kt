@@ -4,12 +4,17 @@ import android.content.Context
 import com.aharou.feature.plugin.runtime.HostPluginBridge
 import com.aharou.feature.plugin.runtime.HostPluginTool
 import com.aharou.feature.agent.domain.model.AgentContext
+import com.aharou.feature.agent.domain.model.AgentMode
+import com.aharou.feature.agent.domain.permission.TaintTracker
+import com.aharou.feature.agent.domain.permission.PermissionChoice
+import com.aharou.feature.agent.domain.tool.PendingPermissionBatch
 import com.aharou.feature.agent.domain.tool.AgentTool
 import com.aharou.feature.agent.domain.tool.ToolPermissionManager
 import com.aharou.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aharou.feature.agent.domain.tool.ToolRegistry
 import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.agent.domain.permission.ToolPermissionPolicyEngine
+import com.aharou.feature.workspace.domain.FileAccessProvider
 import dagger.Lazy
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -105,6 +110,277 @@ class HostPluginBridgeTest {
         host.call("file.write", "{\"path\":\"hello.txt\",\"content\":\"fixture\"}")
         assertEquals("\"fixture\"", host.call("file.read", "{\"path\":\"hello.txt\"}"))
         assertTrue(java.io.File(host.dataDirectory(), "hello.txt").isFile)
+    }
+
+    @Test fun taintedAutoModeStillRequiresPluginEgressApproval() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("must-not-send"))
+            val sessionId = "tainted-auto-plugin-egress"
+            TaintTracker.taint(sessionId)
+            try {
+                val permissions = mockk<ToolPermissionManager>()
+                coEvery { permissions.awaitBatchApproval(any()) } coAnswers {
+                    firstArg<PendingPermissionBatch>().items.associate { it.id to PermissionChoice.REJECT }
+                }
+                val invocation = AgentContext(null, null, temp.root.path, null, sessionId = sessionId,
+                    mode = AgentMode.AUTO)
+                val fixtureDns = object : okhttp3.Dns {
+                    override fun lookup(hostname: String) = listOf(java.net.InetAddress.getByName("127.0.0.1"))
+                }
+                val host = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy, permissions, mockk(), mockk(),
+                    pluginTestHttpClient(), fixtureDns).createHost(temp.root, setOf("NETWORK"), scoped = true) {
+                    invocation
+                }
+
+                val failure = runCatching {
+                    host.call("network.request", """{"url":"${server.url("/blocked")}"}""")
+                }.exceptionOrNull()
+                assertTrue(failure.toString(), failure.toString().contains("PLUGIN_NETWORK_EGRESS_DENIED"))
+                coVerify(exactly = 1) { permissions.awaitBatchApproval(any()) }
+                assertNull(server.takeRequest(100, TimeUnit.MILLISECONDS))
+            } finally {
+                TaintTracker.clear(sessionId)
+            }
+        }
+    }
+
+    @Test fun workspaceFileReadTaintsSessionAndRequiresPluginEgressApproval() {
+        val workspace = temp.newFolder("workspace")
+        val fixture = File(workspace, "fixture.txt").apply { writeText("fixture") }
+        val workspaceFiles = mockk<FileAccessProvider>()
+        every { workspaceFiles.readFile(fixture.name) } answers { fixture.readText() }
+        val fileAccess = mockk<FileAccessProvider>()
+        every { fileAccess.forWorkspace(workspace.path) } returns workspaceFiles
+        val sessionId = java.util.UUID.randomUUID().toString()
+        val invocation = AgentContext(null, null, workspace.path, null, sessionId = sessionId, mode = AgentMode.AUTO)
+
+        try {
+            assertPluginEgressRejected(invocation, setOf("WORKSPACE_READ", "NETWORK"), fileAccess) { host ->
+                assertFalse(TaintTracker.isTainted(sessionId))
+                assertEquals("\"fixture\"", host.call("file.read", """{"path":"fixture.txt"}"""))
+                assertTrue(TaintTracker.isTainted(sessionId))
+            }
+        } finally {
+            TaintTracker.clear(sessionId)
+        }
+    }
+
+    @Test fun pluginDataFileReadTaintsSessionAndRequiresPluginEgressApproval() {
+        val sessionId = java.util.UUID.randomUUID().toString()
+        val invocation = AgentContext(null, null, temp.root.path, null, sessionId = sessionId, mode = AgentMode.AUTO)
+
+        try {
+            assertPluginEgressRejected(invocation, setOf("FILE_DATA_READ", "NETWORK"), mockk()) { host ->
+                File(host.dataDirectory(), "fixture.txt").writeText("fixture")
+                assertFalse(TaintTracker.isTainted(sessionId))
+                assertEquals("\"fixture\"", host.call("file.read", """{"path":"fixture.txt"}"""))
+                assertTrue(TaintTracker.isTainted(sessionId))
+            }
+        } finally {
+            TaintTracker.clear(sessionId)
+        }
+    }
+
+    @Test fun contextlessFileReadRequiresApprovalForLaterAllowlistedEgress() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            val loopback = java.net.InetAddress.getLoopbackAddress()
+            server.start(loopback, 0)
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("must-not-send"))
+            val sessionId = java.util.UUID.randomUUID().toString()
+            assertFalse(TaintTracker.isTainted(sessionId))
+            val permissions = mockk<ToolPermissionManager>()
+            coEvery { permissions.awaitBatchApproval(any()) } coAnswers {
+                firstArg<PendingPermissionBatch>().items.associate { it.id to PermissionChoice.REJECT }
+            }
+            val fixtureDns = object : okhttp3.Dns {
+                override fun lookup(hostname: String) = listOf(loopback)
+            }
+            var invocation: AgentContext? = null
+            val host = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy, permissions, mockk(), mockk(),
+                pluginTestHttpClient(), fixtureDns).createHost(temp.root, setOf("FILE_DATA_READ", "NETWORK"),
+                scoped = true) { invocation }
+
+            try {
+                File(host.dataDirectory(), "fixture.txt").writeText("fixture")
+                assertEquals("\"fixture\"", host.call("file.read", """{"path":"fixture.txt"}"""))
+                invocation = AgentContext(null, null, temp.root.path, null, sessionId = sessionId, mode = AgentMode.AUTO)
+
+                repeat(2) {
+                    val failure = runCatching {
+                        host.call("network.request", """{"url":"http://github.com:${server.port}/blocked"}""")
+                    }.exceptionOrNull()
+                    assertEquals("PLUGIN_NETWORK_EGRESS_DENIED", failure?.message)
+                }
+                coVerify(exactly = 2) { permissions.awaitBatchApproval(any()) }
+                assertFalse(TaintTracker.isTainted(sessionId))
+                assertNull(server.takeRequest(100, TimeUnit.MILLISECONDS))
+            } finally {
+                TaintTracker.clear(sessionId)
+                host.close()
+            }
+        }
+    }
+
+    @Test fun fileReadInOneSessionRequiresApprovalForLaterCleanSessionEgress() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            val loopback = java.net.InetAddress.getLoopbackAddress()
+            server.start(loopback, 0)
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("must-not-send"))
+            val firstSession = java.util.UUID.randomUUID().toString()
+            val secondSession = java.util.UUID.randomUUID().toString()
+            val permissions = mockk<ToolPermissionManager>()
+            coEvery { permissions.awaitBatchApproval(any()) } coAnswers {
+                firstArg<PendingPermissionBatch>().items.associate { it.id to PermissionChoice.REJECT }
+            }
+            val fixtureDns = object : okhttp3.Dns {
+                override fun lookup(hostname: String) = listOf(loopback)
+            }
+            var invocation: AgentContext? = AgentContext(null, null, temp.root.path, null,
+                sessionId = firstSession, mode = AgentMode.AUTO)
+            val host = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy, permissions, mockk(), mockk(),
+                pluginTestHttpClient(), fixtureDns).createHost(temp.root, setOf("FILE_DATA_READ", "NETWORK"),
+                scoped = true) { invocation }
+
+            try {
+                File(host.dataDirectory(), "fixture.txt").writeText("fixture")
+                assertEquals("\"fixture\"", host.call("file.read", """{"path":"fixture.txt"}"""))
+                assertTrue(TaintTracker.isTainted(firstSession))
+                assertFalse(TaintTracker.isTainted(secondSession))
+                invocation = AgentContext(null, null, temp.root.path, null,
+                    sessionId = secondSession, mode = AgentMode.AUTO)
+
+                val failure = runCatching {
+                    host.call("network.request", """{"url":"http://github.com:${server.port}/blocked"}""")
+                }.exceptionOrNull()
+                assertEquals("PLUGIN_NETWORK_EGRESS_DENIED", failure?.message)
+                coVerify(exactly = 1) { permissions.awaitBatchApproval(any()) }
+                assertNull(server.takeRequest(100, TimeUnit.MILLISECONDS))
+            } finally {
+                TaintTracker.clear(firstSession)
+                TaintTracker.clear(secondSession)
+                host.close()
+            }
+        }
+    }
+
+    @Test fun absentOrBlankSessionIsHardDeniedBeforePluginEgressApproval() {
+        for (sessionId in listOf(null, "", " ")) {
+            val invocation = AgentContext(null, null, temp.root.path, null, sessionId = sessionId, mode = AgentMode.AUTO)
+            assertPluginEgressRejected(
+                invocation,
+                setOf("NETWORK"),
+                mockk(),
+                expectApproval = false,
+                expectedError = "PLUGIN_NETWORK_SESSION_REQUIRED"
+            )
+        }
+    }
+
+    @Test fun allowlistedPluginEgressRemainsAllowedForTaintedSession() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            val loopback = java.net.InetAddress.getLoopbackAddress()
+            server.start(loopback, 0)
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("allowed"))
+            val sessionId = java.util.UUID.randomUUID().toString()
+            TaintTracker.taint(sessionId)
+            try {
+                val permissions = mockk<ToolPermissionManager>()
+                val dns = object : okhttp3.Dns {
+                    override fun lookup(hostname: String) = listOf(loopback)
+                }
+                val invocation = AgentContext(null, null, temp.root.path, null,
+                    sessionId = sessionId, mode = AgentMode.AUTO)
+                val host = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy, permissions, mockk(), mockk(),
+                    pluginTestHttpClient(), dns).createHost(temp.root, setOf("NETWORK"), scoped = true) { invocation }
+
+                val result = Json.parseToJsonElement(host.call("network.request",
+                    """{"url":"http://github.com:${server.port}/allowed"}""")).jsonObject
+                assertEquals("allowed", result.getValue("body").jsonPrimitive.content)
+                coVerify(exactly = 0) { permissions.awaitBatchApproval(any()) }
+            } finally {
+                TaintTracker.clear(sessionId)
+            }
+        }
+    }
+
+    @Test fun allowlistedPluginEgressIsHardDeniedWhenSessionIsUnknown() {
+        val invocation = AgentContext(null, null, temp.root.path, null, sessionId = null, mode = AgentMode.AUTO)
+        assertPluginEgressRejected(
+            invocation,
+            setOf("NETWORK"),
+            mockk(),
+            requestUrl = { "http://github.com:${it.port}/blocked" },
+            expectApproval = false,
+            expectedError = "PLUGIN_NETWORK_SESSION_REQUIRED"
+        )
+    }
+
+    @Test fun allowlistedPluginEgressRequiresApprovalForHostOverride() {
+        val invocation = AgentContext(null, null, temp.root.path, null,
+            sessionId = java.util.UUID.randomUUID().toString(), mode = AgentMode.AUTO)
+        assertPluginEgressRejected(invocation, setOf("NETWORK"), mockk(),
+            requestUrl = { "http://github.com:${it.port}/blocked" },
+            hostHeaders = listOf("Host" to "first.example", "hOsT" to " override.example "))
+    }
+
+    private fun assertPluginEgressRejected(
+        invocation: AgentContext,
+        capabilities: Set<String>,
+        fileAccess: FileAccessProvider,
+        requestUrl: ((okhttp3.mockwebserver.MockWebServer) -> String)? = null,
+        hostHeaders: List<Pair<String, String>> = emptyList(),
+        expectApproval: Boolean = true,
+        expectedError: String = "PLUGIN_NETWORK_EGRESS_DENIED",
+        beforeRequest: (PluginHost) -> Unit = {},
+    ) {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            val loopback = java.net.InetAddress.getLoopbackAddress()
+            server.start(loopback, 0)
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("fixture"))
+            val permissions = mockk<ToolPermissionManager>()
+            val approval = slot<PendingPermissionBatch>()
+            coEvery { permissions.awaitBatchApproval(any()) } coAnswers {
+                firstArg<PendingPermissionBatch>().items.associate { it.id to PermissionChoice.REJECT }
+            }
+            val fixtureDns = object : okhttp3.Dns {
+                override fun lookup(hostname: String) = listOf(loopback)
+            }
+            val host = HostPluginBridge(mockk<Context>(), Lazy { registry }, policy, permissions, fileAccess, mockk(),
+                pluginTestHttpClient(), fixtureDns).createHost(temp.root, capabilities, scoped = true) { invocation }
+
+            beforeRequest(host)
+            val rawUrl = requestUrl?.invoke(server) ?: server.url("/blocked").toString()
+            val requestHost = java.net.URI(rawUrl).host
+            val failure = runCatching {
+                val args = buildJsonObject {
+                    put("url", rawUrl)
+                    if (hostHeaders.isNotEmpty()) {
+                        put("headers", buildJsonObject {
+                            hostHeaders.forEach { (name, value) -> put(name, value) }
+                        })
+                    }
+                }
+                host.call("network.request", args.toString())
+            }.exceptionOrNull()
+            assertEquals(expectedError, failure?.message)
+            if (expectApproval) {
+                coVerify(exactly = 1) { permissions.awaitBatchApproval(capture(approval)) }
+                assertEquals(invocation.sessionId.orEmpty(), approval.captured.sessionId)
+                if (hostHeaders.isNotEmpty()) {
+                    val summary = approval.captured.items.single().summary
+                    assertTrue(summary.contains(requestHost))
+                    assertTrue(summary.contains("HTTP Host: ${hostHeaders.last().second.trim()}"))
+                    assertFalse(summary.contains(hostHeaders.first().second))
+                }
+                if (invocation.sessionId.isNullOrBlank()) {
+                    assertTrue(approval.captured.items.single().details.contains("会话污点未知"))
+                    assertFalse(approval.captured.items.single().details.contains("已读取私密数据"))
+                }
+            } else {
+                coVerify(exactly = 0) { permissions.awaitBatchApproval(any()) }
+            }
+            assertNull(server.takeRequest(100, TimeUnit.MILLISECONDS))
+        }
     }
 
     @Test fun scopedNetworkOperationRequiresExplicitCapabilityGrant() {

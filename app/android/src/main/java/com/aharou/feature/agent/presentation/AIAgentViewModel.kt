@@ -2699,7 +2699,10 @@ class AIAgentViewModel @Inject constructor(
     fun setSessionMode(mode: AgentMode) {
         val sid = _currentSessionId.value ?: return
         viewModelScope.launch {
-            sessionUseCase.updateMode(sid, mode.name)
+            val updated = planApprovalManager.withManualModeWrite(sid) {
+                sessionUseCase.updateMode(sid, mode.name)
+            }
+            if (!updated) return@launch
             // 工作期间切换：把新模式作为系统事件投递给运行中的 agent，本轮即时生效（见 StatefulAgentWorkflow）。
             // 空闲时无需投递——下一轮开轮会按新模式注入一次提醒。
             if (sessionJobs[sid]?.isActive == true) {

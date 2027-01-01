@@ -12,7 +12,6 @@ import com.aharou.feature.agent.domain.tool.PendingPermissionBatch
 import com.aharou.feature.agent.domain.tool.PendingToolPermission
 import com.aharou.feature.agent.domain.tool.ToolPermissionHunk
 import com.aharou.feature.agent.domain.tool.ToolPermissionManager
-import com.aharou.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aharou.feature.agent.domain.tool.file.runFileOpWithTimeout
 import com.aharou.feature.workspace.domain.FileAccessProvider
 import kotlinx.coroutines.withTimeoutOrNull
@@ -70,13 +69,6 @@ internal class PermissionGate(
         workspacePath: String,
         context: AgentContext
     ): PermissionVerdict {
-        // planMode 退出 PLAN 时，后续会有计划审查面板兜底用户决策，此处权限弹窗冗余，直接放行；
-        // 进入 PLAN 的方向无后续审查面板，仍走权限弹窗。
-        if (tool.name == "planMode" && mode == AgentMode.PLAN) {
-            val action = (arguments["action"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
-            if (action == "exit") return PermissionVerdict.Allow
-        }
-
         val eval = policyEngine.evaluate(tool, tool.name, arguments, mode, workspacePath, sessionId)
         if (eval.verdict == ToolPermissionPolicyEngine.Verdict.DENY) {
             val reason = eval.denyReason ?: "该工具被项目安全规则策略禁止执行"
@@ -84,9 +76,10 @@ internal class PermissionGate(
             return PermissionVerdict.Deny(reason, code)
         }
 
-        if (tool.effectivePermissionPolicy(mode) == ToolPermissionPolicy.AUTO_APPROVE) {
-            return PermissionVerdict.Allow
-        }
+        // PLAN 退出仍由计划审查面板确认；项目 DENY 与强制系统询问先于此特例。
+        val planExit = tool.name == "planMode" && mode == AgentMode.PLAN &&
+            (arguments["action"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase() == "exit"
+        if (planExit && !eval.mandatoryApproval) return PermissionVerdict.Allow
 
         return when (eval.verdict) {
             ToolPermissionPolicyEngine.Verdict.ALLOW -> PermissionVerdict.Allow

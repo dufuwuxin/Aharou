@@ -17,7 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import javax.inject.Inject
 
 /**
- * 让 AI 进入或退出 PLAN（计划）模式。退出时恢复到进入 PLAN 之前的模式（见 [AgentContext.modeBeforePlan]）。
+ * 让 AI 申请进入或退出 PLAN（计划）模式。退出模式只在计划审查批准后持久化。
  */
 class PlanModeTool @Inject constructor(
     private val chatSessionDao: ChatSessionDao
@@ -25,10 +25,9 @@ class PlanModeTool @Inject constructor(
 
     override val name = "planMode"
     override val description = (
-        "进入或退出 PLAN（计划）模式。action=\"enter\"：进入计划模式，转为只读探索、构思复杂改动方案，不要在 BUILD 模式直接写代码；action=\"exit\"：计划已经完成、" +
-        "要开始动手时退出计划模式。退出后会自动恢复到进入 PLAN 之前的模式（从 AUTO 进入就回到 AUTO，从 BUILD 进入就回到 BUILD），无需你指定目标模式。进入与退出都需要用户授权，" +
-        "退出还会额外经过计划审查面板确认。注意：AUTO（自动）模式只能由用户在界面上手动进入，本工具无法进入 AUTO；但处于 AUTO 模式时可以 action=\"enter\" 进入 PLAN（这是 AI 退出 " +
-        "AUTO 的唯一路径）。"
+        "进入或退出 PLAN（计划）模式。action=\"enter\"：进入只读规划；action=\"exit\"：退出并恢复进入 PLAN 前的模式。" +
+        "ALL、AUTO 与 BUILD 仅能由用户在界面选择；本工具不能切换到更宽松模式。" +
+        "进入和退出均需用户授权，退出还须通过计划审查面板。"
     )
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.MODIFY_SESSION_STATE)
@@ -78,25 +77,19 @@ class PlanModeTool @Inject constructor(
         val sessionEntity = chatSessionDao.getById(sessionId)
             ?: return ToolResult.Error("找不到会话记录", "SESSION_NOT_FOUND")
 
-        // 进入 PLAN 时记下当时的模式，退出时恢复到它：从 AUTO 进入 PLAN 的规划往返结束后应回到 AUTO，
-        // 而不是一律落回 BUILD。该字段只在处于 PLAN 时被读取，每次进入 PLAN 都会覆写，因此无需在退出时清理。
-        val effectiveMode: AgentMode
-        val modeBeforePlan: String?
-        if (entering) {
-            effectiveMode = AgentMode.PLAN
-            modeBeforePlan = context.mode.name
+        val effectiveMode = if (entering) {
+            AgentMode.PLAN
         } else {
-            val priorMode = AgentMode.fromStored(sessionEntity.modeBeforePlan)
-            effectiveMode = priorMode ?: AgentMode.BUILD
-            modeBeforePlan = priorMode?.name
+            AgentMode.fromStored(sessionEntity.modeBeforePlan) ?: AgentMode.BUILD
         }
 
-        // 保存到数据库。UI 层通过 flow 监听，会自动更新外观与后续流程的上下文。
-        chatSessionDao.upsert(sessionEntity.copy(mode = effectiveMode.name, modeBeforePlan = modeBeforePlan))
+        if (entering && chatSessionDao.updateMode(sessionId, AgentMode.PLAN.name) == 0) {
+            return ToolResult.Error("会话模式已变化，未进入 PLAN", "MODE_SWITCH_STALE")
+        }
 
         return ToolResult.Success(
             JsonPrimitive(
-                if (entering) "已进入 PLAN 模式。" else "已退出 PLAN 模式，恢复为 ${effectiveMode.name} 模式。"
+                if (entering) "已进入 PLAN 模式。" else "已申请退出 PLAN 模式；计划审查批准后恢复为 ${effectiveMode.name} 模式。"
             )
         )
     }

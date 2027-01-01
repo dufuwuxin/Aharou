@@ -96,7 +96,7 @@ class ProviderEditorRecoveryTest {
     @Test fun savedSettingsEditorRetainsModelsAndFallbackChainWhenRenamedAfterRestore() {
         val initial = fixture()
         val settings = settingsModel(initial)
-        every { settings.saveProvider(any()) } answers {
+        every { settings.saveProvider(any(), null) } answers {
             stored = firstArg()
             attempts += stored
             Unit
@@ -149,6 +149,51 @@ class ProviderEditorRecoveryTest {
                     plugins
                 )
             }
+        }
+    }
+
+    @Test fun listToggleSurvivesUntouchedDraftButExplicitEditorToggleWins() {
+        val initial = fixture()
+        val settings = settingsModel(initial)
+        val latestProviders = MutableStateFlow(listOf(initial))
+        every { settings.providers } returns latestProviders
+        val overrides = mutableListOf<Boolean?>()
+        every { settings.saveProvider(any(), null) } answers {
+            overrides += null
+            stored = firstArg<AIProviderConfig>().copy(isEnabled = stored.isEnabled)
+        }
+        every { settings.saveProvider(any(), true) } answers {
+            overrides += true
+            stored = firstArg<AIProviderConfig>().copy(isEnabled = true)
+        }
+        val owner = pluginOwner()
+        compose.setContent {
+            Services(owner) {
+                SettingsScreen(settings, onNavigateBack = { exits++ }, standaloneSection = SettingsSection.Providers)
+            }
+        }
+        compose.onNodeWithTag("providers_library_search").performTextInput(initial.baseUrl)
+        compose.onNodeWithTag("providers_library_list").performScrollToNode(hasText(initial.name))
+        compose.onNodeWithText(initial.name).performClick()
+        compose.onNode(hasSetTextAction() and hasText(initial.name)).performScrollTo().performTextReplacement("Renamed fixture")
+        compose.runOnIdle {
+            stored = stored.copy(isEnabled = false)
+            latestProviders.value = listOf(initial.copy(isEnabled = false))
+        }
+        back()
+        compose.runOnIdle {
+            assertEquals(listOf<Boolean?>(null), overrides)
+            assertEquals(false, stored.isEnabled)
+        }
+
+        compose.onNodeWithTag("providers_library_list").performScrollToNode(hasText(initial.name))
+        compose.onNodeWithText(initial.name).performClick()
+        val enabled = compose.onNodeWithTag("provider_detail_enabled")
+        enabled.performScrollTo().performClick()
+        back()
+        compose.runOnIdle {
+            assertEquals(listOf(null, true), overrides)
+            assertEquals(true, stored.isEnabled)
         }
     }
 
@@ -208,6 +253,7 @@ class ProviderEditorRecoveryTest {
         every { settings.backgroundImagePath } returns MutableStateFlow(null)
         every { settings.backgroundAlpha } returns MutableStateFlow(1f)
         every { settings.languageTag } returns MutableStateFlow("zh")
+        every { settings.defaultModelProviderId } returns MutableStateFlow("")
         every { settings.visionProviderId } returns MutableStateFlow("")
         every { settings.visionModel } returns MutableStateFlow("")
         every { settings.compactionProviderId } returns MutableStateFlow("")

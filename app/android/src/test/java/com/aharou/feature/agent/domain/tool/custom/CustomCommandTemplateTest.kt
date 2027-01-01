@@ -1,5 +1,6 @@
 package com.aharou.feature.agent.domain.tool.custom
 
+import com.aharou.core.util.shellQuote
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,6 +82,125 @@ class CustomCommandTemplateTest {
         // 固定命令（如 git status / df -h）也是合法工具：没参数、没占位符都应该照原样跑
         val result = CustomCommandTemplate.render("git status", emptyList(), emptyMap())
         assertEquals("git status", (result as CustomCommandRender.Success).command)
+    }
+
+    @Test
+    fun render_hereDocBindsMultilineValuesOutsideTheScriptBody() {
+        val template = "cat <<EOF\n{{path}}\nEOF"
+        val value = "first line\nEOF\nlast line"
+        val values = mapOf("path" to value)
+        val preview = render(template, values) as CustomCommandRender.Success
+        assertEquals(CustomCommandTemplate.renderForExecution(template, params, values), preview)
+        assertEquals(
+            "__AHAROU_TEMPLATE_ARG_0='$value' sh -c 'cat <<EOF\n\${__AHAROU_TEMPLATE_ARG_0}\nEOF' custom-tool",
+            preview.command,
+        )
+    }
+
+    @Test
+    fun render_heredocLikeTextInQuotesAndCommentsIsNotARedirect() {
+        val reference = "\${__AHAROU_TEMPLATE_ARG_0}"
+        val values = mapOf("path" to "a b")
+        val templates = listOf(
+            "printf '%s' '<<EOF\n{{path}}\nEOF'" to "printf '%s' '<<EOF\n'\"$reference\"'\nEOF'",
+            "# <<EOF\nprintf '%s' {{path}}\nEOF" to "# <<EOF\nprintf '%s' \"$reference\"\nEOF",
+            "printf '%s' {{path}} # <<-'EOF'" to "printf '%s' \"$reference\" # <<-'EOF'",
+        )
+        for ((template, body) in templates) {
+            assertEquals(
+                CustomCommandRender.Success("__AHAROU_TEMPLATE_ARG_0='a b' sh -c ${shellQuote(body)} custom-tool"),
+                CustomCommandTemplate.renderForExecution(template, params, values),
+            )
+        }
+    }
+
+    @Test
+    fun render_staticHereDocsDoNotRejectParametersOutsideTheBody() {
+        val reference = "\${__AHAROU_TEMPLATE_ARG_0}"
+        val values = mapOf("path" to "a b")
+        for (header in listOf("cat <<'EOF'", "cat <<-EOF", "cat <<E'OF'")) {
+            val prefix = "$header\nstatic body\n${if (header == "cat <<-EOF") "\t" else ""}EOF\n"
+            val body = "${prefix}printf '%s' \"$reference\""
+            assertEquals(
+                CustomCommandRender.Success("__AHAROU_TEMPLATE_ARG_0='a b' sh -c ${shellQuote(body)} custom-tool"),
+                CustomCommandTemplate.renderForExecution("${prefix}printf '%s' {{path}}", params, values),
+            )
+            val unsupported = "$header\n{{path}}\nEOF"
+            assertEquals(
+                CustomCommandTemplate.CODE_UNSUPPORTED_CONTEXT,
+                (CustomCommandTemplate.renderForExecution(unsupported, params, values) as CustomCommandRender.Failure).code,
+            )
+        }
+    }
+
+    @Test
+    fun render_hereDocDelimiterMustBeStatic() {
+        val values = mapOf("path" to "a b")
+        for (template in listOf("cat <<{{path}}", "cat <<'{{path}}'\ntext\n{{path}}", "cat <<{{ path }}\ntext")) {
+            for (result in listOf(
+                render(template, values),
+                CustomCommandTemplate.renderForExecution(template, params, values),
+                CustomCommandTemplate.renderForPermission(template, params, values),
+            )) {
+                assertTrue(result is CustomCommandRender.Failure)
+                assertEquals(CustomCommandTemplate.CODE_UNSUPPORTED_CONTEXT, (result as CustomCommandRender.Failure).code)
+            }
+        }
+    }
+
+    @Test
+    fun render_hereDocTerminatorDoesNotSetQuoteState() {
+        val prefix = "cat <<\"END'\"\nstatic body\nEND'\n"
+        val template = "${prefix}printf '%s' {{path}}"
+        val values = mapOf("path" to "a b")
+        val body = "${prefix}printf '%s' \"\${__AHAROU_TEMPLATE_ARG_0}\""
+        assertEquals(
+            CustomCommandRender.Success("__AHAROU_TEMPLATE_ARG_0='a b' sh -c ${shellQuote(body)} custom-tool"),
+            CustomCommandTemplate.renderForExecution(template, params, values),
+        )
+        assertEquals(
+            CustomCommandRender.Success("${prefix}printf '%s' 'a b'"),
+            CustomCommandTemplate.renderForPermission(template, params, values),
+        )
+    }
+
+    @Test
+    fun render_hereDocBackslashesDoNotSuppressParameterBinding() {
+        val template = "cat <<EOF\n\\{{path}}\n\\\\{{path}}\nEOF"
+        val values = mapOf("path" to "a b")
+        val body = "cat <<EOF\n\${__AHAROU_TEMPLATE_ARG_0}\n\\\\\${__AHAROU_TEMPLATE_ARG_0}\nEOF"
+        assertEquals(
+            CustomCommandRender.Success("__AHAROU_TEMPLATE_ARG_0='a b' sh -c ${shellQuote(body)} custom-tool"),
+            CustomCommandTemplate.renderForExecution(template, params, values),
+        )
+    }
+
+    @Test
+    fun render_hereDocInsideCommandSubstitutionUsesDataBinding() {
+        val template = "result=\"$(cat <<EOF\n{{path}}\nEOF\n)\""
+        val reference = "\${__AHAROU_TEMPLATE_ARG_0}"
+        val body = "result=\"$(cat <<EOF\n$reference\nEOF\n)\""
+        assertEquals(
+            CustomCommandRender.Success("__AHAROU_TEMPLATE_ARG_0='a b' sh -c ${shellQuote(body)} custom-tool"),
+            CustomCommandTemplate.renderForExecution(template, params, mapOf("path" to "a b")),
+        )
+    }
+
+    @Test
+    fun render_arithmeticShiftDoesNotCreateHereDocBody() {
+        val template = "echo $((1 << 2))\nprintf '%s' {{path}}"
+        val body = "echo $((1 << 2))\nprintf '%s' \"\${__AHAROU_TEMPLATE_ARG_0}\""
+        assertEquals(
+            CustomCommandRender.Success("__AHAROU_TEMPLATE_ARG_0='a b' sh -c ${shellQuote(body)} custom-tool"),
+            CustomCommandTemplate.renderForExecution(template, params, mapOf("path" to "a b")),
+        )
+    }
+
+    @Test
+    fun render_quotedHereDocInsideCommandSubstitutionRejectsBodyParameter() {
+        val template = "result=\"$(cat <<'EOF'\n{{path}}\nEOF\n)\""
+        val result = CustomCommandTemplate.renderForExecution(template, params, mapOf("path" to "a b"))
+        assertEquals(CustomCommandTemplate.CODE_UNSUPPORTED_CONTEXT, (result as CustomCommandRender.Failure).code)
     }
 
     @Test

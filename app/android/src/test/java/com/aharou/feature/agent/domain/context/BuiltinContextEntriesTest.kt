@@ -41,11 +41,12 @@ class BuiltinContextEntriesTest {
     private val promptDesignIds = setOf("oh-my-pi-prompt-design", "oh-my-pi-semantic-compression")
     private val promptDesignTitles = setOf("提示词与工具描述设计", "提示词语义压缩保真检查")
     private val omiMemoryId = "oh-my-pi-memory-evidence"
+    private val modePromptIds = setOf("all-mode", "switch-all")
     private val executionIds = setOf("main-execution-contract", "member-execution-contract", "execution-source-map",
         "archive-execution-supplement", "crosscheck-system-request", "steward-judge-system-request",
         "steward-judge-input-request", "mobile-operator-system-request",
         "mobile-operator-format-retry-request", "mobile-operator-input-request",
-        "project-task-context-rules-request", "project-task-context-slot") + promptDesignIds + setOf(omiMemoryId)
+        "project-task-context-rules-request", "project-task-context-slot") + promptDesignIds + setOf(omiMemoryId) + modePromptIds
     private val auxiliaryPromptIds = listOf("crosscheck-system-request", "steward-judge-system-request",
         "steward-judge-input-request", "mobile-operator-system-request",
         "mobile-operator-format-retry-request", "mobile-operator-input-request")
@@ -72,7 +73,7 @@ class BuiltinContextEntriesTest {
             (it.category.isInjection || it.id == "project-task-context-slot" || it.worldbook.triggers.isNotEmpty()) &&
                 it.content.length <= ContextLibraryPlanner.FULL_ENTRY_CHARS
         })
-        assertEquals(29, defaults.count { it.requestKey != null })
+        assertEquals(31, defaults.count { it.requestKey != null })
         val promptDesignEntries = defaults.filter { it.id in promptDesignIds }
         assertEquals(promptDesignIds, promptDesignEntries.map { it.id }.toSet())
         assertEquals(promptDesignTitles, promptDesignEntries.map { it.title }.toSet())
@@ -670,7 +671,7 @@ class BuiltinContextEntriesTest {
     @Test fun realManifestAuditEntriesUpgradeCompleteReceiptAndDirectDeletionSurvivesNewRepositories() {
         val defaults = seeds().defaults()
         val oldIds = defaults.filter { it.id !in auditIds }.map { it.id }
-        assertEquals(44, oldIds.size)
+        assertEquals(46, oldIds.size)
         val receipt = File(temp.root, ".context-defaults-v1")
         receipt.writeText("version=1\n" + oldIds.joinToString("\n") + "\n")
         val library = ContextLibraryRepository(memories(), seeds())

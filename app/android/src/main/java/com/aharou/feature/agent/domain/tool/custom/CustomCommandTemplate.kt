@@ -28,6 +28,22 @@ object CustomCommandTemplate {
     const val CODE_EMPTY_TEMPLATE = "CUSTOM_TOOL_EMPTY_COMMAND"
     const val CODE_UNKNOWN_PLACEHOLDER = "CUSTOM_TOOL_UNKNOWN_PLACEHOLDER"
     const val CODE_MISSING_ARGUMENT = "CUSTOM_TOOL_MISSING_ARGUMENT"
+    const val CODE_UNSUPPORTED_CONTEXT = "CUSTOM_TOOL_UNSUPPORTED_CONTEXT"
+    private data class HereDocBody(
+        val range: IntRange,
+        val delimiterRange: IntRange,
+        val terminatorRange: IntRange,
+        val stripsTabs: Boolean,
+        val quotedDelimiter: Boolean,
+    )
+    private data class HereDocHeader(
+        val delimiter: String,
+        val stripsTabs: Boolean,
+        val quotedDelimiter: Boolean,
+        val afterDelimiter: Int,
+        val delimiterRange: IntRange,
+    )
+
 
     /** 模板里出现的占位符名（按首次出现顺序去重），供界面做「模板用到了哪些参数」提示。 */
     fun placeholders(template: String): List<String> =
@@ -43,6 +59,30 @@ object CustomCommandTemplate {
         template: String,
         parameters: List<CustomToolParameter>,
         values: Map<String, String?>
+    ): CustomCommandRender = renderCommand(template, parameters, values, bindArguments = false)
+
+    /**
+     * 执行入口：模板作为 sh -c 的脚本，参数通过环境变量绑定，不进入 shell 源码。
+     * 审批与执行使用同一份绑定命令。
+     */
+    fun renderForExecution(
+        template: String,
+        parameters: List<CustomToolParameter>,
+        values: Map<String, String?>
+    ): CustomCommandRender = renderCommand(template, parameters, values, bindArguments = true)
+
+    fun renderForPermission(
+        template: String,
+        parameters: List<CustomToolParameter>,
+        values: Map<String, String?>,
+    ): CustomCommandRender = renderCommand(template, parameters, values, bindArguments = false, forPermission = true)
+
+    private fun renderCommand(
+        template: String,
+        parameters: List<CustomToolParameter>,
+        values: Map<String, String?>,
+        bindArguments: Boolean,
+        forPermission: Boolean = false,
     ): CustomCommandRender {
         if (template.isBlank()) {
             return CustomCommandRender.Failure("自定义工具的执行命令为空，无法执行。", CODE_EMPTY_TEMPLATE)
@@ -50,6 +90,27 @@ object CustomCommandTemplate {
 
         val used = placeholders(template)
         val declared = parameters.map { it.name }.toSet()
+        val heredocs = if ((used.isNotEmpty() || forPermission) && "<<" in template) hereDocBodies(template) else emptyList()
+        if (heredocs.isNotEmpty()) {
+            val placeholderOffsets = PLACEHOLDER_REGEX.findAll(template).map { it.range.first }.toList()
+            if (heredocs.any { doc -> placeholderOffsets.any { it in doc.delimiterRange || it in doc.terminatorRange } }) {
+                return CustomCommandRender.Failure(
+                    "固定模板的 HereDoc 分隔符不能使用参数占位符。",
+                    CODE_UNSUPPORTED_CONTEXT,
+                )
+            }
+            val unsupported = heredocs.firstOrNull { heredoc ->
+                (heredoc.stripsTabs || heredoc.quotedDelimiter) && placeholderOffsets.any { it in heredoc.range }
+            }
+            if (unsupported != null) {
+                val message = if (unsupported.stripsTabs) {
+                    "固定模板暂不支持在剥离制表符的 HereDoc（<<-）正文中使用参数占位符。"
+                } else {
+                    "固定模板暂不支持在带引号的 HereDoc 中使用参数占位符。"
+                }
+                return CustomCommandRender.Failure(message, CODE_UNSUPPORTED_CONTEXT)
+            }
+        }
         val unknown = used.firstOrNull { it !in declared }
         if (unknown != null) {
             return CustomCommandRender.Failure(
@@ -66,30 +127,207 @@ object CustomCommandTemplate {
             )
         }
 
-        return CustomCommandRender.Success(renderQuoted(template, values))
+        if (forPermission) {
+            return CustomCommandRender.Success(renderQuoted(template, values, heredocBodies = heredocs))
+        }
+        if (used.isEmpty()) return CustomCommandRender.Success(template)
+        if (!bindArguments && heredocs.isEmpty()) return CustomCommandRender.Success(renderQuoted(template, values))
+
+        val bindings = used.withIndex().associate { it.value to "__AHAROU_TEMPLATE_ARG_${it.index}" }
+        val script = renderQuoted(template, emptyMap(), bindings, heredocs)
+        val environment = used.joinToString(" ") { name ->
+            "${bindings.getValue(name)}=${shellQuote(values[name].orEmpty())}"
+        }
+        return CustomCommandRender.Success("$environment sh -c ${shellQuote(script)} custom-tool")
     }
 
-    /**
-     * 执行入口：模板作为 sh -c 的脚本，参数仅通过 argv 绑定。即使模板含 heredoc 等复杂语法，
-     * 用户输入也不会进入 shell 源码；引用状态只决定参数引用如何拼接，不决定输入能否执行。
-     * render 保留原有可读预览与回归字符串；真实审批 / 执行统一使用此命令。
-     */
-    fun renderForExecution(
+    private data class ShellFrame(
+        var quote: Char? = null,
+        val closing: Char? = null,
+        var depth: Int = 0,
+        val arithmetic: Boolean = false,
+    )
+
+    private fun hereDocBodies(template: String): List<HereDocBody> {
+        val bodies = mutableListOf<HereDocBody>()
+        val pending = mutableListOf<HereDocHeader>()
+        val frames = mutableListOf(ShellFrame())
+        var comment = false
+        var wordStarted = false
+        var index = 0
+        while (index < template.length) {
+            val char = template[index]
+            val frame = frames.last()
+            if (comment) {
+                if (char == '\n') {
+                    comment = false
+                    index = addHereDocBodies(template, index + 1, pending, bodies)
+                    wordStarted = false
+                } else index++
+                continue
+            }
+            if (frame.quote == '\'') {
+                if (char == '\'') frame.quote = null
+                index++
+                continue
+            }
+            if (frame.quote == '"') {
+                when {
+                    char == '\\' -> index = (index + 2).coerceAtMost(template.length)
+                    char == '"' -> { frame.quote = null; index++ }
+                    char == '$' && template.getOrNull(index + 1) == '(' -> {
+                        val arithmetic = template.getOrNull(index + 2) == '('
+                        frames.add(ShellFrame(closing = ')', depth = if (arithmetic) 1 else 0, arithmetic = arithmetic))
+                        wordStarted = false
+                        index += if (arithmetic) 3 else 2
+                    }
+                    char == '`' -> {
+                        frames.add(ShellFrame(closing = '`'))
+                        wordStarted = false
+                        index++
+                    }
+                    else -> index++
+                }
+                continue
+            }
+            when {
+                frame.closing == '`' && char == '`' -> {
+                    frames.removeAt(frames.lastIndex)
+                    wordStarted = true
+                    index++
+                }
+                frame.closing == ')' && frame.arithmetic && char == ')' && frame.depth == 1
+                    && template.getOrNull(index + 1) == ')' -> {
+                    frames.removeAt(frames.lastIndex)
+                    wordStarted = true
+                    index += 2
+                }
+                frame.closing == ')' && char == ')' && frame.depth == 0 -> {
+                    frames.removeAt(frames.lastIndex)
+                    wordStarted = true
+                    index++
+                }
+                frame.closing == ')' && char == ')' -> { frame.depth--; index++ }
+                frame.closing == ')' && char == '(' -> { frame.depth++; index++ }
+                char == '\\' -> {
+                    wordStarted = true
+                    index = (index + 2).coerceAtMost(template.length)
+                }
+                char == '\'' || char == '"' -> { frame.quote = char; wordStarted = true; index++ }
+                char == '$' && template.getOrNull(index + 1) == '(' -> {
+                    val arithmetic = template.getOrNull(index + 2) == '('
+                    frames.add(ShellFrame(closing = ')', depth = if (arithmetic) 1 else 0, arithmetic = arithmetic))
+                    wordStarted = false
+                    index += if (arithmetic) 3 else 2
+                }
+                char == '`' -> {
+                    frames.add(ShellFrame(closing = '`'))
+                    wordStarted = false
+                    index++
+                }
+                char == '#' && !wordStarted -> { comment = true; index++ }
+                frame.arithmetic && template.startsWith("<<", index) -> { wordStarted = true; index += 2 }
+                template.startsWith("<<<", index) -> { wordStarted = false; index += 3 }
+                template.startsWith("<<", index) -> {
+                    val header = parseHereDocHeader(template, index)
+                    if (header == null) index += 2 else {
+                        pending.add(header)
+                        index = header.afterDelimiter
+                        wordStarted = true
+                    }
+                }
+                char == '\n' -> {
+                    index = addHereDocBodies(template, index + 1, pending, bodies)
+                    wordStarted = false
+                }
+                char.isWhitespace() || char == ';' || char == '|' || char == '&' -> {
+                    wordStarted = false
+                    index++
+                }
+                else -> { wordStarted = true; index++ }
+            }
+        }
+        addHereDocBodies(template, template.length, pending, bodies)
+        return bodies
+    }
+
+    private fun parseHereDocHeader(template: String, operator: Int): HereDocHeader? {
+        var index = operator + 2
+        val stripsTabs = template.getOrNull(index) == '-'
+        if (stripsTabs) index++
+        while (template.getOrNull(index)?.let { it == ' ' || it == '\t' } == true) index++
+        val delimiterStart = index
+        val delimiter = StringBuilder()
+        var quote: Char? = null
+        var quoted = false
+        while (index < template.length) {
+            val char = template[index]
+            if (quote != null) {
+                if (char == quote) quote = null
+                else if (char == '\\' && quote == '"' && template.getOrNull(index + 1) in listOf('$', '`', '"', '\\', '\n')) {
+                    if (template[index + 1] != '\n') delimiter.append(template[index + 1])
+                    index += 2
+                    continue
+                } else delimiter.append(char)
+                index++
+                continue
+            }
+            when {
+                char == '\'' || char == '"' -> { quote = char; quoted = true; index++ }
+                char == '\\' && index + 1 < template.length -> {
+                    if (template[index + 1] != '\n') {
+                        delimiter.append(template[index + 1])
+                        quoted = true
+                    }
+                    index += 2
+                }
+                char.isWhitespace() || char == ';' || char == '|' || char == '&'
+                    || char == '<' || char == '>' -> break
+                else -> { delimiter.append(char); index++ }
+            }
+        }
+        if (quote != null || (delimiter.isEmpty() && !quoted)) return null
+        return HereDocHeader(delimiter.toString(), stripsTabs, quoted, index, delimiterStart until index)
+    }
+
+    private fun addHereDocBodies(
         template: String,
-        parameters: List<CustomToolParameter>,
-        values: Map<String, String?>
-    ): CustomCommandRender {
-        val checked = render(template, parameters, values)
-        if (checked is CustomCommandRender.Failure) return checked
-        val used = placeholders(template)
-        if (used.isEmpty()) return checked
-        val bindings = used.withIndex().associate { it.value to it.index + 1 }
-        val script = renderQuoted(template, emptyMap(), bindings)
-        val arguments = used.joinToString(" ") { shellQuote(values[it].orEmpty()) }
-        return CustomCommandRender.Success("sh -c ${shellQuote(script)} custom-tool $arguments")
+        start: Int,
+        pending: MutableList<HereDocHeader>,
+        bodies: MutableList<HereDocBody>,
+    ): Int {
+        var bodyStart = start
+        for (header in pending) {
+            val end = hereDocEnd(template, bodyStart, header)
+            val bodyEnd = end?.first ?: template.length
+            val afterEnd = end?.second ?: template.length
+            bodies.add(
+                HereDocBody(
+                    bodyStart until bodyEnd,
+                    header.delimiterRange,
+                    bodyEnd until afterEnd,
+                    header.stripsTabs,
+                    header.quotedDelimiter,
+                )
+            )
+            bodyStart = afterEnd
+        }
+        pending.clear()
+        return bodyStart
     }
 
-    private data class ShellFrame(var quote: Char? = null, val closing: Char? = null, var depth: Int = 0)
+    private fun hereDocEnd(template: String, start: Int, header: HereDocHeader): Pair<Int, Int>? {
+        var lineStart = start
+        while (lineStart <= template.length) {
+            val newline = template.indexOf('\n', lineStart).takeIf { it >= 0 } ?: template.length
+            val line = template.substring(lineStart, newline).removeSuffix("\r")
+            val delimiterLine = if (header.stripsTabs) line.dropWhile { it == '\t' } else line
+            if (delimiterLine == header.delimiter) return lineStart to (newline + 1).coerceAtMost(template.length)
+            if (newline == template.length) break
+            lineStart = newline + 1
+        }
+        return null
+    }
 
     /**
      * POSIX shell 的单引号中只需处理单引号；双引号中必须处理 $、反引号、双引号与反斜线。
@@ -99,7 +337,8 @@ object CustomCommandTemplate {
     private fun renderQuoted(
         template: String,
         values: Map<String, String?>,
-        bindings: Map<String, Int>? = null
+        bindings: Map<String, String>? = null,
+        heredocBodies: List<HereDocBody> = emptyList(),
     ): String {
         val frames = mutableListOf(ShellFrame())
         val result = StringBuilder()
@@ -107,6 +346,35 @@ object CustomCommandTemplate {
         while (index < template.length) {
             val frame = frames.last()
             val match = PLACEHOLDER_REGEX.find(template, index)?.takeIf { it.range.first == index }
+            val char = template[index]
+            if (heredocBodies.any { index in it.terminatorRange }) {
+                result.append(char)
+                index++
+                continue
+            }
+            if (heredocBodies.any { index in it.range }) {
+                if (char == '\\' && bindings != null) {
+                    if (template.getOrNull(index + 1) == '\\') {
+                        result.append("\\\\")
+                        index += 2
+                        continue
+                    }
+                    if (PLACEHOLDER_REGEX.find(template, index + 1)?.range?.first == index + 1) {
+                        index++
+                        continue
+                    }
+                }
+                if (match != null) {
+                    // Keep the template text in the permission projection without inserting HereDoc data.
+                    val reference = bindings?.getValue(match.groupValues[1])?.let { "\${$it}" }
+                    result.append(reference ?: match.value)
+                    index = match.range.last + 1
+                    continue
+                }
+                result.append(char)
+                index++
+                continue
+            }
             if (match != null) {
                 val value = values[match.groupValues[1]].orEmpty()
                 val reference = bindings?.get(match.groupValues[1])?.let { "\${${it}}" }
@@ -127,7 +395,6 @@ object CustomCommandTemplate {
                 index = match.range.last + 1
                 continue
             }
-            val char = template[index]
             if (char == '\\' && frame.quote != '\'' && index + 1 < template.length) {
                 // A backslash before a placeholder escapes its opening brace, not the quoted value.
                 if (PLACEHOLDER_REGEX.find(template, index + 1)?.range?.first == index + 1) {

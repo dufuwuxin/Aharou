@@ -168,12 +168,14 @@ class ToolPermissionPolicyEngine @Inject constructor(
         val askTitle: String? = null,
         /** 非空表示本次 ASK 命中了敏感调用钩子（由 [AgentTool.isCallSensitive] 提供理由），不可记忆。 */
         val sensitiveReason: String? = null,
-        /** 非空表示本次 ASK 源于污点追踪（读过私密数据后的出站），任何模式都翻不过（AUTO 除外，见实现）。 */
+        /** 非空表示本次 ASK 源于污点追踪（读过私密数据后的出站）；所有模式均不可跳过。 */
         val taintedReason: String? = null,
         /** 出站目标主机（用于审计与弹窗展示）；仅在出站调用时可能有值，未知为 null。 */
         val egressTarget: String? = null,
         /** 风险档，供审计。 */
-        val riskLevel: String? = null
+        val riskLevel: String? = null,
+        /** 工具默认自动批准也不能跳过的用户确认。 */
+        val mandatoryApproval: Boolean = false
     )
 
     /**
@@ -191,21 +193,24 @@ class ToolPermissionPolicyEngine @Inject constructor(
         val command = if (toolName != "Bash") tool?.permissionCommand(args) else null
         if (command == null) return evaluateDirect(tool, toolName, args, mode, workspacePath, sessionId)
 
-        // 敏感与污点分支会提前 ASK，不能遮住脚本身份或真实命令的显式 DENY。
-        if (mode != com.aharou.feature.agent.domain.model.AgentMode.AUTO) {
-            val denied = rulesRepo.loadEffectiveFor(workspacePath).filter { it.decision == PermissionDecision.DENY }
-            val segments = ShellCommandParser.analyze(command).segments
-            if (denied.any { rule ->
-                    (rule.toolName == toolName && rule.pattern == PermissionRule.WHOLE_TOOL) ||
-                        (rule.toolName == "Bash" && (rule.pattern == PermissionRule.WHOLE_TOOL ||
-                            segments.any { ShellCommandParser.matches(rule.pattern, it) }))
-                }
-            ) {
-                return audit(
-                    EvalResult(Verdict.DENY, emptyList(), denyReason = "该工具或命令被项目权限规则策略禁止执行"),
-                    sessionId, toolName, riskLevelOf(toolName, tool?.effectiveCapabilities(args).orEmpty())
-                )
+        // AUTO 也遵守项目 DENY；只有用户选中的 ALL 忽略项目 DENY，全局 DENY 始终生效。
+        val effectiveRules = if (mode == com.aharou.feature.agent.domain.model.AgentMode.ALL) {
+            rulesRepo.loadEffectiveFor(workspacePath, ignoreProjectDenies = true)
+        } else {
+            rulesRepo.loadEffectiveFor(workspacePath)
+        }
+        val denied = effectiveRules.filter { it.decision == PermissionDecision.DENY }
+        val segments = ShellCommandParser.analyze(command).segments
+        if (denied.any { rule ->
+                (rule.toolName == toolName && rule.pattern == PermissionRule.WHOLE_TOOL) ||
+                    (rule.toolName == "Bash" && (rule.pattern == PermissionRule.WHOLE_TOOL ||
+                        segments.any { ShellCommandParser.matches(rule.pattern, it) }))
             }
+        ) {
+            return audit(
+                EvalResult(Verdict.DENY, emptyList(), denyReason = "该工具或命令被权限规则策略禁止执行"),
+                sessionId, toolName, riskLevelOf(toolName, tool?.effectiveCapabilities(args).orEmpty())
+            )
         }
 
         val identity = evaluateDirect(tool, toolName, args, mode, workspacePath, sessionId)
@@ -230,7 +235,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
                     rememberDisabledReason = "动态脚本同时核验工具身份与命令权限，仅支持单次放行",
                     sensitiveReason = identity.sensitiveReason ?: shell.sensitiveReason,
                     taintedReason = identity.taintedReason ?: shell.taintedReason,
-                    egressTarget = shell.egressTarget ?: identity.egressTarget
+                    egressTarget = shell.egressTarget ?: identity.egressTarget,
+                    mandatoryApproval = identity.mandatoryApproval || shell.mandatoryApproval
                 )
             }
         }
@@ -259,41 +265,67 @@ class ToolPermissionPolicyEngine @Inject constructor(
             )
         }
 
-        // ── AUTO 模式：自动批准，默认保留安全兜底 ────────────────
-        // 用户已定：AUTO 维持全放行，新增的污点与敏感拦截均不生效（与 nanoMuse 不同，勿当 bug 修改）。
-        // 门阀（含编译）同样不拦 AUTO：用户切到 AUTO 就是不想被逐次打断。
-        // 灾难性 rm 防护（根目录/系统目录删除）默认保留，可在「工具授权」设置中关闭（禁用安全拦截）。
-        if (mode == com.aharou.feature.agent.domain.model.AgentMode.AUTO) {
-            val safetyDisabled = toolSafetySettings.isSafetyInterceptionDisabled()
-            if (!safetyDisabled && isShellTool(toolName, args)) {
-                val command = ((args["command"] ?: args["input"]) as? JsonPrimitive)?.content
-                if (command != null) {
-                    val analysis = ShellCommandParser.analyze(command)
-                    checkCatastrophicRm(analysis.segments)?.let {
-                        return audit(elevationOrDeny(it, args), sessionId, toolName, risk)
-                    }
-                    // 命令替换/子 shell/绝对路径重定向等无法静态判定的构造，删除目标不可知；
-                    // 若同时疑似破坏性，宁可拦下（可提权），避免绕过安全防护。
-                    if (!analysis.analyzable && looksDestructive(command)) {
-                        return audit(elevationOrDeny(REASON_UNANALYZABLE_DESTRUCTIVE, args), sessionId, toolName, risk)
-                    }
-                }
+        val loadedRules = if (mode == com.aharou.feature.agent.domain.model.AgentMode.ALL) {
+            rulesRepo.loadEffectiveFor(workspacePath, ignoreProjectDenies = true)
+        } else {
+            rulesRepo.loadEffectiveFor(workspacePath)
+        }
+        val rules = loadedRules.filter { it.toolName == toolName }
+        val shellCall = isShellTool(toolName, args)
+        val shellCommand = if (shellCall) ((args["command"] ?: args["input"]) as? JsonPrimitive)?.content else null
+        val shellAnalysis = shellCommand?.let { ShellCommandParser.analyze(it) }
+        val shellSegments = shellAnalysis?.segments.orEmpty()
+        val targets = if (shellCall) emptyList() else targetsFor(toolName, args)
+        if (rules.any { rule ->
+                rule.decision == PermissionDecision.DENY &&
+                    (rule.pattern == PermissionRule.WHOLE_TOOL ||
+                        if (shellCall) shellSegments.any { ShellCommandParser.matches(rule.pattern, it) }
+                        else targets.any { targetMatches(rule.pattern, it) })
             }
-            // Shizuku 直接操作宿主系统，AUTO 下也不自动放行，仍需逐次确认（除非已开启「禁用安全拦截」）。
-            if (toolName == SHIZUKU_TOOL && !safetyDisabled) {
-                return audit(
-                    EvalResult(Verdict.ASK, emptyList(), rememberDisabledReason = REASON_SHIZUKU),
-                    sessionId,
-                    toolName,
-                    risk
-                )
+        ) {
+            return audit(
+                EvalResult(Verdict.DENY, emptyList(), denyReason = "该工具或命令被权限规则策略禁止执行"),
+                sessionId, toolName, risk
+            )
+        }
+        val safetyDisabled = mode == com.aharou.feature.agent.domain.model.AgentMode.AUTO &&
+            toolSafetySettings.isSafetyInterceptionDisabled()
+        if (!safetyDisabled && shellAnalysis != null) {
+            checkCatastrophicRm(shellAnalysis.segments)?.let {
+                return audit(elevationOrDeny(it, args), sessionId, toolName, risk)
             }
-            return audit(EvalResult(Verdict.ALLOW, emptyList()), sessionId, toolName, risk)
+            if (!shellAnalysis.analyzable && looksDestructive(shellCommand.orEmpty())) {
+                return audit(elevationOrDeny(REASON_UNANALYZABLE_DESTRUCTIVE, args), sessionId, toolName, risk)
+            }
+        }
+        if (isPrivateRead(toolName, args)) TaintTracker.taint(sessionId.orEmpty())
+        hitGate(rules, toolName, args)?.let { gate ->
+            return audit(
+                EvalResult(
+                    Verdict.ASK,
+                    emptyList(),
+                    askTitle = gateTitle(gate.pattern),
+                    rememberDisabledReason = REASON_GATE,
+                    mandatoryApproval = true
+                ),
+                sessionId, toolName, risk
+            )
         }
 
-        // ── 以下为非 AUTO（BUILD/PLAN 的后续）分支 ──────────────────
-        // 敏感调用钩子：读已记忆规则之前先判。为真直接 ASK 且不可记忆——堵住「点过一次始终允许，
-        // 之后屏幕敏感点按被直接放行」的绕过（旧顺序是「先匹配已记忆规则、再看能力位」）。
+        if (toolName == SHIZUKU_TOOL && !safetyDisabled) {
+            return audit(
+                EvalResult(
+                    Verdict.ASK,
+                    emptyList(),
+                    rememberDisabledReason = REASON_SHIZUKU,
+                    mandatoryApproval = true
+                ),
+                sessionId,
+                toolName,
+                risk
+            )
+        }
+
         val sensitive = runCatching { tool?.isCallSensitive(args) == true }.getOrDefault(false)
         if (sensitive) {
             return audit(
@@ -302,19 +334,15 @@ class ToolPermissionPolicyEngine @Inject constructor(
                     emptyList(),
                     askTitle = "敏感操作确认",
                     rememberDisabledReason = REASON_SENSITIVE_CALL,
-                    sensitiveReason = REASON_SENSITIVE_CALL
+                    sensitiveReason = REASON_SENSITIVE_CALL,
+                    mandatoryApproval = true
                 ),
                 sessionId, toolName, risk
             )
         }
 
-        // 污点追踪：只读/自动放行的工具也可能读私密数据（如 readFile/memory），故先于一切放行分支判定。
-        // 任何模式都翻不过（AUTO 已在上方提前返回，不在此列）。
-        if (isPrivateRead(toolName, args)) {
-            TaintTracker.taint(sessionId.orEmpty())
-        }
         if (isTaintedEgress(sessionId, toolName, args, capabilities)) {
-            val target = EgressPolicy.egressTarget(args)
+            val target = EgressPolicy.egressTarget(toolName, args)
             return audit(
                 EvalResult(
                     Verdict.ASK,
@@ -323,11 +351,28 @@ class ToolPermissionPolicyEngine @Inject constructor(
                     rememberDisabledReason = REASON_TAINT_EGRESS_PREFIX + if (target !=
                         null) "（目标：$target）" else "（目标未知）",
                     taintedReason = REASON_TAINT_EGRESS_PREFIX,
-                    egressTarget = target
+                    egressTarget = target,
+                    mandatoryApproval = true
                 ),
                 sessionId, toolName, risk
             )
         }
+        if (capabilities.any { it in NON_REMEMBERABLE_CAPABILITIES }) {
+            return audit(
+                EvalResult(
+                    Verdict.ASK,
+                    emptyList(),
+                    rememberDisabledReason = "该工具会修改 Agent 配置、容器环境或调用外部动态工具，为降低误授权风险，仅支持单次放行",
+                    mandatoryApproval = true
+                ),
+                sessionId, toolName, risk
+            )
+        }
+        if (mode == com.aharou.feature.agent.domain.model.AgentMode.AUTO) {
+            return audit(EvalResult(Verdict.ALLOW, emptyList()), sessionId, toolName, risk)
+        }
+
+        // ── 以下为 ALL/BUILD/PLAN 的逐项授权与系统安全分支 ───────────
 
         if (capabilities == setOf(ToolCapability.READ_AGENT_CONFIG)) {
             return audit(EvalResult(Verdict.ALLOW, emptyList()), sessionId, toolName, risk)
@@ -336,35 +381,10 @@ class ToolPermissionPolicyEngine @Inject constructor(
         if (toolName == TASK_TOOL) {
             val action = (args["action"] as? JsonPrimitive)?.content?.trim()?.lowercase() ?: "create"
             if (action in TASK_AUTO_ACTIONS) {
-                val rules = rulesRepo.loadEffectiveFor(workspacePath).filter { it.toolName == toolName }
-                val whole = rules.filter { it.pattern == PermissionRule.WHOLE_TOOL }
-                if (whole.any { it.decision == PermissionDecision.DENY }) {
-                    return audit(
-                        EvalResult(Verdict.DENY, emptyList(), denyReason = "该工具被项目权限规则策略禁止执行"),
-                        sessionId,
-                        toolName,
-                        risk
-                    )
-                }
                 return audit(EvalResult(Verdict.ALLOW, emptyList()), sessionId, toolName, risk)
             }
         }
 
-        val rules = rulesRepo.loadEffectiveFor(workspacePath).filter { it.toolName == toolName }
-        // 门阀优先于普通规则：ALLOW 盖不住它，但 DENY 比它更严，所以命中 DENY 时不弹、直接拒。
-        if (rules.none { it.decision == PermissionDecision.DENY }) {
-            hitGate(rules, toolName, args)?.let { gate ->
-                return audit(
-                    EvalResult(
-                        Verdict.ASK,
-                        emptyList(),
-                        askTitle = gateTitle(gate.pattern),
-                        rememberDisabledReason = REASON_GATE
-                    ),
-                    sessionId, toolName, risk
-                )
-            }
-        }
         val result = if (isShellTool(toolName, args)) {
             evaluateShell(
                 rules,
@@ -377,7 +397,7 @@ class ToolPermissionPolicyEngine @Inject constructor(
             evaluateGeneric(rules, capabilities, targetsFor(toolName, args), sessionId.orEmpty(), toolName)
         }
         val egressTarget = if (EgressPolicy.isEgress(toolName, args,
-            capabilities)) EgressPolicy.egressTarget(args) else null
+            capabilities)) EgressPolicy.egressTarget(toolName, args) else null
         return audit(
             if (result.egressTarget != null || egressTarget == null) result else result.copy(egressTarget =
                 egressTarget),
@@ -551,7 +571,7 @@ class ToolPermissionPolicyEngine @Inject constructor(
     ): Boolean {
         if ((!TaintTracker.isTainted(sessionId.orEmpty())) ||
             (!EgressPolicy.isEgress(toolName, args, capabilities))) return false
-        val target = EgressPolicy.egressTarget(args)
+        val target = EgressPolicy.egressTarget(toolName, args)
         return !EgressPolicy.hostAllowed(target)
     }
 
@@ -595,7 +615,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
                 rememberablePatterns = emptyList(),
                 askTitle = if (reason.isEmpty()) "高危操作提权确认"
                 else "高危操作提权确认：${reason.take(ASK_TITLE_REASON_CHARS)}",
-                rememberDisabledReason = "命令命中内置安全防护，提权仅支持单次放行，不可记忆"
+                rememberDisabledReason = "命令命中内置安全防护，提权仅支持单次放行，不可记忆",
+                mandatoryApproval = true
             )
         } else {
             EvalResult(
@@ -686,7 +707,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
             return EvalResult(
                 Verdict.ASK,
                 rememberablePatterns = emptyList(),
-                rememberDisabledReason = "该工具会修改 Agent 配置、容器环境或调用外部动态工具，为降低误授权风险，仅支持单次放行"
+                rememberDisabledReason = "该工具会修改 Agent 配置、容器环境或调用外部动态工具，为降低误授权风险，仅支持单次放行",
+                mandatoryApproval = true
             )
         }
         // 有可绑定目标时，「始终允许」记忆目标（host 等），否则退化为整工具。
@@ -792,11 +814,12 @@ class ToolPermissionPolicyEngine @Inject constructor(
 
         // 2) Shizuku 高危工具：无论内置白名单或已记忆规则，一律弹窗且不可记忆。
         if (forceAsk) {
-            return EvalResult(Verdict.ASK, emptyList(), rememberDisabledReason = REASON_SHIZUKU)
+            return EvalResult(Verdict.ASK, emptyList(), rememberDisabledReason = REASON_SHIZUKU,
+                mandatoryApproval = true)
         }
 
         // 3) 不可静态判定 → 必须弹窗、不可记忆（内置白名单也不适用）。
-        if (!analysis.analyzable) return EvalResult(Verdict.ASK, emptyList())
+        if (!analysis.analyzable) return EvalResult(Verdict.ASK, emptyList(), mandatoryApproval = true)
 
         // 4) 内置安全白名单：每段都命中安全前缀（ls/git status 等）→ 自动放行，不弹窗。
         if (analysis.segments.isNotEmpty() &&
@@ -841,7 +864,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
             return EvalResult(
                 verdict = Verdict.ASK,
                 rememberablePatterns = emptyList(),
-                rememberDisabledReason = "高风险删除操作（递归/通配/强制批量删除），为确保数据安全不可记忆，仅可单次放行"
+                rememberDisabledReason = "高风险删除操作（递归/通配/强制批量删除），为确保数据安全不可记忆，仅可单次放行",
+                mandatoryApproval = true
             )
         }
 

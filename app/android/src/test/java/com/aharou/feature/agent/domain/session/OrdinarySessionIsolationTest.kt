@@ -3,6 +3,7 @@ package com.aharou.feature.agent.domain.session
 import com.aharou.feature.agent.data.local.dao.AgentMessageDao
 import com.aharou.feature.agent.data.local.dao.ChatSessionDao
 import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
+import com.aharou.feature.agent.domain.model.AgentMode
 import com.aharou.feature.agent.data.task.ProjectTaskRepository
 import com.aharou.feature.agent.data.task.ProjectTaskSnapshot
 import com.aharou.feature.agent.domain.steward.StewardSettingsStore
@@ -41,15 +42,21 @@ class OrdinarySessionIsolationTest {
         var stored = parent
         coEvery { chats.getById("legacy") } answers { stored }
         coEvery { chats.upsert(any()) } coAnswers { stored = firstArg() }
+        coEvery { chats.updateMode("legacy", any()) } returns 1
 
         assertEquals("AUTO", sessions.newSessionEntity("/w").mode)
         assertEquals("AUTO", sessions.newSessionEntity("/w", mode = parent.mode).mode)
         assertEquals("AUTO", sessions.newSubSessionEntity("child", parent.id, parent, "worker").mode)
-        sessions.updateMode("legacy", "PLAN")
-        assertEquals("PLAN", stored.mode)
-        assertEquals("AUTO", stored.modeBeforePlan)
-        sessions.updateMode("legacy", "ALLOW")
-        assertEquals("PLAN", stored.mode)
+        val allParent = parent.copy(mode = AgentMode.ALL.name)
+        val autoParent = parent.copy(mode = AgentMode.AUTO.name)
+        assertEquals("AUTO", sessions.newSubSessionEntity("narrow", allParent.id, allParent, "worker",
+            mode = AgentMode.AUTO).mode)
+        assertEquals("AUTO", sessions.newSubSessionEntity("clamped", autoParent.id, autoParent, "worker",
+            mode = AgentMode.ALL).mode)
+        assertEquals(true, sessions.updateMode("legacy", "PLAN"))
+        coVerify(exactly = 1) { chats.updateMode("legacy", "PLAN") }
+        assertEquals(false, sessions.updateMode("legacy", "ALLOW"))
+        coVerify(exactly = 0) { chats.updateMode("legacy", "ALLOW") }
         sessions.upsertSession(parent)
         assertEquals("AUTO", stored.mode)
         assertEquals("AUTO", stored.modeBeforePlan)

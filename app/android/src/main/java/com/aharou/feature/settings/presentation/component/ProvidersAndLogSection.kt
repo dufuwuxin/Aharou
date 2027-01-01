@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -18,13 +19,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aharou.core.theme.Spacing
 import com.aharou.core.theme.semanticColors
+import com.aharou.core.ui.AppSwitch
 import com.aharou.core.ui.SwipeToDeleteRow
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import compose.icons.FeatherIcons
@@ -33,21 +36,23 @@ import androidx.compose.ui.res.stringResource
 import com.aharou.R
 
 /**
- * 提供商卡片：上行品牌 logo + 名称/类型/模型数量 + 状态 pill + 箭头，
+ * 提供商卡片：上行品牌 logo + 名称/类型/模型数量 + 启用开关 + 编辑入口，
  * 下方细分隔线接当前模型/并发/代理摘要；整卡是一个左滑删除、点击进入编辑的单元。
  * 长按左侧信息区域可调整顺序。
  */
 @Composable
 fun ProviderItem(
     provider: AIProviderConfig,
+    isCurrent: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onEnabledChange: (Boolean) -> Unit,
     dragModifier: Modifier = Modifier
 ) {
     val sortDescription = stringResource(R.string.provider_sort_long_press)
-    // 状态色与 MCP 行一致：启用用主题 tertiary（绿调），停用用 outline（灰）。
-    val statusColor =
-        if (provider.isEnabled) MaterialTheme.semanticColors.success else MaterialTheme.colorScheme.outline
+    val fallbackName = stringResource(R.string.provider_add)
+    val toggleTarget = provider.name.ifBlank { provider.baseUrl.ifBlank { fallbackName } }
+    val toggleLabel = stringResource(R.string.provider_library_toggle, toggleTarget)
 
     SwipeToDeleteRow(
         onDelete = onDelete,
@@ -93,17 +98,26 @@ fun ProviderItem(
                             text = provider.name,
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        if (isCurrent) {
+                            Text(
+                                text = stringResource(R.string.provider_library_current),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.semanticColors.onWarningContainer,
+                                modifier = Modifier
+                                    .background(
+                                        MaterialTheme.semanticColors.warningContainer,
+                                        RoundedCornerShape(4.dp)
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Spacer(modifier = Modifier.height(Spacing.xs))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                             McpPill(
                                 text = providerTypeLabel(provider.type),
                                 textColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -112,8 +126,7 @@ fun ProviderItem(
                             McpPill(
                                 text = stringResource(R.string.provider_models_count_tag, provider.models.size),
                                 textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                backgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.weight(1f, fill = false)
+                                backgroundColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                             )
                         }
                     }
@@ -121,12 +134,20 @@ fun ProviderItem(
 
                 Spacer(modifier = Modifier.width(Spacing.sm))
 
-                // 启用/停用状态 pill + 右箭头
-                McpPill(
-                    text = stringResource(if (provider.isEnabled) R.string.common_enabled else R.string.common_disabled),
-                    textColor = statusColor,
-                    backgroundColor = statusColor.copy(alpha = 0.12f)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .toggleable(
+                            value = provider.isEnabled,
+                            role = Role.Switch,
+                            onValueChange = onEnabledChange,
+                        )
+                        .testTag("provider_enabled_${provider.id}")
+                        .semantics { contentDescription = toggleLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppSwitch(checked = provider.isEnabled, onCheckedChange = null)
+                }
                 Spacer(Modifier.width(Spacing.xs))
                 Icon(
                     imageVector = FeatherIcons.ChevronRight,

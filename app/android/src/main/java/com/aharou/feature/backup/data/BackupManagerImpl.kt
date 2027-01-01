@@ -949,8 +949,11 @@ class BackupManagerImpl @Inject constructor(
     )
     private fun ChatSessionDto.toEntity() = ChatSessionEntity(
         id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
-        mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD).name,
-        modeBeforePlan = AgentMode.fromStored(modeBeforePlan)?.name, reasoningEffort = reasoningEffort,
+        // Backup data cannot replace an explicit ALL selection in the session UI.
+        mode = (AgentMode.fromStored(mode) ?: AgentMode.BUILD)
+            .let { if (it == AgentMode.ALL) AgentMode.AUTO else it }.name,
+        modeBeforePlan = AgentMode.fromStored(modeBeforePlan)
+            ?.let { if (it == AgentMode.ALL) AgentMode.AUTO else it }?.name, reasoningEffort = reasoningEffort,
         providerId = providerId, model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
         forkParentSessionId = forkParentSessionId, forkAnchorMessageId = forkAnchorMessageId
     )

@@ -507,15 +507,14 @@ class SettingsViewModel @Inject constructor(
     private var fetchGeneration = 0L
     private var fetchJob: Job? = null
 
-    private val _testResults = MutableStateFlow<Map<String, ModelTestResult>>(emptyMap())
-    val testResults: StateFlow<Map<String, ModelTestResult>> = _testResults.asStateFlow()
+    private val modelTests = ModelTestState(viewModelScope, modelApiService::testModel)
+    val testResults: StateFlow<Map<Pair<String, String>, ModelTestResult>> = modelTests.results
 
     /** 模型元数据缓存，键为 [modelMetadataKey]（渠道 + 模型）——单价与能力都可能因渠道而异。 */
     private val _modelMetadata = MutableStateFlow<Map<String, ModelMetadata>>(emptyMap())
     val modelMetadata: StateFlow<Map<String, ModelMetadata>> = _modelMetadata.asStateFlow()
 
-    private val _testing = MutableStateFlow<Set<String>>(emptySet())
-    val testing: StateFlow<Set<String>> = _testing.asStateFlow()
+    val testing: StateFlow<Set<Pair<String, String>>> = modelTests.testing
 
     private val _dashboardTestState = MutableStateFlow<ProviderDashboardState>(ProviderDashboardState.Idle)
     val dashboardTestState: StateFlow<ProviderDashboardState> = _dashboardTestState.asStateFlow()
@@ -1472,11 +1471,18 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun saveProvider(provider: AIProviderConfig) {
+    fun saveProvider(provider: AIProviderConfig) = saveProvider(provider, null)
+
+    fun saveProvider(provider: AIProviderConfig, enabledOverride: Boolean?) {
+        modelTests.clear(provider.id)
         viewModelScope.launch {
             val removedModels = (repository.getProviderById(provider.id)?.models ?: emptyList())
                 .toSet() - provider.models.toSet()
-            repository.saveProvider(provider)
+            try {
+                repository.saveProvider(provider, enabledOverride)
+            } finally {
+                modelTests.clear(provider.id)
+            }
             if (removedModels.isNotEmpty()) cleanupRemovedModels(provider, removedModels)
             // 保存后重置该提供商在内存中的面板状态，以便主页即时以最新脚本与配置重新加载
             _providerDashboards.update { it - provider.id }
@@ -1623,22 +1629,9 @@ class SettingsViewModel @Inject constructor(
         _fetchState.value = FetchState.Idle
     }
 
-    fun testModel(provider: AIProviderConfig, model: String) {
-        viewModelScope.launch {
-            _testing.update { it + model }
-            try {
-                val result = modelApiService.testModel(provider, model)
-                _testResults.update { it + (model to result) }
-            } finally {
-                _testing.update { it - model }
-            }
-        }
-    }
+    fun testModel(provider: AIProviderConfig, model: String) = modelTests.start(provider, model)
 
-    fun clearTestResults() {
-        _testResults.value = emptyMap()
-        _testing.value = emptySet()
-    }
+    fun clearTestResults(providerId: String) = modelTests.clear(providerId)
 
     /**
      * 加载可用面板脚本列表（打开脚本选择器时调用）。经引擎在 IO 线程枚举，

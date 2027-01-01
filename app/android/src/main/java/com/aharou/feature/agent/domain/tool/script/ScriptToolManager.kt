@@ -12,6 +12,7 @@ import com.aharou.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aharou.feature.agent.domain.tool.ToolRegistry
 import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.agent.domain.tool.container.ExecuteCommandTool
+import com.aharou.feature.agent.domain.tool.custom.CustomCommandRender
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -110,33 +111,75 @@ class ScriptToolManager @Inject constructor(
     }
 
     private inner class ScriptTool(private val definition: ScriptToolDefinition) : AgentTool() {
+        private val controls = executor.parameters.filterKeys { it in setOf("timeout", "elevate", "reason") }
         override val name = definition.toolName
         override val description = definition.description
         override val permissionPolicy = ToolPermissionPolicy.ASK
         override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
-        override val parameters = mapOf(
-            "input" to ToolParameter("input", ParameterType.OBJECT, "JSON object delivered to the script on stdin"),
-        ) + executor.parameters.filterKeys { it in setOf("timeout", "elevate", "reason") }
+        override val parameters = if (definition.templateMode) {
+            definition.parameters.associate { it.name to it.toToolParameter() } + controls
+        } else {
+            mapOf(
+                "input" to ToolParameter("input", ParameterType.OBJECT, "JSON object delivered to the script on stdin"),
+            ) + controls
+        }
 
-        override fun permissionCommand(args: Map<String, JsonElement>): String = definition.command
+        override fun toJsonSchema(): Map<String, Any> {
+            if (!definition.templateMode) return super.toJsonSchema()
+            val schema = super.toJsonSchema().toMutableMap()
+            @Suppress("UNCHECKED_CAST")
+            val properties = (schema["properties"] as? Map<String, Any>).orEmpty().toMutableMap()
+            definition.parameters.forEach { parameter ->
+                properties[parameter.name] = linkedMapOf<String, Any>(
+                    "type" to parameter.type.jsonType,
+                    "description" to parameter.description.ifBlank { parameter.name },
+                )
+            }
+            schema["properties"] = properties
+            schema["additionalProperties"] = false
+            return schema
+        }
 
-        override fun buildPermissionRequest(callId: String, args: Map<String, JsonElement>, argsPreview: String) =
-            PendingToolPermission(
+        override fun permissionCommand(args: Map<String, JsonElement>): String? =
+            if (definition.templateMode) {
+                (definition.renderTemplateForPermission(args) as? CustomCommandRender.Success)?.command
+            } else definition.command
+
+        override fun buildPermissionRequest(
+            callId: String,
+            args: Map<String, JsonElement>,
+            argsPreview: String,
+        ): PendingToolPermission {
+            val rendered = if (definition.templateMode) definition.renderTemplate(args) else null
+            return PendingToolPermission(
                 id = callId,
                 toolName = name,
                 title = definition.description,
-                summary = definition.command,
-                details = "Script: ${definition.command}\nInput: ${args["input"]}",
+                summary = (rendered as? CustomCommandRender.Success)?.command ?: definition.command,
+                details = if (definition.templateMode) {
+                    val diagnostic = (rendered as? CustomCommandRender.Failure)?.message
+                    "Script template: ${definition.command}" + (diagnostic?.let { "\n$it" } ?: "") +
+                        "\nArguments: $args"
+                } else "Script: ${definition.command}\nInput: ${args["input"]}",
                 argsPreview = argsPreview,
             )
+        }
 
         override suspend fun executeWithContext(args: Map<String, JsonElement>, context: AgentContext): ToolResult {
             if (!isCurrent(definition)) return ToolResult
                 .Error("Script was removed, disabled or changed; request the current tool", "SCRIPT_CHANGED")
-            val input = args["input"] as? JsonObject
-                ?: return ToolResult.Error("input must be a JSON object", "INVALID_ARGUMENTS")
+            val command = if (definition.templateMode) {
+                when (val rendered = definition.renderTemplateForExecution(args)) {
+                    is CustomCommandRender.Failure -> return ToolResult.Error(rendered.message, rendered.code)
+                    is CustomCommandRender.Success -> rendered.command
+                }
+            } else {
+                val input = args["input"] as? JsonObject
+                    ?: return ToolResult.Error("input must be a JSON object", "INVALID_ARGUMENTS")
+                definition.executionCommand(input)
+            }
             val commandArgs = args.filterKeys { it in setOf("timeout", "elevate", "reason") } +
-                ("command" to JsonPrimitive(definition.executionCommand(input)))
+                ("command" to JsonPrimitive(command))
             return executor.executeWithContext(commandArgs, context)
         }
     }

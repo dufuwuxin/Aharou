@@ -28,6 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aharou.R
@@ -96,6 +99,7 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
                     it.id == editingId
                 },
                 providers,
+                readError = readError,
                 onBack = {
                     editing = false
                 },
@@ -113,6 +117,7 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onBack) { Text(stringResource(R.string.common_back)) }
             TextButton(onClick = { editingId = null; editing = true },
+                enabled = !readError,
                 modifier = Modifier.testTag("route_group_create")) {
                 Text(stringResource(R.string.route_group_create))
             }
@@ -120,19 +125,38 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
         Text(stringResource(R.string.route_groups_title), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(R.string.route_groups_hint), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = Spacing.sm))
-        if (error || readError) Text(stringResource(R.string.route_group_failed),
-            color = MaterialTheme.colorScheme.error)
+        if (error || readError) Text(
+            stringResource(if (readError) R.string.route_group_read_failed else R.string.route_group_failed),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        )
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
             contentPadding = PaddingValues(bottom = Spacing.xl)
         ) {
             groups.forEach { group -> item(key = group.id) {
                 SettingsGroup {
-                    SettingsRow(title = group.name, subtitle = "${routeStrategyLabel(group.strategy)} · " +
-                        group.models.mapIndexed { index, member ->
-                            "${index + 1}. ${member.model}" + if (group.strategy ==
-                                ModelRouteStrategy.WEIGHTED) " ×${member.weight}" else ""
-                        }.joinToString("\n"), onClick = { editingId = group.id; editing = true })
+                    val memberSummary = group.models.mapIndexed { index, member ->
+                        val providerName = providers.firstOrNull { it.id == member.providerId }?.name ?: member.providerId
+                        stringResource(R.string.route_group_member, index + 1, providerName, member.model) +
+                            if (group.strategy == ModelRouteStrategy.WEIGHTED) " ×${member.weight}" else ""
+                    }.joinToString("\n")
+                    val failoverSummary = stringResource(
+                        if (group.retryOtherOnFailure) R.string.route_group_failover_enabled
+                        else R.string.route_group_failover_disabled
+                    )
+                    val raceSummary = if (group.raceAllModels) stringResource(
+                        if (group.raceWifiOnly) R.string.route_group_race_wifi_only
+                        else R.string.route_group_race_all_networks
+                    ) else stringResource(R.string.route_group_race_disabled)
+                    SettingsRow(
+                        title = group.name,
+                        subtitle = "${routeStrategyLabel(group.strategy)} · $failoverSummary · $raceSummary\n$memberSummary",
+                        onClick = if (readError) null else ({
+                            editingId = group.id
+                            editing = true
+                        }),
+                    )
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = Spacing.md),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -143,7 +167,7 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
                             catch (_: Exception) { error = true }
                         }
                     },
-                    enabled = selectedId != group.id,
+                    enabled = !readError && selectedId != group.id,
                     modifier = Modifier.testTag(
                         "route_group_select_${group.id}"
                     )
@@ -151,7 +175,11 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
                             Text(stringResource(if (selectedId ==
                                 group.id) R.string.route_group_selected else R.string.route_group_use))
                         }
-                        TextButton(onClick = { deletingId = group.id }) { Text(stringResource(R.string.common_delete)) }
+                        TextButton(
+                            onClick = { deletingId = group.id },
+                            enabled = !readError,
+                            modifier = Modifier.testTag("route_group_delete_${group.id}")
+                        ) { Text(stringResource(R.string.common_delete)) }
                     }
                 }
             } }
@@ -162,23 +190,30 @@ internal fun ModelRouteGroupsSection(providers: List<AIProviderConfig>, onBack: 
         AlertDialog(
             onDismissRequest = { deletingId = null },
             title = { Text(stringResource(R.string.common_delete)) },
-        text = { Text(stringResource(R.string.route_group_delete_hint)) },
-        confirmButton = { TextButton(onClick = { scope.launch {
-            try { viewModel.delete(id); deletingId = null; error = false }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = true; deletingId = null }
-        } }) { Text(stringResource(R.string.common_delete)) } },
-        dismissButton = {
-            TextButton(
-                onClick = { deletingId = null }
-            ) { Text(stringResource(R.string.common_cancel)) }
-        }
-    )
-}
+            text = {
+                Text(stringResource(if (readError) R.string.route_group_read_failed else R.string.route_group_delete_hint))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { scope.launch {
+                        try { viewModel.delete(id); deletingId = null; error = false }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { error = true; deletingId = null }
+                    } },
+                    enabled = !readError,
+                    modifier = Modifier.testTag("route_group_delete_confirm")
+                ) { Text(stringResource(R.string.common_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingId = null }) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
 }
 
 @Composable
-private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProviderConfig>, onBack: () -> Unit,
+private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProviderConfig>, readError: Boolean,
+    onBack: () -> Unit,
     onSave: suspend (String, List<ModelRouteMember>, ModelRouteStrategy, Boolean, Boolean, Boolean) -> Unit) {
     fun memberKey(provider: String, model: String) = Json.encodeToString(listOf(provider, model))
     var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
@@ -210,7 +245,7 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onBack, enabled = !saving) { Text(stringResource(R.string.common_cancel)) }
             TextButton(
-                enabled = !saving && name.isNotBlank() && selected.isNotEmpty(),
+                enabled = !readError && !saving && name.isNotBlank() && selected.isNotEmpty(),
                 modifier = Modifier.testTag(
                     "route_group_save"
                 ),
@@ -281,7 +316,11 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
                 subtitle = stringResource(R.string.route_group_race_wifi_desc),
                 trailing = { AppSwitch(raceWifiOnly, { raceWifiOnly = it }, enabled = !saving) })
         }
-        if (error) Text(stringResource(R.string.route_group_failed), color = MaterialTheme.colorScheme.error)
+        if (error || readError) Text(
+            stringResource(if (readError) R.string.route_group_read_failed else R.string.route_group_failed),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        )
         LazyColumn(
             modifier = Modifier.testTag("route_group_editor_models"),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -332,6 +371,16 @@ private fun ModelRouteEditor(initial: ModelRouteGroup?, providers: List<AIProvid
                                         removeAt(index)) })
                                 }) {
                                 Text(stringResource(R.string.route_group_move_up))
+                            }
+                            TextButton(
+                                enabled = !saving && index < selected.lastIndex,
+                                modifier = Modifier.testTag("route_group_move_down_$index"),
+                                onClick = {
+                                    selected = selected.toMutableList().apply { add(index + 1, removeAt(index)) }
+                                    weightsJson = Json.encodeToString(weights.toMutableList().apply { add(index + 1,
+                                        removeAt(index)) })
+                                }) {
+                                Text(stringResource(R.string.route_group_move_down))
                             }
                             TextButton(enabled = !saving, modifier = Modifier.testTag("route_group_remove_$index"),
                                 onClick = {

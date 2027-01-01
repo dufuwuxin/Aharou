@@ -10,7 +10,7 @@ enum class PermissionScope { PROJECT, GLOBAL }
 
 /**
  * 规则的判定方向。弹窗的「始终允许」只会产生 [ALLOW]；[DENY] 仅由权限配置文件（deny 列表）提供，
- * 评估时 DENY 跨 scope 优先于 ALLOW（安全优先：全局禁可挡项目允许）。
+ * 评估时 DENY 优先于 ALLOW；只有用户手选 ALL 可忽略项目 DENY，全局 DENY 始终生效。
  */
 enum class PermissionDecision { ALLOW, DENY, GATE }
 

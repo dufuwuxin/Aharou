@@ -7,6 +7,9 @@ interface AIProviderRepository {
     fun getAllProviders(): Flow<List<AIProviderConfig>>
     suspend fun getProviderById(id: String): AIProviderConfig?
     suspend fun saveProvider(provider: AIProviderConfig)
+    suspend fun saveProvider(provider: AIProviderConfig, enabledOverride: Boolean?) {
+        saveProvider(provider.copy(isEnabled = enabledOverride ?: provider.isEnabled))
+    }
     suspend fun deleteProvider(id: String)
     suspend fun setSelectedModel(id: String, model: String)
     suspend fun updateModels(id: String, models: List<String>)

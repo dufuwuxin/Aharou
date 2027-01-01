@@ -232,6 +232,8 @@ class HostPluginBridge @Inject constructor(
         private val reflection = HostPluginReflection { context.applicationContext }
         private val gson = GsonBuilder().serializeNulls().create()
         @Volatile private var closed = false
+        @Volatile private var hasHostFileRead = false
+        @Volatile private var hasUnscopedFileRead = false
         override fun close() { closed = true; reflection.close() }
         override fun apiVersion() = 1
         override fun pluginDirectory() = root.absolutePath
@@ -291,16 +293,20 @@ class HostPluginBridge @Inject constructor(
                 }
                 "file.read" -> {
                     requireCapability("FILE_DATA_READ")
+                    val active = invocationContext()
                     val content = when {
                         !legacyUnscoped && "WORKSPACE_READ" in declaredCapabilities -> {
-                            val active = requireNotNull(invocationContext()) {
+                            val workspace = requireNotNull(active) {
                                 "workspace file access requires an active invocation context" }
                             fileAccess.forWorkspace(
-                                active.projectRoot
+                                workspace.projectRoot
                             ).readFile(args.getValue("path").jsonPrimitive.content)
                         }
                         else -> resolve(args).readText(Charsets.UTF_8)
                     }
+                    hasHostFileRead = true
+                    if (active?.sessionId.isNullOrBlank()) hasUnscopedFileRead = true
+                    active?.sessionId?.let(TaintTracker::taint)
                     JsonPrimitive(content).toString()
                 }
                 "file.write" -> {
@@ -372,29 +378,50 @@ class HostPluginBridge @Inject constructor(
             put("parameters", Json.parseToJsonElement(gson.toJson(tool.toJsonSchema())))
         }
 
-        private suspend fun requireNetworkEgressApproval(host: String) {
-            val invocation =
-                requireNotNull(
-                    invocationContext()
-                ) { "NETWORK requests require an active invocation context" }
-            if (!TaintTracker.isTainted(invocation.sessionId.orEmpty()) || EgressPolicy.hostAllowed(host) ||
-                invocation.mode == com.aharou.feature.agent.domain.model.AgentMode.AUTO
+        private suspend fun requireNetworkEgressApproval(host: String, hostHeader: String?) {
+            val invocation = requireNotNull(invocationContext()) {
+                "NETWORK requests require an active invocation context"
+            }
+            val sessionId = invocation.sessionId.orEmpty()
+            check(sessionId.isNotBlank()) { "PLUGIN_NETWORK_SESSION_REQUIRED" }
+            val hasUnknownFileSource = hasUnscopedFileRead
+            val hostFileRead = hasHostFileRead
+            val sessionTainted = sessionId.isNotBlank() && TaintTracker.isTainted(sessionId)
+            val tainted = hostFileRead || sessionTainted
+            val cleanSession = sessionId.isNotBlank() && !tainted
+            if (hostHeader == null && !hostFileRead &&
+                (cleanSession || (sessionId.isNotBlank() && EgressPolicy.hostAllowed(host)))
             ) return
             val id = UUID.randomUUID().toString()
+            val target = if (hostHeader == null) host else "$host (HTTP Host: $hostHeader)"
             val request = PendingToolPermission(
                 id = id,
                 toolName = "plugin-network",
                 title = "确认疑似数据外发",
-                summary = "插件 ${root.name} 请求连接 $host",
-                details = "当前会话已读取私密数据；目标不在出站白名单中。此请求仅允许本次连接，不能记忆。",
-                argsPreview = host,
-                rememberDisabledReason = "污点会话的网络外发必须逐次确认",
-                sessionId = invocation.sessionId.orEmpty(),
+                summary = "插件 ${root.name} 请求连接 $target",
+                details = when {
+                    hasUnknownFileSource ->
+                        "会话污点未知；此请求仅允许本次连接，不能记忆。"
+                    sessionTainted ->
+                        "当前会话已读取私密数据；此请求仅允许本次连接，不能记忆。"
+                    hostFileRead ->
+                        "该插件 Host 已读取文件数据；此请求仅允许本次连接，不能记忆。"
+                    else ->
+                        "目标不在出站白名单中或请求覆盖了 HTTP Host；此请求仅允许本次连接，不能记忆。"
+                },
+                argsPreview = target,
+                rememberDisabledReason = when {
+                    hasUnknownFileSource -> "污点未知的网络外发必须逐次确认"
+                    sessionTainted -> "污点会话的网络外发必须逐次确认"
+                    hostFileRead -> "已读取文件数据的插件 Host 外发必须逐次确认"
+                    else -> "插件网络请求必须逐次确认"
+                },
+                sessionId = sessionId,
             )
             val batch =
                 PendingPermissionBatch(
                     UUID.randomUUID().toString(),
-                    invocation.sessionId.orEmpty(),
+                    sessionId,
                     listOf(request)
                 )
             val decisions = withTimeoutOrNull(timeMillis = 300_000L) { permissions.awaitBatchApproval(batch) }
@@ -418,15 +445,18 @@ class HostPluginBridge @Inject constructor(
             }
             val method = args["method"]?.jsonPrimitive?.content?.uppercase() ?: "GET"
             require(method in setOf("GET", "POST", "PUT", "PATCH", "DELETE")) { "PLUGIN_NETWORK_METHOD_DENIED" }
+            var hostHeader: String? = null
             val builder = Request.Builder().url(rawUrl)
                 .tag(PluginNetworkRequestTag::class.java, PluginNetworkRequestTag())
             (args["headers"] as? JsonObject).orEmpty().forEach { (name, value) ->
                 require(name.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "PLUGIN_NETWORK_HEADER_INVALID" }
                 val headerValue = value.jsonPrimitive.content
+                val requestHeaderValue = if (name.equals("Host", ignoreCase = true)) headerValue.trim() else headerValue
+                if (name.equals("Host", ignoreCase = true)) hostHeader = requestHeaderValue
                 require(headerValue.length <= MAX_PLUGIN_NETWORK_HEADER_CHARS &&
                     !headerValue.contains('\r') && !headerValue.contains('\n')
                 ) { "PLUGIN_NETWORK_HEADER_INVALID" }
-                builder.header(name, headerValue)
+                builder.header(name, requestHeaderValue)
             }
             val body = args["body"]?.jsonPrimitive?.content
             require(
@@ -437,7 +467,7 @@ class HostPluginBridge @Inject constructor(
             val requestBody = body?.toRequestBody(
                 args["contentType"]?.jsonPrimitive?.contentOrNull?.toMediaTypeOrNull()
             )
-            requireNetworkEgressApproval(uri.host)
+            requireNetworkEgressApproval(uri.host, hostHeader)
             requirePluginNetworkDirectRoute(requireNotNull(httpClient) { "PLUGIN_NETWORK_UNAVAILABLE" }, uri)
             builder.method(method, when {
                 method == "GET" || method == "DELETE" -> null

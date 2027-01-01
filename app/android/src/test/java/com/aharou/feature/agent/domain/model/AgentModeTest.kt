@@ -9,7 +9,7 @@ import org.junit.Test
 class AgentModeTest {
     @Test
     fun onlyCurrentModesAreSelectable() {
-        assertEquals(listOf("BUILD", "PLAN", "AUTO"), AgentMode.entries.map { it.name })
+        assertEquals(listOf("BUILD", "PLAN", "AUTO", "ALL"), AgentMode.entries.map { it.name })
         AgentMode.entries.forEach { assertSame(it, AgentMode.fromNameOrNull(it.name)) }
         assertNull(AgentMode.fromNameOrNull("ALLOW"))
     }
@@ -24,15 +24,17 @@ class AgentModeTest {
     }
 
     @Test
-    fun childModeIsLimitedByTheStricterMode() {
-        val modesInIncreasingStrictness = listOf(AgentMode.AUTO, AgentMode.BUILD, AgentMode.PLAN)
-        for ((i, child) in modesInIncreasingStrictness.withIndex()) {
-            for ((j, parent) in modesInIncreasingStrictness.withIndex()) {
-                assertSame(
-                    "child=$child, parent=$parent",
-                    modesInIncreasingStrictness[maxOf(i, j)],
-                    child.limitedBy(parent)
-                )
+    fun childModeIsLimitedByTheParentModeCeiling() {
+        val children = listOf(AgentMode.ALL, AgentMode.AUTO, AgentMode.BUILD, AgentMode.PLAN)
+        val expectedByParent = mapOf(
+            AgentMode.ALL to listOf(AgentMode.ALL, AgentMode.AUTO, AgentMode.BUILD, AgentMode.PLAN),
+            AgentMode.AUTO to listOf(AgentMode.AUTO, AgentMode.AUTO, AgentMode.BUILD, AgentMode.PLAN),
+            AgentMode.BUILD to listOf(AgentMode.BUILD, AgentMode.BUILD, AgentMode.BUILD, AgentMode.PLAN),
+            AgentMode.PLAN to listOf(AgentMode.PLAN, AgentMode.PLAN, AgentMode.PLAN, AgentMode.PLAN),
+        )
+        expectedByParent.forEach { (parent, expectedModes) ->
+            children.forEachIndexed { index, child ->
+                assertSame("child=$child, parent=$parent", expectedModes[index], child.limitedBy(parent))
             }
         }
     }
@@ -45,6 +47,21 @@ class AgentModeTest {
         val stored = ChatSessionEntity.fromDomain(session)
         assertEquals("AUTO", stored.mode)
         assertEquals("AUTO", stored.modeBeforePlan)
+    }
+
+    @Test
+    fun persistedAllModeAndPriorRoundTrip() {
+        val entity = ChatSessionEntity("s", "session", 0, 0, mode = "ALL")
+        val session = entity.toDomain()
+        assertSame(AgentMode.ALL, session.mode)
+        assertEquals("ALL", ChatSessionEntity.fromDomain(session).mode)
+
+        val plan = entity.copy(mode = "PLAN", modeBeforePlan = "ALL").toDomain()
+        assertSame(AgentMode.PLAN, plan.mode)
+        assertSame(AgentMode.ALL, plan.modeBeforePlan)
+        val storedPlan = ChatSessionEntity.fromDomain(plan)
+        assertEquals("PLAN", storedPlan.mode)
+        assertEquals("ALL", storedPlan.modeBeforePlan)
     }
 
     @Test

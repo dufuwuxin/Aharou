@@ -1,42 +1,28 @@
 package com.aharou.feature.agent.domain.tool.mode
 
-import com.aharou.core.util.FileLogger
 import com.aharou.feature.agent.data.local.dao.ChatSessionDao
 import com.aharou.feature.agent.data.local.entity.ChatSessionEntity
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PlanApprovalManagerTest {
     private val dao = mockk<ChatSessionDao>()
-    private val manager = PlanApprovalManager(dao)
+    private val manager = PlanApprovalManager()
     private val session = ChatSessionEntity("s", "session", 0, 0, mode = "AUTO")
 
-    @Before fun setUp() {
-        mockkObject(FileLogger)
-        every { FileLogger.w(any(), any(), any()) } returns Unit
-    }
-
-    @After fun tearDown() { unmockkObject(FileLogger) }
-
-    @Test fun planExitRestoresLegacyAllowAndPreservesNullPrior() = runTest {
+    @Test fun planExitPreservesDatabaseModeAndPriorWithoutUpsert() = runTest {
         val tool = PlanModeTool(dao)
         val context = com.aharou.feature.agent.domain.model.AgentContext(
             currentFile = null, selectedCode = null, projectRoot = "", language = null,
@@ -44,9 +30,7 @@ class PlanApprovalManagerTest {
         )
         val args = mapOf("action" to kotlinx.serialization.json.JsonPrimitive("exit"),
             "reason" to kotlinx.serialization.json.JsonPrimitive("test"))
-        for ((prior, expectedMode, expectedPrior) in listOf(
-            Triple("ALLOW", "AUTO", "AUTO"), Triple(null, "BUILD", null), Triple("invalid", "BUILD", null)
-        )) {
+        for (prior in listOf<String?>("ALLOW", null, "invalid", "ALL")) {
             var stored = session.copy(mode = "PLAN", modeBeforePlan = prior)
             coEvery { dao.getById("s") } answers { stored }
             coEvery { dao.upsert(any()) } coAnswers { stored = firstArg() }
@@ -56,101 +40,135 @@ class PlanApprovalManagerTest {
                     context
                 ) is com.aharou.feature.agent.domain.tool.ToolResult.Success
             )
-            assertEquals(expectedMode, stored.mode)
-            assertEquals(expectedPrior, stored.modeBeforePlan)
+            assertEquals("PLAN", stored.mode)
+            assertEquals(prior, stored.modeBeforePlan)
         }
-    }
-
-    @Test fun refineWaitsForDatabaseRollbackBeforeNextRequest() = runTest {
-        var stored = session
-        val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        coEvery { dao.getById("s") } answers { stored }
-        coEvery { dao.upsert(any()) } coAnswers {
-            entered.complete(Unit)
-            release.await()
-            stored = firstArg()
-        }
-        val decision = async { manager.awaitApproval("plan", "s") }
-        runCurrent()
-        assertEquals("AUTO", stored.mode)
-        manager.resolve(manager.pendingApproval.value!!.id, PlanApprovalChoice.REFINE)
-        runCurrent()
-        entered.await()
-        assertFalse("REFINE must wait until PLAN is persisted", decision.isCompleted)
-        release.complete(Unit)
-        assertEquals(PlanApprovalChoice.REFINE, decision.await())
-        assertEquals("PLAN", stored.mode)
-        assertEquals("PLAN", stored.mode)
-        assertNull(manager.pendingApproval.value)
-        coVerify(exactly = 1) { dao.upsert(any()) }
-    }
-
-    @Test fun approvePreservesExecutionModeWithoutRollback() = runTest {
-        val decision = async { manager.awaitApproval("plan", "s") }
-        runCurrent()
-        manager.resolve(manager.pendingApproval.value!!.id, PlanApprovalChoice.APPROVE)
-        assertEquals(PlanApprovalChoice.APPROVE, decision.await())
-        coVerify(exactly = 0) { dao.getById(any()) }
         coVerify(exactly = 0) { dao.upsert(any()) }
     }
 
-    @Test fun rollbackFailureDoesNotResumeWorkflowAsRefined() = runTest {
-        val failure = IllegalStateException("rollback fixture failure")
-        coEvery { dao.getById("s") } returns session
-        coEvery { dao.upsert(any()) } throws failure
-        val decision = async { runCatching { manager.awaitApproval("plan", "s") } }
-        runCurrent()
-        manager.resolve(manager.pendingApproval.value!!.id, PlanApprovalChoice.REFINE)
-        assertSame(failure, decision.await().exceptionOrNull())
-        assertNull(manager.pendingApproval.value)
+    @Test fun enterPlanStoresThePersistedModeInsteadOfStaleContext() = runTest {
+        val tool = PlanModeTool(dao)
+        val context = com.aharou.feature.agent.domain.model.AgentContext(
+            currentFile = null, selectedCode = null, projectRoot = "", language = null,
+            sessionId = "s", mode = com.aharou.feature.agent.domain.model.AgentMode.BUILD
+        )
+        val args = mapOf("action" to kotlinx.serialization.json.JsonPrimitive("enter"),
+            "reason" to kotlinx.serialization.json.JsonPrimitive("test"))
+        var stored = session.copy(mode = "ALL", modeBeforePlan = null)
+        coEvery { dao.getById("s") } answers { stored }
+        coEvery { dao.updateMode("s", "PLAN") } coAnswers {
+            stored = stored.copy(mode = "PLAN", modeBeforePlan = stored.mode)
+            1
+        }
+
+        assertTrue(tool.executeWithContext(args, context) is com.aharou.feature.agent.domain.tool.ToolResult.Success)
+        assertEquals("PLAN", stored.mode)
+        assertEquals("ALL", stored.modeBeforePlan)
+        coVerify(exactly = 1) { dao.updateMode("s", "PLAN") }
+        coVerify(exactly = 0) { dao.upsert(any()) }
     }
 
-    @Test fun cancellationWaitsForRollbackAndPreservesCancellation() = runTest {
-        val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        var restored = false
-        coEvery { dao.getById("s") } returns session
-        coEvery { dao.upsert(any()) } coAnswers {
-            entered.complete(Unit)
-            release.await()
-            restored = true
-        }
+    @Test fun refineDoesNotPersistAPlanRollback() = runTest {
         val decision = async { manager.awaitApproval("plan", "s") }
         runCurrent()
-        decision.cancel()
-        runCurrent()
-        entered.await()
-        assertFalse(decision.isCompleted)
-        release.complete(Unit)
-        decision.join()
-        assertTrue(restored)
-        assertTrue(decision.isCancelled)
+
+        manager.resolve(manager.pendingApproval.value!!.id, PlanApprovalChoice.REFINE)
+        assertEquals(PlanApprovalChoice.REFINE, decision.await())
         assertNull(manager.pendingApproval.value)
+        coVerify(exactly = 0) { dao.upsert(any()) }
     }
 
-    @Test fun cancellationRetainsRollbackFailureAsSuppressed() = runTest {
-        val failure = IllegalStateException("rollback fixture failure")
-        coEvery { dao.getById("s") } returns session
-        coEvery { dao.upsert(any()) } throws failure
-        val observed = CompletableDeferred<CancellationException>()
-        val decision = async {
-            try {
-                manager.awaitApproval("plan", "s")
-            } catch (e: CancellationException) {
-                observed.complete(e)
-                throw e
+    @Test fun resolvedApprovalCannotOverwriteManualPlanAba() = runTest {
+        var storedMode = "PLAN"
+        var storedPrior: String? = "ALL"
+        val generation = manager.generation("s")
+        val decision = async { manager.awaitApproval("plan", "s") }
+        runCurrent()
+
+        manager.resolve(manager.pendingApproval.value!!.id, PlanApprovalChoice.APPROVE)
+        assertEquals(PlanApprovalChoice.APPROVE, decision.await())
+        assertNull(manager.pendingApproval.value)
+        manager.withManualModeWrite("s") {
+            storedMode = "BUILD"
+            storedPrior = null
+        }
+        manager.withManualModeWrite("s") {
+            storedMode = "PLAN"
+            storedPrior = "ALL"
+        }
+
+        val saved = manager.commitIfCurrent("s", generation) {
+            storedMode = storedPrior ?: "BUILD"
+            storedPrior = null
+            true
+        }
+
+        assertFalse(saved)
+        assertEquals("PLAN", storedMode)
+        assertEquals("ALL", storedPrior)
+    }
+
+    @Test fun manualModeWriteSerializesAfterApprovalCommit() = runTest {
+        var storedMode = "PLAN"
+        val generation = manager.generation("s")
+        val commitEntered = CompletableDeferred<Unit>()
+        val releaseCommit = CompletableDeferred<Unit>()
+        val approvalCommit = async {
+            manager.commitIfCurrent("s", generation) {
+                commitEntered.complete(Unit)
+                releaseCommit.await()
+                storedMode = "ALL"
+                true
+            }
+        }
+        commitEntered.await()
+
+        val manualWriteEntered = CompletableDeferred<Unit>()
+        val manualWrite = async {
+            manager.withManualModeWrite("s") {
+                manualWriteEntered.complete(Unit)
+                storedMode = "AUTO"
             }
         }
         runCurrent()
-        decision.cancel(CancellationException("cancel fixture"))
-        decision.join()
-        val suppressed = observed.await().suppressed
-        assertTrue("Rollback failure must be retained as a suppressed exception", suppressed.isNotEmpty())
-        assertTrue("The original rollback failure must remain reachable", suppressed.any { item ->
-            generateSequence(item) { it.cause }.any { it === failure }
+        assertFalse(manualWriteEntered.isCompleted)
+
+        releaseCommit.complete(Unit)
+        assertTrue(approvalCommit.await())
+        manualWrite.await()
+        assertTrue(manualWriteEntered.isCompleted)
+        assertEquals("AUTO", storedMode)
+        assertFalse(manager.commitIfCurrent("s", generation) {
+            storedMode = "ALL"
+            true
         })
-        assertTrue(decision.isCancelled)
+    }
+
+    @Test fun userModeChangeInvalidatesOnlyThatSessionsPendingApprovals() = runTest {
+        val first = async { manager.awaitApproval("first", "s") }
+        val second = async { manager.awaitApproval("second", "s") }
+        val other = async { manager.awaitApproval("other", "other") }
+        runCurrent()
+
+        manager.invalidateSession("s")
+
+        assertEquals(PlanApprovalChoice.REFINE, first.await())
+        assertEquals(PlanApprovalChoice.REFINE, second.await())
+        assertEquals("other", manager.pendingApproval.value?.sessionId)
+        manager.resolve(manager.pendingApproval.value!!.id, PlanApprovalChoice.APPROVE)
+        assertEquals(PlanApprovalChoice.APPROVE, other.await())
         assertNull(manager.pendingApproval.value)
     }
+
+    @Test fun cancellationDoesNotPersistAPlanRollback() = runTest {
+        val decision = async { manager.awaitApproval("plan", "s") }
+        runCurrent()
+        decision.cancel(CancellationException("cancel fixture"))
+        decision.join()
+
+        assertTrue(decision.isCancelled)
+        assertNull(manager.pendingApproval.value)
+        coVerify(exactly = 0) { dao.upsert(any()) }
+    }
+
 }

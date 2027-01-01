@@ -1,39 +1,32 @@
 package com.aharou.feature.agent.domain.tool.mode
 
-import com.aharou.core.util.FileLogger
-import com.aharou.feature.agent.domain.model.AgentMode
-import com.aharou.feature.agent.data.local.dao.ChatSessionDao
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withContext
-
-private const val TAG = "PlanApprovalManager"
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * 管理计划审查流程的挂起/恢复：
- * 当 AI 从 PLAN 模式切回 BUILD 模式时，workflow 调用 [awaitApproval] 挂起，
- * 等 UI 上的计划审查面板得到用户决策后恢复。
+ * 当 AI 从 PLAN 模式切回进入 PLAN 前的模式时，workflow 调用 [awaitApproval] 挂起，
+ * 用户批准后才持久化该模式并继续。
  *
  * 多会话可同时挂起：按请求 id 入表，对外只投影最早进入的那条（UI 面板/通知一次只展示一个）。
  * 单槽实现下后一个会话会覆盖前一个，前者永久挂起且解析可能落到错误的会话。
  */
 @Singleton
-class PlanApprovalManager @Inject constructor(
-    private val chatSessionDao: ChatSessionDao
-) {
+class PlanApprovalManager @Inject constructor() {
     private data class Entry(
         val request: PlanApprovalRequest,
         val decision: CompletableDeferred<PlanApprovalChoice>
     )
 
     private val entries = LinkedHashMap<String, Entry>()
+    private val sessionGenerations = mutableMapOf<String, Long>()
+    private val sessionCommitLocks = mutableMapOf<String, Mutex>()
 
     private val _pendingApproval = MutableStateFlow<PlanApprovalRequest?>(null)
     val pendingApproval: StateFlow<PlanApprovalRequest?> = _pendingApproval.asStateFlow()
@@ -52,18 +45,7 @@ class PlanApprovalManager @Inject constructor(
         }
 
         try {
-            val choice = decision.await()
-            if (choice == PlanApprovalChoice.REFINE) rollbackModeToPlan(sessionId)
-            return choice
-        } catch (e: CancellationException) {
-            // 用户未批准切换（点「停止」等取消路径）：SwitchModeTool 已把目标模式写入 DB，
-            // 取消意味着未获批准，需回滚，否则模式会未经批准直接切过去。
-            try {
-                withContext(NonCancellable) { rollbackModeToPlan(sessionId) }
-            } catch (failure: Exception) {
-                e.addSuppressed(failure)
-            }
-            throw e
+            return decision.await()
         } finally {
             synchronized(entries) {
                 entries.remove(request.id)
@@ -84,18 +66,52 @@ class PlanApprovalManager @Inject constructor(
         entry.decision.complete(choice)
     }
 
-    /** 回滚会话模式到 PLAN（SwitchModeTool 已提前写入目标模式，未获批准时还原）。 */
-    private suspend fun rollbackModeToPlan(sessionId: String?) {
-        val sid = sessionId ?: return
-        runCatching {
-            val entity = chatSessionDao.getById(sid)
-            if (entity != null && entity.mode != "PLAN") {
-                chatSessionDao.upsert(entity.copy(
-                    mode = AgentMode.PLAN.name,
-                    modeBeforePlan = AgentMode.fromStored(entity.modeBeforePlan)?.name
-                ))
+    /** Session mode revision used to invalidate an approval after any manual mode write. */
+    fun generation(sessionId: String?): Long = sessionId?.let { id ->
+        synchronized(entries) { sessionGenerations[id] ?: 0L }
+    } ?: 0L
+
+    /** Serialize a callback with manual mode writes and skip it when its request generation is stale. */
+    suspend fun <T> withCurrentGeneration(
+        sessionId: String, generation: Long, action: suspend () -> T
+    ): T? {
+        val lock = synchronized(entries) { sessionCommitLocks.getOrPut(sessionId) { Mutex() } }
+        lock.lock()
+        try {
+            if (generation(sessionId) != generation) return null
+            return action()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /** Serialize an approved PLAN restore with user mode writes and reject stale generations. */
+    suspend fun commitIfCurrent(sessionId: String, generation: Long, commit: suspend () -> Boolean): Boolean =
+        withCurrentGeneration(sessionId, generation, commit) ?: false
+
+    /** Bump the session revision, cancel pending requests, and persist a user mode choice under the same gate. */
+    suspend fun <T> withManualModeWrite(sessionId: String, write: suspend () -> T): T {
+        val lock = synchronized(entries) { sessionCommitLocks.getOrPut(sessionId) { Mutex() } }
+        lock.lock()
+        try {
+            val ids = synchronized(entries) {
+                sessionGenerations[sessionId] = (sessionGenerations[sessionId] ?: 0L) + 1L
+                entries.values.filter { it.request.sessionId == sessionId }.map { it.request.id }
             }
-        }.onFailure { FileLogger.w(TAG, "回滚 PLAN 模式失败: $sid", it) }.getOrThrow()
+            ids.forEach { resolve(it, PlanApprovalChoice.REFINE) }
+            return write()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /** 用户手动换模式后，旧的 PLAN 审批不得再提交。 */
+    fun invalidateSession(sessionId: String) {
+        val ids = synchronized(entries) {
+            sessionGenerations[sessionId] = (sessionGenerations[sessionId] ?: 0L) + 1L
+            entries.values.filter { it.request.sessionId == sessionId }.map { it.request.id }
+        }
+        ids.forEach { resolve(it, PlanApprovalChoice.REFINE) }
     }
 }
 

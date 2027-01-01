@@ -4,9 +4,10 @@ package com.aharou.feature.agent.domain.model
  * Agent 的工作模式。
  */
 enum class AgentMode {
-    BUILD, // 逐个确认模式：未授权操作弹窗确认
+    BUILD, // 手动批准模式：未授权操作弹窗确认
     PLAN,  // 计划模式，拦截修改类操作，只读/探索为主
-    AUTO;  // 自动批准模式：默认保留灾难性删除拦截和 Shizuku 逐次确认 —— Aharou 新会话默认
+    AUTO,  // 自动批准模式：仍遵守项目 DENY 和系统强制门 —— Aharou 新会话默认
+    ALL;   // 全部批准：仅跳过项目 DENY，不跳过系统硬拦截、原生授权、角色限制或构建许可
 
     companion object {
         fun fromNameOrNull(value: String?): AgentMode? = entries.firstOrNull { it.name == value }
@@ -16,12 +17,13 @@ enum class AgentMode {
             if (value == "ALLOW") AUTO else fromNameOrNull(value)
     }
 
-    /** 宽松程度：数值越大越严。AUTO（自动批准）< BUILD（逐次确认）< PLAN（只读）。 */
+    /** ALL may bypass project DENY; every larger value is a stricter child limit. */
     private val strictness: Int
         get() = when (this) {
-            AUTO -> 0
-            BUILD -> 1
-            PLAN -> 2
+            ALL -> 0
+            AUTO -> 1
+            BUILD -> 2
+            PLAN -> 3
         }
 
     /**
@@ -30,7 +32,7 @@ enum class AgentMode {
      * `mode: auto` 的子代理，它就能绕过只读拦截直接改文件。
      */
     fun limitedBy(parent: AgentMode): AgentMode =
-        if (strictness >= parent.strictness) this else parent
+        if (strictness > parent.strictness) this else parent
 }
 
 /**
@@ -43,7 +45,7 @@ data class ChatSession(
     val updatedAt: Long,
     val workspacePath: String = "",
     val mode: AgentMode = AgentMode.BUILD,
-    /** 进入 PLAN 前的模式（如 AUTO）；退出 PLAN 时恢复，null 视为 BUILD。 */
+    /** 进入 PLAN 前的模式（如 AUTO/ALL）；退出 PLAN 时恢复，null 视为 BUILD。 */
     val modeBeforePlan: AgentMode? = null,
     val reasoningEffort: ReasoningEffort = ReasoningEffort.DEFAULT,
     val providerId: String? = null,

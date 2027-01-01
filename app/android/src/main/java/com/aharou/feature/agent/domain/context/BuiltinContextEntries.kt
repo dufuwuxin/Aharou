@@ -100,7 +100,8 @@ class BuiltinContextEntries internal constructor(
             "mobile-operator-format-retry-request", "mobile-operator-input-request",
             "project-task-context-rules-request", "project-task-context-slot",
             "aharou-public-asset-review", "aharou-asset-relations", "aharou-ai-node-audit",
-            "oh-my-pi-prompt-design", "oh-my-pi-semantic-compression", "oh-my-pi-memory-evidence")
+            "oh-my-pi-prompt-design", "oh-my-pi-semantic-compression", "oh-my-pi-memory-evidence",
+            "all-mode", "switch-all")
         val done = if (ledger.exists()) {
             val lines = try { ledger.readLines() } catch (e: Exception) {
                 FileLogger.w("BuiltinContextEntries", "读取默认收据失败", e)

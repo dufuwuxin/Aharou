@@ -158,7 +158,8 @@ fun ProviderEditorScreen(
     initialTab: Int = 0,
     onboardingStep: OnboardingStep? = null,
     onOnboardingModelAdded: (() -> Unit)? = null,
-    onOnboardingDismissFetchDialog: (() -> Unit)? = null
+    onOnboardingDismissFetchDialog: (() -> Unit)? = null,
+    onSaveWithEnabledIntent: ((AIProviderConfig, Boolean?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val pluginViewModel: com.aharou.feature.plugin.presentation.PluginViewModel =
@@ -223,6 +224,7 @@ fun ProviderEditorScreen(
     var proxyUsername by remember { mutableStateOf(initialProvider?.proxyUsername ?: "") }
     var proxyPassword by remember { mutableStateOf(initialProvider?.proxyPassword ?: "") }
     var isEnabled by remember { mutableStateOf(initialProvider?.isEnabled ?: true) }
+    var enabledChanged by remember(providerId) { mutableStateOf(false) }
     var type by remember { mutableStateOf(initialProvider?.type ?: presetType ?: ProviderType.OPENAI) }
     var pluginProviderRef by remember { mutableStateOf(initialProvider?.pluginProviderRef) }
     // 自定义图标：相册导入后存本地绝对路径，也可以直接是图片链接。
@@ -303,11 +305,11 @@ fun ProviderEditorScreen(
     val modelIdSet by remember { derivedStateOf { models.toSet() } }
     DisposableEffect(providerId) {
         viewModel.resetFetchState()
-        viewModel.clearTestResults()
+        viewModel.clearTestResults(providerId)
         viewModel.clearDashboardTestState()
         onDispose {
             viewModel.resetFetchState()
-            viewModel.clearTestResults()
+            viewModel.clearTestResults(providerId)
             viewModel.clearDashboardTestState()
         }
     }
@@ -381,10 +383,11 @@ fun ProviderEditorScreen(
     fun saveCurrent() {
         if (lastSubmittedConfig == null && !hasSubstantiveInput()) return
         val config = currentConfig()
-        if (config == lastSubmittedConfig && languageValue == lastSubmittedLanguage) return
+        if (config == lastSubmittedConfig && languageValue == lastSubmittedLanguage && !enabledChanged) return
         languageSettings.set(providerId, com.aharou.core.translation.ProviderLanguagePolicy.fromWire(languageValue))
         lastSubmittedLanguage = languageValue
-        onSave(config)
+        if (onSaveWithEnabledIntent != null) onSaveWithEnabledIntent(config, isEnabled.takeIf { enabledChanged }) else onSave(config)
+        enabledChanged = false
         lastSubmittedConfig = config
     }
     fun applyIcon(newIcon: String) {
@@ -487,7 +490,7 @@ fun ProviderEditorScreen(
                     ProviderDetailOverview(
                         config = currentConfig(), accountManaged = accountKind != null,
                         onOpenModels = { scope.launch { modelsListState.animateScrollToItem(1) } },
-                        onEnabledChange = { isEnabled = it }
+                        onEnabledChange = { isEnabled = it; enabledChanged = true }
                     )
                     if (accountKind == null) ProviderBasicGroup(
                         name = name,
@@ -856,8 +859,8 @@ fun ProviderEditorScreen(
                                                     ?: (meta.displayName.isNotBlank() && meta.displayName != model)
                                                 meta.displayName.takeIf { isCustom && it.isNotBlank() }
                                             },
-                                            testing = model in testing,
-                                            result = testResults[model],
+                                            testing = (providerId to model) in testing,
+                                            result = testResults[providerId to model],
                                             onTest = { viewModel.testModel(currentConfig(), model) },
                                             testEnabled = pluginProviderRef == null,
                                             onEdit = {

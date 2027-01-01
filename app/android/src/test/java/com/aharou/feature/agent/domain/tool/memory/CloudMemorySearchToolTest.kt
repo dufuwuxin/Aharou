@@ -11,15 +11,54 @@ import com.aharou.core.config.ConfigRegistry
 import com.aharou.core.config.ConfigRisk
 import com.aharou.core.config.ConfigValue
 import com.aharou.feature.agent.data.ConfigMemorySyncFields
+import com.aharou.feature.agent.domain.memory.CloudMemorySearch
 import com.aharou.feature.agent.domain.memory.MemorySyncManager
 import com.aharou.feature.agent.domain.memory.MemorySyncScheduler
 import com.aharou.feature.agent.domain.memory.MemorySyncSettings
+import com.aharou.feature.agent.domain.model.AgentContext
+import com.aharou.feature.agent.domain.model.AgentMode
+import com.aharou.feature.agent.domain.permission.PermissionChoice
+import com.aharou.feature.agent.domain.permission.TaintTracker
+import com.aharou.feature.agent.domain.permission.ToolPermissionPolicyEngine
+import com.aharou.feature.agent.domain.prompt.InjectedContextStore
+import com.aharou.feature.agent.domain.prompt.RequestPrompt
+import com.aharou.feature.agent.domain.provider.PluginAIProvider
+import com.aharou.feature.agent.domain.provider.PluginModelCapabilities
+import com.aharou.feature.agent.domain.provider.ProviderRequestLimiter
+import com.aharou.feature.agent.domain.tool.ToolCall
+import com.aharou.feature.agent.domain.tool.ToolPermissionManager
+import com.aharou.feature.agent.domain.tool.ToolRegistry
+import com.aharou.feature.agent.domain.tool.ToolResult
+import com.aharou.feature.agent.domain.tool.custom.ToolInjectionGate
+import com.aharou.feature.agent.domain.tool.custom.ToolSettingsStore
+import com.aharou.feature.agent.domain.workflow.AgentEvent
+import com.aharou.feature.agent.domain.workflow.CompactionResult
+import com.aharou.feature.agent.domain.workflow.StatefulAgentWorkflow
 import com.aharou.feature.credentials.data.repository.FileCredentialRepository
+import com.aharou.feature.settings.data.repository.ContextPreferences
+import com.aharou.feature.settings.domain.model.AIProviderConfig
+import com.aharou.feature.settings.domain.model.ModelMetadata
+import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.settings.presentation.MemorySyncViewModel
+import dagger.Lazy
 import io.mockk.Called
+import io.mockk.any
+import io.mockk.coEvery
+import io.mockk.firstArg
 import io.mockk.every
+import io.mockk.isNull
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Call
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -136,5 +175,152 @@ class CloudMemorySearchToolTest {
         verify { scheduler wasNot Called }
         verify { credentials wasNot Called }
         verify { manager wasNot Called }
+    }
+
+    @Test fun rejectingTaintedCloudSearchDoesNotReachTransport() = runTest {
+        settings.cloudSearchEndpoint = "https://memory.example.invalid/search"
+        settings.cloudSearchEnabled = true
+        val transport = mockk<Call.Factory>()
+        val tool = CloudMemorySearchTool(CloudMemorySearch(settings, transport))
+        val call = ToolCall("cloud-query", tool.name, mapOf(
+            "tool_title" to JsonPrimitive("Search cloud memory"), "query" to JsonPrimitive("fixture query"),
+        ))
+        val sessionId = "tainted-cloud-search-workflow"
+        val context = AgentContext(null, null, "/workspace", null, sessionId = sessionId, mode = AgentMode.ALL)
+        val registry = ToolRegistry().apply {
+            register(tool.name, tool)
+            activate(listOf(tool.name), context)
+        }
+        val approval = ToolPermissionManager()
+        val workflow = cloudSearchWorkflow(registry, call, approval)
+        val finished = mutableListOf<AgentEvent.ToolCallFinished>()
+        val rejection = async {
+            approval.pendingBatch.filterNotNull().first().also {
+                approval.resolveBatch(it.id, PermissionChoice.REJECT)
+            }
+        }
+
+        TaintTracker.taint(sessionId)
+        try {
+            workflow.executeEvents("Search cloud memory", context, registry.getAvailableTools()).collect { event ->
+                when (event) {
+                    is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
+                    is AgentEvent.ToolCallFinished -> {
+                        finished += event
+                        event.persisted?.complete(Unit)
+                    }
+                    else -> Unit
+                }
+            }
+            verify(exactly = 0) { transport.newCall(any()) }
+            assertTrue("Cloud search must request approval before sending", rejection.isCompleted)
+            val batch = rejection.await()
+            assertEquals(sessionId, batch.sessionId)
+            val request = batch.items.single()
+            assertEquals(call.id, request.id)
+            assertTrue(request.rememberablePatterns.isEmpty())
+            val rejected = finished.single()
+            assertEquals(call.id, rejected.id)
+            assertTrue(rejected.isError)
+            val result = Json.parseToJsonElement(rejected.result).jsonObject
+            assertEquals("USER_REJECTED", result["code"]?.jsonPrimitive?.content)
+        } finally {
+            rejection.cancel()
+            TaintTracker.clear(sessionId)
+        }
+    }
+
+    private fun cloudSearchWorkflow(
+        registry: ToolRegistry,
+        call: ToolCall,
+        approval: ToolPermissionManager,
+    ): StatefulAgentWorkflow {
+        val providerRef = "fixture:provider"
+        val config = AIProviderConfig("fixture", "Fixture", ProviderType.OPENAI, "",
+            baseUrl = "", defaultModel = "fixture-model", pluginProviderRef = providerRef)
+        var sentCall = false
+        val provider = PluginAIProvider(
+            providerRef,
+            PluginModelCapabilities(100_000, null, supportsTools = true, supportsVision = false,
+                supportsReasoning = false, supportsCustomTemperature = false),
+        ) { _, _, _ ->
+            val response = if (sentCall) """{"content":"Done"}""" else {
+                sentCall = true
+                """{"content":"","toolCalls":[{"id":"cloud-query","name":"${call.name}","arguments":{"tool_title":"Search cloud memory","query":"fixture query"}}]}"""
+            }
+            flowOf("""{"type":"final","response":$response}""")
+        }.apply { providerId = providerRef; model = config.defaultModel }
+        val prompt = RequestPrompt("fixture")
+        return StatefulAgentWorkflow(
+            toolRegistry = registry,
+            aiProviderRepository = mockk { coEvery { getProviderById(config.id) } returns config },
+            pluginProviderFactory = mockk {
+                coEvery { create(any(), any()) } returns provider
+            },
+            openAIApi = mockk(),
+            anthropicApi = mockk(),
+            geminiApi = mockk(),
+            localLlmEngine = mockk(),
+            promptProvider = mockk(relaxed = true) {
+                every { buildNativeRequest(any()) } returns prompt
+                coEvery { buildRequest(any(), any(), any()) } returns prompt
+            },
+            permissionManager = approval,
+            policyEngine = ToolPermissionPolicyEngine(
+                mockk { coEvery { loadEffectiveFor(any(), ignoreProjectDenies = true) } returns emptyList() },
+                mockk(),
+            ),
+            contextCompactor = mockk {
+                coEvery { compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+                    CompactionResult(firstArg(), false)
+                }
+            },
+            planApprovalManager = mockk(),
+            toolOutputStore = mockk { every { process(any(), any(), any()) } answers { arg<ToolResult>(2) } },
+            modelMetadataService = mockk {
+                coEvery { resolve(any(), any(), any()) } returns ModelMetadata(config.defaultModel,
+                    contextTokens = 100_000, supportsTools = true)
+            },
+            compactionModelSettingsRepository = mockk(relaxed = true),
+            titleModelSettingsRepository = mockk(),
+            defaultModelSettingsRepository = mockk(relaxed = true) {
+                coEvery { resolveRouting(isNull(), any()) } returns config
+                coEvery { routeForSession(any()) } returns null
+            },
+            generalSettingsRepository = mockk(relaxed = true) {
+                coEvery { contextPreferences() } returns ContextPreferences()
+            },
+            sessionUseCase = mockk { coEvery { getSessionById(any()) } returns null },
+            messagePersistenceUseCase = mockk(relaxed = true),
+            checkpointManager = mockk(),
+            llmCallRecordDao = mockk(relaxed = true),
+            keyRotator = mockk { every { activeKey(any(), any()) } returns null },
+            generatedImagePersister = mockk(),
+            failoverCoordinator = mockk(relaxed = true) {
+                coEvery { overrideConfig(any(), any()) } returns null
+                every { bindOrigin(any(), any()) } returns provider
+            },
+            providerRequestLimiter = ProviderRequestLimiter(),
+            workspaceModelChain = mockk {
+                coEvery { begin(any(), any(), any()) } returns null
+                every { routeSelection(any()) } returns null
+                coEvery { current(any()) } returns null
+            },
+            routeNetworkState = mockk(),
+            agentNotificationCenter = mockk { every { peek(any()) } returns emptyList() },
+            eventInjector = mockk(),
+            memoryCurator = mockk(),
+            fileAccess = mockk(),
+            receiptRepository = mockk(relaxed = true),
+            ocrEngine = mockk(),
+            injectedContexts = InjectedContextStore(),
+            vault = mockk(relaxed = true) { every { redact(any()) } answers { firstArg<String>() } },
+            reminderEngine = mockk { coEvery { turnEndReminder(any(), any(), any()) } returns null },
+            memoryCompactor = Lazy { mockk() },
+            toolInjectionGate = mockk {
+                coEvery { snapshotForProject(any()) } returns ToolSettingsStore.Snapshot()
+                every { visible(any(), any(), any()) } answers { firstArg() }
+            },
+        )
     }
 }

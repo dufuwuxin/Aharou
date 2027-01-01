@@ -82,6 +82,44 @@ interface ChatSessionDao {
     @Query("UPDATE chat_sessions SET isPinned = :pinned WHERE id = :id")
     suspend fun updatePinned(id: String, pinned: Boolean)
 
+    /** 原子更新模式字段；进入 PLAN 时保存数据库当前模式。 */
+    @Query(
+        """
+        UPDATE chat_sessions
+        SET mode = :mode,
+            modeBeforePlan = CASE
+                WHEN :mode = 'PLAN' AND mode != 'PLAN' THEN
+                    CASE
+                        WHEN mode = 'ALLOW' THEN 'AUTO'
+                        WHEN mode IN ('BUILD', 'PLAN', 'AUTO', 'ALL') THEN mode
+                        ELSE NULL
+                    END
+                WHEN :mode = 'PLAN' THEN modeBeforePlan
+                ELSE NULL
+            END
+        WHERE id = :id
+          AND :mode IN ('BUILD', 'PLAN', 'AUTO', 'ALL')
+        """
+    )
+    suspend fun updateMode(id: String, mode: String): Int
+
+    /** 仅恢复仍处于待批状态的 PLAN。 */
+    @Query(
+        """
+        UPDATE chat_sessions
+        SET mode = CASE
+            WHEN modeBeforePlan = 'ALLOW' THEN 'AUTO'
+            WHEN modeBeforePlan IN ('BUILD', 'PLAN', 'AUTO', 'ALL') THEN modeBeforePlan
+            ELSE 'BUILD'
+        END,
+        modeBeforePlan = CASE WHEN modeBeforePlan = 'PLAN' THEN 'PLAN' ELSE NULL END
+        WHERE id = :id
+          AND mode = 'PLAN'
+          AND modeBeforePlan IS :expectedModeBeforePlan
+        """
+    )
+    suspend fun restoreModeFromPlan(id: String, expectedModeBeforePlan: String?): Int
+
     /** 切换会话级隐身模式。 */
     @Query("UPDATE chat_sessions SET ghostMode = :ghost WHERE id = :id")
     suspend fun updateGhostMode(id: String, ghost: Boolean)

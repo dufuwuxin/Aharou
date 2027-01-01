@@ -98,6 +98,34 @@ class BackupManagerImplTest {
         assertEquals("AUTO", saved.captured.single().modeBeforePlan)
     }
 
+    @Test fun jsonlImportDowngradesAllAndPlanRestoreTargetToAuto() = runTest {
+        val sessionsJson = listOf(
+            """{"id":"all","title":"All","createdAt":1,"updatedAt":1,"workspacePath":"","mode":"ALL","modeBeforePlan":"ALL","reasoningEffort":"MEDIUM"}""",
+            """{"id":"plan","title":"Plan","createdAt":1,"updatedAt":1,"workspacePath":"","mode":"PLAN","modeBeforePlan":"ALL","reasoningEffort":"MEDIUM"}"""
+        ).joinToString("\n")
+        val archive = backupFixture(
+            "metadata.json" to VALID_METADATA,
+            "chatSessions.jsonl" to "$sessionsJson\n"
+        )
+
+        assertTrue(manager.import(archive.inputStream(), null).isSuccess)
+        val saved = slot<List<com.aharou.feature.agent.data.local.entity.ChatSessionEntity>>()
+        coVerify { sessions.upsertAll(capture(saved)) }
+        assertEquals(listOf("AUTO" to "AUTO", "PLAN" to "AUTO"),
+            saved.captured.map { it.mode to it.modeBeforePlan })
+    }
+
+    @Test fun legacySnapshotImportDowngradesAllAndPlanRestoreTargetToAuto() = runTest {
+        val snapshot = """{"schemaVersion":1,"createdAt":1,"chatSessions":[{"id":"all","title":"All","createdAt":1,"updatedAt":1,"workspacePath":"","mode":"ALL","modeBeforePlan":"ALL"},{"id":"plan","title":"Plan","createdAt":1,"updatedAt":1,"workspacePath":"","mode":"PLAN","modeBeforePlan":"ALL"}]}"""
+        val archive = backupFixture("snapshot.json" to snapshot)
+
+        assertTrue(manager.import(archive.inputStream(), null).isSuccess)
+        val saved = slot<List<com.aharou.feature.agent.data.local.entity.ChatSessionEntity>>()
+        coVerify { sessions.upsertAll(capture(saved)) }
+        assertEquals(listOf("AUTO" to "AUTO", "PLAN" to "AUTO"),
+            saved.captured.map { it.mode to it.modeBeforePlan })
+    }
+
     @Test fun legacyMessageWithoutOriginImportsAndCanBeReexported() = runTest {
         val session = """{"id":"legacy","title":"Legacy","createdAt":1,"updatedAt":1,"workspacePath":"","mode":"ALLOW","modeBeforePlan":"ALLOW","reasoningEffort":"MEDIUM"}"""
         val legacyMessage = """{"id":"legacy-message","sessionId":"legacy","role":"ASSISTANT","content":"legacy content","timestamp":2,"reasoning":"legacy reasoning","signature":"legacy signature","thinkingBlocksJson":"[]"}"""

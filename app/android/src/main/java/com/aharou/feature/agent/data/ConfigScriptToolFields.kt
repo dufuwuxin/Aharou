@@ -8,6 +8,8 @@ import com.aharou.core.config.ConfigRisk
 import com.aharou.core.config.ConfigSchema
 import com.aharou.core.config.ConfigValue
 import com.aharou.core.config.fields.ClosureField
+import com.aharou.feature.agent.domain.tool.custom.CustomToolParameter
+import com.aharou.feature.agent.domain.tool.custom.CustomToolParameterType
 import com.aharou.feature.agent.domain.tool.script.ScriptToolDefinition
 import com.aharou.feature.agent.domain.tool.script.ScriptToolType
 import com.aharou.feature.agent.domain.tool.script.ScriptToolManager
@@ -43,7 +45,7 @@ class ConfigScriptToolFields @Inject constructor(private val manager: ScriptTool
     private inner class Scripts : ConfigCollection {
         override val basePath = "script_tools"
         override val displayName = "Script tools"
-        override val description = "Container shell scripts. Each script receives input as a JSON object on stdin."
+        override val description = "Container shell commands with optional typed argument templates"
         override val risk = ConfigRisk.SENSITIVE
         override fun childIds() = manager.definitions.value.map { it.name }
         override fun fields(forId: String): List<ConfigField> {
@@ -93,6 +95,27 @@ class ConfigScriptToolFields @Inject constructor(private val manager: ScriptTool
                 number("timeout_seconds", MAX_TIMEOUT_SECONDS,
                     { it.timeoutSeconds }, { d, v -> d.copy(timeoutSeconds = v) }),
                 number("output_limit", MAX_OUTPUT_LIMIT, { it.outputLimit }, { d, v -> d.copy(outputLimit = v) }),
+                ClosureField(
+                    path = "$basePath.$forId.template_mode",
+                    displayName = "template_mode",
+                    description = "Use declared model arguments instead of JSON stdin",
+                    valueSchema = ConfigSchema.Bool,
+                    risk = ConfigRisk.SENSITIVE,
+                    reader = { ConfigValue.Bool(current(forId).templateMode) },
+                    writer = { value ->
+                        val enabled = (value as? ConfigValue.Bool)?.value ?: throw ConfigError.TypeMismatch("boolean")
+                        mutate(forId) { it.copy(templateMode = enabled) }
+                    },
+                ),
+                ClosureField(
+                    path = "$basePath.$forId.parameters",
+                    displayName = "parameters",
+                    description = "Array of typed template parameters",
+                    valueSchema = ConfigSchema.Json,
+                    risk = ConfigRisk.SENSITIVE,
+                    reader = { parametersValue(current(forId).parameters) },
+                    writer = { value -> mutate(forId) { it.copy(parameters = parseParameters(value)) } },
+                ),
                 text("description", { it.description }, { d, value -> d.copy(description = value) }),
                 text("command", { it.command }, { d, value -> d.copy(command = value) }),
                 ClosureField(
@@ -127,10 +150,51 @@ class ConfigScriptToolFields @Inject constructor(private val manager: ScriptTool
             val type = obj["type"]?.let {
                 parseType((it as? ConfigValue.Str)?.value ?: throw ConfigError.TypeMismatch("string"))
             } ?: ScriptToolType.TOOL
+            val templateMode = obj["template_mode"]?.let {
+                (it as? ConfigValue.Bool)?.value ?: throw ConfigError.TypeMismatch("boolean")
+            } ?: false
+            val parameters = obj["parameters"]?.let(::parseParameters) ?: emptyList()
             val definition = ScriptToolDefinition(text("name"), text("description"), text("command"), enabled,
-                type, number("timeout_seconds", DEFAULT_TIMEOUT_SECONDS), number("output_limit", DEFAULT_OUTPUT_LIMIT))
+                type, number("timeout_seconds", DEFAULT_TIMEOUT_SECONDS), number("output_limit", DEFAULT_OUTPUT_LIMIT),
+                templateMode, parameters)
             manager.add(definition)
             definition.name
+        }
+
+        private fun parametersValue(parameters: List<CustomToolParameter>) = ConfigValue.Arr(parameters.map {
+            ConfigValue.Obj(mapOf(
+                "name" to ConfigValue.Str(it.name),
+                "type" to ConfigValue.Str(it.type.jsonType),
+                "description" to ConfigValue.Str(it.description),
+                "required" to ConfigValue.Bool(it.required),
+            ))
+        })
+
+        private fun parseParameters(value: ConfigValue): List<CustomToolParameter> {
+            val rows = (value as? ConfigValue.Arr)?.value ?: throw ConfigError.TypeMismatch("array")
+            return rows.map { row ->
+                val fields = (row as? ConfigValue.Obj)?.value ?: throw ConfigError.TypeMismatch("object")
+                if (fields.keys.any { it !in setOf("name", "type", "description", "required") }) {
+                    throw ConfigError.InvalidValue("Unknown script parameter field")
+                }
+                fun text(key: String) = (fields[key] as? ConfigValue.Str)?.value
+                    ?: throw ConfigError.InvalidValue("Missing script parameter $key")
+                val name = text("name")
+                val description = fields["description"]?.let {
+                    (it as? ConfigValue.Str)?.value ?: throw ConfigError.TypeMismatch("string")
+                } ?: ""
+                val type = when (text("type")) {
+                    "string" -> CustomToolParameterType.STRING
+                    "integer" -> CustomToolParameterType.INTEGER
+                    "number" -> CustomToolParameterType.NUMBER
+                    "boolean" -> CustomToolParameterType.BOOLEAN
+                    else -> throw ConfigError.InvalidValue("Unknown script parameter type")
+                }
+                val required = fields["required"]?.let {
+                    (it as? ConfigValue.Bool)?.value ?: throw ConfigError.TypeMismatch("boolean")
+                } ?: false
+                CustomToolParameter(name, type, description, required)
+            }
         }
 
         override fun remove(id: String) { checked { manager.remove(id) } }
