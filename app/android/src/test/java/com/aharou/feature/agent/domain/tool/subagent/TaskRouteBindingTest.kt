@@ -54,7 +54,7 @@ class TaskRouteBindingTest {
             val snapshot = secondArg<ModelRouteGroup>()
             sessionRoutes[firstArg<String>()] = snapshot.id
         }
-        coEvery { groups.bindSessionRoute(any(), any<String?>()) } answers {
+        coEvery { groups.bindSessionRoute(any(), anyNullable<String>()) } answers {
             val sessionId = firstArg<String>()
             val routeId = secondArg<String?>()
             if (routeId == null) sessionRoutes.remove(sessionId) else sessionRoutes[sessionId] = routeId
