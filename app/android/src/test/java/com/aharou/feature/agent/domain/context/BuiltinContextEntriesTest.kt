@@ -377,6 +377,7 @@ class BuiltinContextEntriesTest {
         val mobilePrompt = defaults.single { it.id == "mobile-operator-system-request" }
         val projectPromptTitles = defaults.filter { it.id in setOf("project-task-context-rules-request",
             "project-task-context-slot") }.map { it.title }.toSet()
+        val modePromptTitles = defaults.filter { it.id in modePromptIds }.map { it.title }.toSet()
         val omiMemoryTitle = defaults.single { it.id == omiMemoryId }.title
         val plain = ContextLibraryRepository(memory)
         assertTrue(plain.create(main.title, "自定义说明", "用户已有契约", MemoryScope.GLOBAL,
@@ -388,7 +389,7 @@ class BuiltinContextEntriesTest {
         val first = library.list(null)
         val auxiliaryTitles = defaults.filter { it.id in auxiliaryPromptIds }.map { it.title }.toSet()
         assertEquals(setOf(main.title, member.title, sourceMap.title, archiveSource.title) + projectPromptTitles +
-            auxiliaryTitles + auditTitles + promptDesignTitles + omiMemoryTitle,
+            auxiliaryTitles + modePromptTitles + auditTitles + promptDesignTitles + omiMemoryTitle,
             first.map { it.title }.toSet())
         assertEquals(bytes, File(existing.sourceLabel).readText())
         assertEquals(existing, first.single { it.title == main.title })
@@ -399,7 +400,7 @@ class BuiltinContextEntriesTest {
         val recorded = receipt.readText()
         val next = ContextLibraryRepository(memory, seeds()).list(null)
         assertEquals(setOf(main.title, "用户改名契约", archiveSource.title) + projectPromptTitles + auxiliaryTitles +
-            auditTitles + promptDesignTitles + omiMemoryTitle - mobilePrompt.title,
+            modePromptTitles + auditTitles + promptDesignTitles + omiMemoryTitle - mobilePrompt.title,
             next.map { it.title }.toSet())
         assertEquals("用户已有契约", next.single { it.title == main.title }.content)
         assertEquals("用户改写正文", next.single { it.title == "用户改名契约" }.content)

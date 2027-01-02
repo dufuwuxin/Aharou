@@ -13,6 +13,7 @@ import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.FallbackTarget
 import com.aharou.feature.settings.domain.model.ModelRouteGroup
 import com.aharou.feature.settings.domain.model.ModelRouteMember
+import com.aharou.feature.settings.domain.model.ModelRouteStrategy
 import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import io.mockk.coEvery
@@ -113,6 +114,92 @@ class RouteSessionValidationTest {
         assertTrue(failure is IllegalStateException)
         assertEquals("MODEL_ROUTE_GROUP_REMOVED", failure?.message)
         coVerify(exactly = 0) { providers.getProviderById(any()) }
+    }
+
+    @Test fun advanceRouteUsesOneGroupSnapshotForSelectionAndWrite() = runTest {
+        val group = ModelRouteGroup(
+            "g",
+            "Group",
+            listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")),
+        )
+        val currentGroup = group.copy(name = "Edited")
+        val session = child.copy(id = "main", parentId = null, providerId = group.selectionId, model = group.id)
+        val previous = ModelRouteMember("b", "B")
+        var stored = previous
+        coEvery { groups.routeForSession("main") } returns group.id
+        coEvery { groups.get(group.id) } returnsMany listOf(group, currentGroup)
+        coEvery { groups.recipientAllocation("main", group.id) } returns previous
+        coEvery { providers.getProviderById("a") } returns provider.copy(
+            id = "a",
+            defaultModel = "A",
+            models = listOf("A"),
+        )
+        coEvery { providers.getProviderById("b") } returns provider
+        coEvery { groups.allocateRecipient("main", any(), any(), isNull(), eq(previous), eq(true)) } coAnswers {
+            val snapshot = secondArg<ModelRouteGroup>()
+            check(snapshot == currentGroup) { "MODEL_ROUTE_GROUP_CHANGED" }
+            val next = thirdArg<List<ModelRouteMember>>().first()
+            stored = next
+            next
+        }
+        coEvery { groups.bindRecipientAllocation(any(), any(), any(), any()) } returns false
+
+        val failure = runCatching { defaults.advanceRoute(session, providers) }.exceptionOrNull()
+
+        assertEquals("MODEL_ROUTE_GROUP_CHANGED", failure?.message)
+        assertEquals(previous, stored)
+        coVerify(exactly = 1) { groups.get(group.id) }
+        coVerify(exactly = 1) { groups.allocateRecipient("main", group, any(), null, previous, true) }
+        coVerify(exactly = 0) { groups.bindRecipientAllocation(any(), any(), any(), any()) }
+    }
+
+    @Test fun drainRouteDoesNotCommitCursorBeforeBinding() = runTest {
+        val group = ModelRouteGroup(
+            "g", "Group", listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")),
+            ModelRouteStrategy.DRAIN,
+        )
+        val session = child.copy(id = "main", parentId = null, providerId = group.selectionId, model = group.id)
+        val defaults = DefaultModelSettingsRepository(
+            ApplicationProvider.getApplicationContext<Context>(), groups, RouteGroupAllocation(null)
+        )
+        coEvery { groups.get(group.id) } returnsMany listOf(group, group)
+        coEvery { providers.getProviderById("a") } returnsMany listOf(null, provider.copy(
+            id = "a", name = "A", defaultModel = "A", models = listOf("A")
+        ))
+        coEvery { providers.getProviderById("b") } returns provider
+        coEvery { groups.bindRecipientAllocation(any(), any(), any(), any()) } returnsMany listOf(false, true)
+
+        val failure = runCatching { defaults.reserveRouting(session, providers) }.exceptionOrNull()
+        val selected = defaults.reserveRouting(session, providers)
+
+        assertEquals("MODEL_ROUTE_GROUP_CHANGED", failure?.message)
+        assertEquals("a", selected?.id)
+        assertEquals("A", selected?.effectiveModel)
+        coVerify(exactly = 2) { groups.bindRecipientAllocation(any(), any(), any(), any()) }
+    }
+
+    @Test fun drainDefaultRouteRejectsChangedSnapshotWithoutSession() = runTest {
+        val oldGroup = ModelRouteGroup(
+            "g", "Group", listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B")),
+            ModelRouteStrategy.DRAIN,
+        )
+        val newGroup = oldGroup.copy(models = listOf(oldGroup.models[1], oldGroup.models[0]))
+        val defaults = DefaultModelSettingsRepository(
+            ApplicationProvider.getApplicationContext<Context>(), groups, RouteGroupAllocation(null)
+        )
+        coEvery { groups.get(oldGroup.id) } returnsMany listOf(oldGroup, newGroup, newGroup, newGroup)
+        coEvery { providers.getProviderById("a") } returns null
+        coEvery { providers.getProviderById("b") } returns provider
+
+        val failure = runCatching {
+            defaults.reserveRouting(null, providers, oldGroup.selectionId)
+        }.exceptionOrNull()
+        val selected = defaults.reserveRouting(null, providers, oldGroup.selectionId)
+
+        assertEquals("MODEL_ROUTE_GROUP_CHANGED", failure?.message)
+        assertEquals("b", selected?.id)
+        coVerify(exactly = 4) { groups.get(oldGroup.id) }
+        coVerify(exactly = 0) { groups.bindRecipientAllocation(any(), any(), any(), any()) }
     }
 
     @Test fun allocatedMemberKeepsItsModelWhenDefaultGroupChanges() = runTest {

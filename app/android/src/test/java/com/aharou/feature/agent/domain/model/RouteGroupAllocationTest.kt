@@ -188,6 +188,23 @@ class RouteGroupAllocationTest {
         assertEquals("two", reserve().id)
     }
 
+    @Test fun `drain cursor ignores previous group member order`() = runTest {
+        val oldGroup = group.copy(strategy = ModelRouteStrategy.DRAIN, models = group.models.take(2))
+        val newGroup = oldGroup.copy(models = oldGroup.models.reversed())
+        val configs = oldGroup.models.associate { member ->
+            member.providerId to AIProviderConfig(
+                id = member.providerId, name = member.providerId, type = ProviderType.OPENAI, apiKey = "test-key",
+                baseUrl = "https://example.invalid", defaultModel = member.model, models = listOf(member.model),
+            )
+        }
+        val allocation = RouteGroupAllocation(null)
+        var available = configs - oldGroup.models.first().providerId
+
+        assertEquals("two", allocation.reserveRequest(oldGroup) { available[it] }.id)
+        available = configs
+        assertEquals("two", allocation.reserveRequest(newGroup) { available[it] }.id)
+    }
+
     @Test fun `concurrent request reservations share one group cursor`() = runTest {
         for (strategy in listOf(
             ModelRouteStrategy.ROTATE,

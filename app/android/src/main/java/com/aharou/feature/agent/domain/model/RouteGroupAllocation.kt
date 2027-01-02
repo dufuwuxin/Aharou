@@ -38,12 +38,23 @@ class RouteGroupAllocation @Inject constructor(
         val current: MutableMap<Int, Long> = mutableMapOf(),
     )
 
+    // DRAIN index is meaningful only for the ordered member snapshot that produced it.
+    private data class DrainCursor(val models: List<ModelRouteMember>, val next: Long)
+
     private val nextSlot = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
+    private val drainCursors = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, DrainCursor>()
     private val requestSlot = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Long>()
     private val weightedState = mutableMapOf<Pair<String, String>, WeightedState>()
     private val requestParent = "request:shared"
     private data class RequestLockEntry(val mutex: Mutex, var users: Int = 0)
     private val requestLocks = mutableMapOf<Pair<String, String>, RequestLockEntry>()
+
+    private fun currentDrainSlot(key: Pair<String, String>, group: ModelRouteGroup): Long =
+        drainCursors[key]?.takeIf { it.models == group.models }?.next ?: 0L
+
+    private fun setDrainSlot(key: Pair<String, String>, group: ModelRouteGroup, next: Long) {
+        drainCursors[key] = DrainCursor(group.models.toList(), next)
+    }
 
     /** Serialize one session's route selection and commit without blocking other sessions. */
     internal suspend fun <T> withRequestLock(parent: String, groupId: String, block: suspend () -> T): T {
@@ -69,13 +80,16 @@ class RouteGroupAllocation @Inject constructor(
     // Request slots belong to the group, not to recipient bindings, and survive cancellation after selection.
     internal suspend fun reserveRequest(
         group: ModelRouteGroup,
+        onDrainSelection: suspend (AIProviderConfig) -> Unit = {},
         findProvider: suspend (String) -> AIProviderConfig?,
     ): AIProviderConfig = withRequestLock(requestParent, group.id) {
         val selected = peekAvailableOrdered(requestParent, group, findProvider)
         if (group.strategy == ModelRouteStrategy.DRAIN) {
-            nextSlot[requestParent to group.id] = group.models.indexOfFirst {
+            onDrainSelection(selected)
+            val index = group.models.indexOfFirst {
                 it.providerId == selected.id && it.model == selected.effectiveModel
-            }.toLong()
+            }
+            setDrainSlot(requestParent to group.id, group, index.toLong())
         } else {
             advanceRequest(requestParent, group, selected.id, selected.effectiveModel)
         }
@@ -86,7 +100,7 @@ class RouteGroupAllocation @Inject constructor(
         if (group.strategy != ModelRouteStrategy.DRAIN) return
         withRequestLock(requestParent, group.id) {
             val selected = group.models.indexOfFirst { it.providerId == providerId && it.model == model }
-            if (selected >= 0) nextSlot[requestParent to group.id] = selected.toLong()
+            if (selected >= 0) setDrainSlot(requestParent to group.id, group, selected.toLong())
         }
     }
 
@@ -95,8 +109,9 @@ class RouteGroupAllocation @Inject constructor(
         withRequestLock(requestParent, group.id) {
             val key = requestParent to group.id
             val failed = group.models.indexOfFirst { it.providerId == providerId && it.model == model }
-            if (failed >= 0 && (nextSlot[key] ?: 0L).mod(group.models.size.toLong()).toInt() == failed) {
-                nextSlot[key] = failed.toLong() + 1L
+            val current = currentDrainSlot(key, group)
+            if (failed >= 0 && current.mod(group.models.size.toLong()).toInt() == failed) {
+                setDrainSlot(key, group, failed.toLong() + 1L)
             }
         }
     }
@@ -108,7 +123,7 @@ class RouteGroupAllocation @Inject constructor(
             ModelRouteStrategy.ROUND_ROBIN -> ((nextSlot[key] ?: 1L) % group.models.size).toInt()
             ModelRouteStrategy.WEIGHTED -> weightedPeek(key, group)
             ModelRouteStrategy.ROTATE -> ((nextSlot[key] ?: 0L) % group.models.size).toInt()
-            ModelRouteStrategy.DRAIN -> ((nextSlot[key] ?: 0L) % group.models.size).toInt()
+            ModelRouteStrategy.DRAIN -> (currentDrainSlot(key, group) % group.models.size).toInt()
             else -> rankedIndex(key, group)
         }
         return group.models[index].let { RouteModelBinding(it.providerId, it.model) }
@@ -122,7 +137,7 @@ class RouteGroupAllocation @Inject constructor(
             ModelRouteStrategy.ROUND_ROBIN -> ((nextSlot[key] ?: 1L) % group.models.size).toInt()
             ModelRouteStrategy.WEIGHTED -> weightedPeek(key, group)
             ModelRouteStrategy.ROTATE -> ((nextSlot[key] ?: 0L) % group.models.size).toInt()
-            ModelRouteStrategy.DRAIN -> ((nextSlot[key] ?: 0L) % group.models.size).toInt()
+            ModelRouteStrategy.DRAIN -> (currentDrainSlot(key, group) % group.models.size).toInt()
             else -> 0
         }
         return group.models[index].let { RouteModelBinding(it.providerId, it.model) }
@@ -136,7 +151,7 @@ class RouteGroupAllocation @Inject constructor(
             ModelRouteStrategy.ROTATE -> nextSlot[key] = (nextSlot[key] ?: 0L) + 1L
             // Drain：只有当前成员消费失败（调用方 advance 前已确认成员不可用）才前移；
             // advance 语义即「本次分配已失败，下一次换人」，成功路径不调用 advance。
-            ModelRouteStrategy.DRAIN -> nextSlot[key] = (nextSlot[key] ?: 0L) + 1L
+            ModelRouteStrategy.DRAIN -> setDrainSlot(key, group, currentDrainSlot(key, group) + 1L)
             ModelRouteStrategy.WEIGHTED -> weightedAdvance(key, group)
             else -> Unit
         }
@@ -156,7 +171,7 @@ class RouteGroupAllocation @Inject constructor(
                 ?: 0L).mod(group.models.size.toLong()).toInt()
             ModelRouteStrategy.WEIGHTED -> weightedPeek(key, group)
             ModelRouteStrategy.ROTATE -> (requestSlot[key] ?: 0L).mod(group.models.size.toLong()).toInt()
-            ModelRouteStrategy.DRAIN -> (nextSlot[key] ?: 0L).mod(group.models.size.toLong()).toInt()
+            ModelRouteStrategy.DRAIN -> currentDrainSlot(key, group).mod(group.models.size.toLong()).toInt()
             else -> 0
         }
         val ordered = when (group.strategy) {
@@ -306,6 +321,7 @@ class RouteGroupAllocation @Inject constructor(
             val start = when (group.strategy) {
                 ModelRouteStrategy.ROUND_ROBIN -> (nextSlot[key] ?: 1L).mod(group.models.size.toLong()).toInt()
                 ModelRouteStrategy.WEIGHTED -> weightedPeek(key, group)
+                ModelRouteStrategy.DRAIN -> currentDrainSlot(key, group).mod(group.models.size.toLong()).toInt()
                 else -> (nextSlot[key] ?: 0L).mod(group.models.size.toLong()).toInt()
             }
             for (offset in 0 until group.models.size) {

@@ -53,6 +53,8 @@ import com.aharou.feature.settings.data.repository.CompactionModelSettingsReposi
 import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import com.aharou.feature.settings.domain.model.AIProviderConfig
 import com.aharou.feature.settings.domain.model.ModelMetadata
+import com.aharou.feature.settings.domain.model.ModelRouteGroup
+import com.aharou.feature.settings.domain.model.ModelRouteMember
 import com.aharou.feature.settings.domain.model.ProviderType
 import com.aharou.feature.agent.domain.notification.AgentNotificationCenter
 import io.mockk.coEvery
@@ -636,13 +638,18 @@ class StatefulAgentWorkflowTest {
         coEvery { providerFactory.create(testConfig, "session") } returns provider
         coEvery { sessions.getSessionById("session") } returns ChatSessionEntity("session", "Session", 0, 0,
             workspacePath = "/workspace", providerId = "route:bound", model = "")
+        coEvery { defaultModelSettingsRepository.routeForSession("session") } returns null
         coEvery { defaultModelSettingsRepository.resolveRouting(any(), any()) } returns testConfig
         coEvery { defaultModelSettingsRepository.reserveRouting(any(), any(), any()) } returns testConfig
         coEvery { defaultModelSettingsRepository.isRouteSelection(any()) } returns true
         coEvery { defaultModelSettingsRepository.withRequestLock<Any?>(any(), any()) } coAnswers {
             secondArg<suspend () -> Any?>().invoke()
         }
-        coEvery { defaultModelSettingsRepository.commitRoute(any(), "provider", "model") } returns true
+        val boundGroup = ModelRouteGroup("bound", "Bound", listOf(ModelRouteMember("provider", "model")))
+        coEvery { defaultModelSettingsRepository.getRouteGroup("bound") } returns boundGroup
+        coEvery {
+            defaultModelSettingsRepository.commitRoute(any(), "provider", "model", expectedGroup = boundGroup)
+        } returns true
         var routeCalls = 0
         every { provider.completeStream(any(), any(), any(), any()) } returns flow {
             routeCalls++
@@ -655,7 +662,9 @@ class StatefulAgentWorkflowTest {
 
         assertEquals(1, routeCalls)
         verify(exactly = 0) { chainProvider.completeStream(any(), any(), any(), any()) }
-        coVerify(exactly = 1) { defaultModelSettingsRepository.commitRoute(any(), "provider", "model", null) }
+        coVerify(exactly = 1) {
+            defaultModelSettingsRepository.commitRoute(any(), "provider", "model", expectedGroup = boundGroup)
+        }
     }
 
     @Test

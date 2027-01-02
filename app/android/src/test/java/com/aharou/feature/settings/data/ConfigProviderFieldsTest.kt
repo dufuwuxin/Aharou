@@ -14,6 +14,7 @@ import com.aharou.feature.settings.domain.repository.AIProviderRepository
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -44,6 +45,7 @@ class ConfigProviderFieldsTest {
     private val registry = ConfigRegistry.isolated()
 
     init {
+        every { providers.getAllProviders() } answers { flowOf(listOf(current)) }
         coEvery { providers.getProviderById("provider") } answers { current }
         coEvery { providers.saveProvider(any()) } answers { current = firstArg(); writes++ }
         ConfigProviderFields(context, mockk(), providers, accounts).registerInto(registry)
@@ -204,6 +206,7 @@ class ConfigProviderFieldsTest {
     @Test fun separateRegistriesAndProviderIdsKeepSavedValuesIsolated() {
         val other = current.copy(id = "other", requestMiddleware = """{"parallelToolCalls":true}""")
         val stored = mutableMapOf(current.id to current, other.id to other)
+        every { providers.getAllProviders() } answers { flowOf(stored.values.toList()) }
         coEvery { providers.getProviderById(any()) } answers { stored[firstArg<String>()] }
         coEvery { providers.saveProvider(any()) } answers {
             val saved = firstArg<AIProviderConfig>()

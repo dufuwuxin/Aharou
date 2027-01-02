@@ -50,7 +50,11 @@ class TaskRouteBindingTest {
             baseUrl = "https://example.invalid", defaultModel = it.model, models = listOf(it.model)) }
         coEvery { groups.get("g") } returns group
         coEvery { groups.routeForSession(any()) } answers { sessionRoutes[firstArg<String>()] }
-        coEvery { groups.bindSessionRoute(any(), any()) } answers {
+        coEvery { groups.bindSessionRoute(any(), any<ModelRouteGroup>()) } answers {
+            val snapshot = secondArg<ModelRouteGroup>()
+            sessionRoutes[firstArg<String>()] = snapshot.id
+        }
+        coEvery { groups.bindSessionRoute(any(), any<String?>()) } answers {
             val sessionId = firstArg<String>()
             val routeId = secondArg<String?>()
             if (routeId == null) sessionRoutes.remove(sessionId) else sessionRoutes[sessionId] = routeId
@@ -242,8 +246,37 @@ class TaskRouteBindingTest {
         assertEquals("a", child.providerId)
         assertEquals("A", child.model)
         assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null).binding)
-        coVerify(exactly = 1) { groups.bindSessionRoute(child.id, group.id) }
+        coVerify(exactly = 1) { groups.bindSessionRoute(child.id, group) }
         coVerify(exactly = 1) { groups.markMember(child.id, true) }
+    }
+
+    @Test fun staleGroupSelectionDoesNotSaveChildAndReleasesItsAllocation() = runTest {
+        prepare()
+        val selection = resolver.prepare(parent(), null, null, "stale-child")
+        val child = parent("stale-child").copy(
+            parentId = "main",
+            providerId = selection.binding.providerId,
+            model = selection.binding.model,
+        )
+        val currentGroup = group.copy(name = "Edited")
+        coEvery { groups.bindSessionRoute(child.id, any<ModelRouteGroup>()) } answers {
+            val snapshot = secondArg<ModelRouteGroup>()
+            check(snapshot == currentGroup) { "MODEL_ROUTE_GROUP_CHANGED" }
+            sessionRoutes[child.id] = snapshot.id
+        }
+        coEvery { groups.bindSessionRoute(child.id, null) } answers { sessionRoutes.remove(child.id); Unit }
+        var saved = false
+
+        val thrown = runCatching { resolver.saveMember(child, selection) { saved = true } }.exceptionOrNull()
+
+        assertEquals("MODEL_ROUTE_GROUP_CHANGED", thrown?.message)
+        assertFalse(saved)
+        assertNull(assignments[group.id to child.id])
+        assertNull(groups.routeForSession(child.id))
+        assertFalse(groups.isAllocatedMember(child.id))
+        coVerify(exactly = 1) { groups.clearRecipientAllocation(child.id, group.id) }
+        coVerify(exactly = 1) { groups.bindSessionRoute(child.id, null) }
+        coVerify(exactly = 1) { groups.markMember(child.id, false) }
     }
 
     @Test fun explicitProviderOrModelOverridesNeverBindTheInheritedRoute() = runTest {
@@ -265,7 +298,7 @@ class TaskRouteBindingTest {
             assertFalse(selected.ordered)
             assertEquals(1, saves)
             assertNull(groups.routeForSession(child.id))
-            coVerify(exactly = 0) { groups.bindSessionRoute(child.id, any()) }
+            coVerify(exactly = 0) { groups.bindSessionRoute(child.id, any<ModelRouteGroup>()) }
         }
         assertTrue(sessionRoutes.isEmpty())
         assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null).binding)
@@ -328,7 +361,7 @@ class TaskRouteBindingTest {
         assertEquals("other-group", groups.routeForSession("other-child"))
         assertEquals(RouteModelBinding("a", "A"), resolver.prepare(parent(), null, null).binding)
         assertEquals(group.id, routeAtSave)
-        coVerify(exactly = 1) { groups.bindSessionRoute(child.id, group.id) }
+        coVerify(exactly = 1) { groups.bindSessionRoute(child.id, group) }
         coVerify(exactly = 1) { groups.bindSessionRoute(child.id, null) }
     }
 }

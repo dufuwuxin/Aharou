@@ -20,12 +20,18 @@ internal suspend fun routeRequestsPerRecipient(
 ): AIProvider {
     if (routeSelectionOverride == null && !defaults.isRouteSelection(session)) return provider
     return RequestRoutingAIProvider(provider) {
-        val expectedGroup = routeSelectionOverride?.let { selection ->
-            ModelRouteGroup.idFromSelection(selection)?.let { defaults.getRouteGroup(it) }
+        val routeId = if (routeSelectionOverride != null) {
+            ModelRouteGroup.idFromSelection(routeSelectionOverride)
+        } else {
+            val current = session?.let { sessionUseCase.getSessionById(it.id) }
+            current?.let { defaults.routeForSession(it.id) } ?: ModelRouteGroup.idFromSelection(
+                current?.providerId?.takeIf(String::isNotBlank) ?: defaults.getDefaultProviderId(),
+            )
         }
+        val expectedGroup = routeId?.let { defaults.getRouteGroup(it) }
         val selected = resolveProvider()
         RequestRoute(selected) { winner ->
-            if (routeSelectionOverride == null || expectedGroup != null) {
+            if (expectedGroup != null) {
                 defaults.commitRoute(
                     session?.let {
                         sessionUseCase.getSessionById(it.id)

@@ -137,7 +137,7 @@ class TaskToolTest {
         coVerify(exactly = 0) { providers.getProviderById("route:g") }
         coVerify(exactly = 0) { providers.getAllProviders() }
         coVerify(exactly = 1) { sessions.upsertSession(child.copy(providerId = provider.id, model = "model")) }
-        coVerify(exactly = 1) { routeGroups.bindSessionRoute(child.id, group.id) }
+        coVerify(exactly = 1) { routeGroups.bindSessionRoute(child.id, group) }
         assertEquals(setOf(child.id), eventBus.activeSubSessionIds.value)
     }
 

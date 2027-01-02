@@ -191,6 +191,17 @@ class RequestRouteProviderFactoryTest {
         assertEquals(oldGroup.id, groups.routeForSession("session"))
     }
 
+    @Test fun sessionRouteDoesNotCommitAResponseAfterItsGroupChanges() = runTest {
+        val fixture = Fixture(ModelRouteStrategy.ORDERED)
+        val routed = fixture.providerFor("session", explicit = true)
+        val allocation = fixture.groups.recipientAllocation("session", fixture.group.id)
+        fixture.reorderOnNextRequest = true
+
+        assertEquals("p1/m1", fixture.request(routed))
+        assertEquals(null, fixture.groups.routeForSession("session"))
+        assertEquals(allocation, fixture.groups.recipientAllocation("session", fixture.group.id))
+    }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun reservationsShareAcrossRecipientsWithoutHoldingTheNetworkLock() = runTest {
         val expectedResults = mapOf("p1" to "p1/m1", "p2" to "p2/m2")
@@ -293,6 +304,7 @@ class RequestRouteProviderFactoryTest {
         private val networkState = mockk<RouteNetworkState>()
         val requested = mutableListOf<ModelRouteMember>()
         var failNextPrimary = false
+        var reorderOnNextRequest = false
         var blockedProviderId = "p1"
         val requestStarted = CompletableDeferred<Unit>()
         var requestRelease: CompletableDeferred<Unit>? = null
@@ -315,6 +327,14 @@ class RequestRouteProviderFactoryTest {
                 if (backend.providerId == "p1" && failNextPrimary) {
                     failNextPrimary = false
                     throw IOException("primary unavailable")
+                }
+                if (reorderOnNextRequest) {
+                    reorderOnNextRequest = false
+                    val reordered = group.copy(models = group.models.reversed())
+                    groups.update(
+                        reordered.id, reordered.name, reordered.models, reordered.strategy,
+                        reordered.retryOtherOnFailure, reordered.raceAllModels, reordered.raceWifiOnly,
+                    )
                 }
                 emit(AIStreamChunk.Final(AIResponse("${backend.providerId}/${backend.model}")))
             }

@@ -32,6 +32,7 @@ import com.aharou.feature.agent.domain.tool.ToolRegistry
 import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.agent.domain.tool.custom.ToolInjectionGate
 import com.aharou.feature.agent.domain.tool.custom.ToolSettingsStore
+import com.aharou.feature.agent.domain.tool.mode.PlanApprovalManager
 import com.aharou.feature.agent.domain.workflow.AgentEvent
 import com.aharou.feature.agent.domain.workflow.CompactionResult
 import com.aharou.feature.agent.domain.workflow.StatefulAgentWorkflow
@@ -294,7 +295,7 @@ class CloudMemorySearchToolTest {
                     CompactionResult(firstArg(), false)
                 }
             },
-            planApprovalManager = mockk(),
+            planApprovalManager = PlanApprovalManager(),
             toolOutputStore = mockk { every { process(any(), any(), any()) } answers { arg<ToolResult>(2) } },
             modelMetadataService = metadata,
             compactionModelSettingsRepository = mockk(relaxed = true),

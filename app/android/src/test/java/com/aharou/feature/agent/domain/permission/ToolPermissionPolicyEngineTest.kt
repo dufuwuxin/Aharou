@@ -337,16 +337,14 @@ class ToolPermissionPolicyEngineTest {
     }
 
     @Test
-    fun untaintedCloudSearchRetainsOrdinaryApproval() = runTest {
+    fun untaintedCloudSearchRetainsMandatoryToolApproval() = runTest {
         val cloudSearch = CloudMemorySearchTool(mockk())
         val policy = engine()
         val args = mapOf("query" to JsonPrimitive("fixture query"))
         for (mode in AgentMode.entries) {
             val result = policy.evaluate(cloudSearch, cloudSearch.name, args, mode, TEST_WORKSPACE, "clean-cloud-search")
-            val expected = if (mode == AgentMode.AUTO) ToolPermissionPolicyEngine.Verdict.ALLOW
-                else ToolPermissionPolicyEngine.Verdict.ASK
-            assertEquals(expected, result.verdict)
-            assertFalse(result.mandatoryApproval)
+            assertEquals(ToolPermissionPolicyEngine.Verdict.ASK, result.verdict)
+            assertTrue(result.mandatoryApproval)
             assertNull(result.taintedReason)
         }
     }

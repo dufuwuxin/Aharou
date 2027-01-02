@@ -296,6 +296,34 @@ class ModelRouteGroupRepositoryTest {
         assertEquals(winner, repository.recipientAllocation("session", route.id))
     }
 
+    @Test fun staleGroupSnapshotsRejectAllocationAndSessionRouteWrites() = runTest {
+        val members = listOf(ModelRouteMember("a", "A"), ModelRouteMember("b", "B"))
+        val route = existing.copy(models = members, strategy = ModelRouteStrategy.ROUND_ROBIN)
+        val store = MemoryStore(preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(route))))
+        val repository = ModelRouteGroupRepository(store)
+        repository.bindRecipientAllocation("session", route.id, members.first())
+        val reordered = route.copy(models = members.reversed())
+        repository.update(reordered.id, reordered.name, reordered.models, reordered.strategy)
+        val allocationFailure = runCatching {
+            repository.allocateRecipient("late-allocation", route, members)
+        }.exceptionOrNull()
+
+        assertEquals("MODEL_ROUTE_GROUP_CHANGED", allocationFailure?.message)
+        assertNull(repository.recipientAllocation("late-allocation", route.id))
+        val routeFailure = runCatching { repository.bindSessionRoute("late-session", route) }.exceptionOrNull()
+        assertEquals("MODEL_ROUTE_GROUP_CHANGED", routeFailure?.message)
+        assertNull(repository.routeForSession("late-session"))
+        assertEquals(false, repository.bindRecipientAllocation(
+            "session", route.id, members.last(), expectedGroup = route,
+        ))
+        assertEquals(false, repository.commitRecipientRoute(
+            "late-session", route.id, members.last(), expectedGroup = route,
+        ))
+        assertEquals(members.first(), repository.recipientAllocation("session", route.id))
+        assertNull(repository.recipientAllocation("late-session", route.id))
+        assertNull(repository.routeForSession("late-session"))
+    }
+
     @Test fun missingIdsLeaveValidConfigurationUnchanged() = runTest {
         val initial = preferencesOf(groupsKey to ModelRouteGroupCodec.encode(listOf(existing)))
         val store = MemoryStore(initial)

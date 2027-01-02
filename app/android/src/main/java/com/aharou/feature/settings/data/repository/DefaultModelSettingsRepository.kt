@@ -131,14 +131,22 @@ class DefaultModelSettingsRepository @Inject constructor(
                     }?.copy(selectedModel = member.model)
                 }
         } else null
-        val selected = winner ?: allocation.reserveRequest(group, providers::getProviderById)
-        if (group.strategy == ModelRouteStrategy.DRAIN && session != null) {
-            routeGroupRepository.bindRecipientAllocation(
-                session.id, id, group.models.first {
-                    it.providerId == selected.id && it.model == selected.effectiveModel
-                },
-            )
-        }
+        val selected = winner ?: allocation.reserveRequest(
+            group,
+            findProvider = providers::getProviderById,
+            onDrainSelection = { selected ->
+                if (session != null) {
+                    val member = group.models.first {
+                        it.providerId == selected.id && it.model == selected.effectiveModel
+                    }
+                    check(routeGroupRepository.bindRecipientAllocation(
+                        session.id, id, member, expectedGroup = group,
+                    )) { "MODEL_ROUTE_GROUP_CHANGED" }
+                } else {
+                    check(getRouteGroup(id) == group) { "MODEL_ROUTE_GROUP_CHANGED" }
+                }
+            },
+        )
         return selected
     }
 
@@ -152,6 +160,17 @@ class DefaultModelSettingsRepository @Inject constructor(
     ): AIProviderConfig {
         val id = requireNotNull(ModelRouteGroup.idFromSelection(selection))
         val group = getRouteGroup(id) ?: error("MODEL_ROUTE_GROUP_REMOVED")
+        return resolveRouteInGroup(group, recipientId, providers, preferred, excluded, replaceExisting)
+    }
+
+    private suspend fun resolveRouteInGroup(
+        group: ModelRouteGroup,
+        recipientId: String,
+        providers: AIProviderRepository,
+        preferred: ModelRouteMember?,
+        excluded: ModelRouteMember?,
+        replaceExisting: Boolean,
+    ): AIProviderConfig {
         val ordered = allocation.rankedOrder(group) ?: group.models
         val available = ordered.mapNotNull { member ->
             val provider = providers.getProviderById(member.providerId) ?: return@mapNotNull null
@@ -198,13 +217,13 @@ class DefaultModelSettingsRepository @Inject constructor(
             it.providerId == selectedProvider && it.model == selectedModel
         }?.weight ?: 1
         val member = ModelRouteMember(selectedProvider, selectedModel, weight)
-        if (bindSessionRoute) {
-            routeGroupRepository.commitRecipientRoute(sessionId, id, member)
-        } else if (group.strategy == ModelRouteStrategy.ORDERED) {
-            if (!routeGroupRepository.commitRecipientWinner(sessionId, id, member, expectedGroup)) return false
-        } else {
-            routeGroupRepository.bindRecipientAllocation(sessionId, id, member)
+        val committed = when {
+            bindSessionRoute -> routeGroupRepository.commitRecipientRoute(sessionId, id, member, group)
+            group.strategy == ModelRouteStrategy.ORDERED ->
+                routeGroupRepository.commitRecipientWinner(sessionId, id, member, group)
+            else -> routeGroupRepository.bindRecipientAllocation(sessionId, id, member, group)
         }
+        if (!committed) return false
         if (session.parentId == null || !routeGroupRepository.isAllocatedMember(session.id)) {
             allocation.commitRequest(group, selectedProvider, selectedModel)
         }
@@ -231,22 +250,13 @@ class DefaultModelSettingsRepository @Inject constructor(
             allocation.failRequest(group, selected.providerId, selected.model)
             return true
         }
-        val replacement = resolveRoute(
-            selection = "route:$id",
+        resolveRouteInGroup(
+            group = group,
             recipientId = sessionId,
             providers = providers,
+            preferred = null,
             excluded = selected,
             replaceExisting = true,
-        )
-        routeGroupRepository.bindRecipientAllocation(
-            recipientId = sessionId,
-            groupId = id,
-            member = ModelRouteMember(
-                replacement.id,
-                replacement.effectiveModel,
-                group.models.firstOrNull { it.providerId == replacement.id && it.model ==
-                    replacement.effectiveModel }?.weight ?: 1,
-            ),
         )
         return true
     }

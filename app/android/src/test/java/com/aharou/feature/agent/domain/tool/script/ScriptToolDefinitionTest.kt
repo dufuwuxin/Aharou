@@ -169,10 +169,10 @@ post""" + "  '"
             """  pre ' \" \${'$'}(printf injected) \`printf injected\` \${'$'}HOME {{other}} * 中文
 post""" + "  "
         assertNotEquals(permission.command, execution.command)
-        assertEquals(
-            """__AHAROU_TEMPLATE_ARG_0=$shellQuotedValue sh -c 'printf %s "$ref" '"'"'"$ref"'"'"' "$ref"' custom-tool""",
-            execution.command,
-        )
+        val expectedExecution =
+            """__AHAROU_TEMPLATE_ARG_0=$shellQuotedValue sh -c """ +
+                """'printf %s "$ref" '"'"''"'"'"$ref"'"'"''"'"' "$ref"' custom-tool"""
+        assertEquals(expectedExecution, execution.command)
         assertEquals("printf %s $shellQuotedValue $shellQuotedValue \"$doubleQuotedValue\"", permission.command)
         assertTrue(execution.command.endsWith(" custom-tool"))
         val scriptCommand = execution.command.substringAfter(" sh -c ")

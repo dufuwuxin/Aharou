@@ -46,6 +46,7 @@ import com.aharou.feature.plugin.domain.model.PluginManifest
 import com.aharou.feature.plugin.domain.model.PluginStatus
 import com.aharou.feature.plugin.domain.model.ProcessPluginSpec
 import com.aharou.feature.settings.presentation.ExtensionsViewModel
+import com.aharou.feature.settings.presentation.TranslationSettingsTestApplication
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -224,6 +225,7 @@ class PluginOfficialMarketPanelTest {
     }
 
     @Test
+    @Config(application = TranslationSettingsTestApplication::class)
     fun settingsSectionShowsOfficialMarketByDefaultAndRestoresManualTabSelection() {
         // Preloaded mocks keep the real section off Hilt and remote markets in this activity.
         val sectionOwner = object : ViewModelStoreOwner {

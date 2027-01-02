@@ -2,6 +2,7 @@ package com.aharou.feature.settings.data.repository
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -79,6 +80,14 @@ class ModelRouteGroupRepository internal constructor(
         }
     }
 
+    suspend fun bindSessionRoute(session: String, group: ModelRouteGroup) {
+        require(session.isNotBlank())
+        val key = stringPreferencesKey(SESSION_ROUTE_PREFIX + session)
+        check(editRecipientRoute(group.id, group) { it[key] = group.id }) {
+            "MODEL_ROUTE_GROUP_CHANGED"
+        }
+    }
+
     suspend fun clearSessionRouteAllocations(session: String) {
         require(session.isNotBlank())
         val routeKey = stringPreferencesKey(SESSION_ROUTE_PREFIX + session)
@@ -115,7 +124,9 @@ class ModelRouteGroupRepository internal constructor(
         val assignmentKey = stringPreferencesKey(prefix + digest(recipientId))
         var selected: ModelRouteMember? = null
         dataStore.edit { preferences ->
-            preferences.checkRouteExists(group.id)
+            val current = preferences.readGroups().firstOrNull { it.id == group.id }
+            check(current != null) { "MODEL_ROUTE_GROUP_REMOVED" }
+            check(current == group) { "MODEL_ROUTE_GROUP_CHANGED" }
             val candidates = orderedAvailable.distinctBy { it.providerId to it.model }
             val existing = preferences[assignmentKey]?.let(::decodeMember)?.takeIf { it in candidates }
             val chosen = existing?.takeIf { !replaceExisting && it != excluded }
@@ -163,13 +174,15 @@ class ModelRouteGroupRepository internal constructor(
         }
     }
 
-    suspend fun bindRecipientAllocation(recipientId: String, groupId: String, member: ModelRouteMember) {
+    suspend fun bindRecipientAllocation(
+        recipientId: String,
+        groupId: String,
+        member: ModelRouteMember,
+        expectedGroup: ModelRouteGroup? = null,
+    ): Boolean {
         require(recipientId.isNotBlank())
         val key = stringPreferencesKey(recipientPrefix(groupId) + digest(recipientId))
-        dataStore.edit {
-            it.checkRouteExists(groupId)
-            it[key] = encodeMember(member)
-        }
+        return editRecipientRoute(groupId, expectedGroup) { it[key] = encodeMember(member) }
     }
 
     suspend fun commitRecipientWinner(
@@ -193,15 +206,36 @@ class ModelRouteGroupRepository internal constructor(
         return committed
     }
 
-    suspend fun commitRecipientRoute(recipientId: String, groupId: String, member: ModelRouteMember) {
+    suspend fun commitRecipientRoute(
+        recipientId: String,
+        groupId: String,
+        member: ModelRouteMember,
+        expectedGroup: ModelRouteGroup? = null,
+    ): Boolean {
         require(recipientId.isNotBlank())
         val allocationKey = stringPreferencesKey(recipientPrefix(groupId) + digest(recipientId))
         val routeKey = stringPreferencesKey(SESSION_ROUTE_PREFIX + recipientId)
-        dataStore.edit {
-            it.checkRouteExists(groupId)
+        return editRecipientRoute(groupId, expectedGroup) {
             it[allocationKey] = encodeMember(member)
             it[routeKey] = groupId
         }
+    }
+
+    private suspend fun editRecipientRoute(
+        groupId: String,
+        expectedGroup: ModelRouteGroup?,
+        write: (MutablePreferences) -> Unit,
+    ): Boolean {
+        var committed = false
+        dataStore.edit { preferences ->
+            val current = preferences.readGroups().firstOrNull { it.id == groupId }
+            if (expectedGroup == null) {
+                check(current != null) { "MODEL_ROUTE_GROUP_REMOVED" }
+            } else if (current != expectedGroup) return@edit
+            write(preferences)
+            committed = true
+        }
+        return committed
     }
 
     suspend fun snapshot(): List<ModelRouteGroup> = readState.first().getOrThrow()

@@ -84,7 +84,7 @@ class TaskRouteBinding @Inject constructor(
         if (selection.group == null) { save(); return }
         try {
             groups.markMember(session.id, true)
-            if (selection.ordered) groups.bindSessionRoute(session.id, selection.group.id)
+            if (selection.ordered) groups.bindSessionRoute(session.id, selection.group)
             save()
         } catch (failure: Throwable) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {

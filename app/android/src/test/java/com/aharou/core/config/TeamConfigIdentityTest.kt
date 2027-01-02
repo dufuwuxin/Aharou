@@ -1,19 +1,36 @@
 package com.aharou.core.config
 
 import android.content.Context
+import com.aharou.core.config.audit.ConfigAuditLog
+import com.aharou.core.config.confirm.ConfigAutoApprovePolicy
+import com.aharou.core.config.confirm.ConfigConfirmationGate
+import com.aharou.feature.agent.data.ConfigSkillFields
 import com.aharou.feature.agent.data.ConfigTeamControlFields
 import com.aharou.feature.agent.data.ConfigTeamRoleFields
 import com.aharou.feature.agent.domain.model.AgentContext
+import com.aharou.feature.agent.domain.model.AgentMode
 import com.aharou.feature.agent.domain.session.SessionUseCase
+import com.aharou.feature.agent.domain.skill.Skill
+import com.aharou.feature.agent.domain.skill.SkillConfigRepository
+import com.aharou.feature.agent.domain.skill.SkillEntry
+import com.aharou.feature.agent.domain.skill.SkillRepository
+import com.aharou.feature.agent.domain.skill.SkillScope
+import com.aharou.feature.agent.domain.skill.SkillTypeRepository
+import com.aharou.feature.agent.domain.subagent.AgentDefinition
+import com.aharou.feature.agent.domain.subagent.RoleToolAccess
 import com.aharou.feature.agent.domain.tool.ToolResult
 import com.aharou.feature.agent.domain.tool.config.ConfigTool
 import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -165,6 +182,70 @@ class TeamConfigIdentityTest {
         ), memberContext)
         assertEquals("UNKNOWN_PATH", (hiddenGet as ToolResult.Error).code)
         assertEquals("UNKNOWN_PATH", (hiddenSet as ToolResult.Error).code)
+    }
+
+    @Test fun roleCanGetAndSetDottedSkillChildAlongsideShorterId() = runBlocking {
+        val dottedId = "shared.editable"
+        val hiddenId = "shared.hidden"
+        val skills = mockk<SkillRepository>()
+        val skillConfig = mockk<SkillConfigRepository>()
+        val skillTypes = mockk<SkillTypeRepository>()
+        every { skills.listAllSkills() } returns listOf(
+            SkillEntry(Skill("shared", "", instructions = "short"), SkillScope.GLOBAL),
+            SkillEntry(Skill(dottedId, "", instructions = "dotted"), SkillScope.GLOBAL),
+            SkillEntry(Skill(hiddenId, "", instructions = "hidden"), SkillScope.GLOBAL),
+        )
+        every { skills.isBuiltinName(any()) } returns false
+        every { skillTypes.workspaceKey() } returns "/workspace"
+        val disabledNames = mutableSetOf<String>()
+        every { skillConfig.disabledNames(SkillScope.GLOBAL) } answers { disabledNames.toSet() }
+        every { skillConfig.setDisabled(any(), true, SkillScope.GLOBAL) } answers {
+            disabledNames += firstArg<String>()
+        }
+
+        val role = AgentDefinition(
+            name = "member", description = "fixture", skills = listOf("shared", dottedId), prompt = "fixture",
+        )
+        val otherRole = role.copy(name = "other", skills = listOf(hiddenId))
+        val roles = mockk<ConfigTeamRoleFields>()
+        every { roles.forWorkspace("/workspace") } returns roles
+        every { roles.toolAccess("member", true) } returns RoleToolAccess(
+            listOf(role, otherRole),
+            role.name,
+            member = true,
+        )
+        val tool = ConfigTool(
+            mockk<Context>(), mockk(), mockk(), roleFields = roles,
+            skillFields = dagger.Lazy { ConfigSkillFields(skills, skillConfig, skillTypes) },
+        )
+        val context = AgentContext(
+            null, null, "/workspace", null, sessionId = "member", mode = AgentMode.AUTO, agentDefinition = role,
+        )
+        suspend fun accessDisabled(id: String, action: String): ToolResult = tool.executeWithContext(mapOf(
+            "action" to JsonPrimitive(action), "path" to JsonPrimitive("skill.skills.$id.disabled"),
+            "value" to JsonPrimitive("true"),
+        ), context)
+        suspend fun getDisabled(id: String): String? =
+            (accessDisabled(id, "get") as ToolResult.Success).data.jsonObject["value"]?.jsonPrimitive?.content
+
+        val previousPolicy = ConfigConfirmationGate.autoApprovePolicy
+        mockkObject(ConfigAuditLog.Companion)
+        try {
+            every { ConfigAuditLog.get() } returns mockk<ConfigAuditLog>(relaxUnitFun = true)
+            ConfigAutoApprovePolicy.install()
+
+            assertEquals("false", getDisabled(dottedId))
+            assertTrue(accessDisabled(dottedId, "set") is ToolResult.Success)
+            assertEquals("true", getDisabled(dottedId))
+            assertEquals("false", getDisabled("shared"))
+            for (action in listOf("get", "set")) {
+                assertEquals("UNKNOWN_PATH", (accessDisabled(hiddenId, action) as ToolResult.Error).code)
+            }
+            assertEquals(setOf(dottedId), disabledNames)
+        } finally {
+            ConfigConfirmationGate.autoApprovePolicy = previousPolicy
+            unmockkObject(ConfigAuditLog.Companion)
+        }
     }
 
     @Test fun memberCannotMutateGlobalScriptToolCollection() = runBlocking {
